@@ -17,8 +17,11 @@ class ParseResult:
     services: list[Service] = field(default_factory=list)
     urls: list[str] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
+    # Verdicts de vérification de CVE : (cve, host, port, vulnérable ?)
+    verdicts: list[tuple] = field(default_factory=list)
 
 
 def get_parser(name: str):
-    from chocoscan.parsers import ffuf, nmap, searchsploit
-    return {"nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse}[name]
+    from chocoscan.parsers import cvecheck, ffuf, nmap, searchsploit
+    return {"nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
+            "cvecheck": cvecheck.parse}[name]

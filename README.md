@@ -51,6 +51,25 @@ chocoscan                 # ouvre l'interface dans le navigateur
 | Accès | reverse shells, listener nc, hydra SSH |
 | Post-exploitation | serveur HTTP pour PEAS, ChocoPrivesc |
 
+## CVE : peu, mais fiables
+
+Après chaque scan nmap, les versions détectées sont comparées à [`cves.yaml`](chocoscan/cves.yaml),
+une base courte et vérifiée de vulnérabilités **exploitables à distance avec un exploit public**
+(vsftpd 2.3.4, Apache 2.4.49/50, Samba usermap/SambaCry, EternalBlue, Webmin, ActiveMQ…).
+
+Pour éviter les faux positifs de la v1 :
+
+- **pas de version précise, pas de CVE** ;
+- **backport** : si la bannière indique Ubuntu, Debian, RHEL…, la CVE passe en « à vérifier »,
+  car la distribution corrige souvent sans changer le numéro de version ;
+- trois niveaux : **confirmé**, **probable** et **à vérifier**. Par défaut, seuls les deux premiers
+  sont affichés ;
+- bouton **Vérifier** : lance la commande de preuve (script nmap ou `curl`). Si la preuve est
+  trouvée, la CVE passe en *confirmé*, sinon en *écarté*.
+
+Chaque CVE est un lien cliquable vers NVD, et chaque `EDB-xxxxx` un lien vers Exploit-DB,
+y compris dans la sortie des outils. Ajoute les tiennes dans `~/.chocoscan/cves.d/*.yaml`.
+
 ## Playbooks : une phase en un clic
 
 En haut de chaque phase, les cartes **▶ Playbook** enchaînent plusieurs outils :
@@ -161,7 +180,9 @@ chocoscan/
 ├── jobs.py         lancement, sortie en direct, stdin, arrêt
 ├── playbooks.py    enchaînement d'outils (for_each url/service, conditions)
 ├── workspace.py    ~/.chocoscan/workspaces/<cible>/ (state.json + jobs/), scope
-├── parsers/        nmap, ffuf, searchsploit -> alimentent le workspace
+├── cves.yaml       base de CVE vérifiées (+ ~/.chocoscan/cves.d)
+├── cves.py         correspondance version/plage, backport, niveaux de confiance
+├── parsers/        nmap, ffuf, searchsploit, cvecheck -> alimentent le workspace
 ├── revshells.py    reverse shells + détection de l'IP tun0
 ├── report.py       export Markdown
 └── static/         index.html, app.js, style.css (JS natif, sans build)

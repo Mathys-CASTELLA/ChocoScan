@@ -22,8 +22,11 @@ from chocoscan import __version__
 from chocoscan.jobs import JobManager
 from chocoscan.parsers.nmap import service_url, is_http
 from chocoscan.playbooks import PlaybookRunner
+import json
+
 from chocoscan import installer
-from chocoscan.registry import (Tool, build_argv, delete_user_tool, load_registry,
+from chocoscan.cves import PROBABLE, VERIFY, load_vulns
+from chocoscan.registry import (PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, save_user_tool, validate_tool)
 from chocoscan.report import to_markdown
 from chocoscan.revshells import build_shells, detect_lhost
@@ -54,6 +57,13 @@ class ImportRequest(BaseModel):
 class InstallRequest(BaseModel):
     url: str
     kind: str = ""
+
+
+class VerifyRequest(BaseModel):
+    cve: str = ""
+    host: str = ""
+    port: int = 0
+    all: bool = False
 
 
 class RunRequest(BaseModel):
@@ -282,6 +292,49 @@ def create_app(token: str | None = None) -> FastAPI:
     async def cancel_run(run_id: str):
         await runner.cancel(run_id)
         return {"ok": True}
+
+    # ── CVE ───────────────────────────────────────────────────────────────────
+    async def start_check(ws: Workspace, st, vuln, f):
+        """Lance la commande de vérification d'une CVE comme un job normal."""
+        check = vuln.check
+        svc = next((s for s in st.services if s.host == f.host and s.port == f.port), None)
+        if svc is None:
+            raise ValueError("Service introuvable")
+        tool = Tool(id=f"check-{vuln.id.lower()}", name=f"Vérif {vuln.id} ({f.port})",
+                    phase="exploits", cmd=check.cmd, needs=check.needs, parser="cvecheck",
+                    highlight=[check.confirm])
+        tool.variables = list(dict.fromkeys(PLACEHOLDER.findall(check.cmd)))
+        if not tool.installed:
+            raise ValueError(f"{check.needs} n'est pas installé")
+        values = {"host": f.host, "port": str(f.port), "url": service_url(svc, st.domain or f.host)}
+        out_base = jobs.new_out_base(ws, tool)
+        values["out"] = str(out_base)
+        check_scope({"target": f.host, "url": values["url"] if "url" in tool.variables else ""}, st.scope)
+        argv = build_argv(tool, values)
+        Path(f"{out_base}.check.json").parent.mkdir(parents=True, exist_ok=True)
+        Path(f"{out_base}.check.json").write_text(json.dumps(
+            {"cve": vuln.id, "host": f.host, "port": f.port, "confirm": check.confirm}))
+        return await jobs.start(ws, tool, argv, out_base)
+
+    @app.post("/api/workspaces/{name}/cves/verify", dependencies=[api])
+    async def verify_cves(name: str, body: VerifyRequest):
+        ws = ws_or_404(name)
+        st = ws.load()
+        vulns = load_vulns()
+        targets = [f for f in st.findings if f.source == "cve" and f.checkable and (
+            (body.all and f.confidence in (PROBABLE, VERIFY)) or
+            (not body.all and f.cve == body.cve and f.host == body.host and f.port == body.port))]
+        if not targets:
+            raise HTTPException(404, "Aucune CVE vérifiable")
+        started, errors = [], []
+        for f in targets:
+            try:
+                started.append((await start_check(ws, st, vulns[f.cve], f)).to_dict())
+            except (ValueError, PermissionError, KeyError) as e:
+                errors.append(f"{f.cve} : {e}")
+        if not started:
+            raise HTTPException(400, " ; ".join(errors))
+        return {"jobs": started, "errors": errors}
 
     @app.get("/api/workspaces/{name}/jobs", dependencies=[api])
     def list_jobs(name: str):

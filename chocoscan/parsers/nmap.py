@@ -45,6 +45,7 @@ def parse_xml(xml_text: str, domain: str = "") -> ParseResult:
                 name=s.get("name", "") if s is not None else "",
                 product=s.get("product", "") if s is not None else "",
                 version=s.get("version", "") if s is not None else "",
+                extrainfo=s.get("extrainfo", "") if s is not None else "",
             )
             res.services.append(svc)
             tunnel = s.get("tunnel", "") if s is not None else ""

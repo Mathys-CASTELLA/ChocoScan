@@ -40,6 +40,21 @@ function toast(msg, bad = false) {
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = ""), 3500);
 }
 
+// Transforme CVE-xxxx et EDB-xxxx en liens cliquables (sans jamais interpréter de HTML)
+const LINK_RE = /\b(CVE-\d{4}-\d{4,7})\b|\bEDB-(?:ID[: ]*)?(\d{3,6})\b/gi;
+function linkify(text) {
+  const frag = document.createDocumentFragment();
+  let last = 0;
+  for (const m of text.matchAll(LINK_RE)) {
+    frag.append(text.slice(last, m.index));
+    const href = m[1] ? `https://nvd.nist.gov/vuln/detail/${m[1].toUpperCase()}` : `https://www.exploit-db.com/exploits/${m[2]}`;
+    frag.append(h("a", { href, target: "_blank", rel: "noreferrer", class: "xref" }, m[0]));
+    last = m.index + m[0].length;
+  }
+  frag.append(text.slice(last));
+  return frag;
+}
+
 const copy = (text) => navigator.clipboard.writeText(text).then(() => toast("Copié"));
 
 // ── État ──────────────────────────────────────────────────────────────────────
@@ -113,7 +128,11 @@ function render() {
     $("#phase-actions").append(h("p", { class: "hint" }, "Commence par « Recon complète » : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit. Ou lance les outils un par un en dessous."));
   const pbs = S.reg.playbooks.filter((p) => p.phase === S.phase);
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
-  if (S.phase === "exploits") $("#extra").append(findingsBlock(["searchsploit", "nmap"]));
+  if (S.phase === "exploits") $("#extra").append(findingsBlock(["cve", "searchsploit", "nmap"]));
+  const nCve = S.state.findings.filter((f) => f.source === "cve" && (f.confidence === "probable" || f.confidence === "confirmé")).length;
+  if (S.phase === "recon" && nCve)
+    $("#phase-actions").append(h("p", { class: "hint" }, `${nCve} CVE probable(s) ou confirmée(s) sur les versions détectées. `,
+      h("a", { href: "#", onclick: (e) => { e.preventDefault(); S.phase = "exploits"; render(); } }, "Voir dans Recherche d'exploits")));
   if (S.phase === "recon") $("#extra").append(findingsBlock(["ffuf", "nmap"]));
   if (S.phase === "access") $("#extra").append(revshellBlock());
   if (S.phase === "workspace") $("#extra").append(workspaceBlock());
@@ -414,7 +433,7 @@ function renderConsole() {
   for (const [line, imp] of shown) {
     const div = document.createElement("div");
     if (imp) div.className = "imp";
-    div.textContent = line || "\u00a0";
+    if (/CVE-|EDB-/i.test(line)) div.append(linkify(line)); else div.textContent = line || "\u00a0";
     frag.append(div);
   }
   c.replaceChildren(frag);
@@ -475,15 +494,31 @@ function connect() {
 }
 
 // ── Blocs spécifiques aux phases ──────────────────────────────────────────────
-const R = { sort: { key: "source", dir: 1 }, q: "", source: "", status: new Set() };
+const R = { sort: { key: "confidence", dir: 1 }, q: "", source: "", status: new Set(), showAll: false };
+const CONF_ORDER = { "confirmé": 0, "probable": 1, "à vérifier": 2, "écarté": 3 };
+const CONF_CLASS = { "confirmé": "c-ok", "probable": "c-prob", "à vérifier": "c-verify", "écarté": "c-off" };
+
+async function verifyCve(f, all = false) {
+  try {
+    const r = await api(`/api/workspaces/${S.ws}/cves/verify`, { method: "POST",
+      body: all ? { all: true } : { cve: f.cve, host: f.host, port: f.port } });
+    toast(`${r.jobs.length} vérification(s) lancée(s)` + (r.errors.length ? ` · ${r.errors.join(" ; ")}` : ""));
+    await refreshJobs();
+    if (!all && r.jobs[0]) selectJob(r.jobs[0].id);
+  } catch (e) { toast(e.message, true); }
+}
 
 function findingsBlock(sources) {
-  const all = S.state.findings.filter((f) => sources.includes(f.source));
-  if (!all.length) return h("div");
+  const everything = S.state.findings.filter((f) => sources.includes(f.source));
+  if (!everything.length) return h("div");
+  const hidden = everything.filter((f) => f.confidence === "à vérifier" || f.confidence === "écarté");
+  const all = R.showAll ? everything : everything.filter((f) => !hidden.includes(f));
   const wrap = h("div", { class: "panel" });
-  const cols = [["source", "Source"], ["status", "Statut"], ["size", "Taille"], ["title", "Résultat"], ["detail", "Détail"]];
-  const hasStatus = all.some((f) => f.status != null);
-  const shownCols = cols.filter(([k]) => hasStatus || (k !== "status" && k !== "size"));
+  const cols = [["source", "Source"], ["confidence", "Confiance"], ["status", "Statut"], ["size", "Taille"],
+    ["title", "Résultat"], ["detail", "Détail"]];
+  const hasStatus = everything.some((f) => f.status != null);
+  const hasCve = everything.some((f) => f.source === "cve");
+  const shownCols = cols.filter(([k]) => (hasStatus || (k !== "status" && k !== "size")) && (hasCve || k !== "confidence"));
   const srcs = [...new Set(all.map((f) => f.source))];
   const statuses = [...new Set(all.map((f) => f.status).filter((x) => x != null))].sort();
 
@@ -494,8 +529,9 @@ function findingsBlock(sources) {
       (!R.status.size || R.status.has(f.status)) &&
       (!q || `${f.title} ${f.detail} ${f.url}`.toLowerCase().includes(q)));
     const { key, dir } = R.sort;
+    const val = (f) => key === "confidence" ? (f.confidence ? CONF_ORDER[f.confidence] : null) : f[key];
     rows.sort((a, b) => {
-      const x = a[key], y = b[key];
+      const x = val(a), y = val(b);
       if (x == null && y == null) return 0;
       if (x == null) return 1;
       if (y == null) return -1;
@@ -507,8 +543,11 @@ function findingsBlock(sources) {
     const body = rows.map((f) => h("tr", {}, shownCols.map(([k]) => {
       if (k === "source") return h("td", {}, h("span", { class: `badge src-${f.source}` }, f.source));
       if (k === "status") return h("td", { class: f.status ? `st-${String(f.status)[0]}` : "" }, f.status ?? "");
-      if (k === "title") return h("td", {}, f.url ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, f.title));
-      if (k === "detail") return h("td", { class: "detail" }, f.detail);
+      if (k === "confidence") return h("td", {}, f.confidence ? h("span", { class: `conf ${CONF_CLASS[f.confidence]}` }, f.confidence) : "",
+        f.checkable && f.confidence !== "confirmé" ? h("button", { class: "ghost small verify", title: "Lancer la commande de vérification",
+          onclick: () => verifyCve(f) }, "Vérifier") : null);
+      if (k === "title") return h("td", {}, f.url ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, linkify(f.title)));
+      if (k === "detail") return h("td", { class: "detail" }, linkify(f.detail));
       return h("td", {}, f[k] ?? "");
     })));
     table.replaceChildren(head, ...body);
@@ -526,8 +565,14 @@ function findingsBlock(sources) {
       R.status.has(st) ? R.status.delete(st) : R.status.add(st); c.classList.toggle("on"); draw(); } }, String(st));
     return c;
   });
+  const toggle = hidden.length ? h("label", { class: "chk small" },
+    h("input", { type: "checkbox", checked: R.showAll, onchange: (e) => { R.showAll = e.target.checked; render(); } }),
+    `Afficher « à vérifier » et « écarté » (${hidden.length})`) : null;
+  const checkable = everything.filter((f) => f.checkable && (f.confidence === "probable" || f.confidence === "à vérifier"));
+  const verifyAll = checkable.length ? h("button", { class: "small", onclick: () => verifyCve(null, true) },
+    `Vérifier les CVE (${checkable.length})`) : null;
   wrap.append(h("h3", {}, "Résultats (", count, ")"),
-    h("div", { class: "res-tools" }, search, srcSel, chips.length ? h("span", { class: "muted small" }, "Statut :") : null, chips),
+    h("div", { class: "res-tools" }, search, srcSel, chips.length ? h("span", { class: "muted small" }, "Statut :") : null, chips, toggle, verifyAll),
     h("div", { class: "res-wrap" }, table));
   draw();
   return wrap;

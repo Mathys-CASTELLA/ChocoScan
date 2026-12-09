@@ -29,7 +29,10 @@ def to_markdown(state: State, jobs: list[dict]) -> str:
         for source, items in by_source.items():
             lines += [f"### {source}", ""]
             for f in items:
-                lines.append(f"- **{f.title}**" + (f" — {f.detail}" if f.detail else "")
+                if f.confidence == "écarté":
+                    continue
+                prefix = f"[{f.confidence}] " if f.confidence else ""
+                lines.append(f"- {prefix}**{f.title}**" + (f" — {f.detail}" if f.detail else "")
                              + (f" ({f.url})" if f.url else ""))
             lines.append("")
 

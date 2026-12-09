@@ -16,6 +16,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from chocoscan import cves
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import Workspace, merge_results
@@ -112,9 +113,22 @@ class JobManager:
             try:
                 console = log_path.read_text(encoding="utf-8", errors="replace")
                 result = get_parser(tool.parser)(out_base, console, ws.load())
-                ws.update(lambda st: merge_results(st, result.services, result.urls, result.findings))
-                job.parsed = (f"{len(result.services)} service(s), {len(result.urls)} URL(s), "
-                              f"{len(result.findings)} résultat(s)")
+                counts = {}
+
+                def apply(st):
+                    merge_results(st, result.services, result.urls, result.findings)
+                    counts["cve"] = cves.refresh(st)
+                    for cve_id, host, port, vulnerable in result.verdicts:
+                        if not vulnerable and job.returncode != 0:
+                            continue        # la commande a échoué : on ne conclut rien
+                        cves.apply_verdict(st, cve_id, host, port, vulnerable)
+                ws.update(apply)
+                if result.verdicts:
+                    job.parsed = "vulnérabilité CONFIRMÉE" if result.verdicts[0][3] else (
+                        "preuve non trouvée : CVE écartée" if job.returncode == 0 else "vérification impossible")
+                else:
+                    job.parsed = (f"{len(result.services)} service(s), {len(result.urls)} URL(s), "
+                                  f"{len(result.findings)} résultat(s), {counts['cve']} CVE")
                 self.publish({"type": "state", "workspace": ws.name})
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
                 job.parsed = f"échec du parseur : {exc}"

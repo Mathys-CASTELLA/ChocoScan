@@ -262,7 +262,7 @@ tools:
     needs: searchsploit
     cmd: searchsploit -j {query}
     parser: searchsploit
-    help: Cherche dans Exploit-DB. Astuce, le bouton "tous les services" le lance pour chaque version détectée.
+    help: Cherche dans Exploit-DB. Le playbook « Chercher des exploits » le lance sur chaque version détectée.
 
   - id: nmap-vuln
     name: Nmap scripts vuln

@@ -33,6 +33,7 @@ class Service:
     name: str = ""
     product: str = ""
     version: str = ""
+    extrainfo: str = ""
 
     @property
     def key(self) -> tuple:
@@ -47,6 +48,11 @@ class Finding:
     url: str = ""
     status: int | None = None   # code HTTP (ffuf)
     size: int | None = None     # taille de la réponse (ffuf)
+    cve: str = ""               # CVE-AAAA-NNNN (source "cve")
+    confidence: str = ""        # confirmé | probable | à vérifier | écarté
+    host: str = ""
+    port: int | None = None
+    checkable: bool = False     # une commande de vérification existe
 
 
 @dataclass
@@ -182,7 +188,7 @@ def merge_results(state: State, services=(), urls=(), findings=()) -> None:
         if svc.key in known:
             old = state.services[known[svc.key]]
             # On garde l'info la plus riche
-            for attr in ("name", "product", "version"):
+            for attr in ("name", "product", "version", "extrainfo"):
                 if getattr(svc, attr):
                     setattr(old, attr, getattr(svc, attr))
         else:
