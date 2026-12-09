@@ -72,6 +72,52 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-tool" class="wide">
+    <div class="dlg-head">
+      <h3>Ajouter un outil</h3>
+      <button class="ghost small" id="tool-close">Fermer</button>
+    </div>
+    <nav id="tool-tabs">
+      <button class="tab active" data-pane="pane-create">Créer</button>
+      <button class="tab" data-pane="pane-import">Importer un .yaml</button>
+      <button class="tab" data-pane="pane-github">Installer depuis GitHub</button>
+    </nav>
+
+    <form id="pane-create" class="pane">
+      <div class="row left">
+        <label class="grow">Nom affiché<input name="name" required placeholder="Nuclei"></label>
+        <label>Identifiant<input name="id" required placeholder="nuclei" pattern="[a-z0-9][a-z0-9_.\-]*"></label>
+      </div>
+      <div class="row left">
+        <label>Phase<select name="phase" id="tool-phase"></select></label>
+        <label class="grow">Binaire requis<input name="needs" placeholder="nuclei"></label>
+      </div>
+      <label>Commande<input name="cmd" required placeholder="nuclei -u {url} -severity medium,high,critical" class="mono"></label>
+      <p class="muted small">Variables : <code>{target}</code> <code>{url}</code> <code>{domain}</code> <code>{user}</code> <code>{password}</code> <code>{lhost}</code> <code>{lport}</code> <code>{wordlist_dirs}</code>… Toute autre <code>{variable}</code> devient un champ à remplir. <span id="tool-vars"></span></p>
+      <label>Aide (une ligne)<input name="help" placeholder="Scan de vulnérabilités par templates"></label>
+      <p id="tool-error" class="error"></p>
+      <div class="row"><button type="submit">Enregistrer l'outil</button></div>
+    </form>
+
+    <form id="pane-import" class="pane" hidden>
+      <label>Lien vers un fichier YAML sur GitHub<input name="url" placeholder="https://github.com/auteur/depot/blob/main/chocoscan.yaml"></label>
+      <label>… ou colle la définition<textarea name="text" rows="9" placeholder="id: nuclei&#10;name: Nuclei&#10;phase: recon&#10;needs: nuclei&#10;cmd: nuclei -u {url}&#10;help: Scan par templates"></textarea></label>
+      <p id="import-error" class="error"></p>
+      <div class="row"><button type="submit">Importer</button></div>
+    </form>
+
+    <div id="pane-github" class="pane" hidden>
+      <form id="gh-form" class="row left">
+        <label class="grow">Dépôt GitHub<input name="url" required placeholder="https://github.com/projectdiscovery/nuclei"></label>
+        <button type="submit">Analyser</button>
+      </form>
+      <p class="muted small">Installer un outil, c'est exécuter le code de son auteur sur ta machine. Vérifie le dépôt (étoiles, dernière mise à jour) avant de cliquer. Rien n'est lancé avec sudo.</p>
+      <div id="gh-plan"></div>
+      <pre id="gh-log" class="preview log" hidden></pre>
+      <div id="gh-after"></div>
+    </div>
+  </dialog>
+
   <div id="toast"></div>
   <script src="/static/app.js"></script>
 </body>

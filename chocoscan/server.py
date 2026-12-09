@@ -21,7 +21,9 @@ from pydantic import BaseModel
 from chocoscan import __version__
 from chocoscan.jobs import JobManager
 from chocoscan.parsers.nmap import service_url, is_http
-from chocoscan.registry import build_argv, load_registry
+from chocoscan import installer
+from chocoscan.registry import (Tool, build_argv, delete_user_tool, load_registry,
+                                parse_definitions, save_user_tool, validate_tool)
 from chocoscan.report import to_markdown
 from chocoscan.revshells import build_shells, detect_lhost
 from chocoscan.workspace import Workspace, check_scope, validate_host
@@ -43,6 +45,16 @@ class WorkspacePatch(BaseModel):
     lhost: str | None = None
 
 
+class ImportRequest(BaseModel):
+    url: str = ""
+    text: str = ""
+
+
+class InstallRequest(BaseModel):
+    url: str
+    kind: str = ""
+
+
 class RunRequest(BaseModel):
     tool: str
     values: dict[str, str] = {}
@@ -51,8 +63,8 @@ class RunRequest(BaseModel):
 
 def create_app(token: str | None = None) -> FastAPI:
     token = token or secrets.token_urlsafe(24)
-    registry = load_registry()
     jobs = JobManager()
+    load_registry()  # échoue au démarrage si tools.yaml est cassé
 
     @asynccontextmanager
     async def lifespan(app):
@@ -82,7 +94,76 @@ def create_app(token: str | None = None) -> FastAPI:
     # ── Outils ────────────────────────────────────────────────────────────────
     @app.get("/api/tools", dependencies=[api])
     def tools():
-        return {**registry.to_dict(), "lhost": detect_lhost()}
+        return {**load_registry().to_dict(), "lhost": detect_lhost()}
+
+    def save_tools(raws: list[dict]) -> list[dict]:
+        reg = load_registry()
+        parsed = []
+        for raw in raws:
+            try:
+                tool = validate_tool(raw, reg.phases, custom=True)
+            except ValueError as e:
+                raise HTTPException(400, f"{raw.get('id', '?') if isinstance(raw, dict) else '?'} : {e}")
+            existing = reg.tools.get(tool.id)
+            if existing is not None and not existing.custom:
+                raise HTTPException(409, f"L'id « {tool.id} » est déjà pris par un outil fourni")
+            parsed.append(tool)
+        for tool in parsed:
+            save_user_tool(tool)
+        return [t.to_dict() for t in parsed]
+
+    @app.post("/api/tools", dependencies=[api], status_code=201)
+    def add_tool(body: dict):
+        return save_tools([body])[0]
+
+    @app.delete("/api/tools/{tool_id}", dependencies=[api])
+    def remove_tool(tool_id: str):
+        try:
+            delete_user_tool(tool_id)
+        except KeyError:
+            raise HTTPException(404, "Seuls tes outils perso peuvent être supprimés")
+        return {"ok": True}
+
+    @app.post("/api/tools/import", dependencies=[api], status_code=201)
+    def import_tools(body: ImportRequest):
+        try:
+            text = installer.fetch_definition(body.url) if body.url else body.text
+            raws = parse_definitions(text)
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(400, f"Import impossible : {e}")
+        return save_tools(raws)
+
+    # ── Installation depuis GitHub ────────────────────────────────────────────
+    @app.post("/api/install/plan", dependencies=[api])
+    async def install_plan(body: InstallRequest):
+        try:
+            return await asyncio.to_thread(installer.plan, body.url)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except Exception as e:
+            raise HTTPException(502, f"GitHub injoignable ou dépôt introuvable : {e}")
+
+    @app.post("/api/install/run", dependencies=[api])
+    async def install_run(body: InstallRequest):
+        # Le plan est recalculé ici : on ne fait jamais confiance à une commande
+        # envoyée par le navigateur.
+        try:
+            p = await asyncio.to_thread(installer.plan, body.url)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except Exception as e:
+            raise HTTPException(502, f"GitHub injoignable : {e}")
+        method = next((m for m in p["methods"] if m["kind"] == body.kind), None)
+        if method is None:
+            raise HTTPException(400, "Méthode d'installation indisponible pour ce dépôt")
+        if not method["available"]:
+            raise HTTPException(400, f"{method['argv'][0]} n'est pas installé sur ta machine")
+        ws = Workspace("_install")
+        tool = Tool(id="install", name=f"Installation {p['repo']}", phase="post", cmd=method["command"])
+        job = await jobs.start(ws, tool, method["argv"], jobs.new_out_base(ws, tool))
+        return job.to_dict()
 
     # ── Workspaces ────────────────────────────────────────────────────────────
     @app.get("/api/workspaces", dependencies=[api])
@@ -132,7 +213,7 @@ def create_app(token: str | None = None) -> FastAPI:
     # ── Jobs ──────────────────────────────────────────────────────────────────
     def resolve_values(ws: Workspace, req: RunRequest) -> dict[str, str]:
         st = ws.load()
-        ctx = {**registry.defaults, "target": st.target, "domain": st.domain,
+        ctx = {**load_registry().defaults, "target": st.target, "domain": st.domain,
                "lhost": st.lhost or detect_lhost(),
                "url": st.urls[0] if st.urls else f"http://{st.domain or st.target}"}
         ctx.update({k: v for k, v in req.values.items() if v is not None})
@@ -142,7 +223,7 @@ def create_app(token: str | None = None) -> FastAPI:
     async def run(name: str, req: RunRequest):
         ws = ws_or_404(name)
         try:
-            tool = registry.get(req.tool)
+            tool = load_registry().get(req.tool)
         except KeyError as e:
             raise HTTPException(404, str(e))
         values = resolve_values(ws, req)
@@ -170,7 +251,7 @@ def create_app(token: str | None = None) -> FastAPI:
     async def searchsploit_all(name: str):
         """Lance searchsploit sur chaque produit + version détecté."""
         ws = ws_or_404(name)
-        tool = registry.get("searchsploit")
+        tool = load_registry().get("searchsploit")
         if not tool.installed:
             raise HTTPException(400, "searchsploit n'est pas installé")
         queries = []

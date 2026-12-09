@@ -84,3 +84,19 @@ dialog label input { width: 100%; }
 #toast.show { opacity: 1; } #toast.bad { border-color: var(--bad); }
 
 @media (max-width: 900px) { main { grid-template-columns: 1fr; } .right { border-left: 0; border-top: 1px solid var(--line); min-height: 60vh; } }
+
+dialog.wide { width: min(760px, 94vw); }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .6rem; }
+.dlg-head h3 { margin: 0; }
+.pane { margin-top: .4rem; }
+.mono { font-family: var(--mono); }
+code { font-family: var(--mono); font-size: .78rem; background: var(--bg); padding: 0 .25rem; border-radius: 3px; }
+.card.add { border-style: dashed; align-items: center; justify-content: center; cursor: pointer; color: var(--muted); min-height: 120px; }
+.card.add:hover { border-color: var(--choco); color: var(--choco2); }
+.badge.mine { color: var(--choco2); border-color: var(--choco); }
+.method { display: flex; gap: .6rem; align-items: flex-start; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: .5rem .6rem; margin-bottom: .4rem; cursor: pointer; }
+.method input { margin-top: .25rem; }
+.method.off { opacity: .5; }
+.method pre { margin: .3rem 0 0; }
+.repo { background: var(--panel2); border-radius: 6px; padding: .5rem .7rem; margin-bottom: .6rem; }
+.log { max-height: 220px; overflow: auto; color: var(--text); margin-top: .6rem; }

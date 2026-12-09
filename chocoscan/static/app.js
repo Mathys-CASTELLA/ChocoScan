@@ -99,6 +99,8 @@ function render() {
 
   const tools = S.reg.tools.filter((t) => t.phase === S.phase);
   $("#tool-grid").replaceChildren(...tools.map(toolCard));
+  if (S.phase !== "workspace")
+    $("#tool-grid").append(h("div", { class: "card add", onclick: () => toolDialog({ phase: S.phase }) }, "+ Ajouter un outil"));
   $("#phase-actions").replaceChildren();
   $("#extra").replaceChildren();
 
@@ -117,10 +119,128 @@ function render() {
 function toolCard(t) {
   return h("div", { class: "card" + (t.installed ? "" : " missing") },
     h("div", { class: "card-head" }, h("strong", {}, t.name),
+      t.custom ? h("span", { class: "badge mine" }, "perso") : null,
       t.root ? h("span", { class: "badge warn" }, "root") : null,
       t.installed ? null : h("span", { class: "badge" }, `${t.needs} absent`)),
     h("p", { class: "muted small" }, t.help),
-    h("button", { onclick: () => runDialog(t), disabled: !t.installed }, "Lancer"));
+    h("div", { class: "row left" },
+      h("button", { class: "grow", onclick: () => runDialog(t), disabled: !t.installed }, "Lancer"),
+      t.custom ? h("button", { class: "ghost small", title: "Modifier", onclick: () => toolDialog(t) }, "✎") : null,
+      t.custom ? h("button", { class: "ghost small", title: "Supprimer", onclick: () => deleteTool(t) }, "✕") : null));
+}
+
+async function reloadTools() { S.reg = await api("/api/tools"); render(); }
+
+async function deleteTool(t) {
+  if (!confirm(`Supprimer l'outil perso « ${t.name} » ?`)) return;
+  try { await api(`/api/tools/${t.id}`, { method: "DELETE" }); toast("Outil supprimé"); await reloadTools(); }
+  catch (e) { toast(e.message, true); }
+}
+
+// ── Ajout d'outils : créer, importer, installer depuis GitHub ─────────────────
+const T = { installJob: null, plan: null };
+
+function showPane(id) {
+  document.querySelectorAll("#tool-tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.pane === id));
+  // getAttribute : un champ name="id" masquerait form.id
+  document.querySelectorAll("#dlg-tool .pane").forEach((p) => (p.hidden = p.getAttribute("id") !== id));
+}
+
+function toolDialog(prefill = {}, pane = "pane-create") {
+  const f = $("#pane-create");
+  f.reset();
+  $("#tool-phase").replaceChildren(...Object.entries(S.reg.phases).map(([id, l]) => h("option", { value: id }, l)));
+  for (const k of ["name", "id", "phase", "needs", "cmd", "help"]) if (prefill[k] != null) f.elements[k].value = prefill[k];
+  $("#tool-error").textContent = ""; $("#import-error").textContent = "";
+  showPane(pane);
+  if (!$("#dlg-tool").open) $("#dlg-tool").showModal();
+  updateVars();
+}
+
+function updateVars() {
+  const cmd = $("#pane-create").elements.cmd.value;
+  const vars = [...new Set([...cmd.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
+  $("#tool-vars").textContent = vars.length ? `Détectées : ${vars.join(", ")}` : "";
+}
+
+async function submitTool(e) {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData($("#pane-create")).entries());
+  try {
+    const t = await api("/api/tools", { method: "POST", body });
+    $("#dlg-tool").close(); S.phase = t.phase; await reloadTools();
+    toast(`« ${t.name} » ajouté${t.installed ? "" : " (binaire introuvable pour l'instant)"}`);
+  } catch (err) { $("#tool-error").textContent = err.message; }
+}
+
+async function submitImport(e) {
+  e.preventDefault();
+  const f = new FormData($("#pane-import"));
+  try {
+    const tools = await api("/api/tools/import", { method: "POST", body: { url: f.get("url"), text: f.get("text") } });
+    $("#dlg-tool").close(); await reloadTools();
+    toast(`${tools.length} outil(s) importé(s) : ${tools.map((t) => t.name).join(", ")}`);
+  } catch (err) { $("#import-error").textContent = err.message; }
+}
+
+async function analyzeRepo(e) {
+  e.preventDefault();
+  const url = new FormData($("#gh-form")).get("url").trim();
+  const box = $("#gh-plan");
+  $("#gh-log").hidden = true; $("#gh-after").replaceChildren();
+  box.replaceChildren(h("p", { class: "muted" }, "Analyse du dépôt…"));
+  try {
+    const p = await api("/api/install/plan", { method: "POST", body: { url } });
+    T.plan = p;
+    const first = p.methods.findIndex((m) => m.available);
+    const methods = p.methods.map((m, i) => h("label", { class: "method" + (m.available ? "" : " off") },
+      h("input", { type: "radio", name: "method", value: m.kind, checked: i === first, disabled: !m.available }),
+      h("div", { class: "grow" }, h("strong", {}, m.label), m.available ? null : h("span", { class: "muted small" }, `  (${m.argv[0]} non installé)`),
+        h("pre", { class: "preview" }, m.command))));
+    box.replaceChildren(
+      h("div", { class: "repo" }, h("strong", {}, p.repo), `  ★ ${p.stars}`,
+        p.archived ? h("span", { class: "badge warn" }, " archivé") : null,
+        h("div", { class: "muted small" }, p.description),
+        h("div", { class: "muted small" }, `Dernière mise à jour : ${(p.updated || "").slice(0, 10)}`)),
+      p.definition ? h("p", { class: "hint" }, "Ce dépôt fournit sa propre définition ChocoScan. ",
+        h("button", { class: "small", onclick: () => importProvided(p.definition) }, "L'importer")) : null,
+      ...methods,
+      h("div", { class: "row" }, h("button", { onclick: runInstall, disabled: first < 0 }, "Installer")));
+  } catch (err) { box.replaceChildren(h("p", { class: "error" }, err.message)); }
+}
+
+async function importProvided(text) {
+  try {
+    const tools = await api("/api/tools/import", { method: "POST", body: { text } });
+    await reloadTools(); toast(`${tools.length} outil(s) importé(s)`);
+  } catch (err) { toast(err.message, true); }
+}
+
+async function runInstall() {
+  const kind = ($("#gh-plan input[name=method]:checked") || {}).value;
+  if (!kind) return;
+  const m = T.plan.methods.find((x) => x.kind === kind);
+  if (!confirm(`Lancer cette commande sur ta machine ?\n\n${m.command}`)) return;
+  try {
+    const job = await api("/api/install/run", { method: "POST", body: { url: T.plan.url, kind } });
+    T.installJob = job.id;
+    $("#gh-log").hidden = false; $("#gh-log").textContent = `$ ${job.command}\n`;
+    $("#gh-after").replaceChildren(h("button", { class: "danger small", onclick: () =>
+      api(`/api/workspaces/_install/jobs/${job.id}`, { method: "DELETE" }) }, "Arrêter"));
+  } catch (err) { toast(err.message, true); }
+}
+
+function installFinished(job) {
+  const ok = job.status === "done";
+  const m = T.plan.methods.find((x) => job.command === x.command) || {};
+  $("#gh-after").replaceChildren(
+    h("p", { class: ok ? "" : "error" }, ok ? "Installation terminée." : `Échec (code ${job.returncode}). Regarde la sortie ci-dessus.`),
+    ok && m.kind !== "clone" ? h("button", { onclick: () => toolDialog({
+      name: T.plan.repo.split("/")[1], id: T.plan.suggested_id, needs: m.binary || T.plan.suggested_id,
+      phase: S.phase in S.reg.phases ? S.phase : "recon", cmd: `${m.binary || T.plan.suggested_id} `,
+      help: T.plan.description.slice(0, 140) }) }, "Créer le bouton pour cet outil") : null,
+    ok && m.kind === "clone" ? h("p", { class: "muted small" }, "Dépôt cloné. Crée un outil dont la commande pointe vers le script voulu (chemin complet).") : null);
+  reloadTools();
 }
 
 // ── Lancement d'un outil ──────────────────────────────────────────────────────
@@ -211,7 +331,11 @@ function connect() {
   sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?t=${TOKEN}`);
   sock.onmessage = async (ev) => {
     const msg = JSON.parse(ev.data);
-    if (msg.type === "output" && msg.job === S.job) {
+    if (msg.type === "output" && msg.job === T.installJob) {
+      const log = $("#gh-log"); log.append(msg.data.replace(ANSI, "")); log.scrollTop = log.scrollHeight;
+    } else if (msg.type === "job" && msg.job.id === T.installJob && msg.job.status !== "running") {
+      installFinished(msg.job);
+    } else if (msg.type === "output" && msg.job === S.job) {
       $("#console").append(msg.data.replace(ANSI, "")); scrollConsole(false);
     } else if (msg.type === "job" && msg.job.workspace === S.ws) {
       const i = S.jobs.findIndex((j) => j.id === msg.job.id);
@@ -316,6 +440,12 @@ async function init() {
     sock.send(JSON.stringify({ type: "stdin", job: S.job, data: $("#stdin").value + "\n" }));
     $("#stdin").value = "";
   };
+  document.querySelectorAll("#tool-tabs .tab").forEach((b) => (b.onclick = () => showPane(b.dataset.pane)));
+  $("#tool-close").onclick = () => $("#dlg-tool").close();
+  $("#pane-create").onsubmit = submitTool;
+  $("#pane-create").elements.cmd.oninput = updateVars;
+  $("#pane-import").onsubmit = submitImport;
+  $("#gh-form").onsubmit = analyzeRepo;
   connect();
   await loadWorkspaces();
 }

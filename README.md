@@ -51,22 +51,38 @@ chocoscan                 # ouvre l'interface dans le navigateur
 | Accès | reverse shells, listener nc, hydra SSH |
 | Post-exploitation | serveur HTTP pour PEAS, ChocoPrivesc |
 
-## Ajouter un outil
+## Ajouter des outils
 
-Tout est dans [`chocoscan/tools.yaml`](chocoscan/tools.yaml). Pas de code à écrire :
+Tout se fait depuis l'interface, avec la carte **+ Ajouter un outil** de chaque phase :
+
+| Onglet | Ce qu'il fait |
+|---|---|
+| **Créer** | Formulaire : nom, phase, binaire, commande avec `{variables}`, aide. |
+| **Importer un .yaml** | Depuis un lien GitHub (`github.com/.../blob/...` ou raw) ou en collant la définition. |
+| **Installer depuis GitHub** | Colle `https://github.com/auteur/outil`. ChocoScan analyse le dépôt et propose : binaire de la dernière release (Linux, bonne architecture) → `~/.chocoscan/bin`, `pipx install`, `go install`, `cargo install`, ou `git clone` dans `~/.chocoscan/opt/`. La commande exacte est affichée et l'installation tourne comme un job (sortie en direct, arrêt possible). |
+
+Tes outils sont enregistrés dans `~/.chocoscan/tools.d/<id>.yaml` : ils survivent aux
+mises à jour de ChocoScan et se partagent en envoyant le fichier.
 
 ```yaml
-- id: wpscan
-  name: WPScan
-  phase: recon
-  needs: wpscan
-  cmd: wpscan --url {url} -e vp,u
-  help: Énumère plugins vulnérables et utilisateurs WordPress.
+id: nuclei
+name: Nuclei
+phase: recon
+needs: nuclei
+cmd: nuclei -u {url} -severity {severity}
+help: Scan de vulnérabilités par templates.
 ```
 
-Chaque `{variable}` devient un champ dans l'interface (pré-rempli depuis le workspace).
-La commande est découpée *avant* d'être remplie, donc une valeur reste toujours un seul
-argument : pas de shell, pas d'injection.
+Chaque `{variable}` devient un champ dans l'interface, pré-rempli quand ChocoScan la connaît
+(`{target}`, `{url}`, `{domain}`, `{lhost}`, wordlists…). La commande est découpée *avant*
+d'être remplie, donc une valeur reste toujours un seul argument : pas de shell, pas
+d'injection.
+
+**Astuce pour les auteurs d'outils :** un fichier `chocoscan.yaml` à la racine d'un dépôt
+est détecté automatiquement, et ChocoScan propose de l'importer en un clic.
+
+L'API GitHub limite les requêtes anonymes à 60 par heure. Si tu l'atteins :
+`GITHUB_TOKEN=ghp_xxx chocoscan`.
 
 ## Sécurité
 
@@ -77,7 +93,10 @@ Le serveur lance des commandes sur ta machine, donc :
 - chaque workspace a un **scope** (IP, CIDR, domaine) et tout outil visant une cible hors
   scope est refusé ;
 - aucune commande ne passe par un shell, et la sortie des outils n'est jamais interprétée
-  comme du HTML.
+  comme du HTML ;
+- installer un outil depuis GitHub exécute le code de son auteur : seuls les liens
+  `github.com` sont acceptés, la commande est recalculée côté serveur et affichée avant
+  confirmation, et rien n'est lancé avec `sudo`.
 
 À n'utiliser que sur des machines que tu as le droit de tester.
 
@@ -88,7 +107,8 @@ chocoscan/
 ├── cli.py          chocoscan gui | tools
 ├── server.py       API FastAPI + WebSocket + page unique
 ├── tools.yaml      le registre des outils
-├── registry.py     chargement du YAML, construction des commandes
+├── registry.py     outils fournis + ~/.chocoscan/tools.d, construction des commandes
+├── installer.py    analyse d'un dépôt GitHub et installation (release, pipx, go…)
 ├── jobs.py         lancement, sortie en direct, stdin, arrêt
 ├── workspace.py    ~/.chocoscan/workspaces/<cible>/ (state.json + jobs/), scope
 ├── parsers/        nmap, ffuf, searchsploit -> alimentent le workspace

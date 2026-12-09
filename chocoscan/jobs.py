@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from chocoscan.parsers import get_parser
-from chocoscan.registry import Tool
+from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import Workspace, merge_results
 
 
@@ -78,7 +78,7 @@ class JobManager:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
                 start_new_session=True,   # groupe de processus -> arrêt propre
-                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+                env={**os.environ, "PATH": extra_path(), "PYTHONUNBUFFERED": "1"},
             )
         except FileNotFoundError:
             raise RuntimeError(f"{argv[0]} n'est pas installé")
