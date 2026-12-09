@@ -27,7 +27,7 @@ def cmd_gui(args) -> None:
                       "(protégé uniquement par le jeton).")
     token = secrets.token_urlsafe(24)
     url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else args.host}:{args.port}/#t={token}"
-    console.print(f"[bold #c08040]ChocoScan {__version__}[/] → [link={url}]{url}[/link]")
+    console.print(f"[bold #5b8bd6]ChocoScan {__version__}[/] → [link={url}]{url}[/link]")
     if not args.no_browser:
         webbrowser.open(url)
     uvicorn.run(create_app(token), host=args.host, port=args.port, log_level="warning")

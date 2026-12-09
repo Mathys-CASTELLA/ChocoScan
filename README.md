@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="chocoscan/static/logo.png" width="96" alt="ChocoScan">
+<img src="chocoscan/static/logo.png" width="320" alt="ChocoScan">
 
 # ChocoScan v2
 
