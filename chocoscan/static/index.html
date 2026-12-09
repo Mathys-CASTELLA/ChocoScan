@@ -35,6 +35,13 @@
           <span id="console-title" class="muted">Sélectionne un job</span>
           <button id="console-stop" class="danger small" hidden>Arrêter</button>
         </div>
+        <div class="console-tools">
+          <input id="flt" placeholder="Filtrer (texte, ou /regex/)" autocomplete="off">
+          <label class="chk"><input type="checkbox" id="flt-imp"> Importants</label>
+          <label class="chk"><input type="checkbox" id="flt-inv"> Inverser</label>
+          <span id="flt-count" class="muted small"></span>
+          <button id="flt-copy" class="ghost small" title="Copier les lignes affichées">Copier</button>
+        </div>
         <pre id="console"></pre>
         <form id="stdin-form" hidden>
           <input id="stdin" placeholder="Envoyer sur l'entrée du job (ex : commande dans un shell reçu)" autocomplete="off">
@@ -95,6 +102,7 @@
       <label>Commande<input name="cmd" required placeholder="nuclei -u {url} -severity medium,high,critical" class="mono"></label>
       <p class="muted small">Variables : <code>{target}</code> <code>{url}</code> <code>{domain}</code> <code>{user}</code> <code>{password}</code> <code>{lhost}</code> <code>{lport}</code> <code>{wordlist_dirs}</code>… Toute autre <code>{variable}</code> devient un champ à remplir. <span id="tool-vars"></span></p>
       <label>Aide (une ligne)<input name="help" placeholder="Scan de vulnérabilités par templates"></label>
+      <label>Lignes importantes à surligner (optionnel, une regex par ligne)<textarea name="highlight" rows="2" class="mono" placeholder="\[(critical|high)\]"></textarea></label>
       <p id="tool-error" class="error"></p>
       <div class="row"><button type="submit">Enregistrer l'outil</button></div>
     </form>

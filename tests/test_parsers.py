@@ -48,3 +48,25 @@ def test_searchsploit_json():
     assert res.findings[0].title.startswith("vsftpd 2.3.4")
     assert "searchsploit -m 49757" in res.findings[0].detail
     assert parse_text("garbage").findings == []
+
+
+def test_ffuf_keeps_status_and_size_for_sorting():
+    res = parse_json({"commandline": "ffuf -u http://x/FUZZ",
+                      "results": [{"url": "http://x/a", "status": 403, "length": 12, "words": 1}]})
+    assert (res.findings[0].status, res.findings[0].size) == (403, 12)
+
+
+def test_builtin_highlights_match_real_lines():
+    import re
+    from chocoscan.registry import load_registry
+    reg = load_registry()
+    samples = {
+        "nmap-quick": "22/tcp   open  ssh     OpenSSH 8.9p1",
+        "ffuf-dirs": "admin                   [Status: 301, Size: 0, Words: 1, Lines: 1, Duration: 20ms]",
+        "gobuster-dir": "/admin                (Status: 301) [Size: 0]",
+        "hydra-ssh": "[22][ssh] host: 10.10.11.5   login: bob   password: hunter2",
+        "nxc-smb": "SMB  10.10.11.5  445  DC  ADMIN$  READ,WRITE",
+    }
+    for tool_id, line in samples.items():
+        assert any(re.search(p, line, re.I) for p in reg.get(tool_id).highlight), tool_id
+    assert not any(re.search(p, "999 closed tcp ports (reset)", re.I) for p in reg.get("nmap-quick").highlight)

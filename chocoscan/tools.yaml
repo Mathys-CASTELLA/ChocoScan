@@ -12,6 +12,7 @@
 #   parser      (optionnel) nmap | ffuf | searchsploit -> alimente le workspace
 #   root        (optionnel) true si l'outil a besoin des droits root
 #   help        une ligne d'explication
+#   highlight   (optionnel) regex des lignes importantes, surlignées dans la console
 #
 # Variables disponibles :
 #   {target}  cible du workspace        {url}     une URL découverte
@@ -49,6 +50,12 @@ tools:
     cmd: nmap -sC -sV -T4 -oX {out}.xml {target}
     parser: nmap
     help: Top 1000 ports, scripts par défaut et versions. Remplit les services du workspace.
+    highlight:
+      - '/(tcp|udp)\s+open'
+      - 'VULNERABLE'
+      - 'redirect to'
+      - 'Anonymous .* allowed'
+      - 'OS details'
 
   - id: nmap-full
     name: Nmap tous les ports
@@ -57,6 +64,8 @@ tools:
     cmd: nmap -p- -sV --min-rate 2000 -T4 -oX {out}.xml {target}
     parser: nmap
     help: Les 65535 ports TCP. Plus long, mais trouve les services cachés.
+    highlight:
+      - '/(tcp|udp)\s+open'
 
   - id: nmap-udp
     name: Nmap UDP (top 100)
@@ -66,6 +75,8 @@ tools:
     cmd: nmap -sU --top-ports 100 -sV -oX {out}.xml {target}
     parser: nmap
     help: SNMP, TFTP, DNS... Nécessite root.
+    highlight:
+      - '/udp\s+open\b'
 
   - id: whatweb
     name: WhatWeb
@@ -81,6 +92,8 @@ tools:
     cmd: ffuf -u {url}/FUZZ -w {wordlist_dirs} -ac -of json -o {out}.json
     parser: ffuf
     help: Fuzzing de répertoires et fichiers, filtrage automatique (-ac).
+    highlight:
+      - '\[Status: (2\d\d|3\d\d|401|403)'
 
   - id: ffuf-vhosts
     name: Ffuf vhosts
@@ -89,6 +102,8 @@ tools:
     cmd: 'ffuf -u {url} -H "Host: FUZZ.{domain}" -w {wordlist_vhosts} -ac -of json -o {out}.json'
     parser: ffuf
     help: Cherche les virtual hosts cachés (dev., admin., api....). Très courant sur HTB.
+    highlight:
+      - '\[Status: '
 
   - id: gobuster-dir
     name: Gobuster dir
@@ -96,6 +111,8 @@ tools:
     needs: gobuster
     cmd: gobuster dir -u {url} -w {wordlist_dirs} -q
     help: Alternative à ffuf pour les répertoires.
+    highlight:
+      - '\(Status: (2\d\d|3\d\d|401|403)\)'
 
   - id: feroxbuster
     name: Feroxbuster
@@ -103,6 +120,8 @@ tools:
     needs: feroxbuster
     cmd: feroxbuster -u {url} -w {wordlist_dirs} -q --no-state
     help: Fuzzing récursif de répertoires.
+    highlight:
+      - '^(200|301|302|401|403)\s'
 
   - id: nikto
     name: Nikto
@@ -118,6 +137,9 @@ tools:
     needs: smbclient
     cmd: smbclient -N -L //{target}
     help: Liste les partages SMB sans identifiants.
+    highlight:
+      - 'Disk'
+      - 'IPC'
 
   - id: nxc-smb
     name: NetExec SMB
@@ -125,6 +147,10 @@ tools:
     needs: nxc
     cmd: nxc smb {target} -u {user} -p {password} --shares
     help: Partages accessibles avec (ou sans) identifiants. Laisse user/password vides pour une session nulle.
+    highlight:
+      - '\[\+\]'
+      - 'READ'
+      - 'WRITE'
 
   - id: nxc-users
     name: NetExec utilisateurs
@@ -132,6 +158,9 @@ tools:
     needs: nxc
     cmd: nxc smb {target} -u {user} -p {password} --users --rid-brute
     help: Énumère les comptes (RID brute).
+    highlight:
+      - 'SidTypeUser'
+      - '\[\+\]'
 
   - id: enum4linux
     name: enum4linux-ng
@@ -139,6 +168,10 @@ tools:
     needs: enum4linux-ng
     cmd: enum4linux-ng -A {target}
     help: Énumération SMB/RPC complète.
+    highlight:
+      - '\[\+\]'
+      - 'username:'
+      - 'Domain:'
 
   - id: ldap-base
     name: LDAP contextes
@@ -177,6 +210,10 @@ tools:
     cmd: nmap -sV --script vuln -oX {out}.xml {target}
     parser: nmap
     help: Scripts NSE de la catégorie vuln.
+    highlight:
+      - 'VULNERABLE'
+      - 'CVE-\d{4}-\d+'
+      - 'State: (LIKELY )?VULNERABLE'
 
   # ── Accès initial ──────────────────────────────────────────────────────────
   - id: listener
@@ -185,6 +222,9 @@ tools:
     needs: nc
     cmd: nc -lvnp {lport}
     help: Attend un reverse shell. Tu peux taper des commandes dans la console du job.
+    highlight:
+      - 'Connection received'
+      - 'connect to'
 
   - id: hydra-ssh
     name: Hydra SSH
@@ -192,6 +232,8 @@ tools:
     needs: hydra
     cmd: hydra -l {user} -P {wordlist_passwords} -t 4 ssh://{target}
     help: Brute force SSH sur un utilisateur. Seulement sur une cible autorisée.
+    highlight:
+      - 'login:\s+\S+\s+password:'
 
   # ── Post-exploitation ──────────────────────────────────────────────────────
   - id: serve-peas

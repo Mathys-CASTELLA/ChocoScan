@@ -171,3 +171,14 @@ def test_install_release_extracts_only_executables(monkeypatch, isolated_home):
     assert not (isolated_home.parent / "evil").exists()
     with pytest.raises(SystemExit):
         installer.install_release("https://evil.example/x.tar.gz", "x")
+
+
+def test_highlight_validation_and_roundtrip(client):
+    reg = load_registry()
+    assert reg.get("nmap-quick").highlight                     # motifs fournis
+    t = validate_tool({**NUCLEI, "highlight": r"\[(critical|high)\]"}, reg.phases)
+    assert t.highlight == [r"\[(critical|high)\]"]
+    with pytest.raises(ValueError, match="Regex highlight invalide"):
+        validate_tool({**NUCLEI, "highlight": ["(unclosed"]}, reg.phases)
+    r = client.post("/api/tools", headers=H, json={**NUCLEI, "highlight": ["\\[high\\]"]})
+    assert r.json()["highlight"] == ["\\[high\\]"]

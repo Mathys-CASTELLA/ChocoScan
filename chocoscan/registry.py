@@ -24,7 +24,7 @@ TOOLS_FILE = Path(__file__).with_name("tools.yaml")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,48}$")
 BIN_RE = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
-FIELDS = {"id", "name", "phase", "cmd", "needs", "help", "parser", "root"}
+FIELDS = {"id", "name", "phase", "cmd", "needs", "help", "parser", "root", "highlight"}
 PARSERS = {None, "nmap", "ffuf", "searchsploit"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
@@ -57,6 +57,7 @@ class Tool:
     parser: str | None = None
     root: bool = False
     custom: bool = False
+    highlight: list[str] = field(default_factory=list)   # regex des lignes importantes
     variables: list[str] = field(default_factory=list)
 
     @property
@@ -70,6 +71,8 @@ class Tool:
             d["parser"] = self.parser
         if self.root:
             d["root"] = True
+        if self.highlight:
+            d["highlight"] = self.highlight
         return d
 
     def to_dict(self) -> dict:
@@ -113,7 +116,18 @@ def validate_tool(raw: dict, phases: dict[str, str], custom: bool = False) -> To
         cmd=str(raw["cmd"]).strip(), needs=str(raw.get("needs", "")).strip(),
         help=str(raw.get("help", "")).strip(), parser=raw.get("parser") or None,
         root=bool(raw.get("root", False)), custom=custom,
+        highlight=raw.get("highlight") or [],
     )
+    if isinstance(tool.highlight, str):
+        tool.highlight = [tool.highlight]
+    if not isinstance(tool.highlight, list) or len(tool.highlight) > 20:
+        raise ValueError("highlight doit être une liste de regex (20 max)")
+    for pat in tool.highlight:
+        try:
+            re.compile(str(pat))
+        except re.error as e:
+            raise ValueError(f"Regex highlight invalide « {pat} » : {e}")
+    tool.highlight = [str(x) for x in tool.highlight]
     if not ID_RE.match(tool.id):
         raise ValueError("id invalide : minuscules, chiffres, . _ - (ex : wpscan-enum)")
     if tool.phase not in phases:

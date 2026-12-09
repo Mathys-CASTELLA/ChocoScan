@@ -45,6 +45,8 @@ class Finding:
     title: str
     detail: str = ""
     url: str = ""
+    status: int | None = None   # code HTTP (ffuf)
+    size: int | None = None     # taille de la réponse (ffuf)
 
 
 @dataclass

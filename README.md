@@ -51,6 +51,21 @@ chocoscan                 # ouvre l'interface dans le navigateur
 | Accès | reverse shells, listener nc, hydra SSH |
 | Post-exploitation | serveur HTTP pour PEAS, ChocoPrivesc |
 
+## Trier la sortie
+
+- **Console de chaque job** : filtre texte ou `/regex/`, case *Inverser* (comme `grep -v`),
+  case *Importants* qui ne garde que les lignes surlignées (ports ouverts, `[Status: 200]`,
+  `[+]`, mots de passe, CVE, flags…), et *Copier* pour récupérer les lignes affichées.
+- **Résultats** : tableau triable par colonne (clic sur l'en-tête), recherche, filtre par
+  source et par code HTTP (200, 301, 403…).
+
+Chaque outil peut définir ses propres lignes importantes dans `tools.yaml` :
+
+```yaml
+  highlight:
+    - '\[Status: (2\d\d|3\d\d|401|403)'
+```
+
 ## Ajouter des outils
 
 Tout se fait depuis l'interface, avec la carte **+ Ajouter un outil** de chaque phase :
@@ -71,6 +86,7 @@ phase: recon
 needs: nuclei
 cmd: nuclei -u {url} -severity {severity}
 help: Scan de vulnérabilités par templates.
+highlight: ['\\[(critical|high)\\]']
 ```
 
 Chaque `{variable}` devient un champ dans l'interface, pré-rempli quand ChocoScan la connaît

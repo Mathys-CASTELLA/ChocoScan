@@ -20,6 +20,7 @@ def parse_json(data: dict) -> ParseResult:
             title = f"vhost {r.get('host', '')} ({r.get('status')}, {r.get('length')} octets)"
         res.findings.append(Finding(
             source="ffuf", title=title, url=url,
+            status=r.get("status"), size=r.get("length"),
             detail=f"taille={r.get('length')} mots={r.get('words')}"
             + (f" redirection={r['redirectlocation']}" if r.get("redirectlocation") else ""),
         ))

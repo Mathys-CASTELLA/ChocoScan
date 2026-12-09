@@ -59,7 +59,7 @@ async function loadWorkspaces(select) {
 
 async function openWorkspace(name) {
   S.ws = name; localStorage.setItem("chocows", name);
-  S.job = null; $("#console").textContent = ""; $("#console-title").textContent = "Sélectionne un job";
+  S.job = null; C.raw = ""; $("#console").textContent = ""; $("#flt-count").textContent = ""; $("#console-title").textContent = "Sélectionne un job";
   $("#stdin-form").hidden = true; $("#console-stop").hidden = true;
   await Promise.all([refreshState(), refreshJobs()]);
 }
@@ -151,6 +151,7 @@ function toolDialog(prefill = {}, pane = "pane-create") {
   f.reset();
   $("#tool-phase").replaceChildren(...Object.entries(S.reg.phases).map(([id, l]) => h("option", { value: id }, l)));
   for (const k of ["name", "id", "phase", "needs", "cmd", "help"]) if (prefill[k] != null) f.elements[k].value = prefill[k];
+  f.elements.highlight.value = (prefill.highlight || []).join("\n");
   $("#tool-error").textContent = ""; $("#import-error").textContent = "";
   showPane(pane);
   if (!$("#dlg-tool").open) $("#dlg-tool").showModal();
@@ -166,6 +167,7 @@ function updateVars() {
 async function submitTool(e) {
   e.preventDefault();
   const body = Object.fromEntries(new FormData($("#pane-create")).entries());
+  body.highlight = body.highlight.split("\n").map((x) => x.trim()).filter(Boolean);
   try {
     const t = await api("/api/tools", { method: "POST", body });
     $("#dlg-tool").close(); S.phase = t.phase; await reloadTools();
@@ -308,17 +310,77 @@ function renderJobs() {
   if (!S.jobs.length) $("#jobs").append(h("li", { class: "muted small" }, "Aucun job lancé"));
 }
 
+// ── Filtre de la console ──────────────────────────────────────────────────────
+// Motifs toujours considérés comme importants, quel que soit l'outil.
+const GENERIC_IMP = [/\b(password|passwd|pwd|secret|token|api[_-]?key|credential)s?\b/i,
+  /CVE-\d{4}-\d+/, /VULNERABLE/, /\[\+\]/, /(flag|HTB|THM|RM)\{/i];
+const C = { raw: "", imp: [], pending: false };
+
+function jobImportant(job) {
+  const tool = job && S.reg.tools.find((t) => t.id === job.tool);
+  const pats = [];
+  for (const p of (tool && tool.highlight) || []) { try { pats.push(new RegExp(p, "i")); } catch {} }
+  return [...pats, ...GENERIC_IMP];
+}
+
+function filterFn() {
+  const q = $("#flt").value;
+  if (!q) return null;
+  const m = q.match(/^\/(.+)\/([a-z]*)$/);
+  if (m) {
+    try { const re = new RegExp(m[1], m[2].includes("i") ? m[2] : m[2] + "i"); $("#flt").classList.remove("bad"); return (l) => re.test(l); }
+    catch { $("#flt").classList.add("bad"); return () => true; }
+  }
+  const low = q.toLowerCase();
+  return (l) => l.toLowerCase().includes(low);
+}
+
+function visibleLines() {
+  const lines = C.raw.split("\n");
+  const f = filterFn(), inv = $("#flt-inv").checked, onlyImp = $("#flt-imp").checked;
+  const out = [];
+  for (const line of lines) {
+    const imp = C.imp.some((re) => re.test(line));
+    if (onlyImp && !imp) continue;
+    if (f && f(line) === inv) continue;
+    out.push([line, imp]);
+  }
+  return { out, total: lines.length };
+}
+
+function renderConsole() {
+  C.pending = false;
+  const c = $("#console");
+  const stick = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
+  const { out, total } = visibleLines();
+  const shown = out.slice(-5000);              // on garde le navigateur fluide
+  const frag = document.createDocumentFragment();
+  for (const [line, imp] of shown) {
+    const div = document.createElement("div");
+    if (imp) div.className = "imp";
+    div.textContent = line || "\u00a0";
+    frag.append(div);
+  }
+  c.replaceChildren(frag);
+  const filtered = $("#flt").value || $("#flt-imp").checked;
+  $("#flt-count").textContent = filtered ? `${out.length} / ${total} lignes` : `${total} lignes`;
+  if (stick) c.scrollTop = c.scrollHeight;
+}
+
+function scheduleConsole() {
+  if (!C.pending) { C.pending = true; requestAnimationFrame(renderConsole); }
+}
+
 async function selectJob(id) {
   S.job = id; renderJobs();
   const job = S.jobs.find((j) => j.id === id);
   $("#console-title").textContent = job ? job.command : id;
   const running = job && job.status === "running";
   $("#stdin-form").hidden = !running; $("#console-stop").hidden = !running;
-  try {
-    const log = await api(`/api/workspaces/${S.ws}/jobs/${id}/log`);
-    $("#console").textContent = log.replace(ANSI, "");
-  } catch { $("#console").textContent = ""; }
-  scrollConsole(true);
+  C.imp = jobImportant(job);
+  try { C.raw = (await api(`/api/workspaces/${S.ws}/jobs/${id}/log`)).replace(ANSI, ""); }
+  catch { C.raw = ""; }
+  renderConsole(); scrollConsole(true);
 }
 
 function scrollConsole(force) {
@@ -336,7 +398,7 @@ function connect() {
     } else if (msg.type === "job" && msg.job.id === T.installJob && msg.job.status !== "running") {
       installFinished(msg.job);
     } else if (msg.type === "output" && msg.job === S.job) {
-      $("#console").append(msg.data.replace(ANSI, "")); scrollConsole(false);
+      C.raw += msg.data.replace(ANSI, ""); scheduleConsole();
     } else if (msg.type === "job" && msg.job.workspace === S.ws) {
       const i = S.jobs.findIndex((j) => j.id === msg.job.id);
       if (i >= 0) S.jobs[i] = msg.job; else S.jobs.unshift(msg.job);
@@ -353,14 +415,62 @@ function connect() {
 }
 
 // ── Blocs spécifiques aux phases ──────────────────────────────────────────────
+const R = { sort: { key: "source", dir: 1 }, q: "", source: "", status: new Set() };
+
 function findingsBlock(sources) {
-  const items = S.state.findings.filter((f) => sources.includes(f.source));
-  if (!items.length) return h("div");
-  return h("div", { class: "panel" }, h("h3", {}, `Résultats (${items.length})`),
-    h("ul", { class: "findings" }, items.map((f) => h("li", {},
-      h("span", { class: `badge src-${f.source}` }, f.source), " ",
-      f.url ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, f.title),
-      f.detail ? h("div", { class: "muted small pre" }, f.detail) : null))));
+  const all = S.state.findings.filter((f) => sources.includes(f.source));
+  if (!all.length) return h("div");
+  const wrap = h("div", { class: "panel" });
+  const cols = [["source", "Source"], ["status", "Statut"], ["size", "Taille"], ["title", "Résultat"], ["detail", "Détail"]];
+  const hasStatus = all.some((f) => f.status != null);
+  const shownCols = cols.filter(([k]) => hasStatus || (k !== "status" && k !== "size"));
+  const srcs = [...new Set(all.map((f) => f.source))];
+  const statuses = [...new Set(all.map((f) => f.status).filter((x) => x != null))].sort();
+
+  const draw = () => {
+    const q = R.q.toLowerCase();
+    let rows = all.filter((f) =>
+      (!R.source || f.source === R.source) &&
+      (!R.status.size || R.status.has(f.status)) &&
+      (!q || `${f.title} ${f.detail} ${f.url}`.toLowerCase().includes(q)));
+    const { key, dir } = R.sort;
+    rows.sort((a, b) => {
+      const x = a[key], y = b[key];
+      if (x == null && y == null) return 0;
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "fr", { numeric: true })) * dir;
+    });
+    const head = h("tr", {}, shownCols.map(([k, label]) => h("th", { onclick: () => {
+      R.sort = { key: k, dir: R.sort.key === k ? -R.sort.dir : 1 }; draw(); } },
+      label + (R.sort.key === k ? (R.sort.dir > 0 ? " ▲" : " ▼") : ""))));
+    const body = rows.map((f) => h("tr", {}, shownCols.map(([k]) => {
+      if (k === "source") return h("td", {}, h("span", { class: `badge src-${f.source}` }, f.source));
+      if (k === "status") return h("td", { class: f.status ? `st-${String(f.status)[0]}` : "" }, f.status ?? "");
+      if (k === "title") return h("td", {}, f.url ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, f.title));
+      if (k === "detail") return h("td", { class: "detail" }, f.detail);
+      return h("td", {}, f[k] ?? "");
+    })));
+    table.replaceChildren(head, ...body);
+    count.textContent = rows.length === all.length ? `${all.length}` : `${rows.length} / ${all.length}`;
+  };
+
+  const table = h("table", { class: "sortable" });
+  const count = h("span");
+  const search = h("input", { placeholder: "Filtrer les résultats…", value: R.q });
+  search.oninput = () => { R.q = search.value; draw(); };
+  const srcSel = srcs.length > 1 ? h("select", { onchange: (e) => { R.source = e.target.value; draw(); } },
+    h("option", { value: "" }, "Toutes les sources"), srcs.map((x) => h("option", { value: x, selected: R.source === x }, x))) : null;
+  const chips = statuses.map((st) => {
+    const c = h("button", { class: "chip" + (R.status.has(st) ? " on" : ""), onclick: () => {
+      R.status.has(st) ? R.status.delete(st) : R.status.add(st); c.classList.toggle("on"); draw(); } }, String(st));
+    return c;
+  });
+  wrap.append(h("h3", {}, "Résultats (", count, ")"),
+    h("div", { class: "res-tools" }, search, srcSel, chips.length ? h("span", { class: "muted small" }, "Statut :") : null, chips),
+    h("div", { class: "res-wrap" }, table));
+  draw();
+  return wrap;
 }
 
 function revshellBlock() {
@@ -435,6 +545,9 @@ async function init() {
   $("#ws-select").onchange = (e) => openWorkspace(e.target.value);
   $("#ws-new").onclick = $("#ws-new-2").onclick = newWorkspaceDialog;
   $("#console-stop").onclick = () => api(`/api/workspaces/${S.ws}/jobs/${S.job}`, { method: "DELETE" });
+  $("#flt").oninput = scheduleConsole;
+  $("#flt-imp").onchange = $("#flt-inv").onchange = renderConsole;
+  $("#flt-copy").onclick = () => copy(visibleLines().out.map(([l]) => l).join("\n"));
   $("#stdin-form").onsubmit = (e) => {
     e.preventDefault();
     sock.send(JSON.stringify({ type: "stdin", job: S.job, data: $("#stdin").value + "\n" }));
