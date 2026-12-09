@@ -86,6 +86,7 @@ class Registry:
     tools: dict[str, Tool]
     phases: dict[str, str]
     defaults: dict[str, str]
+    playbooks: dict = field(default_factory=dict)
 
     def get(self, tool_id: str) -> Tool:
         if tool_id not in self.tools:
@@ -97,6 +98,7 @@ class Registry:
             "phases": self.phases,
             "defaults": self.defaults,
             "tools": [t.to_dict() for t in self.tools.values()],
+            "playbooks": [pb.to_dict(self.tools) for pb in self.playbooks.values()],
         }
 
 
@@ -168,18 +170,35 @@ def load_registry(path: Path = TOOLS_FILE, user_dir: Path | None = None) -> Regi
             raise ValueError(f"Outil en double dans tools.yaml : {tool.id}")
         tools[tool.id] = tool
 
+    raw_playbooks = [(pb, False) for pb in data.get("playbooks", [])]
     udir = user_dir or user_tools_dir()
     if udir.exists():
         for f in sorted(udir.glob("*.yaml")):
             try:
-                for raw in parse_definitions(f.read_text(encoding="utf-8")):
+                doc = yaml.safe_load(f.read_text(encoding="utf-8"))
+                if isinstance(doc, dict) and "playbooks" in doc:
+                    raw_playbooks += [(pb, True) for pb in doc.pop("playbooks") or []]
+                    if not doc:
+                        continue
+                for raw in parse_definitions(yaml.safe_dump(doc)):
                     tool = validate_tool(raw, phases, custom=True)
                     tools[tool.id] = tool          # un outil perso peut remplacer un outil fourni
             except (ValueError, yaml.YAMLError) as e:
                 print(f"[chocoscan] {f.name} ignoré : {e}")
 
+    from chocoscan.playbooks import validate_playbook
+    playbooks = {}
+    for raw, custom in raw_playbooks:
+        try:
+            pb = validate_playbook(raw, phases, tools, custom=custom)
+            playbooks[pb.id] = pb
+        except ValueError as e:
+            if not custom:
+                raise ValueError(f"Playbook {raw.get('id', '?')} : {e}")
+            print(f"[chocoscan] playbook {raw.get('id', '?')} ignoré : {e}")
+
     defaults = {k: str(v) for k, v in (data.get("defaults") or {}).items()}
-    return Registry(tools=tools, phases=phases, defaults=defaults)
+    return Registry(tools=tools, phases=phases, defaults=defaults, playbooks=playbooks)
 
 
 def save_user_tool(tool: Tool, user_dir: Path | None = None) -> Path:

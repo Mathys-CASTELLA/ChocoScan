@@ -43,7 +43,7 @@ function toast(msg, bad = false) {
 const copy = (text) => navigator.clipboard.writeText(text).then(() => toast("Copié"));
 
 // ── État ──────────────────────────────────────────────────────────────────────
-const S = { reg: null, ws: null, state: null, jobs: [], phase: "recon", job: null, lhost: "" };
+const S = { reg: null, ws: null, state: null, jobs: [], phase: "recon", job: null, lhost: "", runs: [] };
 
 // ── Workspaces ────────────────────────────────────────────────────────────────
 async function loadWorkspaces(select) {
@@ -61,7 +61,12 @@ async function openWorkspace(name) {
   S.ws = name; localStorage.setItem("chocows", name);
   S.job = null; C.raw = ""; $("#console").textContent = ""; $("#flt-count").textContent = ""; $("#console-title").textContent = "Sélectionne un job";
   $("#stdin-form").hidden = true; $("#console-stop").hidden = true;
-  await Promise.all([refreshState(), refreshJobs()]);
+  await Promise.all([refreshState(), refreshJobs(), refreshRuns()]);
+}
+
+async function refreshRuns() {
+  S.runs = await api(`/api/workspaces/${S.ws}/playbooks`);
+  renderRun();
 }
 
 async function refreshState() {
@@ -105,12 +110,10 @@ function render() {
   $("#extra").replaceChildren();
 
   if (S.phase === "recon" && !S.state.services.length)
-    $("#phase-actions").append(h("p", { class: "hint" }, "Commence par « Nmap rapide » : les ports trouvés remplissent automatiquement le workspace et les URL pour ffuf/gobuster."));
-  if (S.phase === "exploits") {
-    $("#phase-actions").append(h("button", { onclick: searchAll },
-      `Searchsploit sur tous les services (${S.state.services.filter((s) => s.product).length})`));
-    $("#extra").append(findingsBlock(["searchsploit", "nmap"]));
-  }
+    $("#phase-actions").append(h("p", { class: "hint" }, "Commence par « Recon complète » : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit. Ou lance les outils un par un en dessous."));
+  const pbs = S.reg.playbooks.filter((p) => p.phase === S.phase);
+  if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
+  if (S.phase === "exploits") $("#extra").append(findingsBlock(["searchsploit", "nmap"]));
   if (S.phase === "recon") $("#extra").append(findingsBlock(["ffuf", "nmap"]));
   if (S.phase === "access") $("#extra").append(revshellBlock());
   if (S.phase === "workspace") $("#extra").append(workspaceBlock());
@@ -245,6 +248,66 @@ function installFinished(job) {
   reloadTools();
 }
 
+// ── Playbooks ─────────────────────────────────────────────────────────────────
+const running = () => S.runs.find((r) => r.status === "running");
+
+function stepLabel(st) {
+  let extra = "";
+  if (st.for_each === "url") extra = " ×URL";
+  if (st.for_each === "service") extra = " ×service";
+  if (st.when === "domain") extra += " (si domaine)";
+  if (st.when_port.length) extra += ` (si ${st.when_port.join("/")})`;
+  return st.name + extra;
+}
+
+function playbookCard(pb) {
+  const busy = !!running();
+  return h("div", { class: "card pb" },
+    h("div", { class: "card-head" }, h("strong", {}, pb.name),
+      pb.custom ? h("span", { class: "badge mine" }, "perso") : null),
+    h("p", { class: "muted small" }, pb.help),
+    h("div", { class: "steps" }, pb.steps.map((st) =>
+      h("span", { class: "step" + (st.installed ? "" : " off"), title: st.installed ? "" : "non installé : étape sautée" }, stepLabel(st)))),
+    h("button", { onclick: () => startPlaybook(pb), disabled: busy }, busy ? "Un playbook tourne déjà" : "Lancer le playbook"));
+}
+
+async function startPlaybook(pb) {
+  const st = S.state;
+  const skipped = pb.steps.filter((x) => !x.installed).map((x) => x.name);
+  const msg = `Lancer « ${pb.name} » sur ${st.target}${st.domain ? " / " + st.domain : ""} ?\n\n` +
+    pb.steps.map((x, i) => `${i + 1}. ${stepLabel(x)}${x.installed ? "" : "  (sauté : non installé)"}`).join("\n");
+  if (!confirm(msg)) return;
+  try {
+    const run = await api(`/api/workspaces/${S.ws}/playbooks/${pb.id}`, { method: "POST" });
+    upsertRun(run); render();
+    if (skipped.length) toast(`Sautés (non installés) : ${skipped.join(", ")}`);
+  } catch (e) { toast(e.message, true); }
+}
+
+function upsertRun(run) {
+  const i = S.runs.findIndex((r) => r.id === run.id);
+  if (i >= 0) S.runs[i] = run; else S.runs.unshift(run);
+  renderRun();
+}
+
+function renderRun() {
+  const box = $("#pb-run");
+  const run = running() || S.runs[0];
+  if (!run) { box.hidden = true; return; }
+  const pb = S.reg.playbooks.find((p) => p.id === run.playbook);
+  box.hidden = false;
+  const label = { running: "en cours", done: "terminé", cancelled: "arrêté", failed: "échec" }[run.status] || run.status;
+  box.replaceChildren(
+    h("h3", {}, h("span", {}, `Playbook : ${run.name} · ${label}`),
+      run.status === "running"
+        ? h("button", { class: "danger small", onclick: () => api(`/api/playbooks/runs/${run.id}`, { method: "DELETE" }) }, "Arrêter")
+        : h("button", { class: "ghost small", onclick: () => { box.hidden = true; } }, "Masquer")),
+    pb ? h("div", { class: "steps" }, pb.steps.map((st, i) => h("span", { class: "step" +
+      (i < run.current || run.status === "done" ? " ok" : i === run.current && run.status === "running" ? " cur" : "") +
+      (st.installed ? "" : " off") }, st.name))) : null,
+    h("ul", {}, run.log.slice().reverse().map((l) => h("li", {}, l))));
+}
+
 // ── Lancement d'un outil ──────────────────────────────────────────────────────
 const LABELS = { target: "Cible", url: "URL", domain: "Domaine", query: "Recherche", user: "Utilisateur",
   password: "Mot de passe", lhost: "LHOST", lport: "LPORT", http_port: "Port HTTP" };
@@ -291,13 +354,6 @@ function runDialog(tool) {
       await refreshJobs(); selectJob(job.id);
     } catch (e) { toast(e.message, true); }
   };
-}
-
-async function searchAll() {
-  try {
-    const started = await api(`/api/workspaces/${S.ws}/exploits/auto`, { method: "POST" });
-    toast(`${started.length} recherche(s) lancée(s)`); await refreshJobs();
-  } catch (e) { toast(e.message, true); }
 }
 
 // ── Jobs et console ───────────────────────────────────────────────────────────
@@ -407,6 +463,10 @@ function connect() {
         const running = msg.job.status === "running";
         $("#stdin-form").hidden = !running; $("#console-stop").hidden = !running;
       }
+    } else if (msg.type === "playbook" && msg.run.workspace === S.ws) {
+      const wasRunning = !!running();
+      upsertRun(msg.run);
+      if (wasRunning !== !!running()) render();
     } else if (msg.type === "state" && msg.workspace === S.ws) {
       await refreshState();
     }

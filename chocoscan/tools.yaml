@@ -21,6 +21,8 @@
 #   {wordlist_dirs} {wordlist_vhosts} {wordlist_users} {wordlist_passwords}
 #   {out}     chemin de sortie du job (fourni automatiquement)
 #   {peas_dir} dossier où tu ranges linpeas.sh / winPEAS.exe
+#
+# Les playbooks (en bas de ce bloc) enchaînent plusieurs outils en un clic.
 # ─────────────────────────────────────────────────────────────────────────────
 
 defaults:
@@ -33,6 +35,65 @@ defaults:
   peas_dir: ~/tools/peas
   user: ""
   password: ""
+
+# ── Playbooks : une phase entière en un clic ─────────────────────────────────
+# Étapes enchaînées dans l'ordre. for_each: url | service, when: domain | user,
+# when_port: [445, 139]. Les outils non installés sont sautés.
+playbooks:
+  - id: recon-complete
+    name: Recon complète
+    phase: recon
+    help: Nmap, puis WhatWeb et ffuf sur chaque URL HTTP trouvée, vhosts si un domaine est défini, puis searchsploit sur les versions.
+    steps:
+      - tool: nmap-quick
+      - tool: whatweb
+        for_each: url
+      - tool: ffuf-dirs
+        for_each: url
+      - tool: ffuf-vhosts
+        for_each: url
+        when: domain
+        max: 2
+      - tool: searchsploit
+        for_each: service
+
+  - id: recon-approfondie
+    name: Recon approfondie
+    phase: recon
+    help: Tous les ports TCP, puis les scripts vuln de nmap. Plus long, à lancer en parallèle de la recon complète.
+    steps:
+      - tool: nmap-full
+      - tool: nmap-vuln
+
+  - id: enum-smb-ad
+    name: Énumération SMB / AD
+    phase: enum
+    help: Partages anonymes, NetExec, enum4linux-ng et LDAP, seulement si les ports correspondants sont ouverts.
+    steps:
+      - tool: smb-null
+        when_port: [139, 445]
+      - tool: nxc-smb
+        when_port: [445]
+      - tool: nxc-users
+        when_port: [445]
+      - tool: enum4linux
+        when_port: [139, 445]
+      - tool: ldap-base
+        when_port: [389, 636, 3268]
+      - tool: showmount
+        when_port: [2049]
+      - tool: snmpwalk
+        when_port: [161]
+
+  - id: exploits-auto
+    name: Chercher des exploits
+    phase: exploits
+    help: Searchsploit sur chaque version détectée, puis les scripts vuln de nmap.
+    steps:
+      - tool: searchsploit
+        for_each: service
+        max: 20
+      - tool: nmap-vuln
 
 phases:
   recon: Recon

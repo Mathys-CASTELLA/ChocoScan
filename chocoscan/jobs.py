@@ -48,6 +48,7 @@ class JobManager:
         self.jobs: dict[str, Job] = {}
         self._procs: dict[str, asyncio.subprocess.Process] = {}
         self._subscribers: set[asyncio.Queue] = set()
+        self._done: dict[str, asyncio.Event] = {}
 
     # ── Diffusion vers les navigateurs ────────────────────────────────────────
     def subscribe(self) -> asyncio.Queue:
@@ -84,6 +85,7 @@ class JobManager:
             raise RuntimeError(f"{argv[0]} n'est pas installé")
         self.jobs[job.id] = job
         self._procs[job.id] = proc
+        self._done[job.id] = asyncio.Event()
         self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
         asyncio.create_task(self._pump(ws, tool, job, proc, log_path, out_base))
@@ -118,6 +120,14 @@ class JobManager:
                 job.parsed = f"échec du parseur : {exc}"
         self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
+        self._done.pop(job.id).set()       # après le parseur : l'étape suivante voit les résultats
+
+    async def wait(self, job_id: str) -> Job:
+        """Attend la fin d'un job (sortie lue ET résultats fusionnés dans le workspace)."""
+        event = self._done.get(job_id)
+        if event is not None:
+            await event.wait()
+        return self.jobs[job_id]
 
     async def write(self, job_id: str, data: str) -> None:
         proc = self._procs.get(job_id)

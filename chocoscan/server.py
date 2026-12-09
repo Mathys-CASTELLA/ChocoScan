@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from chocoscan import __version__
 from chocoscan.jobs import JobManager
 from chocoscan.parsers.nmap import service_url, is_http
+from chocoscan.playbooks import PlaybookRunner
 from chocoscan import installer
 from chocoscan.registry import (Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, save_user_tool, validate_tool)
@@ -69,6 +70,8 @@ def create_app(token: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         yield
+        for run in list(app.state.runner.runs.values()):
+            await app.state.runner.cancel(run.id)
         await jobs.shutdown()
 
     app = FastAPI(title="ChocoScan", version=__version__, lifespan=lifespan,
@@ -247,24 +250,38 @@ def create_app(token: str | None = None) -> FastAPI:
             raise HTTPException(400, str(e))
         return job.to_dict()
 
-    @app.post("/api/workspaces/{name}/exploits/auto", dependencies=[api])
-    async def searchsploit_all(name: str):
-        """Lance searchsploit sur chaque produit + version détecté."""
+    # ── Playbooks ─────────────────────────────────────────────────────────────
+    async def launch(ws: Workspace, tool, overrides: dict[str, str]):
+        """Lance un outil pour un playbook (mêmes contrôles de scope qu'un clic)."""
+        values = resolve_values(ws, RunRequest(tool=tool.id, values=overrides))
+        out_base = jobs.new_out_base(ws, tool)
+        values["out"] = str(out_base)
+        check_scope({k: values.get(k, "") for k in tool.variables}, ws.load().scope)
+        return await jobs.start(ws, tool, build_argv(tool, values), out_base)
+
+    runner = PlaybookRunner(jobs, launch)
+    app.state.runner = runner
+
+    @app.post("/api/workspaces/{name}/playbooks/{pb_id}", dependencies=[api])
+    async def start_playbook(name: str, pb_id: str):
         ws = ws_or_404(name)
-        tool = load_registry().get("searchsploit")
-        if not tool.installed:
-            raise HTTPException(400, "searchsploit n'est pas installé")
-        queries = []
-        for s in ws.load().services:
-            q = " ".join(x for x in (s.product, s.version.split()[0] if s.version else "") if x)
-            if q and q not in queries:
-                queries.append(q)
-        started = []
-        for q in queries:
-            base = jobs.new_out_base(ws, tool)
-            argv = build_argv(tool, {"query": q, "out": str(base)})
-            started.append((await jobs.start(ws, tool, argv, base)).to_dict())
-        return started
+        reg = load_registry()
+        if pb_id not in reg.playbooks:
+            raise HTTPException(404, "Playbook inconnu")
+        try:
+            return runner.start(ws, reg.playbooks[pb_id], reg.tools).to_dict()
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+
+    @app.get("/api/workspaces/{name}/playbooks", dependencies=[api])
+    def list_runs(name: str):
+        ws_or_404(name)
+        return runner.list(name)
+
+    @app.delete("/api/playbooks/runs/{run_id}", dependencies=[api])
+    async def cancel_run(run_id: str):
+        await runner.cancel(run_id)
+        return {"ok": True}
 
     @app.get("/api/workspaces/{name}/jobs", dependencies=[api])
     def list_jobs(name: str):

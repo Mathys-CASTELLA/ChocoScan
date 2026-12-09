@@ -1,0 +1,234 @@
+"""
+Playbooks : une phase entière en un clic.
+
+Un playbook enchaîne des étapes. Chaque étape lance un outil du registre,
+éventuellement une fois par URL ou par service découvert par les étapes
+précédentes (le workspace est relu avant chaque étape).
+
+    - id: recon-complete
+      name: Recon complète
+      phase: recon
+      help: ...
+      steps:
+        - tool: nmap-quick
+        - tool: ffuf-dirs
+          for_each: url            # une fois par URL HTTP trouvée
+        - tool: ffuf-vhosts
+          for_each: url
+          when: domain             # seulement si un domaine est défini
+        - tool: searchsploit
+          for_each: service        # query = "produit version"
+        - tool: nxc-smb
+          when_port: [445]         # seulement si le port 445 est ouvert
+
+Les outils absents de la machine sont sautés (et signalés), jamais bloquants.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+import uuid
+from dataclasses import asdict, dataclass, field
+
+from chocoscan.registry import ID_RE, Tool
+
+FOR_EACH = {None, "url", "service"}
+WHEN = {None, "domain", "user"}
+STEP_FIELDS = {"tool", "for_each", "when", "when_port", "values", "max"}
+PB_FIELDS = {"id", "name", "phase", "help", "steps", "parallel"}
+
+
+@dataclass
+class Step:
+    tool: str
+    for_each: str | None = None
+    when: str | None = None
+    when_port: list[int] = field(default_factory=list)
+    values: dict[str, str] = field(default_factory=dict)
+    max: int = 10            # nombre max de cibles pour un for_each
+
+
+@dataclass
+class Playbook:
+    id: str
+    name: str
+    phase: str
+    steps: list[Step]
+    help: str = ""
+    parallel: int = 3
+    custom: bool = False
+
+    def to_dict(self, tools: dict[str, Tool]) -> dict:
+        return {
+            "id": self.id, "name": self.name, "phase": self.phase, "help": self.help,
+            "custom": self.custom, "parallel": self.parallel,
+            "steps": [{**asdict(s), "name": tools[s.tool].name if s.tool in tools else s.tool,
+                       "installed": s.tool in tools and tools[s.tool].installed} for s in self.steps],
+        }
+
+
+def validate_playbook(raw: dict, phases: dict, tools: dict[str, Tool], custom: bool = False) -> Playbook:
+    if not isinstance(raw, dict):
+        raise ValueError("Un playbook doit être un objet YAML")
+    unknown = set(raw) - PB_FIELDS
+    if unknown:
+        raise ValueError(f"Champs inconnus : {', '.join(sorted(unknown))}")
+    for key in ("id", "name", "phase", "steps"):
+        if not raw.get(key):
+            raise ValueError(f"Champ obligatoire manquant : {key}")
+    if not ID_RE.match(str(raw["id"])):
+        raise ValueError("id de playbook invalide")
+    if raw["phase"] not in phases:
+        raise ValueError(f"Phase inconnue '{raw['phase']}'")
+    steps = []
+    for i, st in enumerate(raw["steps"], 1):
+        if isinstance(st, str):
+            st = {"tool": st}
+        if not isinstance(st, dict) or set(st) - STEP_FIELDS:
+            raise ValueError(f"Étape {i} invalide")
+        step = Step(tool=str(st.get("tool", "")), for_each=st.get("for_each"), when=st.get("when"),
+                    when_port=[int(p) for p in st.get("when_port", [])],
+                    values={str(k): str(v) for k, v in (st.get("values") or {}).items()},
+                    max=int(st.get("max", 10)))
+        if step.tool not in tools:
+            raise ValueError(f"Étape {i} : outil inconnu « {step.tool} »")
+        if step.for_each not in FOR_EACH:
+            raise ValueError(f"Étape {i} : for_each doit valoir url ou service")
+        if step.when not in WHEN:
+            raise ValueError(f"Étape {i} : when doit valoir domain ou user")
+        if not 1 <= step.max <= 50:
+            raise ValueError(f"Étape {i} : max doit être entre 1 et 50")
+        steps.append(step)
+    parallel = int(raw.get("parallel", 3))
+    if not 1 <= parallel <= 8:
+        raise ValueError("parallel doit être entre 1 et 8")
+    return Playbook(id=str(raw["id"]), name=str(raw["name"]), phase=raw["phase"],
+                    help=str(raw.get("help", "")), steps=steps, parallel=parallel, custom=custom)
+
+
+def service_query(svc) -> str:
+    version = svc.version.split()[0] if svc.version else ""
+    return " ".join(x for x in (svc.product, version) if x).strip()
+
+
+def expand_step(step: Step, state) -> tuple[list[dict], str]:
+    """
+    Renvoie (liste de valeurs à appliquer, raison si l'étape est sautée).
+    Chaque élément de la liste donne un job.
+    """
+    if step.when == "domain" and not state.domain:
+        return [], "pas de domaine défini"
+    if step.when_port:
+        open_ports = {s.port for s in state.services}
+        if not open_ports & set(step.when_port):
+            return [], f"port {'/'.join(map(str, step.when_port))} fermé"
+    if step.for_each == "url":
+        urls = state.urls[: step.max]
+        return ([{**step.values, "url": u} for u in urls], "" if urls else "aucune URL HTTP trouvée")
+    if step.for_each == "service":
+        queries = list(dict.fromkeys(q for q in map(service_query, state.services) if q))[: step.max]
+        return ([{**step.values, "query": q} for q in queries],
+                "" if queries else "aucune version de service détectée")
+    return [dict(step.values)], ""
+
+
+@dataclass
+class Run:
+    id: str
+    playbook: str
+    name: str
+    workspace: str
+    status: str = "running"         # running | done | cancelled | failed
+    current: int = 0                 # index de l'étape en cours (0-based)
+    log: list[str] = field(default_factory=list)
+    jobs: list[str] = field(default_factory=list)
+    started: float = field(default_factory=time.time)
+    ended: float | None = None
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+class PlaybookRunner:
+    """Exécute les playbooks en tâche de fond, au-dessus du JobManager."""
+
+    def __init__(self, jobs, launch) -> None:
+        # launch(ws, tool, values) -> Job : construit argv (scope compris) et démarre le job
+        self.jobs = jobs
+        self.launch = launch
+        self.runs: dict[str, Run] = {}
+        self._tasks: dict[str, asyncio.Task] = {}
+
+    def _emit(self, run: Run) -> None:
+        self.jobs.publish({"type": "playbook", "run": run.to_dict()})
+
+    def start(self, ws, pb: Playbook, tools: dict[str, Tool]) -> Run:
+        if any(r.workspace == ws.name and r.status == "running" for r in self.runs.values()):
+            raise RuntimeError("Un playbook tourne déjà sur ce workspace")
+        run = Run(id=uuid.uuid4().hex[:8], playbook=pb.id, name=pb.name, workspace=ws.name)
+        self.runs[run.id] = run
+        self._tasks[run.id] = asyncio.create_task(self._run(ws, pb, tools, run))
+        self._emit(run)
+        return run
+
+    async def _run(self, ws, pb: Playbook, tools: dict[str, Tool], run: Run) -> None:
+        sem = asyncio.Semaphore(pb.parallel)
+        try:
+            for i, step in enumerate(pb.steps):
+                run.current = i
+                tool = tools[step.tool]
+                if not tool.installed:
+                    run.log.append(f"⏭ {tool.name} : {tool.needs} n'est pas installé, étape sautée")
+                    self._emit(run)
+                    continue
+                items, reason = expand_step(step, ws.load())
+                if not items:
+                    run.log.append(f"⏭ {tool.name} : {reason}")
+                    self._emit(run)
+                    continue
+                run.log.append(f"▶ {tool.name}" + (f" × {len(items)}" if len(items) > 1 else ""))
+                self._emit(run)
+
+                async def one(values: dict):
+                    async with sem:
+                        if run.status != "running":
+                            return
+                        try:
+                            job = await self.launch(ws, tool, values)
+                        except Exception as e:
+                            run.log.append(f"  ✗ {tool.name} : {e}")
+                            self._emit(run)
+                            return
+                        run.jobs.append(job.id)
+                        self._emit(run)
+                        await self.jobs.wait(job.id)
+
+                await asyncio.gather(*(one(v) for v in items))
+                if run.status != "running":
+                    break
+            if run.status == "running":
+                run.status = "done"
+                run.log.append("✓ Playbook terminé")
+        except Exception as e:     # le serveur ne doit jamais tomber à cause d'un playbook
+            run.status = "failed"
+            run.log.append(f"✗ Erreur : {e}")
+        finally:
+            run.ended = time.time()
+            self._tasks.pop(run.id, None)
+            self._emit(run)
+
+    async def cancel(self, run_id: str) -> None:
+        run = self.runs.get(run_id)
+        if run is None or run.status != "running":
+            return
+        run.status = "cancelled"
+        run.log.append("■ Arrêté")
+        for job_id in run.jobs:
+            await self.jobs.cancel(job_id)
+        self._emit(run)
+
+    def list(self, ws_name: str) -> list[dict]:
+        return [r.to_dict() for r in sorted(self.runs.values(), key=lambda r: -r.started)
+                if r.workspace == ws_name][:10]

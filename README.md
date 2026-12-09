@@ -35,8 +35,8 @@ chocoscan                 # ouvre l'interface dans le navigateur
 1. **+ Nouvelle cible** : nom, IP, domaine éventuel (`box.htb`).
 2. Onglet **Recon** puis **Nmap rapide**. Les ports trouvés remplissent le workspace, et les
    URL HTTP deviennent les valeurs proposées pour ffuf, gobuster, whatweb…
-3. **Recherche d'exploits** : « Searchsploit sur tous les services » lance une recherche par
-   version détectée. Les résultats s'affichent avec la commande `searchsploit -m`.
+3. **Recherche d'exploits** : le playbook « Chercher des exploits » lance searchsploit sur
+   chaque version détectée. Les résultats s'affichent avec la commande `searchsploit -m`.
 4. **Accès initial** : générateur de reverse shells (IP tun0 détectée automatiquement) et
    listener netcat. Tu peux taper dans le shell reçu depuis la console du job.
 5. **Post-exploitation** : sers linpeas/winpeas en HTTP, puis analyse leur sortie avec
@@ -50,6 +50,39 @@ chocoscan                 # ouvre l'interface dans le navigateur
 | Exploits | searchsploit (auto sur tous les services), nmap `--script vuln` |
 | Accès | reverse shells, listener nc, hydra SSH |
 | Post-exploitation | serveur HTTP pour PEAS, ChocoPrivesc |
+
+## Playbooks : une phase en un clic
+
+En haut de chaque phase, les cartes **▶ Playbook** enchaînent plusieurs outils :
+
+| Playbook | Étapes |
+|---|---|
+| **Recon complète** | nmap → WhatWeb et ffuf sur chaque URL trouvée → ffuf vhosts (si domaine) → searchsploit sur chaque version |
+| **Recon approfondie** | nmap tous les ports → nmap `--script vuln` |
+| **Énumération SMB / AD** | smbclient, nxc, enum4linux-ng, LDAP, NFS, SNMP, chacun seulement si son port est ouvert |
+| **Chercher des exploits** | searchsploit sur chaque version → nmap `--script vuln` |
+
+Chaque étape relit le workspace : les URL trouvées par nmap alimentent directement ffuf.
+Les outils non installés sont sautés (et signalés), la progression s'affiche en direct et
+le bouton *Arrêter* stoppe tout. Les étapes `for_each` tournent en parallèle (3 à la fois).
+
+Tu peux écrire les tiens dans `~/.chocoscan/tools.d/` :
+
+```yaml
+playbooks:
+  - id: web-rapide
+    name: Web rapide
+    phase: recon
+    help: Ffuf + nuclei sur chaque URL
+    steps:
+      - tool: ffuf-dirs
+        for_each: url        # url | service
+        max: 5
+      - tool: nuclei
+        for_each: url
+      - tool: nxc-smb
+        when_port: [445]     # ou when: domain
+```
 
 ## Trier la sortie
 
@@ -126,6 +159,7 @@ chocoscan/
 ├── registry.py     outils fournis + ~/.chocoscan/tools.d, construction des commandes
 ├── installer.py    analyse d'un dépôt GitHub et installation (release, pipx, go…)
 ├── jobs.py         lancement, sortie en direct, stdin, arrêt
+├── playbooks.py    enchaînement d'outils (for_each url/service, conditions)
 ├── workspace.py    ~/.chocoscan/workspaces/<cible>/ (state.json + jobs/), scope
 ├── parsers/        nmap, ffuf, searchsploit -> alimentent le workspace
 ├── revshells.py    reverse shells + détection de l'IP tun0
