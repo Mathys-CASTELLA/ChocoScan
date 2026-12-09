@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChocoScan</title>
+  <link rel="icon" href="/static/logo.png">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="/static/logo.png" alt=""><span>ChocoScan</span><small>v2</small></div>
+    <div class="ws-bar">
+      <select id="ws-select" title="Workspace"></select>
+      <button id="ws-new" class="ghost">+ Nouvelle cible</button>
+      <span id="ws-info" class="muted"></span>
+    </div>
+  </header>
+
+  <main id="app" hidden>
+    <section class="left">
+      <nav id="tabs"></nav>
+      <div id="phase-actions"></div>
+      <div id="tool-grid" class="grid"></div>
+      <div id="extra"></div>
+    </section>
+
+    <section class="right">
+      <div class="panel">
+        <h3>Jobs</h3>
+        <ul id="jobs" class="jobs"></ul>
+      </div>
+      <div class="panel console-panel">
+        <div class="console-head">
+          <span id="console-title" class="muted">Sélectionne un job</span>
+          <button id="console-stop" class="danger small" hidden>Arrêter</button>
+        </div>
+        <pre id="console"></pre>
+        <form id="stdin-form" hidden>
+          <input id="stdin" placeholder="Envoyer sur l'entrée du job (ex : commande dans un shell reçu)" autocomplete="off">
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <div id="empty" class="empty" hidden>
+    <h2>Aucune cible pour l'instant</h2>
+    <p>Crée un workspace pour ta box (HTB, Root-Me, lab perso…).</p>
+    <button id="ws-new-2">+ Nouvelle cible</button>
+  </div>
+
+  <dialog id="dlg-ws">
+    <form method="dialog" id="form-ws">
+      <h3>Nouvelle cible</h3>
+      <label>Nom<input name="name" required placeholder="htb-cicada" pattern="[A-Za-z0-9_.\-]+"></label>
+      <label>IP ou hôte<input name="target" required placeholder="10.10.11.35"></label>
+      <label>Domaine (optionnel)<input name="domain" placeholder="cicada.htb"></label>
+      <label>Scope additionnel (optionnel, séparé par des virgules)<input name="scope" placeholder="10.10.11.0/24"></label>
+      <p class="muted small">Les outils refusent toute cible hors scope. N'utilise ChocoScan que sur des machines que tu as le droit de tester.</p>
+      <div class="row"><button value="cancel" class="ghost" formnovalidate>Annuler</button><button value="ok">Créer</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-run">
+    <form method="dialog" id="form-run">
+      <h3 id="run-title"></h3>
+      <p id="run-help" class="muted"></p>
+      <div id="run-fields"></div>
+      <label>Commande<pre id="run-preview" class="preview"></pre></label>
+      <p id="run-error" class="error"></p>
+      <div class="row"><button value="cancel" class="ghost" formnovalidate>Annuler</button><button value="ok" id="run-go">Lancer</button></div>
+    </form>
+  </dialog>
+
+  <div id="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

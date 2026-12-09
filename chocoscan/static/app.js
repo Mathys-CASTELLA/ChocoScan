@@ -1,0 +1,322 @@
+// ChocoScan v2 — interface web (JS natif, aucune dépendance)
+"use strict";
+
+// ── Jeton (passé dans l'URL #t=..., jamais envoyé au serveur par le navigateur) ──
+const m = location.hash.match(/t=([\w-]+)/);
+if (m) { sessionStorage.setItem("chocotoken", m[1]); history.replaceState(null, "", "/"); }
+const TOKEN = sessionStorage.getItem("chocotoken") || "";
+
+const $ = (s) => document.querySelector(s);
+const ANSI = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\r(?!\n)/g;
+
+// Petit créateur d'éléments. Tout texte passe par textContent : une sortie
+// d'outil contenant du HTML ne sera jamais interprétée.
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) if (c != null) el.append(c instanceof Node ? c : String(c));
+  return el;
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { "Content-Type": "application/json", "X-Token": TOKEN, ...(opts.headers || {}) },
+    body: opts.body && typeof opts.body !== "string" ? JSON.stringify(opts.body) : opts.body,
+  });
+  const type = res.headers.get("content-type") || "";
+  const data = type.includes("json") ? await res.json() : await res.text();
+  if (!res.ok) throw new Error((data && data.detail) || data || res.statusText);
+  return data;
+}
+
+function toast(msg, bad = false) {
+  const t = $("#toast");
+  t.textContent = msg; t.className = bad ? "show bad" : "show";
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = ""), 3500);
+}
+
+const copy = (text) => navigator.clipboard.writeText(text).then(() => toast("Copié"));
+
+// ── État ──────────────────────────────────────────────────────────────────────
+const S = { reg: null, ws: null, state: null, jobs: [], phase: "recon", job: null, lhost: "" };
+
+// ── Workspaces ────────────────────────────────────────────────────────────────
+async function loadWorkspaces(select) {
+  const list = await api("/api/workspaces");
+  const sel = $("#ws-select");
+  sel.replaceChildren(...list.map((n) => h("option", { value: n }, n)));
+  if (!list.length) { $("#app").hidden = true; $("#empty").hidden = false; return; }
+  $("#empty").hidden = true; $("#app").hidden = false;
+  const name = select || localStorage.getItem("chocows") || list[0];
+  sel.value = list.includes(name) ? name : list[0];
+  await openWorkspace(sel.value);
+}
+
+async function openWorkspace(name) {
+  S.ws = name; localStorage.setItem("chocows", name);
+  S.job = null; $("#console").textContent = ""; $("#console-title").textContent = "Sélectionne un job";
+  $("#stdin-form").hidden = true; $("#console-stop").hidden = true;
+  await Promise.all([refreshState(), refreshJobs()]);
+}
+
+async function refreshState() {
+  S.state = await api(`/api/workspaces/${S.ws}`);
+  const st = S.state;
+  $("#ws-info").textContent = `${st.target}${st.domain ? " · " + st.domain : ""} · ${st.services.length} services · ${st.findings.length} résultats`;
+  render();
+}
+
+async function refreshJobs() {
+  S.jobs = await api(`/api/workspaces/${S.ws}/jobs`);
+  renderJobs();
+}
+
+function newWorkspaceDialog() {
+  const dlg = $("#dlg-ws"); $("#form-ws").reset(); dlg.showModal();
+  dlg.onclose = async () => {
+    if (dlg.returnValue !== "ok") return;
+    const f = new FormData($("#form-ws"));
+    try {
+      await api("/api/workspaces", { method: "POST", body: {
+        name: f.get("name"), target: f.get("target"), domain: f.get("domain"),
+        scope: f.get("scope").split(",").map((s) => s.trim()).filter(Boolean),
+      }});
+      await loadWorkspaces(f.get("name"));
+    } catch (e) { toast(e.message, true); }
+  };
+}
+
+// ── Rendu des phases ──────────────────────────────────────────────────────────
+function render() {
+  const phases = { ...S.reg.phases, workspace: "Workspace & rapport" };
+  $("#tabs").replaceChildren(...Object.entries(phases).map(([id, label]) =>
+    h("button", { class: id === S.phase ? "tab active" : "tab", onclick: () => { S.phase = id; render(); } }, label)));
+
+  const tools = S.reg.tools.filter((t) => t.phase === S.phase);
+  $("#tool-grid").replaceChildren(...tools.map(toolCard));
+  $("#phase-actions").replaceChildren();
+  $("#extra").replaceChildren();
+
+  if (S.phase === "recon" && !S.state.services.length)
+    $("#phase-actions").append(h("p", { class: "hint" }, "Commence par « Nmap rapide » : les ports trouvés remplissent automatiquement le workspace et les URL pour ffuf/gobuster."));
+  if (S.phase === "exploits") {
+    $("#phase-actions").append(h("button", { onclick: searchAll },
+      `Searchsploit sur tous les services (${S.state.services.filter((s) => s.product).length})`));
+    $("#extra").append(findingsBlock(["searchsploit", "nmap"]));
+  }
+  if (S.phase === "recon") $("#extra").append(findingsBlock(["ffuf", "nmap"]));
+  if (S.phase === "access") $("#extra").append(revshellBlock());
+  if (S.phase === "workspace") $("#extra").append(workspaceBlock());
+}
+
+function toolCard(t) {
+  return h("div", { class: "card" + (t.installed ? "" : " missing") },
+    h("div", { class: "card-head" }, h("strong", {}, t.name),
+      t.root ? h("span", { class: "badge warn" }, "root") : null,
+      t.installed ? null : h("span", { class: "badge" }, `${t.needs} absent`)),
+    h("p", { class: "muted small" }, t.help),
+    h("button", { onclick: () => runDialog(t), disabled: !t.installed }, "Lancer"));
+}
+
+// ── Lancement d'un outil ──────────────────────────────────────────────────────
+const LABELS = { target: "Cible", url: "URL", domain: "Domaine", query: "Recherche", user: "Utilisateur",
+  password: "Mot de passe", lhost: "LHOST", lport: "LPORT", http_port: "Port HTTP" };
+
+function defaultValue(v) {
+  const st = S.state;
+  if (v === "target") return st.target;
+  if (v === "domain") return st.domain;
+  if (v === "url") return st.urls[0] || `http://${st.domain || st.target}`;
+  if (v === "lhost") return st.lhost || S.lhost;
+  if (v === "query") { const s = st.services.find((s) => s.product); return s ? `${s.product} ${(s.version || "").split(" ")[0]}`.trim() : ""; }
+  return S.reg.defaults[v] ?? "";
+}
+
+function runDialog(tool) {
+  const dlg = $("#dlg-run");
+  $("#run-title").textContent = tool.name;
+  $("#run-help").textContent = tool.help;
+  $("#run-error").textContent = "";
+  const fields = tool.variables.map((v) => {
+    const listId = `dl-${v}`;
+    const input = h("input", { name: v, value: defaultValue(v), list: v === "url" ? listId : null,
+      type: v === "password" ? "password" : "text", autocomplete: "off" });
+    return h("label", {}, LABELS[v] || v, input,
+      v === "url" ? h("datalist", { id: listId }, S.state.urls.map((u) => h("option", { value: u }))) : null);
+  });
+  $("#run-fields").replaceChildren(...fields);
+
+  const values = () => Object.fromEntries(new FormData($("#form-run")).entries());
+  let timer;
+  const preview = async () => {
+    try {
+      const r = await api(`/api/workspaces/${S.ws}/jobs`, { method: "POST", body: { tool: tool.id, values: values(), preview: true } });
+      $("#run-preview").textContent = r.command; $("#run-error").textContent = ""; $("#run-go").disabled = false;
+    } catch (e) { $("#run-preview").textContent = ""; $("#run-error").textContent = e.message; $("#run-go").disabled = true; }
+  };
+  $("#run-fields").oninput = () => { clearTimeout(timer); timer = setTimeout(preview, 250); };
+  preview();
+  dlg.showModal();
+  dlg.onclose = async () => {
+    if (dlg.returnValue !== "ok") return;
+    try {
+      const job = await api(`/api/workspaces/${S.ws}/jobs`, { method: "POST", body: { tool: tool.id, values: values() } });
+      await refreshJobs(); selectJob(job.id);
+    } catch (e) { toast(e.message, true); }
+  };
+}
+
+async function searchAll() {
+  try {
+    const started = await api(`/api/workspaces/${S.ws}/exploits/auto`, { method: "POST" });
+    toast(`${started.length} recherche(s) lancée(s)`); await refreshJobs();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ── Jobs et console ───────────────────────────────────────────────────────────
+function renderJobs() {
+  const fmt = (ts) => new Date(ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  $("#jobs").replaceChildren(...S.jobs.map((j) =>
+    h("li", { class: `job ${j.status}${j.id === S.job ? " active" : ""}`, onclick: () => selectJob(j.id) },
+      h("span", { class: "dot" }), h("span", {}, j.tool_name), h("span", { class: "muted small" }, fmt(j.started)),
+      j.parsed ? h("span", { class: "muted small parsed" }, j.parsed) : null)));
+  if (!S.jobs.length) $("#jobs").append(h("li", { class: "muted small" }, "Aucun job lancé"));
+}
+
+async function selectJob(id) {
+  S.job = id; renderJobs();
+  const job = S.jobs.find((j) => j.id === id);
+  $("#console-title").textContent = job ? job.command : id;
+  const running = job && job.status === "running";
+  $("#stdin-form").hidden = !running; $("#console-stop").hidden = !running;
+  try {
+    const log = await api(`/api/workspaces/${S.ws}/jobs/${id}/log`);
+    $("#console").textContent = log.replace(ANSI, "");
+  } catch { $("#console").textContent = ""; }
+  scrollConsole(true);
+}
+
+function scrollConsole(force) {
+  const c = $("#console");
+  if (force || c.scrollHeight - c.scrollTop - c.clientHeight < 80) c.scrollTop = c.scrollHeight;
+}
+
+let sock;
+function connect() {
+  sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?t=${TOKEN}`);
+  sock.onmessage = async (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === "output" && msg.job === S.job) {
+      $("#console").append(msg.data.replace(ANSI, "")); scrollConsole(false);
+    } else if (msg.type === "job" && msg.job.workspace === S.ws) {
+      const i = S.jobs.findIndex((j) => j.id === msg.job.id);
+      if (i >= 0) S.jobs[i] = msg.job; else S.jobs.unshift(msg.job);
+      renderJobs();
+      if (msg.job.id === S.job) {
+        const running = msg.job.status === "running";
+        $("#stdin-form").hidden = !running; $("#console-stop").hidden = !running;
+      }
+    } else if (msg.type === "state" && msg.workspace === S.ws) {
+      await refreshState();
+    }
+  };
+  sock.onclose = (ev) => { if (ev.code !== 4401) setTimeout(connect, 1500); };
+}
+
+// ── Blocs spécifiques aux phases ──────────────────────────────────────────────
+function findingsBlock(sources) {
+  const items = S.state.findings.filter((f) => sources.includes(f.source));
+  if (!items.length) return h("div");
+  return h("div", { class: "panel" }, h("h3", {}, `Résultats (${items.length})`),
+    h("ul", { class: "findings" }, items.map((f) => h("li", {},
+      h("span", { class: `badge src-${f.source}` }, f.source), " ",
+      f.url ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, f.title),
+      f.detail ? h("div", { class: "muted small pre" }, f.detail) : null))));
+}
+
+function revshellBlock() {
+  const lhost = h("input", { value: S.state.lhost || S.lhost, placeholder: "IP tun0" });
+  const lport = h("input", { value: S.reg.defaults.lport || "4444", size: 6 });
+  const list = h("div");
+  const gen = async () => {
+    if (!lhost.value.trim()) { list.replaceChildren(h("p", { class: "muted" }, "Indique ton IP (tun0 sur HTB) pour générer les shells.")); return; }
+    try {
+      const shells = await api(`/api/revshells?lhost=${encodeURIComponent(lhost.value)}&lport=${encodeURIComponent(lport.value)}`);
+      list.replaceChildren(...shells.map((s) => h("div", { class: "shell" },
+        h("div", { class: "card-head" }, h("strong", {}, s.name), h("span", { class: "badge" }, s.os),
+          h("button", { class: "small ghost", onclick: () => copy(s.cmd) }, "Copier")),
+        h("pre", { class: "preview" }, s.cmd))));
+      api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { lhost: lhost.value } });
+    } catch (e) { list.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+  lhost.oninput = lport.oninput = () => { clearTimeout(gen._t); gen._t = setTimeout(gen, 300); };
+  gen();
+  return h("div", { class: "panel" }, h("h3", {}, "Reverse shells"),
+    h("div", { class: "row left" }, h("label", {}, "LHOST", lhost), h("label", {}, "LPORT", lport)), list);
+}
+
+function workspaceBlock() {
+  const st = S.state;
+  const notes = h("textarea", { rows: 10, placeholder: "Notes libres : identifiants trouvés, pistes, flags…" });
+  notes.value = st.notes;
+  notes.oninput = () => { clearTimeout(notes._t); notes._t = setTimeout(() =>
+    api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { notes: notes.value } }).then(() => toast("Notes enregistrées")), 800); };
+
+  const domain = h("input", { value: st.domain, placeholder: "box.htb" });
+  const scope = h("input", { value: st.scope.join(", ") });
+  const save = async () => {
+    try {
+      await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: {
+        domain: domain.value.trim(), scope: scope.value.split(",").map((s) => s.trim()).filter(Boolean) } });
+      toast("Workspace mis à jour"); await refreshState();
+    } catch (e) { toast(e.message, true); }
+  };
+  const exportMd = async () => {
+    const md = await api(`/api/workspaces/${S.ws}/report.md`);
+    const a = h("a", { href: URL.createObjectURL(new Blob([md], { type: "text/markdown" })), download: `${S.ws}.md` });
+    a.click();
+  };
+
+  return h("div", {},
+    h("div", { class: "panel" }, h("h3", {}, "Cible"),
+      h("div", { class: "row left" }, h("label", {}, "Domaine", domain), h("label", { class: "grow" }, "Scope", scope),
+        h("button", { onclick: save }, "Enregistrer"))),
+    h("div", { class: "panel" }, h("h3", {}, `Services (${st.services.length})`),
+      st.services.length ? h("table", {}, h("tr", {}, ["Hôte", "Port", "Service", "Version"].map((c) => h("th", {}, c))),
+        st.services.map((s) => h("tr", {}, h("td", {}, s.host), h("td", {}, `${s.port}/${s.protocol}`),
+          h("td", {}, s.name), h("td", {}, `${s.product} ${s.version}`))))
+        : h("p", { class: "muted" }, "Lance un scan Nmap pour remplir cette liste.")),
+    st.urls.length ? h("div", { class: "panel" }, h("h3", {}, "URLs"),
+      h("ul", {}, st.urls.map((u) => h("li", {}, h("a", { href: u, target: "_blank", rel: "noreferrer" }, u))))) : null,
+    findingsBlock([...new Set(st.findings.map((f) => f.source))]),
+    h("div", { class: "panel" }, h("h3", {}, "Notes"), notes),
+    h("button", { onclick: exportMd }, "Exporter le rapport Markdown"));
+}
+
+// ── Démarrage ─────────────────────────────────────────────────────────────────
+async function init() {
+  if (!TOKEN) {
+    document.body.replaceChildren(h("div", { class: "empty" }, h("h2", {}, "Jeton manquant"),
+      h("p", {}, "Ouvre l'URL complète affichée dans le terminal au lancement de « chocoscan gui »."))); return;
+  }
+  try { S.reg = await api("/api/tools"); } catch (e) {
+    document.body.replaceChildren(h("div", { class: "empty" }, h("h2", {}, "Accès refusé"), h("p", {}, e.message))); return;
+  }
+  S.lhost = S.reg.lhost;
+  $("#ws-select").onchange = (e) => openWorkspace(e.target.value);
+  $("#ws-new").onclick = $("#ws-new-2").onclick = newWorkspaceDialog;
+  $("#console-stop").onclick = () => api(`/api/workspaces/${S.ws}/jobs/${S.job}`, { method: "DELETE" });
+  $("#stdin-form").onsubmit = (e) => {
+    e.preventDefault();
+    sock.send(JSON.stringify({ type: "stdin", job: S.job, data: $("#stdin").value + "\n" }));
+    $("#stdin").value = "";
+  };
+  connect();
+  await loadWorkspaces();
+}
+init();

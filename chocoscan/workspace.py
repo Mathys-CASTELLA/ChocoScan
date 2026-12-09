@@ -1,0 +1,199 @@
+"""
+Workspace = un dossier par cible :
+
+    ~/.chocoscan/workspaces/<nom>/
+        state.json      cible, scope, services, URLs, findings, notes
+        jobs/           sortie brute de chaque outil lancé
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+import re
+import threading
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from urllib.parse import urlsplit
+
+NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$")
+
+
+def home_dir() -> Path:
+    return Path(os.environ.get("CHOCOSCAN_HOME", Path.home() / ".chocoscan"))
+
+
+@dataclass
+class Service:
+    host: str
+    port: int
+    protocol: str = "tcp"
+    name: str = ""
+    product: str = ""
+    version: str = ""
+
+    @property
+    def key(self) -> tuple:
+        return (self.host, self.port, self.protocol)
+
+
+@dataclass
+class Finding:
+    source: str
+    title: str
+    detail: str = ""
+    url: str = ""
+
+
+@dataclass
+class State:
+    name: str
+    target: str
+    domain: str = ""
+    scope: list[str] = field(default_factory=list)
+    lhost: str = ""
+    services: list[Service] = field(default_factory=list)
+    urls: list[str] = field(default_factory=list)
+    findings: list[Finding] = field(default_factory=list)
+    notes: str = ""
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "State":
+        d = dict(d)
+        d["services"] = [Service(**s) for s in d.get("services", [])]
+        d["findings"] = [Finding(**f) for f in d.get("findings", [])]
+        return cls(**d)
+
+
+# ── Scope ─────────────────────────────────────────────────────────────────────
+
+def validate_host(value: str) -> str:
+    value = value.strip()
+    try:
+        ipaddress.ip_network(value, strict=False)
+        return value
+    except ValueError:
+        pass
+    if not HOST_RE.match(value):
+        raise ValueError(f"Cible invalide : {value!r}")
+    return value.lower()
+
+
+def host_in_scope(host: str, scope: list[str]) -> bool:
+    host = host.lower().strip("[]")
+    try:
+        net_or_ip = ipaddress.ip_network(host, strict=False)
+    except ValueError:
+        net_or_ip = None
+    for entry in scope:
+        try:
+            net = ipaddress.ip_network(entry, strict=False)
+        except ValueError:
+            net = None
+        if net is not None and net_or_ip is not None:
+            if net_or_ip.version == net.version and net_or_ip.subnet_of(net):
+                return True
+        elif net is None and net_or_ip is None:
+            entry = entry.lower()
+            if host == entry or host.endswith("." + entry):
+                return True
+    return False
+
+
+def check_scope(values: dict[str, str], scope: list[str]) -> None:
+    """Refuse de lancer un outil sur une cible hors scope."""
+    for key in ("target", "domain"):
+        if values.get(key) and not host_in_scope(values[key], scope):
+            raise PermissionError(f"{values[key]} est hors du scope du workspace")
+    if values.get("url"):
+        host = urlsplit(values["url"]).hostname or ""
+        if not host or not host_in_scope(host, scope):
+            raise PermissionError(f"{values['url']} est hors du scope du workspace")
+    for key in ("target", "domain", "url", "query"):
+        if str(values.get(key, "")).startswith("-"):
+            raise ValueError(f"{key} ne peut pas commencer par '-'")
+
+
+# ── Stockage ──────────────────────────────────────────────────────────────────
+
+class Workspace:
+    _locks: dict[str, threading.Lock] = {}
+
+    def __init__(self, name: str, root: Path | None = None):
+        if not NAME_RE.match(name):
+            raise ValueError("Nom de workspace invalide (lettres, chiffres, . _ -)")
+        self.name = name
+        self.dir = (root or home_dir() / "workspaces") / name
+        self.jobs_dir = self.dir / "jobs"
+        self._lock = Workspace._locks.setdefault(str(self.dir), threading.Lock())
+
+    @property
+    def state_file(self) -> Path:
+        return self.dir / "state.json"
+
+    def exists(self) -> bool:
+        return self.state_file.exists()
+
+    def create(self, target: str, domain: str = "", scope: list[str] | None = None) -> State:
+        target = validate_host(target)
+        scope = [validate_host(s) for s in (scope or [])] or [target]
+        if domain:
+            domain = validate_host(domain)
+            if domain not in scope:
+                scope.append(domain)
+        self.jobs_dir.mkdir(parents=True, exist_ok=True)
+        state = State(name=self.name, target=target, domain=domain, scope=scope)
+        self.save(state)
+        return state
+
+    def load(self) -> State:
+        return State.from_dict(json.loads(self.state_file.read_text(encoding="utf-8")))
+
+    def save(self, state: State) -> None:
+        tmp = self.state_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(asdict(state), indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self.state_file)
+
+    def update(self, fn) -> State:
+        """Modifie l'état de façon atomique : fn(state) -> None."""
+        with self._lock:
+            state = self.load()
+            fn(state)
+            self.save(state)
+            return state
+
+    @staticmethod
+    def list_all(root: Path | None = None) -> list[str]:
+        base = root or home_dir() / "workspaces"
+        if not base.exists():
+            return []
+        return sorted(p.name for p in base.iterdir() if (p / "state.json").exists())
+
+
+# ── Fusion des résultats de parseurs ──────────────────────────────────────────
+
+def merge_results(state: State, services=(), urls=(), findings=()) -> None:
+    known = {s.key: i for i, s in enumerate(state.services)}
+    for svc in services:
+        if svc.key in known:
+            old = state.services[known[svc.key]]
+            # On garde l'info la plus riche
+            for attr in ("name", "product", "version"):
+                if getattr(svc, attr):
+                    setattr(old, attr, getattr(svc, attr))
+        else:
+            known[svc.key] = len(state.services)
+            state.services.append(svc)
+    state.services.sort(key=lambda s: (s.host, s.protocol, s.port))
+
+    for url in urls:
+        if url not in state.urls:
+            state.urls.append(url)
+
+    seen = {(f.source, f.title, f.url) for f in state.findings}
+    for f in findings:
+        if (f.source, f.title, f.url) not in seen:
+            seen.add((f.source, f.title, f.url))
+            state.findings.append(f)

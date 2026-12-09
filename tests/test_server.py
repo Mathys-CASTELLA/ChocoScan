@@ -1,0 +1,66 @@
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from chocoscan.server import create_app
+
+TOKEN = "test-token"
+H = {"X-Token": TOKEN}
+
+
+@pytest.fixture
+def client():
+    with TestClient(create_app(TOKEN)) as c:
+        yield c
+
+
+def test_token_required(client):
+    assert client.get("/api/tools").status_code == 401
+    assert client.get("/api/tools", headers={"X-Token": "nope"}).status_code == 401
+    assert client.get("/api/tools", headers=H).status_code == 200
+    assert client.get("/").status_code == 200        # la page elle-même est publique
+
+
+def test_workspace_and_preview(client):
+    r = client.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.11.5", "domain": "box.htb"})
+    assert r.status_code == 201
+    assert client.post("/api/workspaces", headers=H, json={"name": "box", "target": "1.1.1.1"}).status_code == 409
+
+    r = client.post("/api/workspaces/box/jobs", headers=H, json={"tool": "nmap-quick", "preview": True})
+    assert r.status_code == 200
+    assert r.json()["command"].startswith("nmap -sC -sV -T4 -oX '<job>.xml'")
+    assert r.json()["command"].endswith(" 10.10.11.5")
+
+    r = client.post("/api/workspaces/box/jobs", headers=H,
+                    json={"tool": "nmap-quick", "values": {"target": "8.8.8.8"}, "preview": True})
+    assert r.status_code == 403
+
+
+def test_run_real_job_streams_and_logs(client, monkeypatch):
+    """Lance un vrai processus (python3 -m http.server --help) de bout en bout."""
+    client.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.11.5"})
+    r = client.post("/api/workspaces/box/jobs", headers=H,
+                    json={"tool": "serve-peas", "values": {"http_port": "--help", "peas_dir": "/tmp"}})
+    assert r.status_code == 200, r.text
+    job_id = r.json()["id"]
+    for _ in range(50):
+        jobs = client.get("/api/workspaces/box/jobs", headers=H).json()
+        if jobs[0]["status"] != "running":
+            break
+        time.sleep(0.1)
+    assert jobs[0]["status"] == "done"
+    log = client.get(f"/api/workspaces/box/jobs/{job_id}/log", headers=H).text
+    assert "usage" in log.lower()
+
+
+def test_revshells_reject_non_ip(client):
+    assert client.get("/api/revshells?lhost=10.10.14.2&lport=4444", headers=H).status_code == 200
+    assert client.get("/api/revshells?lhost=$(id)&lport=4444", headers=H).status_code == 400
+
+
+def test_report(client):
+    client.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.11.5"})
+    client.patch("/api/workspaces/box", headers=H, json={"notes": "creds: bob / hunter2"})
+    md = client.get("/api/workspaces/box/report.md", headers=H).text
+    assert "# box" in md and "hunter2" in md

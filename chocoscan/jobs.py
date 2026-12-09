@@ -1,0 +1,177 @@
+"""
+Moteur de jobs : lance les outils en tâche de fond, diffuse leur sortie en
+direct, permet d'écrire sur leur entrée standard et de les arrêter.
+
+Aucun shell n'est utilisé : la commande est une liste d'arguments (argv).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import signal
+import time
+import uuid
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from chocoscan.parsers import get_parser
+from chocoscan.registry import Tool
+from chocoscan.workspace import Workspace, merge_results
+
+
+@dataclass
+class Job:
+    id: str
+    workspace: str
+    tool: str
+    tool_name: str
+    argv: list[str]
+    status: str = "running"      # running | done | failed | cancelled
+    returncode: int | None = None
+    started: float = 0.0
+    ended: float | None = None
+    parsed: str = ""
+
+    @property
+    def command(self) -> str:
+        import shlex
+        return shlex.join(self.argv)
+
+    def to_dict(self) -> dict:
+        return {**asdict(self), "command": self.command}
+
+
+class JobManager:
+    def __init__(self) -> None:
+        self.jobs: dict[str, Job] = {}
+        self._procs: dict[str, asyncio.subprocess.Process] = {}
+        self._subscribers: set[asyncio.Queue] = set()
+
+    # ── Diffusion vers les navigateurs ────────────────────────────────────────
+    def subscribe(self) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue(maxsize=5000)
+        self._subscribers.add(q)
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue) -> None:
+        self._subscribers.discard(q)
+
+    def publish(self, event: dict) -> None:
+        for q in list(self._subscribers):
+            try:
+                q.put_nowait(event)
+            except asyncio.QueueFull:
+                pass  # navigateur trop lent : il relira le log complet
+
+    # ── Cycle de vie ──────────────────────────────────────────────────────────
+    async def start(self, ws: Workspace, tool: Tool, argv: list[str], out_base: Path) -> Job:
+        job = Job(id=out_base.name, workspace=ws.name, tool=tool.id,
+                  tool_name=tool.name, argv=argv, started=time.time())
+        ws.jobs_dir.mkdir(parents=True, exist_ok=True)
+        log_path = Path(f"{out_base}.log")
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                start_new_session=True,   # groupe de processus -> arrêt propre
+                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+            )
+        except FileNotFoundError:
+            raise RuntimeError(f"{argv[0]} n'est pas installé")
+        self.jobs[job.id] = job
+        self._procs[job.id] = proc
+        self._save_meta(ws, job)
+        self.publish({"type": "job", "job": job.to_dict()})
+        asyncio.create_task(self._pump(ws, tool, job, proc, log_path, out_base))
+        return job
+
+    async def _pump(self, ws, tool, job, proc, log_path: Path, out_base: Path) -> None:
+        with log_path.open("ab") as log:
+            log.write(f"$ {job.command}\n".encode())
+            while True:
+                chunk = await proc.stdout.read(4096)
+                if not chunk:
+                    break
+                log.write(chunk)
+                log.flush()
+                self.publish({"type": "output", "job": job.id,
+                              "data": chunk.decode("utf-8", errors="replace")})
+        job.returncode = await proc.wait()
+        job.ended = time.time()
+        if job.status != "cancelled":
+            job.status = "done" if job.returncode == 0 else "failed"
+        self._procs.pop(job.id, None)
+
+        if tool.parser:
+            try:
+                console = log_path.read_text(encoding="utf-8", errors="replace")
+                result = get_parser(tool.parser)(out_base, console, ws.load())
+                ws.update(lambda st: merge_results(st, result.services, result.urls, result.findings))
+                job.parsed = (f"{len(result.services)} service(s), {len(result.urls)} URL(s), "
+                              f"{len(result.findings)} résultat(s)")
+                self.publish({"type": "state", "workspace": ws.name})
+            except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
+                job.parsed = f"échec du parseur : {exc}"
+        self._save_meta(ws, job)
+        self.publish({"type": "job", "job": job.to_dict()})
+
+    async def write(self, job_id: str, data: str) -> None:
+        proc = self._procs.get(job_id)
+        if proc is None or proc.stdin is None:
+            raise KeyError("Ce job n'est plus en cours")
+        proc.stdin.write(data.encode())
+        await proc.stdin.drain()
+
+    async def cancel(self, job_id: str) -> None:
+        proc = self._procs.get(job_id)
+        if proc is None:
+            return
+        self.jobs[job_id].status = "cancelled"
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+            await asyncio.wait_for(proc.wait(), timeout=3)
+        except (ProcessLookupError, asyncio.TimeoutError):
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    async def shutdown(self) -> None:
+        for job_id in list(self._procs):
+            await self.cancel(job_id)
+
+    # ── Historique ────────────────────────────────────────────────────────────
+    @staticmethod
+    def new_out_base(ws: Workspace, tool: Tool) -> Path:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        return ws.jobs_dir / f"{stamp}-{tool.id}-{uuid.uuid4().hex[:4]}"
+
+    @staticmethod
+    def _save_meta(ws: Workspace, job: Job) -> None:
+        (ws.jobs_dir / f"{job.id}.job.json").write_text(json.dumps(job.to_dict(), indent=2))
+
+    def list_jobs(self, ws: Workspace) -> list[dict]:
+        out = []
+        for meta in sorted(ws.jobs_dir.glob("*.job.json"), reverse=True):
+            job_id = meta.name[: -len(".job.json")]
+            if job_id in self.jobs:
+                out.append(self.jobs[job_id].to_dict())
+            else:
+                d = json.loads(meta.read_text())
+                if d.get("status") == "running":   # serveur redémarré pendant le job
+                    d["status"] = "interrupted"
+                out.append(d)
+        return out
+
+    @staticmethod
+    def read_log(ws: Workspace, job_id: str) -> str:
+        if "/" in job_id or ".." in job_id:
+            raise KeyError(job_id)
+        path = ws.jobs_dir / f"{job_id}.log"
+        if not path.exists():
+            raise KeyError(job_id)
+        return path.read_text(encoding="utf-8", errors="replace")
