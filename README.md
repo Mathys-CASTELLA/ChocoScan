@@ -98,9 +98,30 @@ Chaque cible a un **mode**, qui se bascule en haut à droite :
   sautent.
 
 Dans la fenêtre de lancement, chaque outil propose ses **options cochables** avec l'aperçu de
-la commande en direct : `-sC`, `-sV`, `-O`, `-Pn`, top 100 ou les 65535 ports pour nmap ;
-extensions, récursion, redirections pour ffuf/gobuster/feroxbuster ; `--rid-brute`,
-`--pass-pol` pour nxc… Le mode peut aussi être changé pour un seul lancement.
+la commande en direct. Tous les outils qui ont des options utiles en ont :
+
+| Outil | Options |
+|---|---|
+| Nmap rapide / tous les ports | `-sC`, `-sV`, `-O`, `-Pn`, `--open`, `--reason`, top 100 ou `-p-` |
+| Nmap UDP | top 20 / 100 / 1000 ou ports clés (SNMP, TFTP, NTP, IPMI, IKE, mDNS), `-sV`, `--version-intensity 0`, `-sC`, `-Pn`, `--open` |
+| Nmap vuln | tous les scripts vuln, seulement `vuln and safe`, ou `vulners` ; `-p-`, `-Pn`, `--open` |
+| WhatWeb | `-v`, `--no-errors` (agressivité selon le mode) |
+| ffuf (dirs, vhosts) | extensions, récursion, `-r`, `-mc all -fc 404`, `-ic`, `-v` |
+| Gobuster | `-x`, `-k`, `-r`, `-e`, `--no-error` |
+| Feroxbuster | `-x`, `-n` ou `-d 2`, `-k`, `-r`, `-C 404` |
+| Nikto | `-nointeractive`, `-Tuning x6` (pas de DoS), `-ssl`, `-maxtime 10m` |
+| smbclient | SMBv1 pour les vieilles box, `-g` |
+| nxc SMB | `--shares`, `--pass-pol`, `--sessions`, `--loggedon-users`, `-M spider_plus`, `--local-auth` |
+| nxc utilisateurs | `--rid-brute`, `--pass-pol`, `--groups`, `--local-auth` |
+| enum4linux-ng | `-A` ou `-As`, `-R`, `-d` |
+| ldapsearch | `-LLL`, `-ZZ` |
+| showmount | `-e`, `-a` ou `-d` |
+| snmpwalk | v1 ou v2c, communauté au choix, `-t 2 -r 1`, `-Oqv` |
+| searchsploit | `-t`, `-e`, `-s` |
+| Hydra | `-e nsr`, `-f`, `-I`, `-V` |
+
+Le listener nc, le serveur HTTP pour PEAS et ChocoPrivesc n'en ont pas besoin. Le mode peut
+aussi être changé pour un seul lancement.
 
 Pour tes outils perso (YAML) :
 
