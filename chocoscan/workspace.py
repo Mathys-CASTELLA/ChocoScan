@@ -74,6 +74,7 @@ class State:
     domain: str = ""
     scope: list[str] = field(default_factory=list)
     lhost: str = ""
+    mode: str = "ctf"             # ctf (rapide, bruyant) | reel (lent, discret)
     services: list[Service] = field(default_factory=list)
     urls: list[str] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
@@ -159,7 +160,8 @@ class Workspace:
     def exists(self) -> bool:
         return self.state_file.exists()
 
-    def create(self, target: str, domain: str = "", scope: list[str] | None = None) -> State:
+    def create(self, target: str, domain: str = "", scope: list[str] | None = None,
+               mode: str = "ctf") -> State:
         target = validate_host(target)
         scope = [validate_host(s) for s in (scope or [])] or [target]
         if domain:
@@ -167,7 +169,9 @@ class Workspace:
             if domain not in scope:
                 scope.append(domain)
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
-        state = State(name=self.name, target=target, domain=domain, scope=scope)
+        if mode not in ("ctf", "reel"):
+            raise ValueError("Mode : ctf ou reel")
+        state = State(name=self.name, target=target, domain=domain, scope=scope, mode=mode)
         self.save(state)
         return state
 

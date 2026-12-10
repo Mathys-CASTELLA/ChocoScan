@@ -108,9 +108,20 @@ tools:
     name: Nmap rapide
     phase: recon
     needs: nmap
-    cmd: nmap -sC -sV -T4 -oX {out}.xml {target}
+    cmd: nmap {options} {mode} -oX {out}.xml {target}
     parser: nmap
     help: Top 1000 ports, scripts par défaut et versions. Remplit les services du workspace.
+    options:
+      - {id: sc, label: "Scripts par défaut (-sC)", args: "-sC", default: true}
+      - {id: sv, label: "Versions des services (-sV)", args: "-sV", default: true}
+      - {id: os, label: "Détection de l'OS (-O)", args: "-O", root: true}
+      - {id: pn, label: "Sans ping (-Pn), si l'hôte ignore l'ICMP", args: "-Pn"}
+      - {id: top100, label: "Top 100 ports seulement", args: "--top-ports 100", group: ports}
+      - {id: allports, label: "Les 65535 ports (-p-)", args: "-p-", group: ports}
+      - {id: reason, label: "Raison de chaque état (--reason)", args: "--reason"}
+    modes:
+      ctf: "-T4"
+      reel: "-T3 --max-rate 100 --max-retries 2"
     highlight:
       - '/(tcp|udp)\s+open'
       - 'VULNERABLE'
@@ -122,7 +133,14 @@ tools:
     name: Nmap tous les ports
     phase: recon
     needs: nmap
-    cmd: nmap -p- -sV --min-rate 2000 -T4 -oX {out}.xml {target}
+    cmd: nmap -p- {options} {mode} -oX {out}.xml {target}
+    options:
+      - {id: sv, label: "Versions des services (-sV)", args: "-sV", default: true}
+      - {id: sc, label: "Scripts par défaut (-sC)", args: "-sC"}
+      - {id: pn, label: "Sans ping (-Pn)", args: "-Pn"}
+    modes:
+      ctf: "-T4 --min-rate 2000"
+      reel: "-T3 --max-rate 100 --max-retries 2"
     parser: nmap
     help: Les 65535 ports TCP. Plus long, mais trouve les services cachés.
     highlight:
@@ -133,7 +151,13 @@ tools:
     phase: recon
     needs: nmap
     root: true
-    cmd: nmap -sU --top-ports 100 -sV -oX {out}.xml {target}
+    cmd: nmap -sU --top-ports 100 {options} {mode} -oX {out}.xml {target}
+    options:
+      - {id: sv, label: "Versions des services (-sV)", args: "-sV", default: true}
+      - {id: pn, label: "Sans ping (-Pn)", args: "-Pn"}
+    modes:
+      ctf: "-T4"
+      reel: "-T3 --max-rate 50"
     parser: nmap
     help: SNMP, TFTP, DNS... Nécessite root.
     highlight:
@@ -143,14 +167,24 @@ tools:
     name: WhatWeb
     phase: recon
     needs: whatweb
-    cmd: whatweb -a 3 {url}
+    cmd: whatweb {mode} {url}
+    modes:
+      ctf: "-a 3"
+      reel: "-a 1"
     help: Identifie la stack web (CMS, framework, serveur).
 
   - id: ffuf-dirs
     name: Ffuf répertoires
     phase: recon
     needs: ffuf
-    cmd: ffuf -u {url}/FUZZ -w {wordlist_dirs} -ac -of json -o {out}.json
+    cmd: ffuf -u {url}/FUZZ -w {wordlist_dirs} -ac {options} {mode} -of json -o {out}.json
+    options:
+      - {id: ext, label: "Extensions .php .txt .html (-e)", args: "-e .php,.txt,.html"}
+      - {id: recursion, label: "Récursif, profondeur 2", args: "-recursion -recursion-depth 2"}
+      - {id: follow, label: "Suivre les redirections (-r)", args: "-r"}
+    modes:
+      ctf: "-t 50"
+      reel: "-t 5 -rate 20"
     parser: ffuf
     help: Fuzzing de répertoires et fichiers, filtrage automatique (-ac).
     highlight:
@@ -160,7 +194,10 @@ tools:
     name: Ffuf vhosts
     phase: recon
     needs: ffuf
-    cmd: 'ffuf -u {url} -H "Host: FUZZ.{domain}" -w {wordlist_vhosts} -ac -of json -o {out}.json'
+    cmd: 'ffuf -u {url} -H "Host: FUZZ.{domain}" -w {wordlist_vhosts} -ac {mode} -of json -o {out}.json'
+    modes:
+      ctf: "-t 50"
+      reel: "-t 5 -rate 20"
     parser: ffuf
     help: Cherche les virtual hosts cachés (dev., admin., api....). Très courant sur HTB.
     highlight:
@@ -170,7 +207,13 @@ tools:
     name: Gobuster dir
     phase: recon
     needs: gobuster
-    cmd: gobuster dir -u {url} -w {wordlist_dirs} -q
+    cmd: gobuster dir -u {url} -w {wordlist_dirs} -q {options} {mode}
+    options:
+      - {id: ext, label: "Extensions php, txt, html (-x)", args: "-x php,txt,html"}
+      - {id: insecure, label: "Ignorer le certificat TLS (-k)", args: "-k"}
+    modes:
+      ctf: "-t 50"
+      reel: "-t 5 --delay 200ms"
     help: Alternative à ffuf pour les répertoires.
     highlight:
       - '\(Status: (2\d\d|3\d\d|401|403)\)'
@@ -179,7 +222,14 @@ tools:
     name: Feroxbuster
     phase: recon
     needs: feroxbuster
-    cmd: feroxbuster -u {url} -w {wordlist_dirs} -q --no-state
+    cmd: feroxbuster -u {url} -w {wordlist_dirs} -q --no-state {options} {mode}
+    options:
+      - {id: ext, label: "Extensions php, txt, html (-x)", args: "-x php,txt,html"}
+      - {id: norecurse, label: "Pas de récursion (-n)", args: "-n"}
+      - {id: insecure, label: "Ignorer le certificat TLS (-k)", args: "-k"}
+    modes:
+      ctf: "-t 50"
+      reel: "-t 5 --rate-limit 20"
     help: Fuzzing récursif de répertoires.
     highlight:
       - '^(200|301|302|401|403)\s'
@@ -188,8 +238,11 @@ tools:
     name: Nikto
     phase: recon
     needs: nikto
-    cmd: nikto -h {url}
-    help: Scanner de vulnérabilités web classiques.
+    cmd: nikto -h {url} {mode}
+    help: Scanner de vulnérabilités web classiques. Très bruyant.
+    noisy: true
+    modes:
+      reel: "-Pause 1"
 
   # ── Énumération ────────────────────────────────────────────────────────────
   - id: smb-null
@@ -217,7 +270,10 @@ tools:
     name: NetExec utilisateurs
     phase: enum
     needs: nxc
-    cmd: nxc smb {target} -u {user} -p {password} --users --rid-brute
+    cmd: nxc smb {target} -u {user} -p {password} --users {options}
+    options:
+      - {id: rid, label: "RID brute (--rid-brute)", args: "--rid-brute", default: true}
+      - {id: pol, label: "Politique de mots de passe (--pass-pol)", args: "--pass-pol"}
     help: Énumère les comptes (RID brute).
     highlight:
       - 'SidTypeUser'
@@ -268,9 +324,15 @@ tools:
     name: Nmap scripts vuln
     phase: exploits
     needs: nmap
-    cmd: nmap -sV --script vuln -oX {out}.xml {target}
+    cmd: nmap -sV --script vuln {options} {mode} -oX {out}.xml {target}
     parser: nmap
-    help: Scripts NSE de la catégorie vuln.
+    help: Scripts NSE de la catégorie vuln. Bruyant, et certains scripts sont intrusifs.
+    noisy: true
+    options:
+      - {id: pn, label: "Sans ping (-Pn)", args: "-Pn"}
+    modes:
+      ctf: "-T4"
+      reel: "-T3 --max-rate 50"
     highlight:
       - 'VULNERABLE'
       - 'CVE-\d{4}-\d+'
@@ -291,7 +353,14 @@ tools:
     name: Hydra SSH
     phase: access
     needs: hydra
-    cmd: hydra -l {user} -P {wordlist_passwords} -t 4 ssh://{target}
+    cmd: hydra -l {user} -P {wordlist_passwords} {options} {mode} ssh://{target}
+    noisy: true
+    options:
+      - {id: nsr, label: "Tester aussi vide, login et login inversé (-e nsr)", args: "-e nsr"}
+      - {id: first, label: "S'arrêter au premier trouvé (-f)", args: "-f", default: true}
+    modes:
+      ctf: "-t 4"
+      reel: "-t 1 -W 5"
     help: Brute force SSH sur un utilisateur. Seulement sur une cible autorisée.
     highlight:
       - 'login:\s+\S+\s+password:'

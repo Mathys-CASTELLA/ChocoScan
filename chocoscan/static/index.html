@@ -14,6 +14,7 @@
       <select id="ws-select" title="Workspace"></select>
       <button id="ws-new" class="ghost">+ Nouvelle cible</button>
       <span id="ws-info" class="muted"></span>
+      <div id="mode-switch" class="seg" title="Vitesse et discrétion des outils pour cette cible"></div>
     </div>
   </header>
 
@@ -64,6 +65,10 @@
       <label>IP ou hôte<input name="target" required placeholder="10.10.11.35"></label>
       <label>Domaine (optionnel)<input name="domain" placeholder="cicada.htb"></label>
       <label>Scope additionnel (optionnel, séparé par des virgules)<input name="scope" placeholder="10.10.11.0/24"></label>
+      <label>Mode<select name="mode">
+        <option value="ctf">CTF : rapide, peu importe le bruit</option>
+        <option value="reel">Réel : lent et discret (mission, bug bounty)</option>
+      </select></label>
       <p class="muted small">Les outils refusent toute cible hors scope. N'utilise ChocoScan que sur des machines que tu as le droit de tester.</p>
       <div class="row"><button value="cancel" class="ghost" formnovalidate>Annuler</button><button value="ok">Créer</button></div>
     </form>
@@ -74,6 +79,7 @@
       <h3 id="run-title"></h3>
       <p id="run-help" class="muted"></p>
       <div id="run-fields"></div>
+      <div id="run-opts"></div>
       <label>Commande<pre id="run-preview" class="preview"></pre></label>
       <p id="run-error" class="error"></p>
       <div class="row"><button value="cancel" class="ghost" formnovalidate>Annuler</button><button value="ok" id="run-go">Lancer</button></div>
@@ -104,6 +110,8 @@
       <p class="muted small">Variables : <code>{target}</code> <code>{url}</code> <code>{domain}</code> <code>{user}</code> <code>{password}</code> <code>{lhost}</code> <code>{lport}</code> <code>{wordlist_dirs}</code>… Toute autre <code>{variable}</code> devient un champ à remplir. <span id="tool-vars"></span></p>
       <label>Aide (une ligne)<input name="help" placeholder="Scan de vulnérabilités par templates"></label>
       <label>Lignes importantes à surligner (optionnel, une regex par ligne)<textarea name="highlight" rows="2" class="mono" placeholder="\[(critical|high)\]"></textarea></label>
+      <label class="chk"><input type="checkbox" name="noisy"> Outil bruyant : confirmation demandée en mode réel, sauté par les playbooks</label>
+      <p class="muted small">Options cochables et vitesse CTF/réel : voir « options » et « modes » dans le README (import .yaml).</p>
       <p id="tool-error" class="error"></p>
       <div class="row"><button type="submit">Enregistrer l'outil</button></div>
     </form>

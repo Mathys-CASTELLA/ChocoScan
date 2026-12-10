@@ -88,8 +88,30 @@ async function refreshRuns() {
 async function refreshState() {
   S.state = await api(`/api/workspaces/${S.ws}`);
   const st = S.state;
+  renderModeSwitch();
   $("#ws-info").textContent = `${st.target}${st.domain ? " · " + st.domain : ""} · ${st.services.length} services · ${st.findings.length} résultats`;
   render();
+}
+
+const MODE_LABEL = { ctf: "CTF", reel: "Réel" };
+const MODE_HELP = {
+  ctf: "CTF : rapide et agressif (nmap -T4, ffuf 50 threads…)",
+  reel: "Réel : lent et discret (nmap -T3 --max-rate 100, ffuf -rate 20…). Les outils bruyants demandent confirmation et les playbooks les sautent.",
+};
+
+function renderModeSwitch() {
+  const cur = S.state.mode || "ctf";
+  $("#mode-switch").replaceChildren(...Object.keys(MODE_LABEL).map((m) =>
+    h("button", { class: `seg-btn${m === cur ? " active " + m : ""}`, title: MODE_HELP[m], onclick: () => setMode(m) },
+      m === "ctf" ? "⚡ CTF" : "🛡 Réel")));
+}
+
+async function setMode(mode) {
+  if (mode === S.state.mode) return;
+  try {
+    await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { mode } });
+    toast(MODE_HELP[mode]); await refreshState();
+  } catch (e) { toast(e.message, true); }
 }
 
 async function refreshJobs() {
@@ -104,7 +126,7 @@ function newWorkspaceDialog() {
     const f = new FormData($("#form-ws"));
     try {
       await api("/api/workspaces", { method: "POST", body: {
-        name: f.get("name"), target: f.get("target"), domain: f.get("domain"),
+        name: f.get("name"), target: f.get("target"), domain: f.get("domain"), mode: f.get("mode"),
         scope: f.get("scope").split(",").map((s) => s.trim()).filter(Boolean),
       }});
       await loadWorkspaces(f.get("name"));
@@ -130,6 +152,8 @@ function render() {
     $("#phase-actions").append(h("p", { class: "hint" }, "Commence par « Recon complète » : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit. Ou lance les outils un par un en dessous."));
   const pbs = S.reg.playbooks.filter((p) => p.phase === S.phase);
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
+  if (pbs.length && S.state.mode === "reel")
+    $("#phase-actions").append(h("p", { class: "muted small" }, "🛡 Mode réel : les playbooks tournent lentement et sautent les outils bruyants (nmap vuln, nikto, hydra…)."));
   if (S.phase === "exploits") $("#extra").append(findingsBlock(["cve", "searchsploit", "nmap"]));
   const nCve = S.state.findings.filter((f) => f.source === "cve" && (f.confidence === "probable" || f.confidence === "confirmé")).length;
   if (S.phase === "recon" && nCve)
@@ -148,6 +172,8 @@ function toolCard(t) {
     h("div", { class: "card-head" }, h("strong", {}, t.name),
       t.custom ? h("span", { class: "badge mine" }, "perso") : null,
       t.root ? h("span", { class: "badge warn" }, "root") : null,
+      t.noisy ? h("span", { class: "badge noisy", title: "Bruyant : confirmation en mode réel" }, "bruyant") : null,
+      t.options.length ? h("span", { class: "badge", title: t.options.map((o) => o.label).join("\n") }, `${t.options.length} options`) : null,
       t.installed ? null : h("span", { class: "badge" }, `${t.needs} absent`)),
     h("p", { class: "muted small" }, t.help),
     h("div", { class: "row left" },
@@ -165,7 +191,7 @@ async function deleteTool(t) {
 }
 
 // ── Ajout d'outils : créer, importer, installer depuis GitHub ─────────────────
-const T = { installJob: null, plan: null };
+const T = { installJob: null, plan: null, keep: { options: [], modes: {} } };
 
 function showPane(id) {
   document.querySelectorAll("#tool-tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.pane === id));
@@ -176,6 +202,8 @@ function showPane(id) {
 function toolDialog(prefill = {}, pane = "pane-create") {
   const f = $("#pane-create");
   f.reset();
+  T.keep = { options: prefill.options || [], modes: prefill.modes || {} };
+  f.elements.noisy.checked = !!prefill.noisy;
   $("#tool-phase").replaceChildren(...Object.entries(S.reg.phases).map(([id, l]) => h("option", { value: id }, l)));
   for (const k of ["name", "id", "phase", "needs", "cmd", "help"]) if (prefill[k] != null) f.elements[k].value = prefill[k];
   f.elements.highlight.value = (prefill.highlight || []).join("\n");
@@ -195,6 +223,9 @@ async function submitTool(e) {
   e.preventDefault();
   const body = Object.fromEntries(new FormData($("#pane-create")).entries());
   body.highlight = body.highlight.split("\n").map((x) => x.trim()).filter(Boolean);
+  body.noisy = body.noisy === "on";
+  if (T.keep.options.length) body.options = T.keep.options;
+  if (Object.keys(T.keep.modes).length) body.modes = T.keep.modes;
   try {
     const t = await api("/api/tools", { method: "POST", body });
     $("#dlg-tool").close(); S.phase = t.phase; await reloadTools();
@@ -457,21 +488,57 @@ function runDialog(tool) {
     $("#run-fields").prepend(h("label", {}, "Utiliser un identifiant trouvé", pick));
   }
 
-  const values = () => Object.fromEntries(new FormData($("#form-run")).entries());
-  let timer;
-  const preview = async () => {
-    try {
-      const r = await api(`/api/workspaces/${S.ws}/jobs`, { method: "POST", body: { tool: tool.id, values: values(), preview: true } });
-      $("#run-preview").textContent = r.command; $("#run-error").textContent = ""; $("#run-go").disabled = false;
-    } catch (e) { $("#run-preview").textContent = ""; $("#run-error").textContent = e.message; $("#run-go").disabled = true; }
+  // Options cochables, mode CTF / réel, confirmation des outils bruyants
+  const run = { opts: new Set(tool.options.filter((o) => o.default).map((o) => o.id)), mode: S.state.mode || "ctf", ok: false, force: false };
+  const boxes = {};
+  const optList = tool.options.map((o) => {
+    const cb = h("input", { type: "checkbox", checked: run.opts.has(o.id) });
+    boxes[o.id] = cb;
+    cb.onchange = () => {
+      if (cb.checked) {
+        for (const x of tool.options) if (o.group && x.group === o.group && x.id !== o.id) { run.opts.delete(x.id); boxes[x.id].checked = false; }
+        run.opts.add(o.id);
+      } else run.opts.delete(o.id);
+      preview();
+    };
+    return h("label", { class: "chk opt", title: o.group ? "Une seule option de ce groupe à la fois" : "" }, cb,
+      h("span", { class: "grow" }, o.label), o.root ? h("span", { class: "badge warn" }, "root") : null,
+      h("code", { class: "small" }, o.args));
+  });
+  const modeBox = h("div", { class: "seg" });
+  const confirm = h("label", { class: "chk noisy-confirm" }, h("input", { type: "checkbox", onchange: (e) => { run.force = e.target.checked; updateGo(); } }),
+    `${tool.name} est bruyant (IDS, logs, blocage possible). Je confirme le lancer en mode réel.`);
+  const drawMode = () => {
+    modeBox.replaceChildren(...["ctf", "reel"].map((m) => h("button", { type: "button", class: `seg-btn${m === run.mode ? " active " + m : ""}`,
+      title: MODE_HELP[m], onclick: () => { run.mode = m; drawMode(); preview(); } }, m === "ctf" ? "⚡ CTF" : "🛡 Réel")));
+    confirm.hidden = !(tool.noisy && run.mode === "reel");
+    updateGo();
   };
+  $("#run-opts").replaceChildren(
+    tool.options.length ? h("fieldset", { class: "opts" }, h("legend", {}, "Options"), optList) : "",
+    h("div", { class: "row left mode-row" }, h("span", { class: "muted small" }, "Mode"), modeBox,
+      h("span", { class: "muted small grow" }, Object.keys(tool.modes).length ? "" : "(aucun réglage de vitesse pour cet outil)")),
+    confirm);
+
+  function updateGo() { $("#run-go").disabled = !run.ok || (tool.noisy && run.mode === "reel" && !run.force); }
+  const values = () => Object.fromEntries(new FormData($("#form-run")).entries());
+  const body = (extra = {}) => ({ tool: tool.id, values: values(), options: [...run.opts], mode: run.mode, force: run.force, ...extra });
+  let timer;
+  async function preview() {
+    try {
+      const r = await api(`/api/workspaces/${S.ws}/jobs`, { method: "POST", body: body({ preview: true }) });
+      $("#run-preview").textContent = r.command; $("#run-error").textContent = ""; run.ok = true;
+    } catch (e) { $("#run-preview").textContent = ""; $("#run-error").textContent = e.message; run.ok = false; }
+    updateGo();
+  }
   $("#run-fields").oninput = () => { clearTimeout(timer); timer = setTimeout(preview, 250); };
+  drawMode();
   preview();
   dlg.showModal();
   dlg.onclose = async () => {
     if (dlg.returnValue !== "ok") return;
     try {
-      const job = await api(`/api/workspaces/${S.ws}/jobs`, { method: "POST", body: { tool: tool.id, values: values() } });
+      const job = await api(`/api/workspaces/${S.ws}/jobs`, { method: "POST", body: body() });
       await refreshJobs(); selectJob(job.id);
     } catch (e) { toast(e.message, true); }
   };

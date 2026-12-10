@@ -107,3 +107,29 @@ def test_playbook_runs_steps_in_order_with_for_each(isolated_home):
             time.sleep(0.1)
         assert runs[0]["status"] == "cancelled"
         assert jobs[0]["status"] == "cancelled"
+
+
+def test_noisy_steps_skipped_in_real_mode(isolated_home):
+    d = isolated_home / "tools.d"
+    d.mkdir(parents=True)
+    (d / "fake.yaml").write_text(yaml.safe_dump({
+        "tools": [
+            {"id": "quiet", "name": "Quiet", "phase": "recon", "needs": "python3",
+             "cmd": "python3 -c \"print('q')\" {mode} {target}", "modes": {"ctf": "fast", "reel": "slow"}},
+            {"id": "loud", "name": "Loud", "phase": "recon", "needs": "python3", "noisy": True,
+             "cmd": "python3 -c \"print('l')\" {target}"},
+        ],
+        "playbooks": [{"id": "mix", "name": "Mix", "phase": "recon", "steps": ["quiet", "loud"]}],
+    }))
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.11.5", "mode": "reel"})
+        c.post("/api/workspaces/box/playbooks/mix", headers=H)
+        for _ in range(100):
+            r = c.get("/api/workspaces/box/playbooks", headers=H).json()[0]
+            if r["status"] != "running":
+                break
+            time.sleep(0.1)
+        assert r["status"] == "done" and len(r["jobs"]) == 1
+        assert any("bruyant" in l for l in r["log"])
+        job = c.get("/api/workspaces/box/jobs", headers=H).json()[0]
+        assert "slow" in job["argv"] or "slow" in job.get("command", "")

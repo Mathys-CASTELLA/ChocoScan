@@ -183,7 +183,12 @@ class PlaybookRunner:
                     run.log.append(f"⏭ {tool.name} : {tool.needs} n'est pas installé, étape sautée")
                     self._emit(run)
                     continue
-                items, reason = expand_step(step, ws.load())
+                state = ws.load()
+                if tool.noisy and state.mode == "reel":
+                    run.log.append(f"⏭ {tool.name} : bruyant, sauté en mode réel")
+                    self._emit(run)
+                    continue
+                items, reason = expand_step(step, state)
                 if not items:
                     run.log.append(f"⏭ {tool.name} : {reason}")
                     self._emit(run)

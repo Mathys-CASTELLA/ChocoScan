@@ -30,7 +30,7 @@ import uuid
 from chocoscan import dashboard, installer
 from chocoscan import docs as docs_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_vulns
-from chocoscan.registry import (PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
+from chocoscan.registry import (MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, save_user_tool, validate_tool)
 from chocoscan.report import to_markdown
 from chocoscan.revshells import build_shells, detect_lhost
@@ -44,6 +44,7 @@ class NewWorkspace(BaseModel):
     target: str
     domain: str = ""
     scope: list[str] = []
+    mode: str = "ctf"
 
 
 class WorkspacePatch(BaseModel):
@@ -51,6 +52,7 @@ class WorkspacePatch(BaseModel):
     domain: str | None = None
     scope: list[str] | None = None
     lhost: str | None = None
+    mode: str | None = None
 
 
 class ImportRequest(BaseModel):
@@ -89,6 +91,9 @@ class RunRequest(BaseModel):
     tool: str
     values: dict[str, str] = {}
     preview: bool = False
+    options: list[str] | None = None    # None = options cochées par défaut
+    mode: str | None = None             # None = mode du workspace
+    force: bool = False                 # lancer un outil bruyant en mode réel
 
 
 def create_app(token: str | None = None) -> FastAPI:
@@ -208,7 +213,7 @@ def create_app(token: str | None = None) -> FastAPI:
             ws = Workspace(body.name)
             if ws.exists():
                 raise HTTPException(409, "Ce workspace existe déjà")
-            return ws.create(body.target, body.domain, body.scope)
+            return ws.create(body.target, body.domain, body.scope, body.mode)
         except ValueError as e:
             raise HTTPException(400, str(e))
 
@@ -240,6 +245,10 @@ def create_app(token: str | None = None) -> FastAPI:
                         [service_url(s, domain) for s in st.services if is_http(s)] + st.urls))
             if body.lhost is not None:
                 st.lhost = body.lhost
+            if body.mode is not None:
+                st.mode = body.mode
+        if body.mode is not None and body.mode not in MODES:
+            raise HTTPException(400, "Mode : ctf ou reel")
         return ws.update(apply)
 
     # ── Jobs ──────────────────────────────────────────────────────────────────
@@ -261,9 +270,13 @@ def create_app(token: str | None = None) -> FastAPI:
         values = resolve_values(ws, req)
         out_base = jobs.new_out_base(ws, tool)
         values["out"] = "<job>" if req.preview else str(out_base)
+        st = ws.load()
+        mode = req.mode or st.mode
+        if tool.noisy and mode == "reel" and not (req.force or req.preview):
+            raise HTTPException(409, f"{tool.name} est bruyant : en mode réel, confirme pour le lancer")
         try:
-            check_scope({k: values.get(k, "") for k in tool.variables}, ws.load().scope)
-            argv = build_argv(tool, values)
+            check_scope({k: values.get(k, "") for k in tool.variables}, st.scope)
+            argv = build_argv(tool, values, req.options, mode)
         except PermissionError as e:
             raise HTTPException(403, str(e))
         except ValueError as e:
@@ -285,8 +298,9 @@ def create_app(token: str | None = None) -> FastAPI:
         values = resolve_values(ws, RunRequest(tool=tool.id, values=overrides))
         out_base = jobs.new_out_base(ws, tool)
         values["out"] = str(out_base)
-        check_scope({k: values.get(k, "") for k in tool.variables}, ws.load().scope)
-        return await jobs.start(ws, tool, build_argv(tool, values), out_base)
+        st = ws.load()
+        check_scope({k: values.get(k, "") for k in tool.variables}, st.scope)
+        return await jobs.start(ws, tool, build_argv(tool, values, None, st.mode), out_base)
 
     runner = PlaybookRunner(jobs, launch)
     app.state.runner = runner

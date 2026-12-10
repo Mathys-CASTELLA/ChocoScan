@@ -87,6 +87,38 @@ le remplace). Le format :
 `{ports: ...}` et `{web}` sur un titre disent quand la section est utile, `{auto: outil}` sur
 une case la coche quand ChocoScan a lancé cet outil.
 
+## Mode CTF / réel et options
+
+Chaque cible a un **mode**, qui se bascule en haut à droite :
+
+- **⚡ CTF** : rapide, peu importe le bruit (`nmap -T4`, `ffuf -t 50`, `whatweb -a 3`…).
+- **🛡 Réel** : lent et discret pour une mission ou du bug bounty (`nmap -T3 --max-rate 100
+  --max-retries 2`, `ffuf -t 5 -rate 20`, `gobuster --delay 200ms`, `hydra -t 1 -W 5`…). Les
+  outils bruyants (nmap vuln, nikto, hydra) demandent une confirmation, et les playbooks les
+  sautent.
+
+Dans la fenêtre de lancement, chaque outil propose ses **options cochables** avec l'aperçu de
+la commande en direct : `-sC`, `-sV`, `-O`, `-Pn`, top 100 ou les 65535 ports pour nmap ;
+extensions, récursion, redirections pour ffuf/gobuster/feroxbuster ; `--rid-brute`,
+`--pass-pol` pour nxc… Le mode peut aussi être changé pour un seul lancement.
+
+Pour tes outils perso (YAML) :
+
+```yaml
+cmd: nuclei -u {url} {options} {mode}
+noisy: true                      # confirmation en mode réel, sauté par les playbooks
+options:
+  - {id: crit, label: "Seulement high/critical", args: "-s high,critical", default: true}
+  - {id: tech, label: "Templates tech", args: "-tags tech", group: tags}
+  - {id: cve,  label: "Templates CVE",  args: "-tags cve",  group: tags}   # un seul par groupe
+modes:
+  ctf: "-c 50 -rl 300"
+  reel: "-c 5 -rl 10"
+```
+
+`{options}` et `{mode}` sont remplacés par des arguments fixes écrits dans le YAML : rien de
+ce que tu tapes dans les champs ne peut s'y glisser.
+
 ## CVE : peu, mais fiables
 
 Après chaque scan nmap, les versions détectées sont comparées à [`cves.yaml`](chocoscan/cves.yaml),

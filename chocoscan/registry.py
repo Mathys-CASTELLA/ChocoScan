@@ -24,7 +24,11 @@ TOOLS_FILE = Path(__file__).with_name("tools.yaml")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,48}$")
 BIN_RE = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
-FIELDS = {"id", "name", "phase", "cmd", "needs", "help", "parser", "root", "highlight"}
+FIELDS = {"id", "name", "phase", "cmd", "needs", "help", "parser", "root", "highlight",
+          "options", "modes", "noisy"}
+MODES = ("ctf", "reel")          # CTF : rapide et bruyant ; réel : lent et discret
+SPECIAL = {"options", "mode"}     # {options} et {mode} : remplacés par plusieurs arguments
+OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
 PARSERS = {None, "nmap", "ffuf", "searchsploit"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
@@ -58,6 +62,9 @@ class Tool:
     root: bool = False
     custom: bool = False
     highlight: list[str] = field(default_factory=list)   # regex des lignes importantes
+    options: list[dict] = field(default_factory=list)    # cases à cocher : id, label, args, default, group
+    modes: dict[str, str] = field(default_factory=dict)  # ctf / reel -> arguments de vitesse
+    noisy: bool = False                                  # bruyant même en mode réel
     variables: list[str] = field(default_factory=list)
 
     @property
@@ -73,12 +80,19 @@ class Tool:
             d["root"] = True
         if self.highlight:
             d["highlight"] = self.highlight
+        if self.options:
+            d["options"] = self.options
+        if self.modes:
+            d["modes"] = self.modes
+        if self.noisy:
+            d["noisy"] = True
         return d
 
     def to_dict(self) -> dict:
         return {**self.definition(), "parser": self.parser, "root": self.root,
                 "custom": self.custom, "installed": self.installed,
-                "variables": [v for v in self.variables if v not in AUTO_VARS]}
+                "options": self.options, "modes": self.modes, "noisy": self.noisy,
+                "variables": [v for v in self.variables if v not in AUTO_VARS | SPECIAL]}
 
 
 @dataclass
@@ -144,8 +158,63 @@ def validate_tool(raw: dict, phases: dict[str, str], custom: bool = False) -> To
         raise ValueError(f"Commande invalide : {e}")
     if not argv or PLACEHOLDER.search(argv[0]):
         raise ValueError("La commande doit commencer par le nom d'un programme")
+    for name in SPECIAL:
+        if f"{{{name}}}" in tool.cmd and f"{{{name}}}" not in argv:
+            raise ValueError(f"{{{name}}} doit être un argument à part entière (entouré d'espaces)")
+    tool.options = _validate_options(raw.get("options") or [])
+    tool.modes = _validate_modes(raw.get("modes") or {})
+    tool.noisy = bool(raw.get("noisy", False))
+    if tool.options and "{options}" not in argv:
+        raise ValueError("Des options sont définies : place {options} dans la commande")
+    if tool.modes and "{mode}" not in argv:
+        raise ValueError("Des modes sont définis : place {mode} dans la commande")
     tool.variables = list(dict.fromkeys(PLACEHOLDER.findall(tool.cmd)))
     return tool
+
+
+def _fixed_args(text, what: str) -> str:
+    """Arguments fixes d'une option ou d'un mode : découpables, sans variable."""
+    text = str(text or "").strip()
+    try:
+        shlex.split(text)
+    except ValueError as e:
+        raise ValueError(f"{what} : {e}")
+    if PLACEHOLDER.search(text):
+        raise ValueError(f"{what} : pas de {{variable}} dans les arguments d'une option")
+    return text
+
+
+def _validate_options(raw) -> list[dict]:
+    if not isinstance(raw, list) or len(raw) > 20:
+        raise ValueError("options doit être une liste (20 max)")
+    out, seen = [], set()
+    for o in raw:
+        if not isinstance(o, dict) or not OPT_ID_RE.match(str(o.get("id", ""))):
+            raise ValueError("Chaque option a besoin d'un id (minuscules, chiffres, - _)")
+        if o["id"] in seen:
+            raise ValueError(f"Option en double : {o['id']}")
+        seen.add(o["id"])
+        extra = set(o) - {"id", "label", "args", "default", "group", "root"}
+        if extra:
+            raise ValueError(f"Option {o['id']} : champs inconnus {', '.join(sorted(extra))}")
+        opt = {"id": o["id"], "label": str(o.get("label") or o["id"]),
+               "args": _fixed_args(o.get("args"), f"option {o['id']}"),
+               "default": bool(o.get("default", False))}
+        if o.get("group"):
+            opt["group"] = str(o["group"])
+        if o.get("root"):
+            opt["root"] = True
+        out.append(opt)
+    for g in {o["group"] for o in out if "group" in o}:
+        if sum(o["default"] for o in out if o.get("group") == g) > 1:
+            raise ValueError(f"Groupe {g} : une seule option cochée par défaut")
+    return out
+
+
+def _validate_modes(raw) -> dict[str, str]:
+    if not isinstance(raw, dict) or set(raw) - set(MODES):
+        raise ValueError(f"modes : clés possibles {', '.join(MODES)}")
+    return {k: _fixed_args(v, f"mode {k}") for k, v in raw.items()}
 
 
 def parse_definitions(text: str) -> list[dict]:
@@ -219,13 +288,43 @@ def delete_user_tool(tool_id: str, user_dir: Path | None = None) -> None:
     path.unlink()
 
 
-def build_argv(tool: Tool, values: dict[str, str]) -> list[str]:
+def selected_options(tool: Tool, chosen: list[str] | None) -> list[dict]:
+    """Options retenues : celles demandées (ou les défauts), une seule par groupe."""
+    if chosen is None:
+        return [o for o in tool.options if o["default"]]
+    known = {o["id"]: o for o in tool.options}
+    unknown = [c for c in chosen if c not in known]
+    if unknown:
+        raise ValueError(f"Option inconnue pour {tool.name} : {', '.join(unknown)}")
+    picked, groups = [], set()
+    for o in tool.options:                       # ordre du YAML, pas celui du clic
+        if o["id"] in chosen:
+            g = o.get("group")
+            if g and g in groups:
+                raise ValueError(f"Options incompatibles (groupe {g})")
+            groups.add(g) if g else None
+            picked.append(o)
+    return picked
+
+
+def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = None,
+               mode: str = "ctf") -> list[str]:
     """
     Découpe la commande comme un shell PUIS remplace les variables dans chaque
     argument. Une valeur ne peut donc jamais créer d'argument supplémentaire,
     ni de `;`, `|` ou `$( )` interprétés : pas de shell, pas d'injection.
+
+    {options} et {mode} sont les seules exceptions : ils deviennent plusieurs
+    arguments, mais ceux-ci viennent de la définition de l'outil (fixes,
+    sans variable), jamais de ce qui est saisi.
     """
-    missing = [v for v in tool.variables if v not in values]
+    if mode not in MODES:
+        raise ValueError(f"Mode inconnu : {mode}")
+    special = {
+        "{options}": [a for o in selected_options(tool, options) for a in shlex.split(o["args"])],
+        "{mode}": shlex.split(tool.modes.get(mode, "")),
+    }
+    missing = [v for v in tool.variables if v not in values and v not in SPECIAL]
     if missing:
         raise ValueError(f"Variables manquantes : {', '.join(missing)}")
 
@@ -235,4 +334,7 @@ def build_argv(tool: Tool, values: dict[str, str]) -> list[str]:
             return os.path.expanduser(val) if val.startswith("~") else val
         return PLACEHOLDER.sub(sub, token)
 
-    return [fill(tok) for tok in shlex.split(tool.cmd)]
+    argv: list[str] = []
+    for tok in shlex.split(tool.cmd):
+        argv += special[tok] if tok in special else [fill(tok)]
+    return argv
