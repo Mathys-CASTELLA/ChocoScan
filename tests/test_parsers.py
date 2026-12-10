@@ -27,7 +27,8 @@ def test_nmap_uses_domain_and_detects_redirect():
     res = parse_xml(xml, domain="box.htb")
     assert len(res.services) == 2
     assert res.urls == ["http://box.htb:8080", "https://box.htb"]
-    assert res.findings[0].title == "Domaine détecté : box.htb"
+    assert [(h.name, h.ip, h.kind) for h in res.hostnames] == [("box.htb", "10.10.11.5", "domain")]
+    assert res.hostnames[0].source == "redirection HTTP port 8080"
 
 
 def test_ffuf_dirs_and_vhosts():

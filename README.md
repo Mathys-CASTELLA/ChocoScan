@@ -133,7 +133,7 @@ Les méthodes connues sont dans [`install.yaml`](chocoscan/install.yaml).
 2. **Lancer la recon.** Le tableau de bord propose « Recon complète » : nmap, puis WhatWeb et
    ffuf sur chaque URL trouvée, les vhosts si un domaine est défini, puis searchsploit.
 3. **Suivre les prochaines actions.** Le tableau de bord se met à jour : énumérer SMB si le
-   445 est ouvert, définir le domaine détecté, vérifier une CVE probable, lancer le playbook
+   445 est ouvert, utiliser le domaine détecté et l'ajouter à `/etc/hosts`, vérifier une CVE probable, lancer le playbook
    Active Directory sur un DC…
 4. **Énumérer.** Onglet Énumération : SMB, LDAP, NFS, SNMP et AD. Les utilisateurs trouvés
    arrivent dans l'onglet Identifiants et dans `users.txt`.
@@ -235,6 +235,34 @@ Le mode peut aussi être changé pour un seul lancement, dans la fenêtre de l'o
 | secretsdump | `-just-dc-ntlm` ou `-just-dc` |
 
 </details>
+
+### Domaine et /etc/hosts
+
+Sur HTB, presque chaque box demande d'ajouter un nom dans `/etc/hosts`. ChocoScan repère
+ces noms tout seul :
+
+| Où | Ce qui est trouvé |
+| --- | --- |
+| redirection HTTP (`Did not follow redirect to http://box.htb/`) | le domaine du site |
+| LDAP d'un contrôleur de domaine, `rdp-ntlm-info`, `smb-os-discovery` | le domaine AD et le nom du DC (`htb.local`, `forest.htb.local`) |
+| certificat TLS (`ssl-cert`) | les noms du certificat |
+| ffuf vhosts | chaque vhost trouvé (`dev.box.htb`), qui devient aussi une URL à fuzzer |
+
+Quand un domaine est trouvé, un bandeau apparaît en haut (« Domaine détecté : box.htb ») et
+le tableau de bord propose **Utiliser le domaine**. Un clic le définit, l'ajoute au scope et
+passe les URLs web sur le nom (`http://box.htb`). Le domaine AD passe avant celui d'une
+redirection web.
+
+La fenêtre **Noms d'hôte trouvés** lit `/etc/hosts` et montre, pour chaque nom, s'il y est,
+s'il manque, ou s'il pointe encore vers une ancienne IP (box relancée). Elle donne la
+commande à copier, une ligne par IP :
+
+```bash
+echo "10.10.10.161 htb.local forest.htb.local" | sudo tee -a /etc/hosts
+```
+
+ChocoScan ne modifie jamais `/etc/hosts` lui-même : il faudrait sudo. Après l'avoir ajouté,
+« J'ai ajouté, revérifier » met la liste à jour.
 
 ### Console : sortie en direct, triée et en couleurs
 
@@ -501,6 +529,7 @@ chocoscan/
 ├── docs/           checklist-machine.md, guide-chocoscan.md
 ├── installer.py    analyse d'un dépôt GitHub et installation
 ├── toolinstall.py  bouton « Installer » des outils absents (install.yaml)
+├── hostsfile.py    noms d'hôte trouvés et ce qui manque dans /etc/hosts
 ├── revshells.py    reverse shells + détection de l'IP tun0
 ├── parsers/        nmap, ffuf, searchsploit, cvecheck, hashes, secretsdump, hashcat, users
 └── static/         index.html, app.js, style.css (JavaScript natif, sans build)
@@ -512,7 +541,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # 140 tests
+pytest                    # 146 tests
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent
