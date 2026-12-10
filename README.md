@@ -1,25 +1,80 @@
 <div align="center">
 
-<img src="chocoscan/static/logo.png" width="320" alt="ChocoScan">
+<img src="chocoscan/static/logo.png" width="300" alt="ChocoScan">
 
 # ChocoScan v2
 
-**Boîte à outils de pentest légère : une interface web, un bouton par outil, chaque phase d'un pentest.**
+**Ta boîte à outils de pentest dans le navigateur : un bouton par outil, pour chaque phase.**
 
-*Par [Mathys-CASTELLA](https://github.com/Mathys-CASTELLA) — pour les CTF (HackTheBox, Root-Me…) et les labs autorisés.*
+Recon, énumération, recherche d'exploits, accès initial, post-exploitation : les outils se
+lancent depuis l'interface, leur sortie s'affiche en direct, et ce qu'ils trouvent remplit
+la fiche de la cible.
 
-![Aperçu](docs/screenshot.png)
+*Par [Mathys-CASTELLA](https://github.com/Mathys-CASTELLA), pour les CTF (HackTheBox, Root-Me…)
+et les labs autorisés.*
+
+![Tableau de bord de ChocoScan](docs/screenshot.png)
 
 </div>
 
-## Pourquoi une v2 ?
+---
 
-La v1 faisait 27 000 lignes, 43 modules et 64 options CLI, et la plupart des modules
-*affichaient* des commandes à copier-coller. La v2 fait l'inverse : environ 1 500 lignes,
-4 dépendances, et **les outils se lancent vraiment depuis l'interface**, avec leur sortie
-en direct.
+## Sommaire
+
+- [Ce que fait ChocoScan](#ce-que-fait-chocoscan)
+- [Ce qui change par rapport à la v1](#ce-qui-change-par-rapport-à-la-v1)
+- [Installation](#installation)
+- [Prise en main : une box du début à la fin](#prise-en-main--une-box-du-début-à-la-fin)
+- [L'interface](#linterface)
+- [Fonctionnalités en détail](#fonctionnalités-en-détail)
+- [Personnaliser ChocoScan](#personnaliser-chocoscan)
+- [Où sont tes données](#où-sont-tes-données)
+- [Sécurité](#sécurité)
+- [Architecture](#architecture)
+- [Développement](#développement)
+
+---
+
+## Ce que fait ChocoScan
+
+| | |
+|---|---|
+| 🖱️ **Un clic par outil** | 33 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
+| ▶️ **Des phases entières en un clic** | 6 playbooks enchaînent les outils : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit sur chaque version… |
+| 🗺️ **Un tableau de bord par cible** | Ports regroupés par type, avancement de chaque phase et **prochaines actions conseillées**, lançables directement. |
+| 🎯 **Des CVE sans faux positifs** | Une base courte de CVE exploitables, un niveau de confiance, et un bouton qui **vérifie** la vulnérabilité. |
+| 🔑 **Identifiants et hashes** | Les hashes (AS-REP, Kerberoast, NTLM) arrivent tout seuls, se cassent en un clic avec le bon mode hashcat, et les mots de passe trouvés sont réutilisés partout. |
+| 👥 **Utilisateurs récoltés** | kerbrute, rpcclient, nxc et enum4linux remplissent un `users.txt` par cible, prêt pour l'AS-REP roasting et les sprays. |
+| 🐚 **Shells confortables** | Listener intégré, boutons pour stabiliser le shell (PTY, `stty`), couleurs, linpeas et winPEAS servis et triés. |
+| ⚡/🛡️ **Mode CTF ou réel** | Rapide et agressif pour un CTF, lent et discret pour une vraie mission. |
+| 📋 **Pense-bête** | Ta checklist de machine (196 cases) et un guide d'utilisation, cochés cible par cible et automatiquement quand un outil a tourné. |
+| 📝 **Journal et writeup** | Chaque commande est horodatée ; un clic exporte un **writeup HTB** ou une **trame de rapport de pentest** en Markdown. |
+| 🧩 **Extensible** | Ajoute un outil depuis l'interface, un fichier YAML ou un simple lien GitHub. |
+
+---
+
+## Ce qui change par rapport à la v1
+
+La v1 affichait surtout des commandes à copier-coller dans un terminal. La v2 les **lance
+pour toi** et exploite leurs résultats.
+
+| | v1 | v2 |
+|---|---|---|
+| Taille | ~27 000 lignes, 43 modules | ~5 300 lignes (Python + JS), 5 dépendances |
+| Utilisation | CLI à 64 options | Interface web, un bouton par outil |
+| Commandes | Affichées, à copier | Lancées, sortie en direct, entrée clavier possible |
+| Résultats | À relire soi-même | Ports, URLs, hashes, utilisateurs et CVE extraits automatiquement |
+| CVE | Beaucoup de faux positifs | Base vérifiée, niveaux de confiance, vérification en un clic |
+| Ajout d'outils | Modifier le code | Formulaire, YAML ou lien GitHub |
+
+La v1 reste disponible dans l'historique Git du dépôt.
+
+---
 
 ## Installation
+
+**Prérequis :** Python 3.10 ou plus récent, et les outils de pentest habituels. Sur Kali
+Linux, presque tous sont déjà là.
 
 ```bash
 git clone https://github.com/Mathys-CASTELLA/ChocoScan && cd ChocoScan
@@ -27,104 +82,109 @@ pipx install .            # ou : pip install .
 chocoscan                 # ouvre l'interface dans le navigateur
 ```
 
-`chocoscan tools` liste les outils et indique lesquels sont installés sur ta machine
-(nmap, ffuf, gobuster, nxc, searchsploit… tous présents par défaut sur Kali).
+Le terminal affiche une URL du type `http://127.0.0.1:8000/#t=…`. Le jeton après `#t=` protège
+l'interface (voir [Sécurité](#sécurité)) : garde l'URL complète.
 
-## Utilisation
-
-1. **+ Nouvelle cible** : nom, IP, domaine éventuel (`box.htb`). Le **Tableau de bord** montre
-   la carte de la cible (ports regroupés par type : web, SMB/AD, accès distant, bases de
-   données…, avec leurs CVE), l'avancement de chaque phase et les **prochaines actions
-   conseillées** (fuzzer le web, énumérer SMB, définir le domaine détecté, vérifier les CVE…),
-   chacune lançable en un clic.
-2. Onglet **Recon** puis **Nmap rapide**. Les ports trouvés remplissent le workspace, et les
-   URL HTTP deviennent les valeurs proposées pour ffuf, gobuster, whatweb…
-3. **Recherche d'exploits** : le playbook « Chercher des exploits » lance searchsploit sur
-   chaque version détectée. Les résultats s'affichent avec la commande `searchsploit -m`.
-4. **Accès initial** : générateur de reverse shells (IP tun0 détectée automatiquement) et
-   listener netcat. Tu peux taper dans le shell reçu depuis la console du job.
-5. **Post-exploitation** : sers linpeas/winpeas en HTTP, puis analyse leur sortie avec
-   ChocoPrivesc.
-6. **Identifiants** : bloc-notes des identifiants trouvés (mot de passe, hash NTLM, clé SSH,
-   token…), avec où ils ont été trouvés, où ils marchent, et s'ils sont valides. Copie en un
-   clic, export `users.txt` / `passwords.txt` / `hashes.txt`, commandes `nxc` de réutilisation,
-   et proposés directement dans les outils qui demandent un utilisateur et un mot de passe.
-7. **Pense-bête** : ta checklist de machine (196 cases) et le guide d'utilisation, cochés cible par cible.
-8. **Journal & writeup** : chronologie horodatée de la box, et export en writeup HTB ou en trame de rapport.
-9. **Workspace & rapport** : services, URLs, résultats, notes, et export Markdown de l'état.
-
-| Phase | Outils |
+| Commande | Effet |
 |---|---|
-| Recon | nmap (rapide, complet, UDP), whatweb, ffuf (dirs, vhosts), gobuster, feroxbuster, nikto |
-| Énumération | smbclient, nxc (partages, utilisateurs), enum4linux-ng, ldapsearch, showmount, snmpwalk |
-| Active Directory | rpcclient, kerbrute, AS-REP roasting et Kerberoasting (impacket), BloodHound CE (bloodhound-ce-python), Certipy (ADCS), ldapdomaindump |
-| Exploits | searchsploit (auto sur tous les services), nmap `--script vuln` |
-| Accès | reverse shells, listener nc, hydra SSH, NetExec (SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP), Evil-WinRM |
-| Post-exploitation | serveur HTTP pour PEAS, ChocoPrivesc, secretsdump |
+| `chocoscan` | Lance l'interface (comme `chocoscan gui`) |
+| `chocoscan gui --port 8080` | Change de port |
+| `chocoscan gui --no-browser` | N'ouvre pas le navigateur |
+| `chocoscan tools` | Liste les outils et indique ceux qui sont installés |
 
-Les outils Windows/AD utilisent les noms des paquets Kali : `impacket-GetNPUsers`,
-`impacket-GetUserSPNs`, `impacket-secretsdump`, `bloodhound-ce-python`, `certipy-ad`. Avec
-une autre distribution (`GetUserSPNs.py`, `certipy`…), crée un outil perso du même id dans
-`~/.chocoscan/tools.d/` avec ton nom de binaire.
+Variables d'environnement utiles :
 
-Deux playbooks pour Windows :
+- `CHOCOSCAN_HOME=/chemin` : dossier des données (par défaut `~/.chocoscan`) ;
+- `GITHUB_TOKEN=ghp_…` : si tu dépasses la limite de 60 requêtes par heure de l'API GitHub
+  en installant des outils.
 
-- **Active Directory** (Énumération) : sans compte, rpcclient, kerbrute et AS-REP roasting ;
-  avec un identifiant de l'onglet Identifiants, BloodHound, Kerberoasting, Certipy et
-  ldapdomaindump. Chaque étape ne tourne que si ses ports sont ouverts.
-- **Réutiliser les identifiants** (Accès) : teste l'identifiant valide (sinon le premier pas
-  encore testé) avec NetExec sur chaque service ouvert.
+> Les outils Windows/AD utilisent les noms des paquets Kali (`impacket-GetNPUsers`,
+> `bloodhound-ce-python`, `certipy-ad`…). Sur une autre distribution, voir
+> [Personnaliser ChocoScan](#personnaliser-chocoscan).
 
-Les fichiers écrits par les outils (zip BloodHound, hashes…) atterrissent dans le dossier du
-job : `~/.chocoscan/workspaces/<cible>/jobs/`.
+---
 
-## Pense-bête
+## Prise en main : une box du début à la fin
 
-L'onglet **Pense-bête** affiche une checklist en Markdown, avec une progression par cible :
+> Le même parcours existe dans l'application : onglet **Pense-bête**, puis « Guide
+> d'utilisation de ChocoScan » dans le sélecteur. Ses cases se cochent au fur et à mesure.
 
-- les cases cochées sont enregistrées dans le workspace (chaque box a sa propre progression) ;
-- `$IP`, `$DC`, `$DOMAIN`, `$URL`, `$WL` et `ATTACKER_IP` sont remplacés par les valeurs de la
-  cible, et chaque commande se copie en un clic ;
-- les sections inutiles sont masquées : pas de port 445, pas de section SMB ; pas de web, pas
-  de section web ;
-- une case passe à « fait par ChocoScan » quand l'outil correspondant a déjà tourné ;
-- recherche plein texte (« kerberoast », « sqli »…), et « Masquer ce qui est fait ».
+1. **Créer la cible.** « + Nouvelle cible » : un nom, l'IP, le domaine s'il y en a un
+   (`box.htb`), et le mode (CTF ou réel). Le **scope** limite les outils à cette cible.
+2. **Lancer la recon.** Le tableau de bord propose « Recon complète » : nmap, puis WhatWeb et
+   ffuf sur chaque URL trouvée, les vhosts si un domaine est défini, puis searchsploit.
+3. **Suivre les prochaines actions.** Le tableau de bord se met à jour : énumérer SMB si le
+   445 est ouvert, définir le domaine détecté, vérifier une CVE probable, lancer le playbook
+   Active Directory sur un DC…
+4. **Énumérer.** Onglet Énumération : SMB, LDAP, NFS, SNMP et AD. Les utilisateurs trouvés
+   arrivent dans l'onglet Identifiants et dans `users.txt`.
+5. **Chercher des exploits.** Les CVE probables et confirmées s'affichent avec leur lien NVD
+   ou Exploit-DB. Le bouton **Vérifier** lance la preuve.
+6. **Obtenir un accès.** Générateur de reverse shells (IP `tun0` détectée), listener intégré,
+   réutilisation des identifiants avec NetExec, Evil-WinRM. Stabilise le shell avec les
+   boutons sous la console.
+7. **Élever ses privilèges.** Sers linpeas ou winPEAS, lance-le depuis le shell, puis coche
+   « Importants » : les vecteurs à 95 % remontent en tête.
+8. **Rédiger.** Dans « Journal & writeup », note l'accès, l'élévation et les flags, puis
+   exporte ton writeup en Markdown.
 
-Tes propres pense-bêtes vont dans `~/.chocoscan/docs/*.md` (même nom qu'un fichier fourni =
-le remplace). Le format :
+---
 
-```markdown
-# Mon pense-bête AD
-## Kerberos {ports: 88}
-- [ ] Kerberoast :: GetUserSPNs.py $DOMAIN/user:pass -dc-ip $DC -request
-- [ ] AS-REP roast :: GetNPUsers.py $DOMAIN/ -usersfile users.txt -dc-ip $DC
-## Web {web}
-- [ ] Fuzz :: ffuf -u $URL/FUZZ -w $WL/Discovery/Web-Content/raft-medium-words.txt {auto: ffuf-dirs}
-```
+## L'interface
 
-`{ports: ...}` et `{web}` sur un titre disent quand la section est utile, `{auto: outil}` sur
-une case la coche quand ChocoScan a lancé cet outil.
+À gauche, les **onglets** ; à droite, la liste des **jobs** et la **console** du job
+sélectionné.
 
-`Libellé >> explication` ajoute une ligne d'explication sous la case, et un paragraphe juste
-sous un titre de section s'affiche comme texte d'introduction.
+| Onglet | Contenu |
+|---|---|
+| **Tableau de bord** | Carte de la cible (ports par type, CVE), avancement des phases, prochaines actions |
+| **Recon** | nmap (rapide, tous les ports, UDP), WhatWeb, ffuf (répertoires, vhosts), gobuster, feroxbuster, nikto |
+| **Énumération** | smbclient, nxc, enum4linux-ng, ldapsearch, showmount, snmpwalk, rpcclient, kerbrute, AS-REP roasting, Kerberoasting, BloodHound CE, Certipy, ldapdomaindump |
+| **Recherche d'exploits** | searchsploit sur chaque version, nmap `--script vuln`, CVE détectées |
+| **Accès initial** | Reverse shells, listener nc, hydra SSH, NetExec (SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP), Evil-WinRM, hashcat |
+| **Post-exploitation** | Serveur HTTP pour linpeas/winPEAS, ChocoPrivesc, secretsdump |
+| **Identifiants** | Identifiants et hashes, utilisateurs récoltés, commandes de réutilisation |
+| **Pense-bête** | Checklist de machine et guide d'utilisation |
+| **Journal & writeup** | Chronologie de la box et export Markdown |
+| **Workspace & rapport** | Domaine, scope, services, URLs, résultats et notes libres |
 
-**Guide d'utilisation** : choisis « Guide d'utilisation de ChocoScan » dans le sélecteur du
-Pense-bête. Il suit une box du début à la fin (lancer, créer la cible, tableau de bord,
-options, sortie, identifiants, shells, ajout d'outils) et se coche tout seul au fur et à
-mesure que tu utilises les fonctions correspondantes.
+Chaque carte d'outil indique son nombre d'options, s'il est **bruyant**, et s'il est absent de
+ta machine (la commande reste alors copiable).
 
-## Mode CTF / réel et options
+<div align="center"><img src="docs/img/options.png" width="520" alt="Fenêtre de lancement de Nmap avec ses options"></div>
 
-Chaque cible a un **mode**, qui se bascule en haut à droite :
+---
 
-- **⚡ CTF** : rapide, peu importe le bruit (`nmap -T4`, `ffuf -t 50`, `whatweb -a 3`…).
-- **🛡 Réel** : lent et discret pour une mission ou du bug bounty (`nmap -T3 --max-rate 100
-  --max-retries 2`, `ffuf -t 5 -rate 20`, `gobuster --delay 200ms`, `hydra -t 1 -W 5`…). Les
-  outils bruyants (nmap vuln, nikto, hydra) demandent une confirmation, et les playbooks les
-  sautent.
+## Fonctionnalités en détail
 
-Dans la fenêtre de lancement, chaque outil propose ses **options cochables** avec l'aperçu de
-la commande en direct. Tous les outils qui ont des options utiles en ont :
+### Playbooks : une phase en un clic
+
+| Playbook | Phase | Étapes |
+|---|---|---|
+| **Recon complète** | Recon | nmap → WhatWeb et ffuf sur chaque URL → ffuf vhosts (si domaine) → searchsploit sur chaque version |
+| **Recon approfondie** | Recon | nmap tous les ports → nmap `--script vuln` |
+| **Énumération SMB / AD** | Énumération | smbclient, nxc, enum4linux-ng, LDAP, NFS, SNMP, chacun si son port est ouvert |
+| **Active Directory** | Énumération | Sans compte : rpcclient, kerbrute, AS-REP roasting. Avec un identifiant : BloodHound, Kerberoasting, Certipy, ldapdomaindump |
+| **Réutiliser les identifiants** | Accès initial | NetExec avec l'identifiant valide (sinon le premier non testé) sur chaque service ouvert |
+| **Chercher des exploits** | Recherche d'exploits | searchsploit sur chaque version → nmap `--script vuln` |
+
+Chaque étape relit la fiche de la cible : les URLs trouvées par nmap alimentent directement
+ffuf. Les outils absents sont sautés et signalés, la progression s'affiche en direct, et
+*Arrêter* stoppe tout.
+
+### Mode CTF ou réel, et options
+
+Le mode se bascule en haut à droite, pour chaque cible :
+
+- **⚡ CTF** : rapide, sans se soucier du bruit (`nmap -T4`, `ffuf -t 50`, `whatweb -a 3`…) ;
+- **🛡️ Réel** : lent et discret (`nmap -T3 --max-rate 100`, `ffuf -t 5 -rate 20`,
+  `hydra -t 1 -W 5`…). Les outils bruyants (nmap vuln, nikto, hydra) demandent une
+  confirmation, et les playbooks les sautent.
+
+Le mode peut aussi être changé pour un seul lancement, dans la fenêtre de l'outil.
+
+<details>
+<summary><b>Options disponibles pour chaque outil</b></summary>
 
 | Outil | Options |
 |---|---|
@@ -132,7 +192,7 @@ la commande en direct. Tous les outils qui ont des options utiles en ont :
 | Nmap UDP | top 20 / 100 / 1000 ou ports clés (SNMP, TFTP, NTP, IPMI, IKE, mDNS), `-sV`, `--version-intensity 0`, `-sC`, `-Pn`, `--open` |
 | Nmap vuln | tous les scripts vuln, seulement `vuln and safe`, ou `vulners` ; `-p-`, `-Pn`, `--open` |
 | WhatWeb | `-v`, `--no-errors` (agressivité selon le mode) |
-| ffuf (dirs, vhosts) | extensions, récursion, `-r`, `-mc all -fc 404`, `-ic`, `-v` |
+| ffuf (répertoires, vhosts) | extensions, récursion, `-r`, `-mc all -fc 404`, `-ic`, `-v` |
 | Gobuster | `-x`, `-k`, `-r`, `-e`, `--no-error` |
 | Feroxbuster | `-x`, `-n` ou `-d 2`, `-k`, `-r`, `-C 404` |
 | Nikto | `-nointeractive`, `-Tuning x6` (pas de DoS), `-ssl`, `-maxtime 10m` |
@@ -151,17 +211,124 @@ la commande en direct. Tous les outils qui ont des options utiles en ont :
 | BloodHound | `-c All`, `Default` ou `DCOnly`, `--dns-tcp` |
 | Certipy | `-vulnerable`, `-enabled`, `-hide-admins` |
 | NetExec (tester un identifiant) | protocole (SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP), `--local-auth`, `--continue-on-success` |
+| hashcat | `-O`, règles best64, `--force`, `-w 3` |
 | Evil-WinRM | `-S` (5986) |
 | secretsdump | `-just-dc-ntlm` ou `-just-dc` |
 
-Le listener nc, le serveur HTTP pour PEAS et ChocoPrivesc n'en ont pas besoin. Le mode peut
-aussi être changé pour un seul lancement.
+</details>
 
-Pour tes outils perso (YAML) :
+### Console : sortie en direct, triée et en couleurs
+
+- **Filtre** texte ou `/regex/`, **Inverser** (comme `grep -v`), **Importants** (ports
+  ouverts, `[Status: 200]`, `[+]`, mots de passe, CVE, flags…) et **Copier** les lignes
+  affichées.
+- **Couleurs ANSI** (16, 256 et RGB), y compris dans un shell reçu. Les barres de progression
+  n'affichent que leur dernier état.
+- Sur une sortie **linpeas/winPEAS**, « Importants » lit les couleurs : les vecteurs à 95 %
+  (rouge sur jaune) remontent en tête.
+- **Entrée clavier** : tape dans le shell reçu par le listener directement sous la console.
+- **📌 Épingler** garde la sélection, ou les lignes filtrées, dans le journal de bord.
+
+<div align="center"><img src="docs/img/console-linpeas.png" width="600" alt="Sortie linpeas filtrée sur les lignes importantes"></div>
+
+### CVE : peu, mais fiables
+
+Après chaque scan nmap, les versions détectées sont comparées à [`cves.yaml`](chocoscan/cves.yaml) :
+21 vulnérabilités **exploitables à distance avec un exploit public** (vsftpd 2.3.4,
+Apache 2.4.49/50, Samba usermap et SambaCry, EternalBlue, Webmin, ActiveMQ…).
+
+- **Pas de version précise, pas de CVE.**
+- **Backport** : si la bannière indique Ubuntu, Debian ou RHEL, la CVE passe en « à vérifier »,
+  car la distribution corrige souvent sans changer le numéro de version.
+- Trois niveaux : **confirmé**, **probable**, **à vérifier**. Seuls les deux premiers
+  s'affichent par défaut.
+- **Vérifier** lance la commande de preuve (script nmap ou `curl`) : la CVE passe en
+  *confirmé* ou en *écarté*.
+- Chaque CVE renvoie vers NVD, chaque `EDB-xxxxx` vers Exploit-DB, y compris dans la console.
+
+### Identifiants, hashes et utilisateurs
+
+- **Bloc-notes des identifiants** : utilisateur, secret, type, service, où il a été trouvé,
+  et s'il est valide. Ils sont préremplis dans les outils qui demandent un compte.
+- **Hashes automatiques** : ceux de l'AS-REP roasting, du Kerberoasting et de secretsdump
+  arrivent tout seuls.
+- **Casser** reconnaît le type et lance hashcat avec le bon mode (18200, 13100, 1000, 5600,
+  1800, 3200…). « Casser tous les … » regroupe les hashes du même type. Le mot de passe
+  trouvé devient un nouvel identifiant.
+- **Utilisateurs récoltés** par kerbrute, rpcclient, nxc (`--users`, `--rid-brute`) et
+  enum4linux-ng, sans doublon ni compte machine. `users.txt` est toujours à jour et sert de
+  liste par défaut pour l'AS-REP roasting et les sprays.
+- **Descriptions piégées** : une description AD du type « Password set to Welcome123! » est
+  signalée et remonte en tête des prochaines actions.
+- Exports `users.txt`, `passwords.txt` et `hashes.txt`, et commandes `nxc` de réutilisation
+  toutes prêtes.
+
+<div align="center"><img src="docs/img/identifiants-hashes.png" width="620" alt="Onglet Identifiants avec des hashes à casser"></div>
+
+### Shells
+
+Quand un listener ou Evil-WinRM tourne, des boutons sous la console envoient les commandes
+classiques :
+
+- **Linux** : PTY python3 ou `script`, `TERM` + `stty rows/cols` à la taille de la console,
+  « Qui suis-je », linpeas téléchargé depuis ta machine, Ctrl-C ;
+- **Windows** : `whoami /all`, passage en PowerShell, winPEAS, Ctrl-C.
+
+### Pense-bête
+
+- Ta **checklist de machine** (196 cases) et le **guide d'utilisation**, avec une progression
+  propre à chaque cible.
+- `$IP`, `$DC`, `$DOMAIN`, `$URL`, `$WL` et `ATTACKER_IP` sont remplacés par les valeurs de la
+  cible, et chaque commande se copie en un clic.
+- Les sections inutiles sont masquées : sans port 445, pas de section SMB.
+- Une case se coche toute seule quand l'outil correspondant a tourné.
+- Recherche plein texte et « Masquer ce qui est fait ».
+
+<div align="center"><img src="docs/img/pense-bete.png" width="620" alt="Onglet Pense-bête"></div>
+
+### Journal de bord et writeup
+
+- **Automatique** : la commande exacte de chaque job et ce qu'il a trouvé (ports, hashes,
+  mots de passe cassés, CVE confirmées, descriptions suspectes), à la minute près.
+- **À la main** : « J'ai un shell », « Je suis root / admin », « user.txt », « root.txt »,
+  « Vulnérabilité », notes libres et extraits de console épinglés.
+- **Writeup HTB** : résumé, une section par phase avec les commandes et les extraits, flags,
+  chronologie.
+- **Rapport de pentest** : périmètre, synthèse, constats avec recommandations, déroulé
+  technique, annexe des commandes.
+- Les chemins internes sont raccourcis (`-oX nmap-quick.xml`) et les **flags sont masqués**
+  par défaut, pour ne pas publier ceux d'une box active.
+
+<div align="center"><img src="docs/img/writeup.png" width="620" alt="Export du writeup HTB"></div>
+
+---
+
+## Personnaliser ChocoScan
+
+Tout ce que tu ajoutes vit dans `~/.chocoscan/`, survit aux mises à jour et se partage en
+envoyant le fichier.
+
+### Ajouter un outil
+
+Depuis l'interface, carte **+ Ajouter un outil** de chaque phase :
+
+| Onglet | Ce qu'il fait |
+|---|---|
+| **Créer** | Formulaire : nom, phase, binaire, commande avec `{variables}`, aide |
+| **Importer un .yaml** | Depuis un lien GitHub (`blob` ou `raw`), ou en collant la définition |
+| **Installer depuis GitHub** | Colle `https://github.com/auteur/outil` : ChocoScan propose le binaire de la dernière release, `pipx`, `go install`, `cargo install` ou `git clone`, affiche la commande, puis l'installe comme un job |
+
+Un outil est un fichier `~/.chocoscan/tools.d/<id>.yaml` :
 
 ```yaml
+id: nuclei
+name: Nuclei
+phase: recon                     # recon | enum | exploits | access | post
+needs: nuclei                    # binaire requis
 cmd: nuclei -u {url} {options} {mode}
+help: Scan de vulnérabilités par templates.
 noisy: true                      # confirmation en mode réel, sauté par les playbooks
+highlight: ['\[(critical|high)\]']   # lignes « importantes » dans la console
 options:
   - {id: crit, label: "Seulement high/critical", args: "-s high,critical", default: true}
   - {id: tech, label: "Templates tech", args: "-tags tech", group: tags}
@@ -171,195 +338,100 @@ modes:
   reel: "-c 5 -rl 10"
 ```
 
-`{options}` et `{mode}` sont remplacés par des arguments fixes écrits dans le YAML : rien de
-ce que tu tapes dans les champs ne peut s'y glisser.
+- Chaque `{variable}` devient un champ, prérempli quand ChocoScan la connaît : `{target}`,
+  `{url}`, `{domain}`, `{lhost}`, `{user}`, `{password}`, `{wordlist_users}`…
+- `{options}` et `{mode}` sont remplacés par les arguments fixes écrits dans le YAML.
+- Un outil du même `id` qu'un outil fourni le remplace. C'est la solution si tes binaires
+  s'appellent `GetUserSPNs.py` ou `certipy` au lieu des noms Kali.
+- **Pour les auteurs d'outils :** un `chocoscan.yaml` à la racine d'un dépôt est détecté et
+  proposé à l'import en un clic.
 
-## CVE : peu, mais fiables
+### Ajouter un playbook
 
-Après chaque scan nmap, les versions détectées sont comparées à [`cves.yaml`](chocoscan/cves.yaml),
-une base courte et vérifiée de vulnérabilités **exploitables à distance avec un exploit public**
-(vsftpd 2.3.4, Apache 2.4.49/50, Samba usermap/SambaCry, EternalBlue, Webmin, ActiveMQ…).
-
-Pour éviter les faux positifs de la v1 :
-
-- **pas de version précise, pas de CVE** ;
-- **backport** : si la bannière indique Ubuntu, Debian, RHEL…, la CVE passe en « à vérifier »,
-  car la distribution corrige souvent sans changer le numéro de version ;
-- trois niveaux : **confirmé**, **probable** et **à vérifier**. Par défaut, seuls les deux premiers
-  sont affichés ;
-- bouton **Vérifier** : lance la commande de preuve (script nmap ou `curl`). Si la preuve est
-  trouvée, la CVE passe en *confirmé*, sinon en *écarté*.
-
-Chaque CVE est un lien cliquable vers NVD, et chaque `EDB-xxxxx` un lien vers Exploit-DB,
-y compris dans la sortie des outils. Ajoute les tiennes dans `~/.chocoscan/cves.d/*.yaml`.
-
-## Playbooks : une phase en un clic
-
-En haut de chaque phase, les cartes **▶ Playbook** enchaînent plusieurs outils :
-
-| Playbook | Étapes |
-|---|---|
-| **Recon complète** | nmap → WhatWeb et ffuf sur chaque URL trouvée → ffuf vhosts (si domaine) → searchsploit sur chaque version |
-| **Recon approfondie** | nmap tous les ports → nmap `--script vuln` |
-| **Énumération SMB / AD** | smbclient, nxc, enum4linux-ng, LDAP, NFS, SNMP, chacun seulement si son port est ouvert |
-| **Chercher des exploits** | searchsploit sur chaque version → nmap `--script vuln` |
-
-Chaque étape relit le workspace : les URL trouvées par nmap alimentent directement ffuf.
-Les outils non installés sont sautés (et signalés), la progression s'affiche en direct et
-le bouton *Arrêter* stoppe tout. Les étapes `for_each` tournent en parallèle (3 à la fois).
-
-Tu peux écrire les tiens dans `~/.chocoscan/tools.d/` :
+Dans le même dossier `tools.d/` :
 
 ```yaml
 playbooks:
   - id: web-rapide
     name: Web rapide
     phase: recon
-    help: Ffuf + nuclei sur chaque URL
+    help: ffuf puis nuclei sur chaque URL
     steps:
       - tool: ffuf-dirs
-        for_each: url        # url | service
+        for_each: url          # url | service
         max: 5
       - tool: nuclei
         for_each: url
       - tool: nxc-smb
-        when_port: [445]     # ou when: domain
+        when_port: [445]       # ou when: [domain] / [user]
+        options: [shares]
 ```
 
-## Trier la sortie
+### Ajouter des CVE
 
-- **Console de chaque job** : filtre texte ou `/regex/`, case *Inverser* (comme `grep -v`),
-  case *Importants* qui ne garde que les lignes surlignées (ports ouverts, `[Status: 200]`,
-  `[+]`, mots de passe, CVE, flags…), et *Copier* pour récupérer les lignes affichées.
-- **Résultats** : tableau triable par colonne (clic sur l'en-tête), recherche, filtre par
-  source et par code HTTP (200, 301, 403…).
+Fichiers `~/.chocoscan/cves.d/*.yaml`, au même format que [`cves.yaml`](chocoscan/cves.yaml)
+(produit, plage de versions, exploit, commande de vérification).
 
-Chaque outil peut définir ses propres lignes importantes dans `tools.yaml` :
+### Écrire ses pense-bêtes
 
-```yaml
-  highlight:
-    - '\[Status: (2\d\d|3\d\d|401|403)'
+Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace) :
+
+```markdown
+# Mon pense-bête AD
+## Kerberos {ports: 88}
+Un paragraphe sous un titre s'affiche comme introduction.
+- [ ] Kerberoast :: impacket-GetUserSPNs $DOMAIN/user:pass -dc-ip $DC -request {auto: kerberoast}
+- [ ] Lire la description des comptes >> Elle contient parfois un mot de passe.
+## Web {web}
+- [ ] Fuzz :: ffuf -u $URL/FUZZ -w $WL/Discovery/Web-Content/raft-medium-words.txt {auto: ffuf-dirs}
 ```
 
-## Hashes : récupérés et cassés automatiquement
-
-- Les hashes de l'**AS-REP roasting**, du **Kerberoasting** et de **secretsdump** arrivent
-  tout seuls dans l'onglet Identifiants (type, utilisateur, source).
-- Le bouton **Casser** reconnaît le type et lance hashcat avec le bon mode : AS-REP 18200,
-  TGS 13100/19600/19700, NTLM 1000, NetNTLMv2 5600, sha512crypt 1800, bcrypt 3200, md5crypt
-  500… « Casser tous les … » envoie tous les hashes du même type dans un seul fichier.
-- Options hashcat : `-O`, règles best64, `--force` (VM sans GPU), `-w 3`.
-- Le mot de passe trouvé est ajouté comme nouvel identifiant (« cassé (hash AS-REP) »), prêt
-  pour le playbook « Réutiliser les identifiants ».
-
-## Utilisateurs récoltés automatiquement
-
-Les comptes trouvés par **kerbrute**, **rpcclient** (`enumdomusers`, `querydispinfo`),
-**nxc** (`--users`, `--rid-brute`), **enum4linux-ng** et l'**AS-REP roasting** remplissent la
-liste « Utilisateurs trouvés » de l'onglet Identifiants, sans doublon ni compte machine.
-
-- `~/.chocoscan/workspaces/<cible>/users.txt` est toujours à jour (utilisateurs trouvés +
-  utilisateurs des identifiants).
-- Ce fichier devient la liste d'utilisateurs par défaut de l'AS-REP roasting, du playbook AD
-  et des sprays. kerbrute garde la grosse wordlist, puisque c'est lui qui remplit la liste.
-- Les descriptions AD qui parlent de mot de passe (« Password set to Welcome123! ») sont
-  signalées en jaune, et remontent en tête des prochaines actions du tableau de bord.
-- Ajout ou suppression à la main, téléchargement de `users.txt`, copie du chemin.
-
-## Journal de bord et writeup
-
-L'onglet **Journal & writeup** garde la chronologie de la box, sans rien saisir :
-
-- chaque job ajoute sa **commande exacte** et son résumé ; ce qu'il trouve s'ajoute aussi
-  (nouveaux ports, hashes, mots de passe cassés, CVE confirmées, descriptions AD suspectes) ;
-- **📌 Épingler** (au-dessus de la console) garde la sélection, ou les lignes filtrées, comme
-  preuve. Un extrait épinglé depuis un shell après l'accès initial est rangé en post-exploitation ;
-- boutons rapides : « J'ai un shell », « Je suis root / admin », « user.txt », « root.txt »,
-  « Vulnérabilité », plus des notes libres. Tout se modifie ou se supprime ensuite.
-
-**Exporter** produit du Markdown :
-
-- **Writeup HTB** : résumé (accès, élévation, flags), une section par phase avec les commandes,
-  les extraits et tes notes, puis la chronologie. Une commande relancée n'apparaît qu'une fois ;
-- **Rapport de pentest** : périmètre, synthèse, constats avec recommandation (CVE confirmées,
-  mots de passe cassés, mot de passe dans une description, identifiants valides, vulnérabilités
-  notées), déroulé technique, et en annexe toutes les commandes lancées.
-
-Les chemins internes sont raccourcis (`-oX nmap-quick.xml`, `./users.txt`). Les flags sont
-masqués par défaut, puisqu'il ne faut pas publier ceux d'une box active : coche « Inclure les
-flags en clair » pour ton usage perso.
-
-## Stabiliser un shell
-
-Quand un listener (ou Evil-WinRM) tourne, des boutons au-dessus de l'entrée envoient les
-commandes classiques dans le shell :
-
-- **Linux** : PTY python3 ou `script`, `TERM` + `stty rows/cols` à la taille de la console,
-  « Qui suis-je » (id, noyau, réseau, `sudo -n -l`), linpeas téléchargé depuis « Servir
-  linpeas/winpeas », Ctrl-C.
-- **Windows** : `whoami /all`, passage en PowerShell, winPEAS, Ctrl-C.
-
-## Couleurs dans la console
-
-La console affiche les couleurs ANSI des outils (16, 256 et RGB, gras, souligné, inversé), y
-compris dans un shell reçu par le listener. Les outils sont lancés avec `TERM=xterm-256color`
-et `FORCE_COLOR=1` pour garder leurs couleurs. Les parseurs, le filtre et « Copier »
-travaillent toujours sur le texte brut, et les barres de progression (`\r`) n'affichent que
-leur dernier état.
-
-Sur une sortie **linpeas/winPEAS**, « Importants » lit les couleurs : les lignes rouge sur
-jaune (vecteurs à 95 %) remontent en tête, suivies des lignes rouges. Le compteur indique
-le nombre de vecteurs à 95 %.
-
-## Ajouter des outils
-
-Tout se fait depuis l'interface, avec la carte **+ Ajouter un outil** de chaque phase :
-
-| Onglet | Ce qu'il fait |
+| Syntaxe | Effet |
 |---|---|
-| **Créer** | Formulaire : nom, phase, binaire, commande avec `{variables}`, aide. |
-| **Importer un .yaml** | Depuis un lien GitHub (`github.com/.../blob/...` ou raw) ou en collant la définition. |
-| **Installer depuis GitHub** | Colle `https://github.com/auteur/outil`. ChocoScan analyse le dépôt et propose : binaire de la dernière release (Linux, bonne architecture) → `~/.chocoscan/bin`, `pipx install`, `go install`, `cargo install`, ou `git clone` dans `~/.chocoscan/opt/`. La commande exacte est affichée et l'installation tourne comme un job (sortie en direct, arrêt possible). |
+| `{ports: 88, 389}` sur un titre | Section affichée seulement si un de ces ports est ouvert |
+| `{web}` sur un titre | Section affichée seulement s'il y a du web |
+| `Libellé :: commande` | Commande copiable, variables remplies |
+| `Libellé >> explication` | Ligne d'explication sous la case |
+| `{auto: outil1,outil2}` | Case cochée quand ChocoScan a lancé l'outil |
 
-Tes outils sont enregistrés dans `~/.chocoscan/tools.d/<id>.yaml` : ils survivent aux
-mises à jour de ChocoScan et se partagent en envoyant le fichier.
+---
 
-```yaml
-id: nuclei
-name: Nuclei
-phase: recon
-needs: nuclei
-cmd: nuclei -u {url} -severity {severity}
-help: Scan de vulnérabilités par templates.
-highlight: ['\\[(critical|high)\\]']
+## Où sont tes données
+
+```
+~/.chocoscan/
+├── workspaces/<cible>/
+│   ├── state.json      cible, scope, mode, services, résultats, identifiants, journal…
+│   ├── users.txt       utilisateurs trouvés, toujours à jour
+│   ├── hashes/         fichiers préparés pour hashcat
+│   └── jobs/           sortie brute de chaque outil + fichiers qu'il écrit (zip BloodHound…)
+├── tools.d/            tes outils et playbooks
+├── cves.d/             tes CVE
+├── docs/               tes pense-bêtes
+├── bin/  opt/          outils installés depuis GitHub
 ```
 
-Chaque `{variable}` devient un champ dans l'interface, pré-rempli quand ChocoScan la connaît
-(`{target}`, `{url}`, `{domain}`, `{lhost}`, wordlists…). La commande est découpée *avant*
-d'être remplie, donc une valeur reste toujours un seul argument : pas de shell, pas
-d'injection.
-
-**Astuce pour les auteurs d'outils :** un fichier `chocoscan.yaml` à la racine d'un dépôt
-est détecté automatiquement, et ChocoScan propose de l'importer en un clic.
-
-L'API GitHub limite les requêtes anonymes à 60 par heure. Si tu l'atteins :
-`GITHUB_TOKEN=ghp_xxx chocoscan`.
+---
 
 ## Sécurité
 
-Le serveur lance des commandes sur ta machine, donc :
+ChocoScan lance des commandes sur ta machine, donc :
 
-- il écoute sur `127.0.0.1` uniquement, et exige un **jeton aléatoire** donné dans l'URL
-  affichée au lancement (un autre site ouvert dans ton navigateur ne peut pas l'utiliser) ;
-- chaque workspace a un **scope** (IP, CIDR, domaine) et tout outil visant une cible hors
-  scope est refusé ;
-- aucune commande ne passe par un shell, et la sortie des outils n'est jamais interprétée
-  comme du HTML ;
+- le serveur écoute sur `127.0.0.1` uniquement et exige un **jeton aléatoire** présent dans
+  l'URL affichée au lancement. Un autre site ouvert dans ton navigateur ne peut pas
+  l'utiliser ;
+- chaque cible a un **scope** (IP, CIDR, domaine) : un outil qui vise autre chose est refusé ;
+- **aucune commande ne passe par un shell** : elle est découpée avant d'être remplie, donc une
+  valeur saisie reste toujours un seul argument ;
+- la sortie des outils n'est jamais interprétée comme du HTML ;
 - installer un outil depuis GitHub exécute le code de son auteur : seuls les liens
-  `github.com` sont acceptés, la commande est recalculée côté serveur et affichée avant
-  confirmation, et rien n'est lancé avec `sudo`.
+  `github.com` sont acceptés, la commande est affichée avant confirmation, et rien n'est
+  lancé avec `sudo`.
 
-À n'utiliser que sur des machines que tu as le droit de tester.
+> ⚠️ N'utilise ChocoScan que sur des machines que tu as le droit de tester : plateformes de
+> CTF, labs personnels, ou missions avec autorisation écrite.
+
+---
 
 ## Architecture
 
@@ -367,27 +439,33 @@ Le serveur lance des commandes sur ta machine, donc :
 chocoscan/
 ├── cli.py          chocoscan gui | tools
 ├── server.py       API FastAPI + WebSocket + page unique
-├── tools.yaml      le registre des outils
-├── registry.py     outils fournis + ~/.chocoscan/tools.d, construction des commandes
-├── installer.py    analyse d'un dépôt GitHub et installation (release, pipx, go…)
-├── jobs.py         lancement, sortie en direct, stdin, arrêt
-├── playbooks.py    enchaînement d'outils (for_each url/service, conditions)
-├── workspace.py    ~/.chocoscan/workspaces/<cible>/ (state.json + jobs/), scope
-├── cves.yaml       base de CVE vérifiées (+ ~/.chocoscan/cves.d)
-├── cves.py         correspondance version/plage, backport, niveaux de confiance
-├── dashboard.py    carte de la cible, avancement des phases, prochaines actions
-├── docs.py         pense-bêtes Markdown (+ ~/.chocoscan/docs), progression par cible
-├── docs/           checklist-machine.md (ton pense-bête converti)
-├── parsers/        nmap, ffuf, searchsploit, cvecheck -> alimentent le workspace
+├── tools.yaml      registre des outils, options, modes et playbooks
+├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
+├── jobs.py         lancement, sortie en direct, stdin, arrêt, parseurs
+├── playbooks.py    enchaînement d'outils (for_each, conditions, identifiants)
+├── workspace.py    fiche de la cible, scope, fusion des résultats, users.txt
+├── dashboard.py    carte de la cible, avancement, prochaines actions
+├── cves.yaml       base de CVE vérifiées (+ cves.d)
+├── cves.py         correspondance des versions, backport, niveaux de confiance
+├── hashes.py       détection du type de hash et du mode hashcat
+├── journal.py      journal de bord automatique
+├── report.py       exports Markdown (état, writeup HTB, rapport de pentest)
+├── docs.py         pense-bêtes Markdown, progression par cible
+├── docs/           checklist-machine.md, guide-chocoscan.md
+├── installer.py    analyse d'un dépôt GitHub et installation
 ├── revshells.py    reverse shells + détection de l'IP tun0
-├── report.py       export Markdown
-└── static/         index.html, app.js, style.css (JS natif, sans build)
+├── parsers/        nmap, ffuf, searchsploit, cvecheck, hashes, secretsdump, hashcat, users
+└── static/         index.html, app.js, style.css (JavaScript natif, sans build)
 ```
 
-## Tests
+---
+
+## Développement
 
 ```bash
-pip install -e '.[dev]' && pytest
+pip install -e '.[dev]'
+pytest                    # 127 tests
 ```
 
-La v1 reste disponible sur la branche `main` (historique Git).
+Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent
+de vrais processus. Une idée, un bug, un outil à ajouter ? Ouvre une issue ou une pull request.
