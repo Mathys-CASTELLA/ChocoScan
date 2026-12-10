@@ -455,6 +455,7 @@ tools:
     phase: enum
     needs: impacket-GetNPUsers
     cmd: impacket-GetNPUsers {domain}/ -usersfile {wordlist_users} -dc-ip {target} -no-pass {options} -outputfile {out}.hashes
+    parser: hashes
     help: Comptes sans pré-authentification Kerberos, sans identifiants. Mets dans la liste les utilisateurs trouvés (kerbrute, rpcclient). Hashes dans le dossier du job, à casser avec hashcat -m 18200.
     options:
       - {id: hashcat, label: "Format hashcat", args: "-format hashcat", group: fmt, default: true}
@@ -467,6 +468,7 @@ tools:
     phase: enum
     needs: impacket-GetUserSPNs
     cmd: impacket-GetUserSPNs {domain}/{user}:{password} -dc-ip {target} {options} -outputfile {out}.hashes
+    parser: hashes
     help: Comptes de service (SPN) et leurs tickets TGS, avec un compte du domaine. À casser avec hashcat -m 13100.
     options:
       - {id: request, label: "Demander les tickets (-request)", args: "-request", default: true}
@@ -601,6 +603,22 @@ tools:
       - '\[\+\]'
       - 'Pwn3d!'
 
+  - id: hashcat
+    name: Hashcat
+    phase: access
+    needs: hashcat
+    cmd: hashcat -m {hash_mode} {hashfile} {wordlist_passwords} {options} -o {out}.cracked --outfile-format 1,2 --potfile-disable
+    parser: hashcat
+    help: Casse un fichier de hashes. Le plus simple - bouton « Casser » dans l'onglet Identifiants (mode détecté, mot de passe ajouté tout seul).
+    options:
+      - {id: opt, label: "Noyaux optimisés, plus rapide (-O)", args: "-O", default: true}
+      - {id: best64, label: "Règles best64 (variantes : Password1, p@ssword…)", args: "-r /usr/share/hashcat/rules/best64.rule"}
+      - {id: force, label: "Forcer, VM sans GPU (--force)", args: "--force"}
+      - {id: workload, label: "Charge maximale (-w 3)", args: "-w 3"}
+    highlight:
+      - 'Status\.+: Cracked'
+      - 'Recovered\.+: [1-9]'
+
   - id: evil-winrm
     name: Evil-WinRM
     phase: access
@@ -633,6 +651,7 @@ tools:
     phase: post
     needs: impacket-secretsdump
     cmd: impacket-secretsdump {options} {domain}/{user}:{password}@{target}
+    parser: secretsdump
     help: Extrait les hashes (SAM, LSA, NTDS) avec un compte admin. Les hashes NTLM s'ajoutent ensuite dans Identifiants.
     noisy: true
     options:

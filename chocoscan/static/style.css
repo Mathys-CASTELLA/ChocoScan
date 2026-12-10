@@ -214,7 +214,7 @@ select.v-false { color: var(--bad); border-color: var(--bad); }
 table.creds td:first-child, table.creds .secret { white-space: nowrap; }
 table.creds code { word-break: normal; }
 table.creds .badge { white-space: nowrap; }
-table.creds td.muted { max-width: 9rem; overflow-wrap: anywhere; }
+table.creds td.muted { max-width: 12rem; overflow-wrap: anywhere; }
 table.creds td, table.creds th { padding: .3rem .35rem; }
 table.creds td.nowrap button { padding: .2rem .4rem; }
 
@@ -237,3 +237,10 @@ label.chk.opt code { color: var(--accent2); }
 .badge { white-space: nowrap; }
 .card-head { flex-wrap: wrap; }
 .card-head strong { flex: 1 1 100%; }
+
+/* Boutons des shells et cassage */
+#shell-tools { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; padding: .4rem 0 0; }
+#shell-tools[hidden] { display: none; }
+#shell-tools .seg-btn { padding: .2rem .55rem; font-size: .75rem; }
+button.crack { background: var(--warn); color: #0a0c20; }
+.cracked { color: var(--ok); font-weight: 600; }

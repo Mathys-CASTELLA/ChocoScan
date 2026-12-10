@@ -29,6 +29,7 @@ import uuid
 
 from chocoscan import dashboard, installer
 from chocoscan import docs as docs_mod
+from chocoscan import hashes as hashes_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_vulns
 from chocoscan.registry import (MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, save_user_tool, validate_tool)
@@ -81,6 +82,10 @@ class CredBody(BaseModel):
     source: str = ""
     valid: bool | None = None
     note: str = ""
+
+
+class HashfileBody(BaseModel):
+    all: bool = False
 
 
 class CheckBody(BaseModel):
@@ -410,6 +415,27 @@ def create_app(token: str | None = None) -> FastAPI:
         if what == "hashes":
             return "\n".join(f"{c.user}:{c.secret}" for c in st.creds if "hash" in c.kind) + "\n"
         raise HTTPException(404, "users, passwords ou hashes")
+
+    @app.post("/api/workspaces/{name}/creds/{cred_id}/hashfile", dependencies=[api])
+    def cred_hashfile(name: str, cred_id: str, body: HashfileBody):
+        """Écrit le hash (ou tous les hashes du même type) dans un fichier pour hashcat."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        cred = next((c for c in st.creds if c.id == cred_id), None)
+        if cred is None:
+            raise HTTPException(404, "Identifiant introuvable")
+        mode, label = hashes_mod.detect(cred.secret, cred.kind)
+        if mode is None:
+            raise HTTPException(400, f"Pas de mode hashcat pour ce hash ({label})")
+        group = [cred]
+        if body.all:
+            group = [c for c in st.creds if "hash" in c.kind and hashes_mod.detect(c.secret, c.kind)[0] == mode]
+        lines = list(dict.fromkeys(hashes_mod.normalize(c.secret, c.kind) for c in group))
+        folder = ws.jobs_dir.parent / "hashes"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / (f"mode-{mode}.hash" if body.all else f"{cred.id}.hash")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return {"path": str(path), "mode": str(mode), "label": label, "count": len(lines)}
 
     # ── Pense-bêtes ──────────────────────────────────────────────────────────
     @app.get("/api/docs", dependencies=[api])

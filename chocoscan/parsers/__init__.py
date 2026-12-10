@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from chocoscan.workspace import Finding, Service
+from chocoscan.workspace import Cred, Finding, Service
 
 
 @dataclass
@@ -19,9 +19,12 @@ class ParseResult:
     findings: list[Finding] = field(default_factory=list)
     # Verdicts de vérification de CVE : (cve, host, port, vulnérable ?)
     verdicts: list[tuple] = field(default_factory=list)
+    creds: list[Cred] = field(default_factory=list)          # identifiants / hashes trouvés
+    cracked: list[tuple] = field(default_factory=list)       # (hash, mot de passe) cassés
 
 
 def get_parser(name: str):
-    from chocoscan.parsers import cvecheck, ffuf, nmap, searchsploit
+    from chocoscan.parsers import cvecheck, ffuf, hashcat, hashes, nmap, searchsploit, secretsdump
     return {"nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
-            "cvecheck": cvecheck.parse}[name]
+            "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
+            "hashcat": hashcat.parse}[name]

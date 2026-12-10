@@ -232,6 +232,27 @@ Chaque outil peut définir ses propres lignes importantes dans `tools.yaml` :
     - '\[Status: (2\d\d|3\d\d|401|403)'
 ```
 
+## Hashes : récupérés et cassés automatiquement
+
+- Les hashes de l'**AS-REP roasting**, du **Kerberoasting** et de **secretsdump** arrivent
+  tout seuls dans l'onglet Identifiants (type, utilisateur, source).
+- Le bouton **Casser** reconnaît le type et lance hashcat avec le bon mode : AS-REP 18200,
+  TGS 13100/19600/19700, NTLM 1000, NetNTLMv2 5600, sha512crypt 1800, bcrypt 3200, md5crypt
+  500… « Casser tous les … » envoie tous les hashes du même type dans un seul fichier.
+- Options hashcat : `-O`, règles best64, `--force` (VM sans GPU), `-w 3`.
+- Le mot de passe trouvé est ajouté comme nouvel identifiant (« cassé (hash AS-REP) »), prêt
+  pour le playbook « Réutiliser les identifiants ».
+
+## Stabiliser un shell
+
+Quand un listener (ou Evil-WinRM) tourne, des boutons au-dessus de l'entrée envoient les
+commandes classiques dans le shell :
+
+- **Linux** : PTY python3 ou `script`, `TERM` + `stty rows/cols` à la taille de la console,
+  « Qui suis-je » (id, noyau, réseau, `sudo -n -l`), linpeas téléchargé depuis « Servir
+  linpeas/winpeas », Ctrl-C.
+- **Windows** : `whoami /all`, passage en PowerShell, winPEAS, Ctrl-C.
+
 ## Couleurs dans la console
 
 La console affiche les couleurs ANSI des outils (16, 256 et RGB, gras, souligné, inversé), y

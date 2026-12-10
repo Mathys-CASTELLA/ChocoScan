@@ -17,7 +17,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from chocoscan import cves
+from chocoscan import cves, hashes
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import Workspace, merge_results
@@ -128,6 +128,8 @@ class JobManager:
 
                 def apply(st):
                     merge_results(st, result.services, result.urls, result.findings)
+                    counts["creds"] = hashes.merge_creds(st, result.creds)
+                    counts["cracked"] = hashes.apply_cracked(st, result.cracked)
                     counts["cve"] = cves.refresh(st)
                     for cve_id, host, port, vulnerable in result.verdicts:
                         if not vulnerable and job.returncode != 0:
@@ -137,6 +139,9 @@ class JobManager:
                 if result.verdicts:
                     job.parsed = "vulnérabilité CONFIRMÉE" if result.verdicts[0][3] else (
                         "preuve non trouvée : CVE écartée" if job.returncode == 0 else "vérification impossible")
+                elif result.creds or result.cracked or tool.parser in ("hashes", "secretsdump", "hashcat"):
+                    job.parsed = (f"{counts['cracked']} mot(s) de passe trouvé(s)" if tool.parser == "hashcat"
+                                  else f"{counts['creds']} hash(es) ajouté(s) aux identifiants")
                 else:
                     job.parsed = (f"{len(result.services)} service(s), {len(result.urls)} URL(s), "
                                   f"{len(result.findings)} résultat(s), {counts['cve']} CVE")
