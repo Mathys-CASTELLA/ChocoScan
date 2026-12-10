@@ -29,7 +29,7 @@ FIELDS = {"id", "name", "phase", "cmd", "needs", "help", "parser", "root", "high
 MODES = ("ctf", "reel")          # CTF : rapide et bruyant ; réel : lent et discret
 SPECIAL = {"options", "mode"}     # {options} et {mode} : remplacés par plusieurs arguments
 OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
-PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat"}
+PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat", "users"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
 AUTO_VARS = {"out"}

@@ -7,9 +7,11 @@ from pathlib import Path
 
 from chocoscan.hashes import new_cred
 from chocoscan.parsers import ParseResult
+from chocoscan.workspace import DomUser
 
 ASREP = re.compile(r"^\$krb5asrep\$\d+\$([^@:$]+)@?[^:]*:")
 TGS = re.compile(r"^\$krb5tgs\$\d+\$\*([^$*]+)\$")
+NO_PREAUTH = re.compile(r"User (\S+) doesn't have UF_DONT_REQUIRE_PREAUTH set")   # compte qui existe
 
 
 def parse(base: Path, console: str, state) -> ParseResult:
@@ -27,4 +29,6 @@ def parse(base: Path, console: str, state) -> ParseResult:
         if m:
             creds.append(new_cred(user=m.group(1), secret=line, kind="hash Kerberoast", service="kerberos",
                                   source="Kerberoasting"))
-    return ParseResult(creds=creds)
+    users = [DomUser(name=m.group(1), source="AS-REP roasting") for m in NO_PREAUTH.finditer(console)]
+    users += [DomUser(name=c.user, source=c.source) for c in creds]
+    return ParseResult(creds=creds, users=users)

@@ -243,6 +243,20 @@ Chaque outil peut définir ses propres lignes importantes dans `tools.yaml` :
 - Le mot de passe trouvé est ajouté comme nouvel identifiant (« cassé (hash AS-REP) »), prêt
   pour le playbook « Réutiliser les identifiants ».
 
+## Utilisateurs récoltés automatiquement
+
+Les comptes trouvés par **kerbrute**, **rpcclient** (`enumdomusers`, `querydispinfo`),
+**nxc** (`--users`, `--rid-brute`), **enum4linux-ng** et l'**AS-REP roasting** remplissent la
+liste « Utilisateurs trouvés » de l'onglet Identifiants, sans doublon ni compte machine.
+
+- `~/.chocoscan/workspaces/<cible>/users.txt` est toujours à jour (utilisateurs trouvés +
+  utilisateurs des identifiants).
+- Ce fichier devient la liste d'utilisateurs par défaut de l'AS-REP roasting, du playbook AD
+  et des sprays. kerbrute garde la grosse wordlist, puisque c'est lui qui remplit la liste.
+- Les descriptions AD qui parlent de mot de passe (« Password set to Welcome123! ») sont
+  signalées en jaune, et remontent en tête des prochaines actions du tableau de bord.
+- Ajout ou suppression à la main, téléchargement de `users.txt`, copie du chemin.
+
 ## Stabiliser un shell
 
 Quand un listener (ou Evil-WinRM) tourne, des boutons au-dessus de l'entrée envoient les

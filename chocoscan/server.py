@@ -35,7 +35,9 @@ from chocoscan.registry import (MODES, PLACEHOLDER, Tool, build_argv, delete_use
                                 parse_definitions, save_user_tool, validate_tool)
 from chocoscan.report import to_markdown
 from chocoscan.revshells import build_shells, detect_lhost
-from chocoscan.workspace import Cred, Workspace, check_scope, validate_host
+from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, check_scope, merge_users,
+                                 validate_host)
+from dataclasses import asdict
 
 STATIC = Path(__file__).with_name("static")
 
@@ -82,6 +84,10 @@ class CredBody(BaseModel):
     source: str = ""
     valid: bool | None = None
     note: str = ""
+
+
+class UsersBody(BaseModel):
+    names: list[str]
 
 
 class HashfileBody(BaseModel):
@@ -224,7 +230,9 @@ def create_app(token: str | None = None) -> FastAPI:
 
     @app.get("/api/workspaces/{name}", dependencies=[api])
     def get_ws(name: str):
-        return ws_or_404(name).load()
+        ws = ws_or_404(name)
+        st = ws.load()
+        return {**asdict(st), "users_file": str(ws.users_file), "user_count": len(all_users(st))}
 
     @app.patch("/api/workspaces/{name}", dependencies=[api])
     def patch_ws(name: str, body: WorkspacePatch):
@@ -262,6 +270,10 @@ def create_app(token: str | None = None) -> FastAPI:
         ctx = {**load_registry().defaults, "target": st.target, "domain": st.domain,
                "lhost": st.lhost or detect_lhost(),
                "url": st.urls[0] if st.urls else f"http://{st.domain or st.target}"}
+        # Liste d'utilisateurs : celle de la cible dès qu'elle existe (sauf pour kerbrute,
+        # qui sert justement à la remplir à partir d'une grosse wordlist)
+        if req.tool != "kerbrute-users" and all_users(st):
+            ctx["wordlist_users"] = str(ws.users_file)
         ctx.update({k: v for k, v in req.values.items() if v is not None})
         return ctx
 
@@ -412,6 +424,8 @@ def create_app(token: str | None = None) -> FastAPI:
             return "\n".join(c.user for c in rows) + "\n"
         if what == "passwords":
             return "\n".join(c.secret for c in rows) + "\n"
+        if what == "userlist":
+            return "\n".join(all_users(st)) + "\n"
         if what == "hashes":
             return "\n".join(f"{c.user}:{c.secret}" for c in st.creds if "hash" in c.kind) + "\n"
         raise HTTPException(404, "users, passwords ou hashes")
@@ -436,6 +450,20 @@ def create_app(token: str | None = None) -> FastAPI:
         path = folder / (f"mode-{mode}.hash" if body.all else f"{cred.id}.hash")
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return {"path": str(path), "mode": str(mode), "label": label, "count": len(lines)}
+
+    @app.post("/api/workspaces/{name}/users", dependencies=[api])
+    def add_users(name: str, body: UsersBody):
+        ws = ws_or_404(name)
+        names = [n.strip() for n in body.names if n.strip()][:5000]
+        added = {}
+        ws.update(lambda st: added.setdefault("n", merge_users(st, [DomUser(name=n, source="manuel") for n in names])))
+        return {"added": added["n"]}
+
+    @app.delete("/api/workspaces/{name}/users/{user}", dependencies=[api])
+    def delete_user(name: str, user: str):
+        ws = ws_or_404(name)
+        ws.update(lambda st: setattr(st, "users", [u for u in st.users if u.name.lower() != user.lower()]))
+        return {"ok": True}
 
     # ── Pense-bêtes ──────────────────────────────────────────────────────────
     @app.get("/api/docs", dependencies=[api])

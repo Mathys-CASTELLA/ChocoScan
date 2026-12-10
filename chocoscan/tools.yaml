@@ -359,6 +359,7 @@ tools:
     phase: enum
     needs: nxc
     cmd: nxc smb {target} -u {user} -p {password} --users {options}
+    parser: users
     options:
       - {id: rid, label: "RID brute (--rid-brute)", args: "--rid-brute", default: true}
       - {id: pol, label: "Politique de mots de passe (--pass-pol)", args: "--pass-pol"}
@@ -374,6 +375,7 @@ tools:
     phase: enum
     needs: enum4linux-ng
     cmd: enum4linux-ng {options} {target}
+    parser: users
     options:
       - {id: all, label: "Tout (-A)", args: "-A", group: scope, default: true}
       - {id: simple, label: "Tout, version rapide (-As)", args: "-As", group: scope}
@@ -424,6 +426,7 @@ tools:
     phase: enum
     needs: rpcclient
     cmd: rpcclient -U '' -N {target} {options}
+    parser: users
     help: Interroge le RPC Windows sans identifiants. Choisis la requête.
     options:
       - {id: users, label: "Utilisateurs du domaine (enumdomusers)", args: "-c enumdomusers", group: cmd, default: true}
@@ -439,6 +442,7 @@ tools:
     phase: enum
     needs: kerbrute
     cmd: kerbrute userenum -d {domain} --dc {target} {options} {mode} {wordlist_users}
+    parser: users
     help: Trouve les comptes valides via Kerberos (port 88), sans identifiants et sans verrouiller de compte.
     options:
       - {id: downgrade, label: "Forcer RC4, hash AS-REP plus facile à casser (--downgrade)", args: "--downgrade"}

@@ -244,3 +244,11 @@ label.chk.opt code { color: var(--accent2); }
 #shell-tools .seg-btn { padding: .2rem .55rem; font-size: .75rem; }
 button.crack { background: var(--warn); color: #0a0c20; }
 .cracked { color: var(--ok); font-weight: 600; }
+
+/* Utilisateurs trouvés */
+.chips { display: flex; flex-wrap: wrap; gap: .35rem; margin: .4rem 0 .7rem; max-height: 260px; overflow-y: auto; }
+.chip { display: inline-flex; align-items: center; gap: .25rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: .1rem .2rem .1rem .6rem; font: .8rem var(--mono); }
+.chip.sus { border-color: var(--warn); color: var(--warn); }
+.chip-x { background: none; border: 0; color: var(--muted); padding: 0 .3rem; font-size: .9rem; cursor: pointer; }
+.chip-x:hover { color: var(--bad); }
+.warn-hint { border-left-color: var(--warn); margin-bottom: .5rem; }

@@ -68,6 +68,16 @@ class Cred:
 
 
 @dataclass
+class DomUser:
+    name: str
+    source: str = ""             # outil qui l'a trouvé (kerbrute, rpcclient…) ou « manuel »
+    desc: str = ""               # description AD (contient parfois un mot de passe !)
+
+
+SUSPICIOUS_DESC = re.compile(r"pass|pwd|mdp|mot de passe|temp|initial|default|\bpw\b", re.I)
+
+
+@dataclass
 class State:
     name: str
     target: str
@@ -81,6 +91,7 @@ class State:
     notes: str = ""
     creds: list[Cred] = field(default_factory=list)
     checklist: dict[str, list[str]] = field(default_factory=dict)   # doc -> cases cochées
+    users: list[DomUser] = field(default_factory=list)             # comptes trouvés (kerbrute, rpcclient…)
 
     @classmethod
     def from_dict(cls, d: dict) -> "State":
@@ -88,6 +99,7 @@ class State:
         d["services"] = [Service(**s) for s in d.get("services", [])]
         d["findings"] = [Finding(**f) for f in d.get("findings", [])]
         d["creds"] = [Cred(**c) for c in d.get("creds", [])]
+        d["users"] = [DomUser(**u) for u in d.get("users", [])]
         return cls(**d)
 
 
@@ -178,10 +190,18 @@ class Workspace:
     def load(self) -> State:
         return State.from_dict(json.loads(self.state_file.read_text(encoding="utf-8")))
 
+    @property
+    def users_file(self) -> Path:
+        return self.dir / "users.txt"
+
     def save(self, state: State) -> None:
         tmp = self.state_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(asdict(state), indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.state_file)
+        # users.txt toujours à jour : prêt pour AS-REP roasting, kerbrute, sprays…
+        names = all_users(state)
+        if names or self.users_file.exists():
+            self.users_file.write_text("\n".join(names) + ("\n" if names else ""), encoding="utf-8")
 
     def update(self, fn) -> State:
         """Modifie l'état de façon atomique : fn(state) -> None."""
@@ -200,6 +220,36 @@ class Workspace:
 
 
 # ── Fusion des résultats de parseurs ──────────────────────────────────────────
+
+def all_users(state: State) -> list[str]:
+    """Utilisateurs trouvés + ceux des identifiants, sans doublon ni compte machine (nom$)."""
+    seen, out = set(), []
+    for name in [u.name for u in state.users] + [c.user.split("\\")[-1] for c in state.creds]:
+        name = name.strip()
+        if name and not name.endswith("$") and name.lower() not in seen:
+            seen.add(name.lower())
+            out.append(name)
+    return out
+
+
+def merge_users(state: State, users: list[DomUser]) -> int:
+    """Ajoute les comptes absents (insensible à la casse) ; complète la description si besoin."""
+    index = {u.name.lower(): u for u in state.users}
+    added = 0
+    for u in users:
+        name = u.name.strip()
+        if not name or len(name) > 128 or any(ch in name for ch in "\n\r\t "):
+            continue
+        cur = index.get(name.lower())
+        if cur is None:
+            cur = DomUser(name=name, source=u.source, desc=u.desc[:300])
+            state.users.append(cur)
+            index[name.lower()] = cur
+            added += 1
+        elif u.desc and not cur.desc:
+            cur.desc = u.desc[:300]
+    return added
+
 
 def merge_results(state: State, services=(), urls=(), findings=()) -> None:
     known = {s.key: i for i, s in enumerate(state.services)}

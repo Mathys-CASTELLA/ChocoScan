@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from chocoscan.cves import CONFIRMED, PROBABLE, VERIFY
 from chocoscan.parsers.nmap import is_http, service_url
+from chocoscan.workspace import SUSPICIOUS_DESC
 
 CATEGORIES = [
     # (id, libellé, noms de service, ports)
@@ -120,6 +121,15 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
         actions.append({"label": "Préparer un listener et un reverse shell",
                         "why": f"{confirmed[0].cve} confirmée", "kind": "tab", "target": "access"})
 
+    from chocoscan.workspace import all_users
+    n_users = len(all_users(state))
+    if n_users and 88 in ports and state.domain and "asrep-roast" not in ran:
+        actions.append({"label": f"AS-REP roasting sur {n_users} utilisateur(s)",
+                        "why": "comptes sans pré-authentification Kerberos ?", "kind": "tool", "target": "asrep-roast"})
+    sus = [u for u in state.users if u.desc and SUSPICIOUS_DESC.search(u.desc)]
+    if sus:
+        actions.insert(0, {"label": f"Mot de passe dans la description de {sus[0].name} ?", "why": sus[0].desc[:80],
+                           "kind": "tab", "target": "creds"})
     untested = [c for c in state.creds if c.valid is None]
     if untested:
         actions.append({"label": f"Tester {len(untested)} identifiant(s)",
@@ -135,6 +145,7 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
             "web": len([f for f in state.findings if f.source == "ffuf"]),
             "jobs": len(jobs),
             "creds": len(state.creds),
+            "users": n_users,
             "creds_valid": len([c for c in state.creds if c.valid]),
         },
         "categories": [{"id": c[0], "label": c[1]} for c in CATEGORIES] + [{"id": "other", "label": "Autres"}],

@@ -454,8 +454,9 @@ const LABELS = { hash_mode: "Mode hashcat (-m)", hashfile: "Fichier de hashes", 
   wordlist_users: "Liste d'utilisateurs", wordlist_dirs: "Wordlist", wordlist_vhosts: "Wordlist", target: "Cible", url: "URL", domain: "Domaine", query: "Recherche", user: "Utilisateur",
   password: "Mot de passe", community: "Communauté SNMP", lhost: "LHOST", lport: "LPORT", http_port: "Port HTTP" };
 
-function defaultValue(v) {
+function defaultValue(v, tool = null) {
   const st = S.state;
+  if (v === "wordlist_users" && st.user_count && !(tool && tool.id === "kerbrute-users")) return st.users_file;
   if (v === "target") return st.target;
   if (v === "domain") return st.domain;
   if (v === "url") return st.urls[0] || `http://${st.domain || st.target}`;
@@ -476,7 +477,7 @@ function runDialog(tool, prefill = {}) {
   $("#run-error").textContent = "";
   const fields = tool.variables.map((v) => {
     const listId = `dl-${v}`;
-    const input = h("input", { name: v, value: prefill[v] ?? defaultValue(v), list: v === "url" ? listId : null,
+    const input = h("input", { name: v, value: prefill[v] ?? defaultValue(v, tool), list: v === "url" ? listId : null,
       type: v === "password" ? "password" : "text", autocomplete: "off" });
     return h("label", {}, LABELS[v] || v, input,
       v === "url" ? h("datalist", { id: listId }, S.state.urls.map((u) => h("option", { value: u }))) : null);
@@ -1076,8 +1077,10 @@ function credsBlock() {
     `nxc winrm ${t} -u users.txt -p passwords.txt --no-bruteforce`,
     `nxc smb ${t} -u users.txt -p passwords.txt --continue-on-success   # spray croisé`,
   ];
+  if (S.state.user_count) tips.push(`nxc smb ${t} -u ${S.state.users_file} -p 'MOT_DE_PASSE' --continue-on-success   # spray sur les ${S.state.user_count} utilisateurs trouvés`);
   return h("div", {},
     h("div", { class: "panel" }, h("h3", {}, "Ajouter un identifiant"), credForm()),
+    usersPanel(),
     h("div", { class: "panel" }, h("h3", {}, `Identifiants (${creds.length})`),
       creds.length ? h("div", { class: "res-wrap" }, h("table", { class: "creds" },
         h("tr", {}, ["Utilisateur", "Secret", "Type", "Service", "Trouvé dans", "État", ""].map((x) => h("th", {}, x))), rows))
@@ -1085,6 +1088,35 @@ function credsBlock() {
       creds.length ? exportBar : null),
     creds.length ? h("div", { class: "panel" }, h("h3", {}, "Tester la réutilisation"),
       h("ul", { class: "cmds" }, tips.map((c) => h("li", {}, h("code", {}, c), h("button", { class: "ghost small", onclick: () => copy(c.split("   #")[0]) }, "Copier"))))) : null);
+}
+
+// ── Utilisateurs trouvés (kerbrute, rpcclient, nxc, enum4linux…) ─────────────
+const SUSPICIOUS = /pass|pwd|mdp|mot de passe|temp|initial|default|\bpw\b/i;
+
+function usersPanel() {
+  const users = S.state.users;
+  const add = h("input", { placeholder: "Ajouter : jdoe, asmith…", autocomplete: "off" });
+  const submit = async (e) => {
+    e.preventDefault();
+    const names = add.value.split(/[\s,;]+/).filter(Boolean);
+    if (!names.length) return;
+    try { const r = await api(`/api/workspaces/${S.ws}/users`, { method: "POST", body: { names } }); toast(`${r.added} utilisateur(s) ajouté(s)`); await refreshState(); }
+    catch (err) { toast(err.message, true); }
+  };
+  const del = async (u) => { await api(`/api/workspaces/${S.ws}/users/${encodeURIComponent(u.name)}`, { method: "DELETE" }); await refreshState(); };
+  const sus = users.filter((u) => u.desc && SUSPICIOUS.test(u.desc));
+  return h("div", { class: "panel" },
+    h("h3", {}, `Utilisateurs trouvés (${users.length})`),
+    sus.length ? h("p", { class: "hint warn-hint" }, `⚠ ${sus.length} description(s) qui parlent de mot de passe : `,
+      ...sus.slice(0, 3).map((u) => h("span", {}, h("b", {}, u.name), ` « ${u.desc} » `))) : null,
+    users.length ? h("div", { class: "chips" }, users.map((u) => h("span", {
+        class: "chip" + (u.desc && SUSPICIOUS.test(u.desc) ? " sus" : ""), title: `${u.source}${u.desc ? " · " + u.desc : ""}` },
+        u.name, u.desc ? h("span", { class: "muted small" }, " ✎") : null,
+        h("button", { class: "chip-x", title: "Retirer", onclick: () => del(u) }, "×"))))
+      : h("p", { class: "muted" }, "Remplie automatiquement par kerbrute, rpcclient, nxc --users / --rid-brute, enum4linux-ng et l'AS-REP roasting. Utilisée par défaut comme liste d'utilisateurs (AS-REP roasting, sprays…)."),
+    h("form", { class: "row left", onsubmit: submit }, add, h("button", { type: "submit", class: "small" }, "Ajouter"),
+      S.state.user_count ? h("button", { type: "button", class: "ghost small", onclick: () => download(`/api/workspaces/${S.ws}/creds/userlist.txt`, "users.txt") }, `users.txt (${S.state.user_count})`) : null,
+      S.state.user_count ? h("button", { type: "button", class: "ghost small", title: S.state.users_file, onclick: () => copy(S.state.users_file) }, "Copier le chemin") : null));
 }
 
 function confirmInline(c) {
