@@ -56,6 +56,18 @@ class Finding:
 
 
 @dataclass
+class Cred:
+    id: str
+    user: str = ""
+    secret: str = ""
+    kind: str = "mot de passe"   # mot de passe | hash NTLM | hash | clé SSH | token | autre
+    service: str = ""            # où il marche (ssh, smb, web…)
+    source: str = ""             # où il a été trouvé
+    valid: bool | None = None    # testé et valide / invalide / pas encore testé
+    note: str = ""
+
+
+@dataclass
 class State:
     name: str
     target: str
@@ -66,12 +78,15 @@ class State:
     urls: list[str] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     notes: str = ""
+    creds: list[Cred] = field(default_factory=list)
+    checklist: dict[str, list[str]] = field(default_factory=dict)   # doc -> cases cochées
 
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         d = dict(d)
         d["services"] = [Service(**s) for s in d.get("services", [])]
         d["findings"] = [Finding(**f) for f in d.get("findings", [])]
+        d["creds"] = [Cred(**c) for c in d.get("creds", [])]
         return cls(**d)
 
 

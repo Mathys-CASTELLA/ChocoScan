@@ -114,6 +114,11 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
         actions.append({"label": "Préparer un listener et un reverse shell",
                         "why": f"{confirmed[0].cve} confirmée", "kind": "tab", "target": "access"})
 
+    untested = [c for c in state.creds if c.valid is None]
+    if untested:
+        actions.append({"label": f"Tester {len(untested)} identifiant(s)",
+                        "why": "réutilisation sur SSH, SMB, WinRM, web…", "kind": "tab", "target": "creds"})
+
     return {
         "target": state.target, "domain": state.domain,
         "counts": {
@@ -121,6 +126,8 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
             "cves": len(reliable), "confirmed": len(confirmed),
             "web": len([f for f in state.findings if f.source == "ffuf"]),
             "jobs": len(jobs),
+            "creds": len(state.creds),
+            "creds_valid": len([c for c in state.creds if c.valid]),
         },
         "categories": [{"id": c[0], "label": c[1]} for c in CATEGORIES] + [{"id": "other", "label": "Autres"}],
         "hosts": list(hosts.values()),

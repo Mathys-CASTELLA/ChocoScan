@@ -45,7 +45,12 @@ chocoscan                 # ouvre l'interface dans le navigateur
    listener netcat. Tu peux taper dans le shell reçu depuis la console du job.
 5. **Post-exploitation** : sers linpeas/winpeas en HTTP, puis analyse leur sortie avec
    ChocoPrivesc.
-6. **Workspace & rapport** : services, URLs, résultats, notes, et export Markdown.
+6. **Identifiants** : bloc-notes des identifiants trouvés (mot de passe, hash NTLM, clé SSH,
+   token…), avec où ils ont été trouvés, où ils marchent, et s'ils sont valides. Copie en un
+   clic, export `users.txt` / `passwords.txt` / `hashes.txt`, commandes `nxc` de réutilisation,
+   et proposés directement dans les outils qui demandent un utilisateur et un mot de passe.
+7. **Pense-bête** : ta checklist de machine (196 cases), cochée cible par cible.
+8. **Workspace & rapport** : services, URLs, résultats, notes, et export Markdown.
 
 | Phase | Outils |
 |---|---|
@@ -54,6 +59,33 @@ chocoscan                 # ouvre l'interface dans le navigateur
 | Exploits | searchsploit (auto sur tous les services), nmap `--script vuln` |
 | Accès | reverse shells, listener nc, hydra SSH |
 | Post-exploitation | serveur HTTP pour PEAS, ChocoPrivesc |
+
+## Pense-bête
+
+L'onglet **Pense-bête** affiche une checklist en Markdown, avec une progression par cible :
+
+- les cases cochées sont enregistrées dans le workspace (chaque box a sa propre progression) ;
+- `$IP`, `$DC`, `$DOMAIN`, `$URL`, `$WL` et `ATTACKER_IP` sont remplacés par les valeurs de la
+  cible, et chaque commande se copie en un clic ;
+- les sections inutiles sont masquées : pas de port 445, pas de section SMB ; pas de web, pas
+  de section web ;
+- une case passe à « fait par ChocoScan » quand l'outil correspondant a déjà tourné ;
+- recherche plein texte (« kerberoast », « sqli »…), et « Masquer ce qui est fait ».
+
+Tes propres pense-bêtes vont dans `~/.chocoscan/docs/*.md` (même nom qu'un fichier fourni =
+le remplace). Le format :
+
+```markdown
+# Mon pense-bête AD
+## Kerberos {ports: 88}
+- [ ] Kerberoast :: GetUserSPNs.py $DOMAIN/user:pass -dc-ip $DC -request
+- [ ] AS-REP roast :: GetNPUsers.py $DOMAIN/ -usersfile users.txt -dc-ip $DC
+## Web {web}
+- [ ] Fuzz :: ffuf -u $URL/FUZZ -w $WL/Discovery/Web-Content/raft-medium-words.txt {auto: ffuf-dirs}
+```
+
+`{ports: ...}` et `{web}` sur un titre disent quand la section est utile, `{auto: outil}` sur
+une case la coche quand ChocoScan a lancé cet outil.
 
 ## CVE : peu, mais fiables
 
@@ -187,6 +219,8 @@ chocoscan/
 ├── cves.yaml       base de CVE vérifiées (+ ~/.chocoscan/cves.d)
 ├── cves.py         correspondance version/plage, backport, niveaux de confiance
 ├── dashboard.py    carte de la cible, avancement des phases, prochaines actions
+├── docs.py         pense-bêtes Markdown (+ ~/.chocoscan/docs), progression par cible
+├── docs/           checklist-machine.md (ton pense-bête converti)
 ├── parsers/        nmap, ffuf, searchsploit, cvecheck -> alimentent le workspace
 ├── revshells.py    reverse shells + détection de l'IP tun0
 ├── report.py       export Markdown

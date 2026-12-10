@@ -36,6 +36,14 @@ def to_markdown(state: State, jobs: list[dict]) -> str:
                              + (f" ({f.url})" if f.url else ""))
             lines.append("")
 
+    if state.creds:
+        lines += ["## Identifiants", "", "| Utilisateur | Secret | Type | Service | Trouvé où | Valide |",
+                  "|---|---|---|---|---|---|"]
+        for c in state.creds:
+            valid = {True: "oui", False: "non", None: "?"}[c.valid]
+            lines.append(f"| {c.user} | `{c.secret}` | {c.kind} | {c.service} | {c.source} | {valid} |")
+        lines.append("")
+
     if state.notes.strip():
         lines += ["## Notes", "", state.notes.strip(), ""]
 

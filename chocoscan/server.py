@@ -23,14 +23,18 @@ from chocoscan.jobs import JobManager
 from chocoscan.parsers.nmap import service_url, is_http
 from chocoscan.playbooks import PlaybookRunner
 import json
+import re
+
+import uuid
 
 from chocoscan import dashboard, installer
+from chocoscan import docs as docs_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_vulns
 from chocoscan.registry import (PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, save_user_tool, validate_tool)
 from chocoscan.report import to_markdown
 from chocoscan.revshells import build_shells, detect_lhost
-from chocoscan.workspace import Workspace, check_scope, validate_host
+from chocoscan.workspace import Cred, Workspace, check_scope, validate_host
 
 STATIC = Path(__file__).with_name("static")
 
@@ -64,6 +68,21 @@ class VerifyRequest(BaseModel):
     host: str = ""
     port: int = 0
     all: bool = False
+
+
+class CredBody(BaseModel):
+    id: str = ""
+    user: str = ""
+    secret: str = ""
+    kind: str = "mot de passe"
+    service: str = ""
+    source: str = ""
+    valid: bool | None = None
+    note: str = ""
+
+
+class CheckBody(BaseModel):
+    checked: bool
 
 
 class RunRequest(BaseModel):
@@ -336,6 +355,83 @@ def create_app(token: str | None = None) -> FastAPI:
         if not started:
             raise HTTPException(400, " ; ".join(errors))
         return {"jobs": started, "errors": errors}
+
+    # ── Identifiants ─────────────────────────────────────────────────────────
+    @app.post("/api/workspaces/{name}/creds", dependencies=[api])
+    def save_cred(name: str, body: CredBody):
+        ws = ws_or_404(name)
+        if not (body.user.strip() or body.secret.strip()):
+            raise HTTPException(400, "Indique au moins un utilisateur ou un secret")
+        if body.id and not re.fullmatch(r"[0-9a-f]{8}", body.id):
+            raise HTTPException(400, "Identifiant invalide")
+        if len(body.secret) > 20000 or len(body.note) > 5000:
+            raise HTTPException(400, "Trop long")
+        cred = Cred(**{**body.model_dump(), "id": body.id or uuid.uuid4().hex[:8]})
+
+        def apply(st):
+            for i, c in enumerate(st.creds):
+                if c.id == cred.id:
+                    st.creds[i] = cred
+                    return
+            st.creds.append(cred)
+        ws.update(apply)
+        return cred
+
+    @app.delete("/api/workspaces/{name}/creds/{cred_id}", dependencies=[api])
+    def delete_cred(name: str, cred_id: str):
+        ws = ws_or_404(name)
+        ws.update(lambda st: setattr(st, "creds", [c for c in st.creds if c.id != cred_id]))
+        return {"ok": True}
+
+    @app.get("/api/workspaces/{name}/creds/{what}.txt", dependencies=[api],
+             response_class=PlainTextResponse)
+    def export_creds(name: str, what: str):
+        """users.txt / passwords.txt alignés ligne à ligne (pour nxc --no-bruteforce)."""
+        st = ws_or_404(name).load()
+        rows = [c for c in st.creds if c.kind == "mot de passe" and c.valid is not False]
+        if what == "users":
+            return "\n".join(c.user for c in rows) + "\n"
+        if what == "passwords":
+            return "\n".join(c.secret for c in rows) + "\n"
+        if what == "hashes":
+            return "\n".join(f"{c.user}:{c.secret}" for c in st.creds if "hash" in c.kind) + "\n"
+        raise HTTPException(404, "users, passwords ou hashes")
+
+    # ── Pense-bêtes ──────────────────────────────────────────────────────────
+    @app.get("/api/docs", dependencies=[api])
+    def list_docs():
+        out = []
+        for doc_id in docs_mod.list_docs():
+            d = docs_mod.load(doc_id)
+            out.append({"id": doc_id, "title": d["title"], "count": d["count"], "custom": d["custom"]})
+        return out
+
+    @app.get("/api/workspaces/{name}/docs/{doc_id}", dependencies=[api])
+    def get_doc(name: str, doc_id: str):
+        ws = ws_or_404(name)
+        try:
+            doc = docs_mod.load(doc_id)
+        except KeyError:
+            raise HTTPException(404, "Document introuvable")
+        done_tools = {j["tool"] for j in jobs.list_jobs(ws) if j["status"] == "done"}
+        return docs_mod.for_workspace(doc, ws.load(), done_tools)
+
+    @app.put("/api/workspaces/{name}/docs/{doc_id}/items/{item_id}", dependencies=[api])
+    def check_item(name: str, doc_id: str, item_id: str, body: CheckBody):
+        ws = ws_or_404(name)
+        try:
+            doc = docs_mod.load(doc_id)
+        except KeyError:
+            raise HTTPException(404, "Document introuvable")
+        if item_id not in {it["id"] for s in doc["sections"] for it in s["items"]}:
+            raise HTTPException(404, "Case introuvable")
+
+        def apply(st):
+            items = set(st.checklist.get(doc_id, []))
+            (items.add if body.checked else items.discard)(item_id)
+            st.checklist[doc_id] = sorted(items)
+        ws.update(apply)
+        return {"ok": True}
 
     @app.get("/api/workspaces/{name}/dashboard", dependencies=[api])
     def get_dashboard(name: str):
