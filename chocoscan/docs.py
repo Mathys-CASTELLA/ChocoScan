@@ -1,0 +1,157 @@
+"""
+Pense-bêtes : checklists en Markdown, cochées cible par cible.
+
+Format (simple à écrire à la main) :
+
+    # Titre du document
+    Texte d'intro libre.
+
+    ## 2. Découverte et ports
+    ### SMB (139/445) {ports: 139,445}
+    - [ ] Session nulle, partages :: nxc smb $IP -u '' -p '' --shares {auto: nxc-smb}
+
+- `## ` et `### ` = sections ; une sous-section hérite des étiquettes de sa section
+- `- [ ] Titre :: commande ou note` = une case (le `::` est optionnel)
+- `- [ ] Titre >> explication :: commande` = une case avec un texte explicatif
+- un paragraphe sous un titre de section = texte d'introduction de la section
+- `{ports: 139,445}` = section pertinente seulement si un de ces ports est ouvert
+- `{web}` = section pertinente seulement s'il y a un service web
+- `{auto: outil1,outil2}` = case considérée comme faite si ChocoScan a lancé l'outil
+
+Documents fournis : chocoscan/docs/*.md. Les tiens : ~/.chocoscan/docs/*.md
+(même nom = remplace celui fourni).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from pathlib import Path
+
+from chocoscan.workspace import home_dir
+
+BUILTIN_DIR = Path(__file__).with_name("docs")
+DOC_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+TAG_RE = re.compile(r"\s*\{(ports|web|auto)(?::\s*([^}]*))?\}")
+ITEM_RE = re.compile(r"^\s*[-*]\s+\[( |x|X)\]\s+(.*)$")
+
+
+def user_docs_dir() -> Path:
+    return home_dir() / "docs"
+
+
+def _tags(text: str) -> tuple[str, dict]:
+    tags: dict = {}
+    for m in TAG_RE.finditer(text):
+        key, val = m.group(1), (m.group(2) or "").strip()
+        if key == "ports":
+            tags["ports"] = [int(p) for p in re.findall(r"\d+", val)]
+        elif key == "web":
+            tags["web"] = True
+        else:
+            tags["auto"] = [t.strip() for t in val.split(",") if t.strip()]
+    return TAG_RE.sub("", text).strip(), tags
+
+
+def _item_id(section: str, label: str, seen: set) -> str:
+    base = hashlib.sha1(f"{section}|{label}".encode()).hexdigest()[:10]
+    iid, n = base, 1
+    while iid in seen:                       # deux cases identiques dans la même section
+        n += 1
+        iid = f"{base}-{n}"
+    seen.add(iid)
+    return iid
+
+
+def parse(md: str) -> dict:
+    title, intro, sections = "", [], []
+    parent_tags: dict = {}
+    parent_title = ""
+    seen: set = set()
+    current = None
+    for line in md.splitlines():
+        if line.lstrip().startswith("<!--") or not line.strip():
+            continue
+        if line.startswith("# ") and not title:
+            title = line[2:].strip()
+            continue
+        if line.startswith("## ") or line.startswith("### "):
+            level = 2 if line.startswith("## ") else 3
+            text, tags = _tags(line[level + 1:])
+            if level == 2:
+                parent_tags, parent_title = tags, text
+                inherited = tags
+            else:
+                inherited = {**parent_tags, **tags}
+            current = {"id": hashlib.sha1(f"{parent_title}|{text}".encode()).hexdigest()[:8],
+                       "title": text, "level": level, "parent": parent_title if level == 3 else "",
+                       "ports": inherited.get("ports", []), "web": inherited.get("web", False),
+                       "text": "", "items": []}
+            sections.append(current)
+            continue
+        m = ITEM_RE.match(line)
+        if m:
+            text, tags = _tags(m.group(2))
+            label, _, body = text.partition("::")
+            label, _, note = label.partition(">>")
+            if current is None:
+                current = {"id": "general", "title": "Général", "level": 2, "parent": "",
+                           "ports": [], "web": False, "text": "", "items": []}
+                sections.append(current)
+            current["items"].append({
+                "id": _item_id(f"{current['parent']}|{current['title']}", label.strip(), seen),
+                "label": label.strip(), "note": note.strip(), "body": body.strip(),
+                "auto": tags.get("auto", []),
+            })
+            continue
+        if current is None:
+            intro.append(line.strip())
+        elif not current["items"]:
+            current["text"] = (current["text"] + " " + line.strip()).strip()   # intro de la section
+        elif current["items"]:
+            current["items"][-1]["body"] += " " + line.strip()     # suite d'une case sur plusieurs lignes
+    return {"title": title or "Sans titre", "intro": " ".join(intro), "sections": sections,
+            "count": sum(len(s["items"]) for s in sections)}
+
+
+def list_docs() -> dict[str, Path]:
+    docs = {p.stem: p for p in sorted(BUILTIN_DIR.glob("*.md"))}
+    udir = user_docs_dir()
+    if udir.exists():
+        docs.update({p.stem: p for p in sorted(udir.glob("*.md"))})
+    return docs
+
+
+def load(doc_id: str) -> dict:
+    if not DOC_ID_RE.match(doc_id):
+        raise KeyError(doc_id)
+    path = list_docs().get(doc_id)
+    if path is None:
+        raise KeyError(doc_id)
+    doc = parse(path.read_text(encoding="utf-8"))
+    doc["id"] = doc_id
+    doc["custom"] = path.parent != BUILTIN_DIR
+    return doc
+
+
+def for_workspace(doc: dict, state, done_tools: set[str]) -> dict:
+    """Ajoute à un doc : cases cochées, cases faites par ChocoScan, sections pertinentes."""
+    from chocoscan.parsers.nmap import is_http
+
+    ports = {s.port for s in state.services}
+    has_web = any(is_http(s) for s in state.services) or bool(state.urls)
+    checked = set(state.checklist.get(doc["id"], []))
+    for sec in doc["sections"]:
+        # Section sans étiquette : toujours pertinente. Avec {ports} et/ou {web} :
+        # pertinente si un des ports est ouvert ou (pour {web}) s'il y a du web.
+        if sec["ports"] or sec["web"]:
+            relevant = bool(ports & set(sec["ports"])) or (sec["web"] and has_web)
+        else:
+            relevant = True
+        sec["relevant"] = relevant if state.services else True   # rien de scanné : tout afficher
+        for it in sec["items"]:
+            it["checked"] = it["id"] in checked
+            it["auto_done"] = [t for t in it["auto"] if t in done_tools]
+    total = [it for s in doc["sections"] for it in s["items"]]
+    doc["done"] = sum(1 for it in total if it["checked"] or it["auto_done"])
+    return doc

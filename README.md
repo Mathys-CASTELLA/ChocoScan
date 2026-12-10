@@ -1,400 +1,435 @@
 <div align="center">
 
-<img width="637" height="425" alt="image" src="https://github.com/user-attachments/assets/19547661-9f58-4165-b50c-3c158aaab2e1" />
+<img src="chocoscan/static/logo.png" width="300" alt="ChocoScan">
 
-# ChocoScan
+# ChocoScan v2
 
-**Scanner de vulnérabilités post-scan réseau — CVE matching, scoring contextuel, reconnaissance & interface web**
+**Ta boîte à outils de pentest dans le navigateur : un bouton par outil, pour chaque phase.**
 
-[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![React](https://img.shields.io/badge/React-Frontend-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev)
-[![NVD](https://img.shields.io/badge/Source-NVD%20%2B%20CISA%20KEV-red?style=flat-square)](https://nvd.nist.gov)
-[![HTB](https://img.shields.io/badge/CTF-HackTheBox%20%7C%20Root--Me-9FEF00?style=flat-square)](https://hackthebox.com)
+Recon, énumération, recherche d'exploits, accès initial, post-exploitation : les outils se
+lancent depuis l'interface, leur sortie s'affiche en direct, et ce qu'ils trouvent remplit
+la fiche de la cible.
 
-*Développé par [Mathys-CASTELLA](https://github.com/Mathys-CASTELLA) — BUT R&T Cybersécurité, IUT de Blagnac*
+*Par [Mathys-CASTELLA](https://github.com/Mathys-CASTELLA), pour les CTF (HackTheBox, Root-Me…)
+et les labs autorisés.*
+
+![Tableau de bord de ChocoScan](docs/screenshot.png)
 
 </div>
 
 ---
 
-## Présentation
+## Sommaire
 
-ChocoScan est un framework de post-traitement de scans réseau orienté pentest et CTF. Il prend en entrée un scan Nmap (ou Masscan, RustScan, Nessus…) et enchaîne automatiquement :
-
-1. **CVE matching** — associe chaque service détecté à ses CVE connues (base locale + API NVD)
-2. **Scoring contextuel** — pondère le CVSS brut avec les données CISA KEV, les exploits publics et le type d'impact
-3. **Analyse des chaînes** — détecte les enchaînements RCE → LPE entre services
-4. **Modules offensifs** — génère les commandes et checklists adaptées à chaque contexte détecté
-5. **Reconnaissance** — énumération sous-domaines, vhosts, fingerprinting web, cloud, AD…
-6. **Rapport** — export HTML complet ou JSON, ou interface web React
-
-```bash
-# Flux typique HTB
-nmap -sV -oX scan.xml 10.10.10.50
-python3 chocoscan.py -x scan.xml --severity CRITICAL,HIGH --exploits --subdomain target.htb --export-html
-```
-
----
-
-## Table des matières
-
-- [Fonctionnalités](#fonctionnalités)
+- [Ce que fait ChocoScan](#ce-que-fait-chocoscan)
+- [Ce qui change par rapport à la v1](#ce-qui-change-par-rapport-à-la-v1)
 - [Installation](#installation)
-- [Utilisation rapide](#utilisation-rapide)
-- [Modules détaillés](#modules-détaillés)
-- [Configuration](#configuration)
-- [Interface web](#interface-web)
+- [Prise en main : une box du début à la fin](#prise-en-main--une-box-du-début-à-la-fin)
+- [L'interface](#linterface)
+- [Fonctionnalités en détail](#fonctionnalités-en-détail)
+- [Personnaliser ChocoScan](#personnaliser-chocoscan)
+- [Où sont tes données](#où-sont-tes-données)
+- [Sécurité](#sécurité)
 - [Architecture](#architecture)
-- [Référence CLI complète](#référence-cli-complète)
-- [Sources de données](#sources-de-données)
-- [Auteur](#auteur)
+- [Développement](#développement)
 
 ---
 
-## Fonctionnalités
+## Ce que fait ChocoScan
 
-### Analyse & scoring
+| | |
+|---|---|
+| 🖱️ **Un clic par outil** | 33 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
+| ▶️ **Des phases entières en un clic** | 6 playbooks enchaînent les outils : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit sur chaque version… |
+| 🗺️ **Un tableau de bord par cible** | Ports regroupés par type, avancement de chaque phase et **prochaines actions conseillées**, lançables directement. |
+| 🎯 **Des CVE sans faux positifs** | Une base courte de CVE exploitables, un niveau de confiance, et un bouton qui **vérifie** la vulnérabilité. |
+| 🔑 **Identifiants et hashes** | Les hashes (AS-REP, Kerberoast, NTLM) arrivent tout seuls, se cassent en un clic avec le bon mode hashcat, et les mots de passe trouvés sont réutilisés partout. |
+| 👥 **Utilisateurs récoltés** | kerbrute, rpcclient, nxc et enum4linux remplissent un `users.txt` par cible, prêt pour l'AS-REP roasting et les sprays. |
+| 🐚 **Shells confortables** | Listener intégré, boutons pour stabiliser le shell (PTY, `stty`), couleurs, linpeas et winPEAS servis et triés. |
+| ⚡/🛡️ **Mode CTF ou réel** | Rapide et agressif pour un CTF, lent et discret pour une vraie mission. |
+| 📋 **Pense-bête** | Ta checklist de machine (196 cases) et un guide d'utilisation, cochés cible par cible et automatiquement quand un outil a tourné. |
+| 📝 **Journal et writeup** | Chaque commande est horodatée ; un clic exporte un **writeup HTB** ou une **trame de rapport de pentest** en Markdown. |
+| 🧩 **Extensible** | Ajoute un outil depuis l'interface, un fichier YAML ou un simple lien GitHub. |
 
-| | Fonctionnalité | Détail |
+---
+
+## Ce qui change par rapport à la v1
+
+La v1 affichait surtout des commandes à copier-coller dans un terminal. La v2 les **lance
+pour toi** et exploite leurs résultats.
+
+| | v1 | v2 |
 |---|---|---|
-| 🔍 | **Multi-format** | Nmap XML/texte, Masscan, RustScan, Nessus CSV/.nessus, JSON |
-| 🎯 | **CVE matching** | Base locale (~145 services) + fallback API NVD avec cache |
-| 🏷️ | **Matching CPE** | Requêtes NVD précises via `cpeName` (moins de faux positifs) |
-| 📊 | **Scoring contextuel** | CVSS × CISA KEV × exploit public × fraîcheur × type d'impact |
-| ⛓️ | **Chaînes d'exploit** | Détection des enchaînements RCE → LPE entre services |
-| 🔄 | **Diff de scans** | Comparaison avant/après correctifs |
-| 🚫 | **Whitelist** | `.chocoscanignore` — masquer les faux positifs connus |
+| Taille | ~27 000 lignes, 43 modules | ~5 300 lignes (Python + JS), 5 dépendances |
+| Utilisation | CLI à 64 options | Interface web, un bouton par outil |
+| Commandes | Affichées, à copier | Lancées, sortie en direct, entrée clavier possible |
+| Résultats | À relire soi-même | Ports, URLs, hashes, utilisateurs et CVE extraits automatiquement |
+| CVE | Beaucoup de faux positifs | Base vérifiée, niveaux de confiance, vérification en un clic |
+| Ajout d'outils | Modifier le code | Formulaire, YAML ou lien GitHub |
 
-### Reconnaissance
-
-| | Fonctionnalité | Détail |
-|---|---|---|
-| 🌐 | **Subdomain enum** | Passif (crt.sh, HackerTarget, RapidDNS) + bruteforce DNS multi-threadé |
-| 🏠 | **Vhost discovery** | Commandes ffuf/gobuster optimisées par service HTTP détecté |
-| 🔎 | **Web fingerprinting** | Détection active de stack (Craft CMS, Laravel, Drupal, WordPress…) |
-| 🌍 | **Énumération web** | Wordlists adaptées à chaque technologie détectée |
-| ☁️ | **Cloud enum** | Misconfigurations AWS S3, Azure Blob, GCP — IMDSv1/v2 SSRF |
-
-### Post-exploitation
-
-| | Fonctionnalité | Détail |
-|---|---|---|
-| 🔐 | **Scan SSH authentifié** | Inventaire des paquets installés (dpkg/rpm/pacman) |
-| 🏰 | **Active Directory** | Détection AD + BloodHound CE + modules Kerberoasting/AS-REP |
-| 🔑 | **Default creds** | Credentials par défaut Tomcat, Jenkins, Grafana, routeurs… |
-| 💣 | **MSF mapper** | Modules Metasploit correspondants aux CVE détectées |
-| 🐚 | **Reverse shells** | Payloads adaptés au service + OS détecté, avec listener |
-| 🔒 | **Privesc** | Checklists Linux/Windows : SUID, sudo, cron, tokens, kernel… |
-| 🪙 | **Token privileges** | SeImpersonate → Potato, SeDebug → LSASS dump |
-| 🐳 | **Container escape** | Docker/LXC/Kubernetes — détection + vecteurs d'évasion |
-| 🔗 | **Lateral movement** | DCOM, LAPS, délégation Kerberos, AD CS |
-
-### Interface & export
-
-| | Fonctionnalité | Détail |
-|---|---|---|
-| 💻 | **Interface web** | Dashboard React, filtres temps réel, historique SQLite |
-| 📄 | **Exports** | Rapport HTML complet, JSON structuré |
-| ⚙️ | **Config TOML** | `~/.chocoscan.conf` — référence Nmap embarquée, profils CTF |
-| 🖥️ | **Mode interactif** | TUI pour naviguer les résultats sans relancer le scan |
+La v1 reste disponible dans l'historique Git du dépôt.
 
 ---
 
 ## Installation
 
-```bash
-git clone https://github.com/Mathys-CASTELLA/chocoscan.git
-cd chocoscan
-
-# Environnement virtuel (recommandé)
-python3 -m venv venv && source venv/bin/activate
-
-# Dépendances Python
-pip install -r requirements.txt
-
-# Initialisation de la base CVE locale
-python3 init_db.py
-```
-
-**Clé API NVD** (optionnelle, mais passe de 5 à 50 req/30s) :
-```bash
-# Demande gratuite → https://nvd.nist.gov/developers/request-an-api-key
-echo 'nvd_api_key = "votre-clé"' >> ~/.chocoscan.conf
-```
-
-**Fichier de configuration personnelle** :
-```bash
-python3 chocoscan.py config init   # Génère ~/.chocoscan.conf avec toutes les options
-                                    # et la référence complète des arguments Nmap
-```
-
----
-
-## Utilisation rapide
-
-### Depuis un fichier de scan existant
+**Prérequis :** Python 3.10 ou plus récent, et les outils de pentest habituels. Sur Kali
+Linux, presque tous sont déjà là.
 
 ```bash
-# Analyse basique
-python3 chocoscan.py -x scan.xml
-
-# Filtré : Critical/High depuis 2022, avec exploits PoC
-python3 chocoscan.py -x scan.xml --severity CRITICAL,HIGH --after-year 2022 --exploits
-
-# Rapport HTML complet
-python3 chocoscan.py -x scan.xml --severity CRITICAL,HIGH --exploits --export-html
+git clone https://github.com/Mathys-CASTELLA/ChocoScan && cd ChocoScan
+pipx install .            # ou : pip install .
+chocoscan                 # ouvre l'interface dans le navigateur
 ```
 
-### Scan direct intégré
+Le terminal affiche une URL du type `http://127.0.0.1:8000/#t=…`. Le jeton après `#t=` protège
+l'interface (voir [Sécurité](#sécurité)) : garde l'URL complète.
 
-```bash
-# ChocoScan lance nmap et enchaîne l'analyse
-python3 chocoscan.py --scan 10.10.10.50
-
-# Avec profil nmap personnalisé
-python3 chocoscan.py --scan 10.10.10.50 --nmap-args "-sV -sC -p- --min-rate 5000 -T4 --open"
-```
-
-### Scan SSH authentifié
-
-```bash
-# Inventaire des paquets installés + matching CVE
-python3 chocoscan.py --ssh-scan 10.10.10.50 \
-  --ssh-user admin --ssh-key ~/.ssh/id_rsa \
-  --min-cvss 7.0 --export-html
-```
-
-### Comparer deux scans (avant/après patch)
-
-```bash
-python3 chocoscan.py --diff scan_avant.xml scan_apres.xml --export-html
-```
-
----
-
-## Modules détaillés
-
-### 🌐 Subdomain Enumeration — `--subdomain`
-
-Module de découverte de sous-domaines en deux modes complémentaires :
-
-**Mode passif** — interroge des sources publiques sans toucher la cible :
-- **crt.sh** — Certificate Transparency logs (source la plus exhaustive)
-- **HackerTarget** — API hostsearch
-- **RapidDNS** — lookup passif
-
-**Mode actif** — bruteforce DNS multi-threadé :
-- Détection wildcard préalable pour éviter les faux positifs
-- Wordlist embarquée (~250 mots orientés CTF/prod) ou externe (SecLists)
-- Threading configurable (défaut : 30, jusqu'à 100 sur HTB VPN)
-
-```bash
-# Mode par défaut — passif + bruteforce (wordlist embarquée)
-python3 chocoscan.py --subdomain target.htb
-
-# Passif uniquement (zéro bruit réseau — mode OPSEC)
-python3 chocoscan.py --subdomain example.com --sub-passive
-
-# Bruteforce avec SecLists (recommandé pour CTF)
-python3 chocoscan.py --subdomain target.htb \
-  --sub-wordlist /usr/share/seclists/Discovery/DNS/subdomains-top1million-5000.txt \
-  --sub-threads 50
-
-# Combiné avec le reste du scan
-python3 chocoscan.py -x scan.xml \
-  --subdomain target.htb \
-  --vhost target.htb \
-  --exploits --export-html
-```
-
-Le module génère également les commandes prêtes à l'emploi pour : `subfinder`, `amass`, `dnsx`, `gobuster dns`, `dnsrecon`, `theHarvester`, ainsi qu'un pipeline complet (subfinder → dnsx → httpx).
-
-**Configuration dans `~/.chocoscan.conf`** :
-```toml
-[subdomain]
-# Wordlist par défaut pour tous les scans --subdomain
-sub_wordlist = "/usr/share/seclists/Discovery/DNS/subdomains-top1million-5000.txt"
-sub_threads  = 50
-# sub_passive = true   # pour forcer le mode passif par défaut
-```
-
----
-
-### 🏰 Active Directory — `--ad-enum`, `--bloodhound`
-
-```bash
-# Détection automatique du contexte AD depuis le scan
-python3 chocoscan.py -x scan.xml --ad-enum
-
-# Croisement avec un export BloodHound CE
-python3 chocoscan.py -x scan.xml --bloodhound sharphound.zip --export-html
-```
-
-### 💣 Modules offensifs — génération de commandes
-
-Chaque module analyse le scan et génère des commandes adaptées au contexte détecté :
-
-```bash
-# Vhost discovery (ffuf/gobuster) sur tous les HTTP détectés
-python3 chocoscan.py -x scan.xml --vhost target.htb
-
-# Payloads web (LFI, SSTI, SQLi, SSRF, XXE) par service
-python3 chocoscan.py -x scan.xml --web-payloads --lhost 10.10.14.5
-
-# Reverse shells adaptés au service et à l'OS
-python3 chocoscan.py -x scan.xml --revshell --lhost 10.10.14.5 --lport 4444
-
-# Checklist privesc Linux + Windows
-python3 chocoscan.py -x scan.xml --privesc
-
-# Énumération SMB complète + impacket
-python3 chocoscan.py -x scan.xml --smb
-
-# Bruteforce par service (hydra/medusa/CrackMapExec)
-python3 chocoscan.py -x scan.xml --brute
-
-# Cloud misconfigurations (AWS/Azure/GCP)
-python3 chocoscan.py -x scan.xml --cloud
-
-# Container escape (Docker/K8s/LXC)
-python3 chocoscan.py -x scan.xml --container
-
-# Pivoting (Ligolo-ng, Chisel, SSH tunnels)
-python3 chocoscan.py -x scan.xml --pivot --lhost 10.10.14.5
-
-# Tout d'un coup (profil CTF complet)
-python3 chocoscan.py -x scan.xml \
-  --subdomain target.htb \
-  --exploits --msf --vhost target.htb \
-  --web-payloads --revshell --privesc \
-  --lhost 10.10.14.5 --export-html
-```
-
-### 🖥️ Mode interactif
-
-```bash
-python3 chocoscan.py -x scan.xml --interactive   # ou -i
-```
-
-TUI qui permet de naviguer les résultats, filtrer, lancer des modules et exporter sans relancer le scan.
-
----
-
-## Configuration
-
-### Initialisation
-
-```bash
-python3 chocoscan.py config init    # Crée ~/.chocoscan.conf
-python3 chocoscan.py config show    # Affiche la config active avec les sources
-```
-
-### Exemple `~/.chocoscan.conf` — profil CTF
-
-```toml
-# ── Filtrage ──────────────────────────────────────────────────────────────────
-min_cvss    = 0.0
-severity    = ""          # toutes les sévérités
-top_cves    = 5
-
-# ── Comportement ─────────────────────────────────────────────────────────────
-exploits    = true        # rechercher les PoC GitHub
-export_html = true        # toujours générer le rapport HTML
-
-# ── Réseau / attaquant ────────────────────────────────────────────────────────
-lhost = "10.10.14.5"      # ton IP tun0 HTB — évite de retaper --lhost
-lport = 4444
-
-# ── Scan Nmap ─────────────────────────────────────────────────────────────────
-# config init génère la référence complète des flags Nmap avec exemples
-[scan]
-nmap_args = "-sV -sC -T4 --open"
-
-# ── Sous-domaines ─────────────────────────────────────────────────────────────
-[subdomain]
-sub_wordlist = "/usr/share/seclists/Discovery/DNS/subdomains-top1million-5000.txt"
-sub_threads  = 50
-
-# ── Modules actifs par défaut ─────────────────────────────────────────────────
-[modules]
-exploits      = true
-web_payloads  = true
-vhost         = true
-```
-
-> **Priorité de résolution** : argument CLI > variable d'environnement `CHOCOSCAN_<CLÉ>` > `~/.chocoscan.conf` > défaut argparse
-
-Le fichier généré par `config init` contient une **référence complète des arguments Nmap** commentée directement au-dessus de `[scan]` : types de scan (-sS/-sT/-sU/-sV/-sC/-A/-O/-Pn), sélection de ports, templates timing (-T0 à -T5), performance fine (`--min-rate`, `--max-retries`…), scripts NSE avec exemples ciblés CTF, options d'évasion, formats de sortie, et 6 profils prêts à décommenter.
-
----
-
-## Whitelist `.chocoscanignore`
-
-```bash
-# .chocoscanignore (racine projet ou ~/.chocoscanignore)
-CVE-2021-41617    # SSH config non applicable ici
-CVE-2023-38408    # ForwardAgent désactivé
-```
-
-```bash
-python3 chocoscan.py -x scan.xml                           # Charge automatiquement
-python3 chocoscan.py -x scan.xml --ignore-file ma_liste    # Fichier personnalisé
-python3 chocoscan.py -x scan.xml --no-ignore               # Désactiver
-```
-
----
-
-## Interface web
-
-```bash
-# Backend FastAPI
-uvicorn web.app:app --reload --port 8000
-# → API docs : http://localhost:8000/docs
-
-# Frontend React (développement)
-cd web/frontend && npm install && npm run dev
-# → http://localhost:5173
-
-# Production (tout-en-un)
-cd web/frontend && npm run build
-uvicorn web.app:app --port 8000
-# → http://localhost:8000
-```
-
-**Fonctionnalités de l'interface :**
-- **Dashboard** — stats globales, graphique de sévérité, derniers scans
-- **Nouveau scan** — upload drag & drop, scan IP direct, scan SSH authentifié
-- **Résultats** — filtres temps réel (sévérité, CVSS, exploit, CISA KEV), CVE détaillées
-- **Historique** — tous les scans avec statuts
-- **Export** — téléchargement JSON / rapport HTML depuis l'interface
-
----
-
-## Base CVE locale
-
-```bash
-python3 init_db.py               # Initialisation (une seule fois)
-python3 update_db.py             # Mise à jour générale (NVD)
-python3 update_db_critical.py    # CVE CVSS ≥ 9.0
-python3 update_db_ctf.py         # Services fréquents CTF (HTB, Root-Me)
-python3 update_db_cpe.py         # Enrichissement CPE (matching API précis)
-python3 update_exploits.py       # PoC GitHub
-```
-
----
-
-## Formats d'entrée supportés
-
-| Format | `--input-format` |
+| Commande | Effet |
 |---|---|
-| Nmap XML / texte | `nmap_xml` · `nmap_text` |
-| Masscan XML / JSON / texte | `masscan_xml` · `masscan_json` · `masscan_text` |
-| RustScan JSON / texte | `rustscan_json` · `rustscan_text` |
-| Nessus CSV / `.nessus` | `nessus_csv` · `nessus_xml` |
-| ChocoScan JSON | `chocoscan_json` |
+| `chocoscan` | Lance l'interface (comme `chocoscan gui`) |
+| `chocoscan gui --port 8080` | Change de port |
+| `chocoscan gui --no-browser` | N'ouvre pas le navigateur |
+| `chocoscan tools` | Liste les outils et indique ceux qui sont installés |
 
-La détection est automatique (`--input-format auto` par défaut).
+Variables d'environnement utiles :
+
+- `CHOCOSCAN_HOME=/chemin` : dossier des données (par défaut `~/.chocoscan`) ;
+- `GITHUB_TOKEN=ghp_…` : si tu dépasses la limite de 60 requêtes par heure de l'API GitHub
+  en installant des outils.
+
+> Les outils Windows/AD utilisent les noms des paquets Kali (`impacket-GetNPUsers`,
+> `bloodhound-ce-python`, `certipy-ad`…). Sur une autre distribution, voir
+> [Personnaliser ChocoScan](#personnaliser-chocoscan).
+
+---
+
+## Prise en main : une box du début à la fin
+
+> Le même parcours existe dans l'application : onglet **Pense-bête**, puis « Guide
+> d'utilisation de ChocoScan » dans le sélecteur. Ses cases se cochent au fur et à mesure.
+
+1. **Créer la cible.** « + Nouvelle cible » : un nom, l'IP, le domaine s'il y en a un
+   (`box.htb`), et le mode (CTF ou réel). Le **scope** limite les outils à cette cible.
+2. **Lancer la recon.** Le tableau de bord propose « Recon complète » : nmap, puis WhatWeb et
+   ffuf sur chaque URL trouvée, les vhosts si un domaine est défini, puis searchsploit.
+3. **Suivre les prochaines actions.** Le tableau de bord se met à jour : énumérer SMB si le
+   445 est ouvert, définir le domaine détecté, vérifier une CVE probable, lancer le playbook
+   Active Directory sur un DC…
+4. **Énumérer.** Onglet Énumération : SMB, LDAP, NFS, SNMP et AD. Les utilisateurs trouvés
+   arrivent dans l'onglet Identifiants et dans `users.txt`.
+5. **Chercher des exploits.** Les CVE probables et confirmées s'affichent avec leur lien NVD
+   ou Exploit-DB. Le bouton **Vérifier** lance la preuve.
+6. **Obtenir un accès.** Générateur de reverse shells (IP `tun0` détectée), listener intégré,
+   réutilisation des identifiants avec NetExec, Evil-WinRM. Stabilise le shell avec les
+   boutons sous la console.
+7. **Élever ses privilèges.** Sers linpeas ou winPEAS, lance-le depuis le shell, puis coche
+   « Importants » : les vecteurs à 95 % remontent en tête.
+8. **Rédiger.** Dans « Journal & writeup », note l'accès, l'élévation et les flags, puis
+   exporte ton writeup en Markdown.
+
+---
+
+## L'interface
+
+À gauche, les **onglets** ; à droite, la liste des **jobs** et la **console** du job
+sélectionné.
+
+| Onglet | Contenu |
+|---|---|
+| **Tableau de bord** | Carte de la cible (ports par type, CVE), avancement des phases, prochaines actions |
+| **Recon** | nmap (rapide, tous les ports, UDP), WhatWeb, ffuf (répertoires, vhosts), gobuster, feroxbuster, nikto |
+| **Énumération** | smbclient, nxc, enum4linux-ng, ldapsearch, showmount, snmpwalk, rpcclient, kerbrute, AS-REP roasting, Kerberoasting, BloodHound CE, Certipy, ldapdomaindump |
+| **Recherche d'exploits** | searchsploit sur chaque version, nmap `--script vuln`, CVE détectées |
+| **Accès initial** | Reverse shells, listener nc, hydra SSH, NetExec (SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP), Evil-WinRM, hashcat |
+| **Post-exploitation** | Serveur HTTP pour linpeas/winPEAS, ChocoPrivesc, secretsdump |
+| **Identifiants** | Identifiants et hashes, utilisateurs récoltés, commandes de réutilisation |
+| **Pense-bête** | Checklist de machine et guide d'utilisation |
+| **Journal & writeup** | Chronologie de la box et export Markdown |
+| **Workspace & rapport** | Domaine, scope, services, URLs, résultats et notes libres |
+
+Chaque carte d'outil indique son nombre d'options, s'il est **bruyant**, et s'il est absent de
+ta machine (la commande reste alors copiable).
+
+<div align="center"><img src="docs/img/options.png" width="520" alt="Fenêtre de lancement de Nmap avec ses options"></div>
+
+---
+
+## Fonctionnalités en détail
+
+### Playbooks : une phase en un clic
+
+| Playbook | Phase | Étapes |
+|---|---|---|
+| **Recon complète** | Recon | nmap → WhatWeb et ffuf sur chaque URL → ffuf vhosts (si domaine) → searchsploit sur chaque version |
+| **Recon approfondie** | Recon | nmap tous les ports → nmap `--script vuln` |
+| **Énumération SMB / AD** | Énumération | smbclient, nxc, enum4linux-ng, LDAP, NFS, SNMP, chacun si son port est ouvert |
+| **Active Directory** | Énumération | Sans compte : rpcclient, kerbrute, AS-REP roasting. Avec un identifiant : BloodHound, Kerberoasting, Certipy, ldapdomaindump |
+| **Réutiliser les identifiants** | Accès initial | NetExec avec l'identifiant valide (sinon le premier non testé) sur chaque service ouvert |
+| **Chercher des exploits** | Recherche d'exploits | searchsploit sur chaque version → nmap `--script vuln` |
+
+Chaque étape relit la fiche de la cible : les URLs trouvées par nmap alimentent directement
+ffuf. Les outils absents sont sautés et signalés, la progression s'affiche en direct, et
+*Arrêter* stoppe tout.
+
+### Mode CTF ou réel, et options
+
+Le mode se bascule en haut à droite, pour chaque cible :
+
+- **⚡ CTF** : rapide, sans se soucier du bruit (`nmap -T4`, `ffuf -t 50`, `whatweb -a 3`…) ;
+- **🛡️ Réel** : lent et discret (`nmap -T3 --max-rate 100`, `ffuf -t 5 -rate 20`,
+  `hydra -t 1 -W 5`…). Les outils bruyants (nmap vuln, nikto, hydra) demandent une
+  confirmation, et les playbooks les sautent.
+
+Le mode peut aussi être changé pour un seul lancement, dans la fenêtre de l'outil.
+
+<details>
+<summary><b>Options disponibles pour chaque outil</b></summary>
+
+| Outil | Options |
+|---|---|
+| Nmap rapide / tous les ports | `-sC`, `-sV`, `-O`, `-Pn`, `--open`, `--reason`, top 100 ou `-p-` |
+| Nmap UDP | top 20 / 100 / 1000 ou ports clés (SNMP, TFTP, NTP, IPMI, IKE, mDNS), `-sV`, `--version-intensity 0`, `-sC`, `-Pn`, `--open` |
+| Nmap vuln | tous les scripts vuln, seulement `vuln and safe`, ou `vulners` ; `-p-`, `-Pn`, `--open` |
+| WhatWeb | `-v`, `--no-errors` (agressivité selon le mode) |
+| ffuf (répertoires, vhosts) | extensions, récursion, `-r`, `-mc all -fc 404`, `-ic`, `-v` |
+| Gobuster | `-x`, `-k`, `-r`, `-e`, `--no-error` |
+| Feroxbuster | `-x`, `-n` ou `-d 2`, `-k`, `-r`, `-C 404` |
+| Nikto | `-nointeractive`, `-Tuning x6` (pas de DoS), `-ssl`, `-maxtime 10m` |
+| smbclient | SMBv1 pour les vieilles box, `-g` |
+| nxc SMB | `--shares`, `--pass-pol`, `--sessions`, `--loggedon-users`, `-M spider_plus`, `--local-auth` |
+| nxc utilisateurs | `--rid-brute`, `--pass-pol`, `--groups`, `--local-auth` |
+| enum4linux-ng | `-A` ou `-As`, `-R`, `-d` |
+| ldapsearch | `-LLL`, `-ZZ` |
+| showmount | `-e`, `-a` ou `-d` |
+| snmpwalk | v1 ou v2c, communauté au choix, `-t 2 -r 1`, `-Oqv` |
+| searchsploit | `-t`, `-e`, `-s` |
+| Hydra | `-e nsr`, `-f`, `-I`, `-V` |
+| rpcclient | `enumdomusers`, `enumdomgroups`, `querydispinfo` ou `srvinfo` |
+| kerbrute | `--downgrade`, `-v` (vitesse selon le mode) |
+| AS-REP / Kerberoasting | format hashcat ou john ; `-request`, `-stealth` |
+| BloodHound | `-c All`, `Default` ou `DCOnly`, `--dns-tcp` |
+| Certipy | `-vulnerable`, `-enabled`, `-hide-admins` |
+| NetExec (tester un identifiant) | protocole (SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP), `--local-auth`, `--continue-on-success` |
+| hashcat | `-O`, règles best64, `--force`, `-w 3` |
+| Evil-WinRM | `-S` (5986) |
+| secretsdump | `-just-dc-ntlm` ou `-just-dc` |
+
+</details>
+
+### Console : sortie en direct, triée et en couleurs
+
+- **Filtre** texte ou `/regex/`, **Inverser** (comme `grep -v`), **Importants** (ports
+  ouverts, `[Status: 200]`, `[+]`, mots de passe, CVE, flags…) et **Copier** les lignes
+  affichées.
+- **Couleurs ANSI** (16, 256 et RGB), y compris dans un shell reçu. Les barres de progression
+  n'affichent que leur dernier état.
+- Sur une sortie **linpeas/winPEAS**, « Importants » lit les couleurs : les vecteurs à 95 %
+  (rouge sur jaune) remontent en tête.
+- **Entrée clavier** : tape dans le shell reçu par le listener directement sous la console.
+- **📌 Épingler** garde la sélection, ou les lignes filtrées, dans le journal de bord.
+
+<div align="center"><img src="docs/img/console-linpeas.png" width="600" alt="Sortie linpeas filtrée sur les lignes importantes"></div>
+
+### CVE : peu, mais fiables
+
+Après chaque scan nmap, les versions détectées sont comparées à [`cves.yaml`](chocoscan/cves.yaml) :
+21 vulnérabilités **exploitables à distance avec un exploit public** (vsftpd 2.3.4,
+Apache 2.4.49/50, Samba usermap et SambaCry, EternalBlue, Webmin, ActiveMQ…).
+
+- **Pas de version précise, pas de CVE.**
+- **Backport** : si la bannière indique Ubuntu, Debian ou RHEL, la CVE passe en « à vérifier »,
+  car la distribution corrige souvent sans changer le numéro de version.
+- Trois niveaux : **confirmé**, **probable**, **à vérifier**. Seuls les deux premiers
+  s'affichent par défaut.
+- **Vérifier** lance la commande de preuve (script nmap ou `curl`) : la CVE passe en
+  *confirmé* ou en *écarté*.
+- Chaque CVE renvoie vers NVD, chaque `EDB-xxxxx` vers Exploit-DB, y compris dans la console.
+
+### Identifiants, hashes et utilisateurs
+
+- **Bloc-notes des identifiants** : utilisateur, secret, type, service, où il a été trouvé,
+  et s'il est valide. Ils sont préremplis dans les outils qui demandent un compte.
+- **Hashes automatiques** : ceux de l'AS-REP roasting, du Kerberoasting et de secretsdump
+  arrivent tout seuls.
+- **Casser** reconnaît le type et lance hashcat avec le bon mode (18200, 13100, 1000, 5600,
+  1800, 3200…). « Casser tous les … » regroupe les hashes du même type. Le mot de passe
+  trouvé devient un nouvel identifiant.
+- **Utilisateurs récoltés** par kerbrute, rpcclient, nxc (`--users`, `--rid-brute`) et
+  enum4linux-ng, sans doublon ni compte machine. `users.txt` est toujours à jour et sert de
+  liste par défaut pour l'AS-REP roasting et les sprays.
+- **Descriptions piégées** : une description AD du type « Password set to Welcome123! » est
+  signalée et remonte en tête des prochaines actions.
+- Exports `users.txt`, `passwords.txt` et `hashes.txt`, et commandes `nxc` de réutilisation
+  toutes prêtes.
+
+<div align="center"><img src="docs/img/identifiants-hashes.png" width="620" alt="Onglet Identifiants avec des hashes à casser"></div>
+
+### Shells
+
+Quand un listener ou Evil-WinRM tourne, des boutons sous la console envoient les commandes
+classiques :
+
+- **Linux** : PTY python3 ou `script`, `TERM` + `stty rows/cols` à la taille de la console,
+  « Qui suis-je », linpeas téléchargé depuis ta machine, Ctrl-C ;
+- **Windows** : `whoami /all`, passage en PowerShell, winPEAS, Ctrl-C.
+
+### Pense-bête
+
+- Ta **checklist de machine** (196 cases) et le **guide d'utilisation**, avec une progression
+  propre à chaque cible.
+- `$IP`, `$DC`, `$DOMAIN`, `$URL`, `$WL` et `ATTACKER_IP` sont remplacés par les valeurs de la
+  cible, et chaque commande se copie en un clic.
+- Les sections inutiles sont masquées : sans port 445, pas de section SMB.
+- Une case se coche toute seule quand l'outil correspondant a tourné.
+- Recherche plein texte et « Masquer ce qui est fait ».
+
+<div align="center"><img src="docs/img/pense-bete.png" width="620" alt="Onglet Pense-bête"></div>
+
+### Journal de bord et writeup
+
+- **Automatique** : la commande exacte de chaque job et ce qu'il a trouvé (ports, hashes,
+  mots de passe cassés, CVE confirmées, descriptions suspectes), à la minute près.
+- **À la main** : « J'ai un shell », « Je suis root / admin », « user.txt », « root.txt »,
+  « Vulnérabilité », notes libres et extraits de console épinglés.
+- **Writeup HTB** : résumé, une section par phase avec les commandes et les extraits, flags,
+  chronologie.
+- **Rapport de pentest** : périmètre, synthèse, constats avec recommandations, déroulé
+  technique, annexe des commandes.
+- Les chemins internes sont raccourcis (`-oX nmap-quick.xml`) et les **flags sont masqués**
+  par défaut, pour ne pas publier ceux d'une box active.
+
+<div align="center"><img src="docs/img/writeup.png" width="620" alt="Export du writeup HTB"></div>
+
+---
+
+## Personnaliser ChocoScan
+
+Tout ce que tu ajoutes vit dans `~/.chocoscan/`, survit aux mises à jour et se partage en
+envoyant le fichier.
+
+### Ajouter un outil
+
+Depuis l'interface, carte **+ Ajouter un outil** de chaque phase :
+
+| Onglet | Ce qu'il fait |
+|---|---|
+| **Créer** | Formulaire : nom, phase, binaire, commande avec `{variables}`, aide |
+| **Importer un .yaml** | Depuis un lien GitHub (`blob` ou `raw`), ou en collant la définition |
+| **Installer depuis GitHub** | Colle `https://github.com/auteur/outil` : ChocoScan propose le binaire de la dernière release, `pipx`, `go install`, `cargo install` ou `git clone`, affiche la commande, puis l'installe comme un job |
+
+Un outil est un fichier `~/.chocoscan/tools.d/<id>.yaml` :
+
+```yaml
+id: nuclei
+name: Nuclei
+phase: recon                     # recon | enum | exploits | access | post
+needs: nuclei                    # binaire requis
+cmd: nuclei -u {url} {options} {mode}
+help: Scan de vulnérabilités par templates.
+noisy: true                      # confirmation en mode réel, sauté par les playbooks
+highlight: ['\[(critical|high)\]']   # lignes « importantes » dans la console
+options:
+  - {id: crit, label: "Seulement high/critical", args: "-s high,critical", default: true}
+  - {id: tech, label: "Templates tech", args: "-tags tech", group: tags}
+  - {id: cve,  label: "Templates CVE",  args: "-tags cve",  group: tags}   # un seul par groupe
+modes:
+  ctf: "-c 50 -rl 300"
+  reel: "-c 5 -rl 10"
+```
+
+- Chaque `{variable}` devient un champ, prérempli quand ChocoScan la connaît : `{target}`,
+  `{url}`, `{domain}`, `{lhost}`, `{user}`, `{password}`, `{wordlist_users}`…
+- `{options}` et `{mode}` sont remplacés par les arguments fixes écrits dans le YAML.
+- Un outil du même `id` qu'un outil fourni le remplace. C'est la solution si tes binaires
+  s'appellent `GetUserSPNs.py` ou `certipy` au lieu des noms Kali.
+- **Pour les auteurs d'outils :** un `chocoscan.yaml` à la racine d'un dépôt est détecté et
+  proposé à l'import en un clic.
+
+### Ajouter un playbook
+
+Dans le même dossier `tools.d/` :
+
+```yaml
+playbooks:
+  - id: web-rapide
+    name: Web rapide
+    phase: recon
+    help: ffuf puis nuclei sur chaque URL
+    steps:
+      - tool: ffuf-dirs
+        for_each: url          # url | service
+        max: 5
+      - tool: nuclei
+        for_each: url
+      - tool: nxc-smb
+        when_port: [445]       # ou when: [domain] / [user]
+        options: [shares]
+```
+
+### Ajouter des CVE
+
+Fichiers `~/.chocoscan/cves.d/*.yaml`, au même format que [`cves.yaml`](chocoscan/cves.yaml)
+(produit, plage de versions, exploit, commande de vérification).
+
+### Écrire ses pense-bêtes
+
+Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace) :
+
+```markdown
+# Mon pense-bête AD
+## Kerberos {ports: 88}
+Un paragraphe sous un titre s'affiche comme introduction.
+- [ ] Kerberoast :: impacket-GetUserSPNs $DOMAIN/user:pass -dc-ip $DC -request {auto: kerberoast}
+- [ ] Lire la description des comptes >> Elle contient parfois un mot de passe.
+## Web {web}
+- [ ] Fuzz :: ffuf -u $URL/FUZZ -w $WL/Discovery/Web-Content/raft-medium-words.txt {auto: ffuf-dirs}
+```
+
+| Syntaxe | Effet |
+|---|---|
+| `{ports: 88, 389}` sur un titre | Section affichée seulement si un de ces ports est ouvert |
+| `{web}` sur un titre | Section affichée seulement s'il y a du web |
+| `Libellé :: commande` | Commande copiable, variables remplies |
+| `Libellé >> explication` | Ligne d'explication sous la case |
+| `{auto: outil1,outil2}` | Case cochée quand ChocoScan a lancé l'outil |
+
+---
+
+## Où sont tes données
+
+```
+~/.chocoscan/
+├── workspaces/<cible>/
+│   ├── state.json      cible, scope, mode, services, résultats, identifiants, journal…
+│   ├── users.txt       utilisateurs trouvés, toujours à jour
+│   ├── hashes/         fichiers préparés pour hashcat
+│   └── jobs/           sortie brute de chaque outil + fichiers qu'il écrit (zip BloodHound…)
+├── tools.d/            tes outils et playbooks
+├── cves.d/             tes CVE
+├── docs/               tes pense-bêtes
+├── bin/  opt/          outils installés depuis GitHub
+```
+
+---
+
+## Sécurité
+
+ChocoScan lance des commandes sur ta machine, donc :
+
+- le serveur écoute sur `127.0.0.1` uniquement et exige un **jeton aléatoire** présent dans
+  l'URL affichée au lancement. Un autre site ouvert dans ton navigateur ne peut pas
+  l'utiliser ;
+- chaque cible a un **scope** (IP, CIDR, domaine) : un outil qui vise autre chose est refusé ;
+- **aucune commande ne passe par un shell** : elle est découpée avant d'être remplie, donc une
+  valeur saisie reste toujours un seul argument ;
+- la sortie des outils n'est jamais interprétée comme du HTML ;
+- installer un outil depuis GitHub exécute le code de son auteur : seuls les liens
+  `github.com` sont acceptés, la commande est affichée avant confirmation, et rien n'est
+  lancé avec `sudo`.
+
+> ⚠️ N'utilise ChocoScan que sur des machines que tu as le droit de tester : plateformes de
+> CTF, labs personnels, ou missions avec autorisation écrite.
 
 ---
 
@@ -402,199 +437,35 @@ La détection est automatique (`--input-format auto` par défaut).
 
 ```
 chocoscan/
-├── chocoscan.py                  # Point d'entrée CLI (tous les modules)
-│
-├── modules/
-│   ├── cve_matcher.py            # Moteur CVE matching + API NVD
-│   ├── cpe_resolver.py           # Résolution CPE (statique + API)
-│   ├── version_checker.py        # Comparaison de versions sémantiques
-│   ├── contextual_scorer.py      # Scoring contextuel (CVSS × KEV × exploit…)
-│   ├── chain_analyzer.py         # Détection chaînes d'exploitation
-│   ├── tag_definitions.py        # Catégorisation des services
-│   ├── msf_mapper.py             # Mapping CVE → modules Metasploit
-│   │
-│   ├── subdomain_enum.py         # ← Énumération sous-domaines (passif + DNS brute)
-│   ├── vhost_discovery.py        # Commandes ffuf/gobuster vhost
-│   ├── web_enumerator.py         # Énumération web (wordlists par stack)
-│   ├── web_fingerprinter.py      # Fingerprinting actif (CMS, frameworks)
-│   ├── web_payload_gen.py        # Payloads LFI/SSTI/SQLi/SSRF/XXE
-│   │
-│   ├── credentialed_scan.py      # Scan SSH authentifié (inventaire paquets)
-│   ├── default_creds.py          # Credentials par défaut par service
-│   ├── brute_helper.py           # Commandes hydra/medusa/CrackMapExec
-│   ├── hash_cracker.py           # Détection type hash + commandes hashcat/john
-│   │
-│   ├── ad_detector.py            # Détection contexte Active Directory
-│   ├── ad_enum.py                # Énumération AD (Kerberoasting, LDAP…)
-│   ├── bloodhound_integration.py # Croisement BloodHound CE
-│   ├── smb_helper.py             # Énumération SMB + impacket
-│   ├── lateral_movement.py       # Mouvement latéral (DCOM, LAPS, délégation)
-│   │
-│   ├── privesc_checker.py        # Checklists privesc Linux/Windows
-│   ├── gtfobins.py               # SUID/sudo/capabilities exploitables
-│   ├── token_helper.py           # Token privileges Windows
-│   ├── misconfig_detector.py     # Misconfigurations système
-│   ├── shell_upgrader.py         # Upgrade shell → TTY interactif
-│   ├── reverse_shell.py          # Reverse shells multi-langages/OS
-│   ├── kill_chain.py             # Kill chain MITRE ATT&CK
-│   ├── loot_collector.py         # Collecte fichiers sensibles via SSH
-│   │
-│   ├── cloud_enum.py             # Misconfigurations AWS/Azure/GCP
-│   ├── container_escape.py       # Container escape Docker/LXC/K8s
-│   ├── pivot_helper.py           # Pivoting (Ligolo-ng, Chisel, SSH)
-│   │
-│   ├── diff_engine.py            # Comparaison de scans avant/après
-│   ├── wordlist_builder.py       # Wordlist contextuelle depuis le scan
-│   ├── cipher_decoder.py         # Décodage (base64, ROT, hex, morse…)
-│   ├── report_generator.py       # Export HTML / JSON
-│   ├── ignore_list.py            # Whitelist .chocoscanignore
-│   ├── input_parser.py           # Parsing multi-formats
-│   ├── nmap_parser.py            # Parser Nmap XML/texte
-│   ├── config.py                 # ← Config TOML + référence Nmap
-│   ├── interactive.py            # Mode interactif TUI
-│   └── image_art.py              # Logo ASCII CLI
-│
-├── web/
-│   ├── app.py                    # FastAPI
-│   ├── database.py               # SQLite async (aiosqlite)
-│   ├── models.py                 # Modèles SQLAlchemy
-│   ├── pipeline.py               # Pipeline scan → analyse → stockage
-│   └── routers/                  # Endpoints REST (scans, export, SSH)
-│       └── frontend/             # React + TypeScript + Tailwind CSS
-│
-├── data/
-│   ├── cve_db.json               # Base CVE locale (~145 services)
-│   └── cve_recent.json           # CVE récentes (CVSS ≥ 9.0)
-│
-├── tests/                        # Tests pytest
-├── assets/                       # Logo CLI, images rapports
-└── init_db.py / update_db*.py    # Gestion de la base CVE
+├── cli.py          chocoscan gui | tools
+├── server.py       API FastAPI + WebSocket + page unique
+├── tools.yaml      registre des outils, options, modes et playbooks
+├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
+├── jobs.py         lancement, sortie en direct, stdin, arrêt, parseurs
+├── playbooks.py    enchaînement d'outils (for_each, conditions, identifiants)
+├── workspace.py    fiche de la cible, scope, fusion des résultats, users.txt
+├── dashboard.py    carte de la cible, avancement, prochaines actions
+├── cves.yaml       base de CVE vérifiées (+ cves.d)
+├── cves.py         correspondance des versions, backport, niveaux de confiance
+├── hashes.py       détection du type de hash et du mode hashcat
+├── journal.py      journal de bord automatique
+├── report.py       exports Markdown (état, writeup HTB, rapport de pentest)
+├── docs.py         pense-bêtes Markdown, progression par cible
+├── docs/           checklist-machine.md, guide-chocoscan.md
+├── installer.py    analyse d'un dépôt GitHub et installation
+├── revshells.py    reverse shells + détection de l'IP tun0
+├── parsers/        nmap, ffuf, searchsploit, cvecheck, hashes, secretsdump, hashcat, users
+└── static/         index.html, app.js, style.css (JavaScript natif, sans build)
 ```
 
 ---
 
-## Référence CLI complète
+## Développement
 
+```bash
+pip install -e '.[dev]'
+pytest                    # 127 tests
 ```
-MODES D'ENTRÉE
-  -x FILE, --xml FILE          Analyser un fichier de scan (Nmap, Masscan…)
-  --scan TARGET                Lancer nmap directement sur la cible
-  --ssh-scan TARGET            Scan SSH authentifié (inventaire paquets)
-  --diff AVANT APRÈS           Comparer deux scans
 
-FILTRAGE CVE
-  --min-cvss N                 Score CVSS minimum (0.0–10.0)
-  --severity LISTE             CRITICAL,HIGH,MEDIUM,LOW,INFO
-  --after-year N               CVE publiées depuis l'année N
-  --top-cves N                 Max CVE affichées par service (défaut: 5)
-
-COMPORTEMENT
-  --exploits                   Rechercher les PoC GitHub
-  --no-api                     Base locale uniquement (pas d'API NVD)
-  --no-scoring                 CVSS brut uniquement
-  --no-chains                  Désactiver l'analyse de chaînes
-  --no-ad                      Désactiver la détection Active Directory
-  --bloodhound FILE            Croiser avec un export BloodHound CE
-  --interactive, -i            Mode interactif TUI
-  --verbose, -v                Afficher les services non couverts
-  --ignore-file FILE           Whitelist CVE personnalisée
-  --no-ignore                  Ignorer .chocoscanignore
-
-SCAN NMAP (avec --scan)
-  --nmap-args "ARGS"           Arguments supplémentaires nmap
-                               (Ex: "-sV -sC -p- --min-rate 5000 -T4 --open")
-
-SSH (avec --ssh-scan ou --loot)
-  --ssh-user USER              Utilisateur SSH
-  --ssh-pass PASS              Mot de passe (prompt masqué si omis)
-  --ssh-key FILE               Clé privée SSH
-  --ssh-port PORT              Port SSH (défaut: 22)
-
-RECONNAISSANCE
-  --subdomain DOMAIN           Énumération sous-domaines (passif + bruteforce DNS)
-  --sub-passive                Mode passif uniquement (crt.sh, HackerTarget, RapidDNS)
-  --sub-active                 Bruteforce DNS uniquement
-  --sub-threads N              Threads bruteforce DNS (défaut config/30)
-  --sub-wordlist FILE          Wordlist externe (défaut: wordlist embarquée ~250 mots)
-  --vhost [DOMAIN]             Commandes ffuf/gobuster vhost (auto = détection)
-  --enum-web                   Énumération web active (wordlists par stack)
-  --enum-threads N             Threads énumération web (défaut: 10)
-  --enum-delay SEC             Délai entre requêtes (défaut: 0.05s)
-  --web-fingerprint            Fingerprinting actif CMS/frameworks
-
-MODULES OFFENSIFS
-  --web-payloads [SERVICE]     Payloads LFI/SSTI/SQLi/SSRF/XXE
-  --revshell [SERVICE:PORT]    Reverse shells adaptés (auto = tous les services)
-  --all-shells                 Toutes les variantes de reverse shells
-  --lhost IP                   IP attaquant (listener, payloads…)
-  --lport PORT                 Port attaquant (défaut: 4444)
-  --privesc                    Checklists privesc Linux + Windows
-  --gtfobins                   GTFOBins SUID/sudo/capabilities
-  --tokens [WHOAMI_OUTPUT]     Token privileges Windows
-  --misconfig                  Détection misconfigurations système
-  --upgrade-shell              Guide upgrade shell → TTY
-  --brute                      Commandes bruteforce par service
-  --default-creds              Credentials par défaut (Tomcat, Jenkins…)
-  --hashcrack [HASH]           Identification hash + commandes hashcat/john
-  --smb                        Énumération SMB complète + impacket
-  --ad-enum                    Modules Active Directory (Kerberoasting, LDAP…)
-  --ad-auto                    Détection AD automatique depuis le scan
-  --lateral                    Mouvement latéral (DCOM, LAPS, délégation)
-  --cloud                      Misconfigurations AWS/Azure/GCP
-  --container [MODE]           Container escape Docker/LXC/K8s (all|quick)
-  --pivot [LHOST]              Commandes pivoting (Ligolo-ng, Chisel, SSH)
-  --kill-chain                 Kill chain MITRE ATT&CK
-  --loot                       Collecte fichiers sensibles via SSH
-  --msf                        Modules Metasploit pour les CVE détectées
-  --msf-script                 Générer un script rc Metasploit
-
-EXPORT & RAPPORT
-  --export-html                Rapport HTML complet
-  --export-json                Export JSON structuré
-  --output-dir DIR             Dossier de sortie (défaut: output/)
-  --wordlist [OUTPUT]          Wordlist contextuelle depuis le scan
-  --custom-words MOT…          Mots supplémentaires pour la wordlist
-
-CONFIGURATION
-  config init                  Créer ~/.chocoscan.conf (avec référence Nmap)
-  config init --force          Écraser la config existante
-  config show                  Afficher la config active et ses sources
-```
-Exemple d'utilisation (durant un CTF htb) :
-
-<img width="1633" height="867" alt="image" src="https://github.com/user-attachments/assets/272897e6-ec89-4ae7-a8b1-1b86b3a84c47" />
-<img width="1305" height="1154" alt="image" src="https://github.com/user-attachments/assets/043ca43d-8527-4afa-bc0b-d9cfba8be3d7" />
-
-
----
-
-## Sources de données
-
-| Source | Usage |
-|---|---|
-| [NVD](https://nvd.nist.gov/) | Base principale des CVE (CVSS, CPE, descriptions) |
-| [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | CVE activement exploitées en conditions réelles |
-| [PoC-in-GitHub](https://github.com/nomi-sec/PoC-in-GitHub) | Proof-of-concept publics référencés |
-| [BloodHound CE](https://github.com/SpecterOps/BloodHound) | Chemins d'attaque Active Directory |
-| [crt.sh](https://crt.sh) | Certificate Transparency (sous-domaines passifs) |
-| [HackerTarget](https://hackertarget.com) | API hostsearch (sous-domaines passifs) |
-| [SecLists](https://github.com/danielmiessler/SecLists) | Wordlists DNS, web, brute force |
-
----
-
-## Auteur
-
-**Mathys CASTELLA** 
-
-Étudiant en BUT Réseaux & Télécommunications, spécialisation Cybersécurité — IUT de Blagnac.
-Projet portfolio développé en parallèle de la formation et de la pratique CTF.
-
-- GitHub : [@Mathys-CASTELLA](https://github.com/Mathys-CASTELLA)
-- CTF : [HackTheBox](https://profile.hackthebox.com/profile/019e3a6a-d43e-70b1-82ce-8ca3aeaccb63) et [Root-Me](https://www.root-me.org/Kinder-Bueno)
-
----
-
-<div align="center">
-<sub>ChocoScan s'appuie exclusivement sur des sources publiques (NVD, CISA KEV, GitHub, crt.sh).<br>
-Outil destiné à un usage CTF et pentest sur environnements autorisés uniquement.</sub>
-</div>
+Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent
+de vrais processus. Une idée, un bug, un outil à ajouter ? Ouvre une issue ou une pull request.

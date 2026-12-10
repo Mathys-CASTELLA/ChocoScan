@@ -1,0 +1,262 @@
+"""Export Markdown du workspace (prêt pour Obsidian / un write-up)."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from chocoscan.workspace import State
+
+
+def to_markdown(state: State, jobs: list[dict]) -> str:
+    lines = [f"# {state.name}", "",
+             f"- **Cible** : `{state.target}`"]
+    if state.domain:
+        lines.append(f"- **Domaine** : `{state.domain}`")
+    lines += [f"- **Scope** : {', '.join(f'`{s}`' for s in state.scope)}",
+              f"- **Exporté le** : {time.strftime('%Y-%m-%d %H:%M')}", ""]
+
+    lines += ["## Services", "", "| Hôte | Port | Service | Version |", "|---|---|---|---|"]
+    for s in state.services:
+        lines.append(f"| {s.host} | {s.port}/{s.protocol} | {s.name} | {s.product} {s.version} |")
+    if state.urls:
+        lines += ["", "## URLs", ""] + [f"- {u}" for u in state.urls]
+
+    if state.findings:
+        lines += ["", "## Résultats", ""]
+        by_source: dict[str, list] = {}
+        for f in state.findings:
+            by_source.setdefault(f.source, []).append(f)
+        for source, items in by_source.items():
+            lines += [f"### {source}", ""]
+            for f in items:
+                if f.confidence == "écarté":
+                    continue
+                prefix = f"[{f.confidence}] " if f.confidence else ""
+                lines.append(f"- {prefix}**{f.title}**" + (f" — {f.detail}" if f.detail else "")
+                             + (f" ({f.url})" if f.url else ""))
+            lines.append("")
+
+    if state.creds:
+        lines += ["## Identifiants", "", "| Utilisateur | Secret | Type | Service | Trouvé où | Valide |",
+                  "|---|---|---|---|---|---|"]
+        for c in state.creds:
+            valid = {True: "oui", False: "non", None: "?"}[c.valid]
+            lines.append(f"| {c.user} | `{c.secret}` | {c.kind} | {c.service} | {c.source} | {valid} |")
+        lines.append("")
+
+    if state.notes.strip():
+        lines += ["## Notes", "", state.notes.strip(), ""]
+
+    lines += ["## Commandes lancées", ""]
+    for j in reversed(jobs):
+        when = time.strftime("%H:%M", time.localtime(j.get("started", 0)))
+        lines.append(f"- `{when}` [{j.get('status')}] `{j.get('command')}`")
+    return "\n".join(lines) + "\n"
+
+
+# ── Writeup / rapport à partir du journal de bord ─────────────────────────────
+
+KIND_LABEL = {"start": "Début", "job": "Commande", "port": "Ports", "cred": "Identifiant",
+              "cracked": "Mot de passe cassé", "user": "Utilisateur", "vuln": "Vulnérabilité",
+              "pin": "Extrait", "note": "Note", "foothold": "Accès obtenu", "privesc": "Élévation",
+              "flag": "Flag"}
+WRITEUP_PHASES = {"recon": "Reconnaissance", "enum": "Énumération", "exploits": "Recherche d'exploits",
+                  "access": "Accès initial", "post": "Élévation de privilèges"}
+
+
+def _duration(seconds: float) -> str:
+    m = int(seconds // 60)
+    return f"{m // 60} h {m % 60:02d}" if m >= 60 else f"{m} min"
+
+
+def _clean_command(cmd: str, job_id: str, tool: str, jobs_dir) -> str:
+    """Chemins internes de ChocoScan remplacés par des noms courts, lisibles dans un writeup."""
+    if jobs_dir is not None:
+        cmd = cmd.replace(f"{jobs_dir}/{job_id}", tool or "out").replace(f"{jobs_dir}/", "")
+        cmd = cmd.replace(str(jobs_dir.parent), ".")
+    home = str(Path.home())
+    return cmd.replace(home + "/", "~/") if home not in ("/", "") else cmd
+
+
+def _fence(text: str, lang: str = "") -> list[str]:
+    fence = "~~~~" if "```" in text else "```"
+    return [f"{fence}{lang}", text.rstrip("\n"), fence]
+
+
+def _mask(flag: str) -> str:
+    flag = flag.strip()
+    return flag[:4] + "…" + ("*" * 6) if len(flag) > 6 else "******"
+
+
+def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None, style: str = "htb",
+            show_flags: bool = False, jobs_dir=None) -> str:
+    entries = sorted(state.journal, key=lambda e: e.ts)
+    job_tool = {j["id"]: j.get("tool", "") for j in jobs}
+    times = [e.ts for e in entries] or [time.time()]
+    fmt_day = lambda ts: time.strftime("%Y-%m-%d", time.localtime(ts))
+    fmt_t = lambda ts: time.strftime("%H:%M", time.localtime(ts))
+    multi_day = fmt_day(times[0]) != fmt_day(times[-1])
+    when = (lambda ts: time.strftime("%d/%m %H:%M", time.localtime(ts))) if multi_day else fmt_t
+    flags = [e for e in entries if e.kind == "flag"]
+    footholds = [e for e in entries if e.kind == "foothold"]
+    privescs = [e for e in entries if e.kind == "privesc"]
+    confirmed = [f for f in state.findings if f.source == "cve" and f.confidence in ("confirmé", "probable")]
+    valid_creds = [c for c in state.creds if c.valid or (c.kind == "mot de passe" and c.source.startswith("cassé"))]
+    from chocoscan.workspace import SUSPICIOUS_DESC
+    sus_users = [u for u in state.users if u.desc and SUSPICIOUS_DESC.search(u.desc)]
+
+    def render_entry(e) -> list[str]:
+        out = []
+        if e.kind == "job":
+            if e.status == "failed":
+                return []
+            cmd = _clean_command(e.command, e.job, job_tool.get(e.job, ""), jobs_dir)
+            out += [f"**{when(e.ts)} · {e.text}**" + (f" : {e.detail}" if e.detail else ""), ""]
+            out += _fence(cmd, "bash") + [""]
+        elif e.kind in ("pin",):
+            out += [f"**{when(e.ts)} · {e.text}**", ""]
+            if e.detail:
+                out += _fence(e.detail, "text") + [""]
+        elif e.kind == "flag":
+            return []
+        elif e.kind == "start":
+            return []
+        else:
+            label = KIND_LABEL.get(e.kind, e.kind)
+            out += [f"**{when(e.ts)} · {label}** : {e.text}", ""]
+            if e.detail and e.kind != "port":          # les ports sont déjà dans le tableau
+                out += _fence(e.detail, "bash" if e.kind in ("foothold", "privesc") else "text") + [""]
+        return out
+
+    def phase_sections(level: str) -> list[str]:
+        out = []
+        for pid, title in WRITEUP_PHASES.items():
+            body = []
+            if pid == "recon" and state.services:
+                body += ["| Port | Service | Version |", "|---|---|---|"]
+                body += [f"| {s.port}/{s.protocol} | {s.name} | {(s.product + ' ' + s.version).strip()} |"
+                         for s in state.services] + [""]
+                if state.urls:
+                    body += ["URLs : " + ", ".join(state.urls), ""]
+            phase_entries = [e for e in entries if e.phase == pid]
+            # Même commande relancée : seule la dernière exécution réussie apparaît dans le déroulé
+            clean = lambda e: _clean_command(e.command, e.job, job_tool.get(e.job, ""), jobs_dir)
+            last_run = {}
+            for e in phase_entries:
+                if e.kind == "job" and e.status != "failed":
+                    last_run[clean(e)] = e.id
+            for e in phase_entries:
+                if e.kind == "job" and last_run.get(clean(e)) != e.id:
+                    continue
+                body += render_entry(e)
+            if pid == "enum" and state.users:
+                body += [f"Utilisateurs trouvés ({len(state.users)}) : "
+                         + ", ".join(f"`{u.name}`" for u in state.users[:60])
+                         + (" …" if len(state.users) > 60 else ""), ""]
+            if pid == "exploits" and confirmed:
+                body += [f"- **{f.cve}** ({f.confidence}) sur {f.host}:{f.port} : {f.title}" for f in confirmed] + [""]
+            if pid == "access" and valid_creds:
+                body += ["| Utilisateur | Secret | Type | Service | Source |", "|---|---|---|---|---|"]
+                body += [f"| {c.user} | `{c.secret}` | {c.kind} | {c.service} | {c.source} |" for c in valid_creds] + [""]
+            if body:
+                out += [f"{level} {title}", ""] + body
+        loose = [e for e in entries if not e.phase and e.kind in ("note", "pin", "vuln", "cred", "cracked", "user")]
+        if loose:
+            out += [f"{level} Autres notes", ""]
+            for e in loose:
+                out += render_entry(e)
+        return out
+
+    def flag_lines() -> list[str]:
+        if not flags:
+            return ["_Aucun flag noté._", ""]
+        lines = [f"- **{e.text}** ({when(e.ts)}) : `{e.detail if show_flags else _mask(e.detail)}`" for e in flags]
+        if not show_flags:
+            lines += ["", "_Flags masqués (ne publie pas les flags d'une box active)._"]
+        return lines + [""]
+
+    def timeline() -> list[str]:
+        rows = ["| Heure | Type | Entrée |", "|---|---|---|"]
+        for e in entries:
+            text = e.text.replace("|", "\\|")
+            if e.kind == "flag" and not show_flags:
+                text += " (masqué)"
+            elif e.kind == "job" and e.detail:
+                text += f" : {e.detail}".replace("|", "\\|")
+            rows.append(f"| {when(e.ts)} | {KIND_LABEL.get(e.kind, e.kind)} | {text} |")
+        return rows + [""]
+
+    span = f"{fmt_day(times[0])}, {fmt_t(times[0])} → {fmt_t(times[-1])} ({_duration(times[-1] - times[0])})"
+    mode = "CTF" if state.mode == "ctf" else "réel (discret)"
+
+    if style == "htb":
+        lines = [f"# {state.name} : writeup", "",
+                 f"> Cible `{state.target}`" + (f" · domaine `{state.domain}`" if state.domain else "")
+                 + f" · {span}", "", "## Résumé", ""]
+        lines += [f"- **Accès initial** : " + ("; ".join(e.text for e in footholds) or "_à compléter_"),
+                  f"- **Élévation de privilèges** : " + ("; ".join(e.text for e in privescs) or "_à compléter_"),
+                  f"- **Flags** : " + (", ".join(e.text for e in flags) or "aucun"), ""]
+        if state.notes.strip():
+            lines += ["## Notes", "", state.notes.strip(), ""]
+        lines += phase_sections("##")
+        lines += ["## Flags", ""] + flag_lines()
+        lines += ["## Chronologie", ""] + timeline()
+        return "\n".join(lines) + "\n"
+
+    # Trame de rapport de test d'intrusion
+    issues = []   # (titre, détail, preuve, recommandation)
+    for f in confirmed:
+        issues.append((f"{f.cve} sur {f.host}:{f.port}", f"{f.title} (confiance : {f.confidence})",
+                       f.detail, "Appliquer le correctif de l'éditeur ou mettre à jour le service."))
+    for e in entries:
+        if e.kind == "vuln" and not e.text.startswith("CVE-"):
+            issues.append((e.text, "", e.detail, "_À compléter._"))
+    cracked = [c for c in state.creds if c.source.startswith("cassé")]
+    if cracked:
+        issues.append(("Mots de passe faibles (cassés hors ligne)",
+                       ", ".join(sorted({c.user for c in cracked})), "",
+                       "Imposer une politique de mots de passe longs et non triviaux ; surveiller les comptes exposés au roasting."))
+    if sus_users:
+        issues.append(("Mot de passe dans la description d'un compte",
+                       ", ".join(u.name for u in sus_users), "\n".join(f"{u.name} : {u.desc}" for u in sus_users),
+                       "Retirer les secrets des attributs de l'annuaire et changer les mots de passe concernés."))
+    reused = [c for c in state.creds if c.valid and c.kind == "mot de passe"]
+    if reused:
+        issues.append(("Identifiants valides obtenus", ", ".join(sorted({c.user + (f' ({c.service})' if c.service else '') for c in reused})),
+                       "", "Changer les mots de passe concernés et vérifier leur réutilisation."))
+
+    lines = [f"# Rapport de test d'intrusion : {state.name}", "",
+             "## 1. Informations générales", "",
+             f"- **Cible** : `{state.target}`" + (f" (domaine `{state.domain}`)" if state.domain else ""),
+             f"- **Périmètre** : " + ", ".join(f"`{s}`" for s in state.scope),
+             f"- **Période** : {span}", f"- **Mode** : {mode}",
+             "- **Outils** : " + (", ".join(sorted({e.text for e in entries if e.kind == 'job'})) or "-"), "",
+             "## 2. Synthèse", "",
+             f"{len(state.services)} service(s) exposé(s), {len(issues)} constat(s), "
+             f"{len(valid_creds)} identifiant(s) exploitable(s)."
+             + (" Un accès à la machine a été obtenu." if footholds else "")
+             + (" Les privilèges ont été élevés." if privescs else ""), "",
+             "_Synthèse à compléter pour le client._", "",
+             "## 3. Constats", ""]
+    if issues:
+        lines += ["| # | Constat | Gravité |", "|---|---|---|"]
+        lines += [f"| V{i} | {t} | à évaluer |" for i, (t, *_rest) in enumerate(issues, 1)] + [""]
+        for i, (title, detail, proof, reco) in enumerate(issues, 1):
+            lines += [f"### V{i}. {title}", ""]
+            if detail:
+                lines += [f"**Description** : {detail}", ""]
+            if proof:
+                lines += ["**Preuve** :", ""] + _fence(proof, "text") + [""]
+            lines += [f"**Recommandation** : {reco}", ""]
+    else:
+        lines += ["_Aucun constat enregistré._", ""]
+    lines += ["## 4. Déroulé technique", ""] + phase_sections("###")
+    if flags:
+        lines += ["### Preuves d'accès", ""] + flag_lines()
+    lines += ["## Annexe A. Commandes lancées", "", "| Heure | Statut | Commande |", "|---|---|---|"]
+    for j in sorted(jobs, key=lambda j: j.get("started", 0)):
+        cmd = _clean_command(j.get("command", ""), j["id"], j.get("tool", ""), jobs_dir).replace("|", "\\|")
+        lines.append(f"| {when(j.get('started', 0))} | {j.get('status')} | `{cmd}` |")
+    lines += ["", "## Annexe B. Chronologie", ""] + timeline()
+    return "\n".join(lines) + "\n"

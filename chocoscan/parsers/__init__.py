@@ -1,0 +1,31 @@
+"""
+Parseurs de sortie d'outils.
+
+Chaque parseur reçoit (chemin_de_base_du_job, texte_de_la_console, state)
+et renvoie un ParseResult que le workspace fusionne.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from chocoscan.workspace import Cred, DomUser, Finding, Service
+
+
+@dataclass
+class ParseResult:
+    services: list[Service] = field(default_factory=list)
+    urls: list[str] = field(default_factory=list)
+    findings: list[Finding] = field(default_factory=list)
+    # Verdicts de vérification de CVE : (cve, host, port, vulnérable ?)
+    verdicts: list[tuple] = field(default_factory=list)
+    creds: list[Cred] = field(default_factory=list)          # identifiants / hashes trouvés
+    cracked: list[tuple] = field(default_factory=list)       # (hash, mot de passe) cassés
+    users: list[DomUser] = field(default_factory=list)       # comptes du domaine trouvés
+
+
+def get_parser(name: str):
+    from chocoscan.parsers import cvecheck, ffuf, hashcat, hashes, nmap, searchsploit, secretsdump, users
+    return {"nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
+            "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
+            "hashcat": hashcat.parse, "users": users.parse}[name]

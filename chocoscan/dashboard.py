@@ -1,0 +1,156 @@
+"""
+Tableau de bord d'une cible : ce qui a été trouvé, l'avancement de chaque
+phase, et les prochaines actions conseillées (règles simples, pas de magie).
+"""
+
+from __future__ import annotations
+
+from chocoscan.cves import CONFIRMED, PROBABLE, VERIFY
+from chocoscan.parsers.nmap import is_http, service_url
+from chocoscan.workspace import SUSPICIOUS_DESC
+
+CATEGORIES = [
+    # (id, libellé, noms de service, ports)
+    ("web", "Web", ("http", "https", "ssl/http", "http-proxy", "http-alt"), {80, 443, 8000, 8080, 8443, 8888}),
+    ("ad", "SMB / AD", ("microsoft-ds", "netbios-ssn", "ldap", "kerberos-sec", "msrpc", "kpasswd5",
+                       "globalcatldap", "wsman"), {88, 135, 139, 389, 445, 464, 636, 3268, 3269, 5985, 5986}),
+    ("remote", "Accès distant", ("ssh", "telnet", "ms-wbt-server", "vnc", "rdp"), {22, 23, 3389, 5900}),
+    ("db", "Bases de données", ("mysql", "postgresql", "ms-sql-s", "oracle", "mongodb", "redis"),
+     {1433, 1521, 3306, 5432, 6379, 27017}),
+    ("mail", "Mail", ("smtp", "pop3", "imap", "submission", "imaps", "pop3s"), {25, 110, 143, 465, 587, 993, 995}),
+    ("files", "Fichiers", ("ftp", "nfs", "rpcbind", "tftp", "mountd"), {21, 69, 111, 2049}),
+]
+ENUM_PORTS = {139, 445, 389, 636, 3268, 2049, 161}
+
+
+def category(svc) -> str:
+    name = (svc.name or "").lower()
+    for cid, _, names, ports in CATEGORIES:
+        if name in names or (cid == "web" and name.startswith("http")):
+            return cid
+    for cid, _, names, ports in CATEGORIES:
+        if svc.port in ports:
+            return cid
+    return "other"
+
+
+def job_phase(job: dict, registry) -> str | None:
+    tool = registry.tools.get(job.get("tool", ""))
+    if tool:
+        return tool.phase
+    if str(job.get("tool", "")).startswith("check-"):
+        return "exploits"
+    return None
+
+
+def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
+    cves = [f for f in state.findings if f.source == "cve"]
+    reliable = [f for f in cves if f.confidence in (CONFIRMED, PROBABLE)]
+
+    # ── Hôtes et ports ────────────────────────────────────────────────────────
+    hosts: dict[str, dict] = {}
+    for s in state.services:
+        h = hosts.setdefault(s.host, {"host": s.host, "ports": []})
+        port_cves = [{"cve": f.cve, "confidence": f.confidence, "url": f.url}
+                     for f in cves if f.host == s.host and f.port == s.port and f.confidence != "écarté"]
+        h["ports"].append({
+            "port": s.port, "protocol": s.protocol, "name": s.name, "product": s.product,
+            "version": s.version, "category": category(s), "cves": port_cves,
+            "urls": [u for u in (service_url(s, state.domain or s.host), service_url(s, s.host))
+                     if u in state.urls][:1] if is_http(s) else [],
+        })
+
+    # ── Avancement des phases ─────────────────────────────────────────────────
+    phases = []
+    for pid, label in registry.phases.items():
+        pj = [j for j in jobs if job_phase(j, registry) == pid]
+        running = [j for j in pj if j["status"] == "running"]
+        done = [j for j in pj if j["status"] == "done"]
+        if running:
+            status = "en cours"
+        elif done:
+            status = "fait"
+        elif pid == "enum" and state.services and not ({s.port for s in state.services} & ENUM_PORTS):
+            status = "rien à énumérer"
+        else:
+            status = "à faire"
+        names = sorted({"Vérification de CVE" if str(j["tool"]).startswith("check-") else j["tool_name"]
+                        for j in done})
+        phases.append({"id": pid, "label": label, "status": status, "tools": names, "jobs": len(pj)})
+
+    # ── Prochaines actions conseillées ────────────────────────────────────────
+    actions = []
+    ran = {j["tool"] for j in jobs if j["status"] in ("done", "running")}
+    ports = {s.port for s in state.services}
+    busy = any(r.get("status") == "running" for r in runs)
+
+    if not state.services:
+        if "nmap-quick" not in ran and "nmap-full" not in ran:
+            actions.append({"label": "Lancer la Recon complète", "why": "aucun service connu pour l'instant",
+                            "kind": "playbook", "target": "recon-complete"})
+    else:
+        detected = [f for f in state.findings if f.source == "nmap" and f.title.startswith("Domaine détecté")]
+        if detected and not state.domain:
+            dom = detected[0].title.split(":", 1)[1].strip()
+            actions.append({"label": f"Définir le domaine {dom}", "why": detected[0].detail,
+                            "kind": "domain", "target": dom})
+        if state.urls and not ran & {"ffuf-dirs", "gobuster-dir", "feroxbuster"}:
+            actions.append({"label": "Fuzzer les répertoires web", "why": f"{len(state.urls)} URL(s) jamais fuzzée(s)",
+                            "kind": "tool", "target": "ffuf-dirs"})
+        if state.domain and state.urls and "ffuf-vhosts" not in ran:
+            actions.append({"label": "Chercher des vhosts", "why": f"domaine {state.domain} défini",
+                            "kind": "tool", "target": "ffuf-vhosts"})
+        if ports & ENUM_PORTS and not any(p["id"] == "enum" and p["status"] != "à faire" for p in phases):
+            actions.append({"label": "Lancer l'énumération SMB / AD", "why": "ports SMB, LDAP, NFS ou SNMP ouverts",
+                            "kind": "playbook", "target": "enum-smb-ad"})
+        if ports & {88, 389, 3268} and not ran & {"kerbrute-users", "bloodhound", "asrep-roast"}:
+            why = "Kerberos/LDAP ouverts : contrôleur de domaine"
+            if not state.domain:
+                why += " (définis d'abord le domaine)"
+            actions.append({"label": "Lancer le playbook Active Directory", "why": why,
+                            "kind": "playbook", "target": "active-directory"})
+        if "nmap-full" not in ran:
+            actions.append({"label": "Scanner tous les ports", "why": "nmap rapide ne voit que le top 1000",
+                            "kind": "tool", "target": "nmap-full"})
+    to_check = [f for f in cves if f.checkable and f.confidence in (PROBABLE, VERIFY)]
+    if to_check:
+        actions.append({"label": f"Vérifier {len(to_check)} CVE", "why": "confirmer avant d'exploiter",
+                        "kind": "verify", "target": ""})
+    confirmed = [f for f in cves if f.confidence == CONFIRMED]
+    if confirmed and "listener" not in ran:
+        actions.append({"label": "Préparer un listener et un reverse shell",
+                        "why": f"{confirmed[0].cve} confirmée", "kind": "tab", "target": "access"})
+
+    from chocoscan.workspace import all_users
+    n_users = len(all_users(state))
+    if n_users and 88 in ports and state.domain and "asrep-roast" not in ran:
+        actions.append({"label": f"AS-REP roasting sur {n_users} utilisateur(s)",
+                        "why": "comptes sans pré-authentification Kerberos ?", "kind": "tool", "target": "asrep-roast"})
+    sus = [u for u in state.users if u.desc and SUSPICIOUS_DESC.search(u.desc)]
+    if sus:
+        actions.insert(0, {"label": f"Mot de passe dans la description de {sus[0].name} ?", "why": sus[0].desc[:80],
+                           "kind": "tab", "target": "creds"})
+    untested = [c for c in state.creds if c.valid is None]
+    if untested:
+        actions.append({"label": f"Tester {len(untested)} identifiant(s)",
+                        "why": "réutilisation sur SMB, WinRM, LDAP, MSSQL, RDP, SSH…",
+                        "kind": "playbook" if state.services else "tab",
+                        "target": "reuse-creds" if state.services else "creds"})
+
+    return {
+        "target": state.target, "domain": state.domain,
+        "counts": {
+            "hosts": len(hosts), "ports": len(state.services), "urls": len(state.urls),
+            "cves": len(reliable), "confirmed": len(confirmed),
+            "web": len([f for f in state.findings if f.source == "ffuf"]),
+            "jobs": len(jobs),
+            "creds": len(state.creds),
+            "users": n_users,
+            "creds_valid": len([c for c in state.creds if c.valid]),
+        },
+        "categories": [{"id": c[0], "label": c[1]} for c in CATEGORIES] + [{"id": "other", "label": "Autres"}],
+        "hosts": list(hosts.values()),
+        "phases": phases,
+        "actions": actions[:6],
+        "busy": busy,
+    }

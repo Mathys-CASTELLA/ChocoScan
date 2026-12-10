@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChocoScan</title>
+  <link rel="icon" href="/static/icon.png">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="/static/icon.png" alt=""><span>ChocoScan</span><small>v2</small></div>
+    <div class="ws-bar">
+      <select id="ws-select" title="Workspace"></select>
+      <button id="ws-new" class="ghost">+ Nouvelle cible</button>
+      <span id="ws-info" class="muted"></span>
+      <div id="mode-switch" class="seg" title="Vitesse et discrétion des outils pour cette cible"></div>
+    </div>
+  </header>
+
+  <main id="app" hidden>
+    <section class="left">
+      <nav id="tabs"></nav>
+      <div id="phase-actions"></div>
+      <div id="tool-grid" class="grid"></div>
+      <div id="extra"></div>
+    </section>
+
+    <section class="right">
+      <div class="panel" id="pb-run" hidden></div>
+      <div class="panel">
+        <h3>Jobs</h3>
+        <ul id="jobs" class="jobs"></ul>
+      </div>
+      <div class="panel console-panel">
+        <div class="console-head">
+          <span id="console-title" class="muted">Sélectionne un job</span>
+          <button id="console-stop" class="danger small" hidden>Arrêter</button>
+        </div>
+        <div class="console-tools">
+          <input id="flt" placeholder="Filtrer (texte, ou /regex/)" autocomplete="off">
+          <label class="chk"><input type="checkbox" id="flt-imp"> Importants</label>
+          <label class="chk"><input type="checkbox" id="flt-inv"> Inverser</label>
+          <span id="flt-count" class="muted small"></span>
+          <button id="flt-copy" class="ghost small" title="Copier les lignes affichées">Copier</button>
+          <button id="flt-pin" class="ghost small" title="Épingler la sélection (ou les lignes filtrées) dans le journal de bord">📌 Épingler</button>
+        </div>
+        <pre id="console"></pre>
+        <div id="shell-tools" hidden></div>
+        <form id="stdin-form" hidden>
+          <input id="stdin" placeholder="Envoyer sur l'entrée du job (ex : commande dans un shell reçu)" autocomplete="off">
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <div id="empty" class="empty" hidden>
+    <h2>Aucune cible pour l'instant</h2>
+    <p>Crée un workspace pour ta box (HTB, Root-Me, lab perso…).</p>
+    <button id="ws-new-2">+ Nouvelle cible</button>
+  </div>
+
+  <dialog id="dlg-ws">
+    <form method="dialog" id="form-ws">
+      <h3>Nouvelle cible</h3>
+      <label>Nom<input name="name" required placeholder="htb-cicada" pattern="[A-Za-z0-9_.\-]+"></label>
+      <label>IP ou hôte<input name="target" required placeholder="10.10.11.35"></label>
+      <label>Domaine (optionnel)<input name="domain" placeholder="cicada.htb"></label>
+      <label>Scope additionnel (optionnel, séparé par des virgules)<input name="scope" placeholder="10.10.11.0/24"></label>
+      <label>Mode<select name="mode">
+        <option value="ctf">CTF : rapide, peu importe le bruit</option>
+        <option value="reel">Réel : lent et discret (mission, bug bounty)</option>
+      </select></label>
+      <p class="muted small">Les outils refusent toute cible hors scope. N'utilise ChocoScan que sur des machines que tu as le droit de tester.</p>
+      <div class="row"><button value="cancel" class="ghost" formnovalidate>Annuler</button><button value="ok">Créer</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-run">
+    <form method="dialog" id="form-run">
+      <h3 id="run-title"></h3>
+      <p id="run-help" class="muted"></p>
+      <div id="run-fields"></div>
+      <div id="run-opts"></div>
+      <label>Commande<pre id="run-preview" class="preview"></pre></label>
+      <p id="run-error" class="error"></p>
+      <div class="row"><button value="cancel" class="ghost" formnovalidate>Annuler</button><button value="ok" id="run-go">Lancer</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-tool" class="wide">
+    <div class="dlg-head">
+      <h3>Ajouter un outil</h3>
+      <button class="ghost small" id="tool-close">Fermer</button>
+    </div>
+    <nav id="tool-tabs">
+      <button class="tab active" data-pane="pane-create">Créer</button>
+      <button class="tab" data-pane="pane-import">Importer un .yaml</button>
+      <button class="tab" data-pane="pane-github">Installer depuis GitHub</button>
+    </nav>
+
+    <form id="pane-create" class="pane">
+      <div class="row left">
+        <label class="grow">Nom affiché<input name="name" required placeholder="Nuclei"></label>
+        <label>Identifiant<input name="id" required placeholder="nuclei" pattern="[a-z0-9][a-z0-9_.\-]*"></label>
+      </div>
+      <div class="row left">
+        <label>Phase<select name="phase" id="tool-phase"></select></label>
+        <label class="grow">Binaire requis<input name="needs" placeholder="nuclei"></label>
+      </div>
+      <label>Commande<input name="cmd" required placeholder="nuclei -u {url} -severity medium,high,critical" class="mono"></label>
+      <p class="muted small">Variables : <code>{target}</code> <code>{url}</code> <code>{domain}</code> <code>{user}</code> <code>{password}</code> <code>{lhost}</code> <code>{lport}</code> <code>{wordlist_dirs}</code>… Toute autre <code>{variable}</code> devient un champ à remplir. <span id="tool-vars"></span></p>
+      <label>Aide (une ligne)<input name="help" placeholder="Scan de vulnérabilités par templates"></label>
+      <label>Lignes importantes à surligner (optionnel, une regex par ligne)<textarea name="highlight" rows="2" class="mono" placeholder="\[(critical|high)\]"></textarea></label>
+      <label class="chk"><input type="checkbox" name="noisy"> Outil bruyant : confirmation demandée en mode réel, sauté par les playbooks</label>
+      <p class="muted small">Options cochables et vitesse CTF/réel : voir « options » et « modes » dans le README (import .yaml).</p>
+      <p id="tool-error" class="error"></p>
+      <div class="row"><button type="submit">Enregistrer l'outil</button></div>
+    </form>
+
+    <form id="pane-import" class="pane" hidden>
+      <label>Lien vers un fichier YAML sur GitHub<input name="url" placeholder="https://github.com/auteur/depot/blob/main/chocoscan.yaml"></label>
+      <label>… ou colle la définition<textarea name="text" rows="9" placeholder="id: nuclei&#10;name: Nuclei&#10;phase: recon&#10;needs: nuclei&#10;cmd: nuclei -u {url}&#10;help: Scan par templates"></textarea></label>
+      <p id="import-error" class="error"></p>
+      <div class="row"><button type="submit">Importer</button></div>
+    </form>
+
+    <div id="pane-github" class="pane" hidden>
+      <form id="gh-form" class="row left">
+        <label class="grow">Dépôt GitHub<input name="url" required placeholder="https://github.com/projectdiscovery/nuclei"></label>
+        <button type="submit">Analyser</button>
+      </form>
+      <p class="muted small">Installer un outil, c'est exécuter le code de son auteur sur ta machine. Vérifie le dépôt (étoiles, dernière mise à jour) avant de cliquer. Rien n'est lancé avec sudo.</p>
+      <div id="gh-plan"></div>
+      <pre id="gh-log" class="preview log" hidden></pre>
+      <div id="gh-after"></div>
+    </div>
+  </dialog>
+
+  <div id="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

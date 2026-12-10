@@ -1,0 +1,91 @@
+"""
+Hashes : reconnaître le type, choisir le mode hashcat, fusionner dans les
+identifiants. Utilisé par les parseurs (AS-REP, Kerberoasting, secretsdump,
+hashcat) et par le bouton « Casser » de l'onglet Identifiants.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+
+from chocoscan.workspace import Cred
+
+HASH_KINDS = ("hash NTLM", "hash AS-REP", "hash Kerberoast", "hash NetNTLMv2", "hash")
+HEX32 = re.compile(r"^[0-9a-fA-F]{32}$")
+EMPTY_NT = "31d6cfe0d16ae931b73c59d7e0c089c0"   # mot de passe vide
+
+# (motif, mode hashcat, nom lisible) ; l'ordre compte
+PATTERNS = [
+    (re.compile(r"^\$krb5asrep\$23\$"), 18200, "Kerberos AS-REP (RC4)"),
+    (re.compile(r"^\$krb5asrep\$18\$"), 32200, "Kerberos AS-REP (AES256)"),
+    (re.compile(r"^\$krb5asrep\$17\$"), 32100, "Kerberos AS-REP (AES128)"),
+    (re.compile(r"^\$krb5tgs\$23\$"), 13100, "Kerberos TGS (RC4)"),
+    (re.compile(r"^\$krb5tgs\$18\$"), 19700, "Kerberos TGS (AES256)"),
+    (re.compile(r"^\$krb5tgs\$17\$"), 19600, "Kerberos TGS (AES128)"),
+    (re.compile(r"^[^:]+::[^:]*:[0-9a-fA-F]{16}:[0-9a-fA-F]{32}:[0-9a-fA-F]+$"), 5600, "NetNTLMv2"),
+    (re.compile(r"^\$2[abxy]\$\d\d\$"), 3200, "bcrypt"),
+    (re.compile(r"^\$6\$"), 1800, "sha512crypt (Linux)"),
+    (re.compile(r"^\$5\$"), 7400, "sha256crypt (Linux)"),
+    (re.compile(r"^\$1\$"), 500, "md5crypt"),
+    (re.compile(r"^\$y\$"), None, "yescrypt (john seulement)"),
+    (re.compile(r"^\$apr1\$"), 1600, "Apache apr1"),
+    (re.compile(r"^[0-9a-fA-F]{40}$"), 100, "SHA1"),
+    (re.compile(r"^[0-9a-fA-F]{64}$"), 1400, "SHA256"),
+]
+
+
+def normalize(secret: str, kind: str = "") -> str:
+    """La partie à donner à hashcat (NT seul pour un LM:NT de secretsdump)."""
+    s = secret.strip()
+    if kind == "hash NTLM" and ":" in s:
+        parts = [p for p in s.split(":") if HEX32.match(p)]
+        if parts:
+            s = parts[-1]
+    return s
+
+
+def detect(secret: str, kind: str = "") -> tuple[int | None, str]:
+    """(mode hashcat, description). Le type déclaré départage les 32 hex (NTLM ou MD5)."""
+    s = normalize(secret, kind)
+    for pat, mode, label in PATTERNS:
+        if pat.match(s):
+            return mode, label
+    if HEX32.match(s):
+        return (1000, "NTLM") if kind == "hash NTLM" else (0, "MD5 (ou NTLM si c'est un hash Windows)")
+    return None, "type inconnu"
+
+
+def same_hash(a: str, b: str) -> bool:
+    return a.strip().lower() == b.strip().lower()
+
+
+def new_cred(**kw) -> Cred:
+    return Cred(id=uuid.uuid4().hex[:8], **kw)
+
+
+def merge_creds(state, creds: list[Cred]) -> int:
+    """Ajoute les identifiants absents (même type + même secret = doublon). Renvoie le nombre ajouté."""
+    added = 0
+    for c in creds:
+        key = normalize(c.secret, c.kind)
+        if any(x.kind == c.kind and x.user.lower() == c.user.lower() and same_hash(normalize(x.secret, x.kind), key)
+               for x in state.creds):
+            continue
+        state.creds.append(c)
+        added += 1
+    return added
+
+
+def apply_cracked(state, cracked: list[tuple[str, str]]) -> int:
+    """hash -> mot de passe : ajoute un identifiant « mot de passe » pour chaque hash cassé."""
+    found = 0
+    for h, plain in cracked:
+        for c in list(state.creds):
+            if "hash" not in c.kind or not same_hash(normalize(c.secret, c.kind), h):
+                continue
+            if "cassé" not in c.note:
+                c.note = (c.note + " · " if c.note else "") + "cassé"
+            found += merge_creds(state, [new_cred(user=c.user, secret=plain, kind="mot de passe",
+                                                  service=c.service, source=f"cassé ({c.kind})")])
+    return found

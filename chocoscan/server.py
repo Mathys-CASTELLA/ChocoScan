@@ -1,0 +1,669 @@
+"""
+Serveur web de ChocoScan : API REST + WebSocket + page unique.
+
+Sécurité : ce serveur lance des commandes sur ta machine. Il écoute donc sur
+127.0.0.1 par défaut et exige un jeton aléatoire (affiché au lancement), pour
+qu'aucun autre site ouvert dans ton navigateur ne puisse l'utiliser.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import secrets
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from chocoscan import __version__
+from chocoscan.jobs import JobManager
+from chocoscan.parsers.nmap import service_url, is_http
+from chocoscan.playbooks import PlaybookRunner
+import json
+import re
+
+import uuid
+
+from chocoscan import dashboard, installer
+from chocoscan import docs as docs_mod
+from chocoscan import journal as journal_mod
+from chocoscan import hashes as hashes_mod
+from chocoscan.cves import PROBABLE, VERIFY, load_vulns
+from chocoscan.registry import (MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
+                                parse_definitions, save_user_tool, validate_tool)
+from chocoscan.report import to_markdown, writeup
+from chocoscan.revshells import build_shells, detect_lhost
+from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, check_scope, merge_users,
+                                 validate_host)
+from dataclasses import asdict
+
+STATIC = Path(__file__).with_name("static")
+
+
+class NewWorkspace(BaseModel):
+    name: str
+    target: str
+    domain: str = ""
+    scope: list[str] = []
+    mode: str = "ctf"
+
+
+class WorkspacePatch(BaseModel):
+    notes: str | None = None
+    domain: str | None = None
+    scope: list[str] | None = None
+    lhost: str | None = None
+    mode: str | None = None
+
+
+class ImportRequest(BaseModel):
+    url: str = ""
+    text: str = ""
+
+
+class InstallRequest(BaseModel):
+    url: str
+    kind: str = ""
+
+
+class VerifyRequest(BaseModel):
+    cve: str = ""
+    host: str = ""
+    port: int = 0
+    all: bool = False
+
+
+class CredBody(BaseModel):
+    id: str = ""
+    user: str = ""
+    secret: str = ""
+    kind: str = "mot de passe"
+    service: str = ""
+    source: str = ""
+    valid: bool | None = None
+    note: str = ""
+
+
+class UsersBody(BaseModel):
+    names: list[str]
+
+
+class HashfileBody(BaseModel):
+    all: bool = False
+
+
+class EntryBody(BaseModel):
+    kind: str = "note"
+    text: str = ""
+    detail: str = ""
+    phase: str = ""
+    job: str = ""
+
+
+class EntryPatch(BaseModel):
+    text: str | None = None
+    detail: str | None = None
+    phase: str | None = None
+
+
+class CheckBody(BaseModel):
+    checked: bool
+
+
+class RunRequest(BaseModel):
+    tool: str
+    values: dict[str, str] = {}
+    preview: bool = False
+    options: list[str] | None = None    # None = options cochées par défaut
+    mode: str | None = None             # None = mode du workspace
+    force: bool = False                 # lancer un outil bruyant en mode réel
+
+
+def create_app(token: str | None = None) -> FastAPI:
+    token = token or secrets.token_urlsafe(24)
+    jobs = JobManager()
+    load_registry()  # échoue au démarrage si tools.yaml est cassé
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        for run in list(app.state.runner.runs.values()):
+            await app.state.runner.cancel(run.id)
+        await jobs.shutdown()
+
+    app = FastAPI(title="ChocoScan", version=__version__, lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.token = token
+    app.state.jobs = jobs
+
+    def auth(x_token: str = Header(default="")):
+        if not secrets.compare_digest(x_token, token):
+            raise HTTPException(401, "Jeton invalide : ouvre l'URL affichée au lancement")
+
+    def ws_or_404(name: str) -> Workspace:
+        try:
+            ws = Workspace(name)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if not ws.exists():
+            raise HTTPException(404, "Workspace introuvable")
+        return ws
+
+    api = Depends(auth)
+
+    # ── Outils ────────────────────────────────────────────────────────────────
+    @app.get("/api/tools", dependencies=[api])
+    def tools():
+        return {**load_registry().to_dict(), "lhost": detect_lhost()}
+
+    def save_tools(raws: list[dict]) -> list[dict]:
+        reg = load_registry()
+        parsed = []
+        for raw in raws:
+            try:
+                tool = validate_tool(raw, reg.phases, custom=True)
+            except ValueError as e:
+                raise HTTPException(400, f"{raw.get('id', '?') if isinstance(raw, dict) else '?'} : {e}")
+            existing = reg.tools.get(tool.id)
+            if existing is not None and not existing.custom:
+                raise HTTPException(409, f"L'id « {tool.id} » est déjà pris par un outil fourni")
+            parsed.append(tool)
+        for tool in parsed:
+            save_user_tool(tool)
+        return [t.to_dict() for t in parsed]
+
+    @app.post("/api/tools", dependencies=[api], status_code=201)
+    def add_tool(body: dict):
+        return save_tools([body])[0]
+
+    @app.delete("/api/tools/{tool_id}", dependencies=[api])
+    def remove_tool(tool_id: str):
+        try:
+            delete_user_tool(tool_id)
+        except KeyError:
+            raise HTTPException(404, "Seuls tes outils perso peuvent être supprimés")
+        return {"ok": True}
+
+    @app.post("/api/tools/import", dependencies=[api], status_code=201)
+    def import_tools(body: ImportRequest):
+        try:
+            text = installer.fetch_definition(body.url) if body.url else body.text
+            raws = parse_definitions(text)
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(400, f"Import impossible : {e}")
+        return save_tools(raws)
+
+    # ── Installation depuis GitHub ────────────────────────────────────────────
+    @app.post("/api/install/plan", dependencies=[api])
+    async def install_plan(body: InstallRequest):
+        try:
+            return await asyncio.to_thread(installer.plan, body.url)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except Exception as e:
+            raise HTTPException(502, f"GitHub injoignable ou dépôt introuvable : {e}")
+
+    @app.post("/api/install/run", dependencies=[api])
+    async def install_run(body: InstallRequest):
+        # Le plan est recalculé ici : on ne fait jamais confiance à une commande
+        # envoyée par le navigateur.
+        try:
+            p = await asyncio.to_thread(installer.plan, body.url)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except Exception as e:
+            raise HTTPException(502, f"GitHub injoignable : {e}")
+        method = next((m for m in p["methods"] if m["kind"] == body.kind), None)
+        if method is None:
+            raise HTTPException(400, "Méthode d'installation indisponible pour ce dépôt")
+        if not method["available"]:
+            raise HTTPException(400, f"{method['argv'][0]} n'est pas installé sur ta machine")
+        ws = Workspace("_install")
+        tool = Tool(id="install", name=f"Installation {p['repo']}", phase="post", cmd=method["command"])
+        job = await jobs.start(ws, tool, method["argv"], jobs.new_out_base(ws, tool))
+        return job.to_dict()
+
+    # ── Workspaces ────────────────────────────────────────────────────────────
+    @app.get("/api/workspaces", dependencies=[api])
+    def list_ws():
+        return Workspace.list_all()
+
+    @app.post("/api/workspaces", dependencies=[api], status_code=201)
+    def create_ws(body: NewWorkspace):
+        try:
+            ws = Workspace(body.name)
+            if ws.exists():
+                raise HTTPException(409, "Ce workspace existe déjà")
+            return ws.create(body.target, body.domain, body.scope, body.mode)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/workspaces/{name}", dependencies=[api])
+    def get_ws(name: str):
+        ws = ws_or_404(name)
+        st = ws.load()
+        return {**asdict(st), "users_file": str(ws.users_file), "user_count": len(all_users(st))}
+
+    @app.patch("/api/workspaces/{name}", dependencies=[api])
+    def patch_ws(name: str, body: WorkspacePatch):
+        ws = ws_or_404(name)
+        try:
+            domain = validate_host(body.domain) if body.domain else body.domain
+            scope = [validate_host(s) for s in body.scope] if body.scope is not None else None
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+        def apply(st):
+            if body.notes is not None:
+                st.notes = body.notes
+            if scope is not None:
+                st.scope = scope or [st.target]
+            if domain is not None:
+                st.domain = domain
+                if domain and domain not in st.scope:
+                    st.scope.append(domain)
+                # Les URLs suivent le domaine (http://box.htb plutôt que l'IP)
+                if domain:
+                    st.urls = list(dict.fromkeys(
+                        [service_url(s, domain) for s in st.services if is_http(s)] + st.urls))
+            if body.lhost is not None:
+                st.lhost = body.lhost
+            if body.mode is not None:
+                st.mode = body.mode
+        if body.mode is not None and body.mode not in MODES:
+            raise HTTPException(400, "Mode : ctf ou reel")
+        return ws.update(apply)
+
+    # ── Jobs ──────────────────────────────────────────────────────────────────
+    def resolve_values(ws: Workspace, req: RunRequest) -> dict[str, str]:
+        st = ws.load()
+        ctx = {**load_registry().defaults, "target": st.target, "domain": st.domain,
+               "lhost": st.lhost or detect_lhost(),
+               "url": st.urls[0] if st.urls else f"http://{st.domain or st.target}"}
+        # Liste d'utilisateurs : celle de la cible dès qu'elle existe (sauf pour kerbrute,
+        # qui sert justement à la remplir à partir d'une grosse wordlist)
+        if req.tool != "kerbrute-users" and all_users(st):
+            ctx["wordlist_users"] = str(ws.users_file)
+        ctx.update({k: v for k, v in req.values.items() if v is not None})
+        return ctx
+
+    @app.post("/api/workspaces/{name}/jobs", dependencies=[api])
+    async def run(name: str, req: RunRequest):
+        ws = ws_or_404(name)
+        try:
+            tool = load_registry().get(req.tool)
+        except KeyError as e:
+            raise HTTPException(404, str(e))
+        values = resolve_values(ws, req)
+        out_base = jobs.new_out_base(ws, tool)
+        values["out"] = "<job>" if req.preview else str(out_base)
+        st = ws.load()
+        mode = req.mode or st.mode
+        if tool.noisy and mode == "reel" and not (req.force or req.preview):
+            raise HTTPException(409, f"{tool.name} est bruyant : en mode réel, confirme pour le lancer")
+        try:
+            check_scope({k: values.get(k, "") for k in tool.variables}, st.scope)
+            argv = build_argv(tool, values, req.options, mode)
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if req.preview:
+            import shlex
+            return {"command": shlex.join(argv), "installed": tool.installed}
+        if not tool.installed:
+            raise HTTPException(400, f"{tool.needs} n'est pas installé")
+        try:
+            job = await jobs.start(ws, tool, argv, out_base)
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        return job.to_dict()
+
+    # ── Playbooks ─────────────────────────────────────────────────────────────
+    async def launch(ws: Workspace, tool, overrides: dict[str, str], options: list[str] | None = None):
+        """Lance un outil pour un playbook (mêmes contrôles de scope qu'un clic)."""
+        values = resolve_values(ws, RunRequest(tool=tool.id, values=overrides))
+        out_base = jobs.new_out_base(ws, tool)
+        values["out"] = str(out_base)
+        st = ws.load()
+        check_scope({k: values.get(k, "") for k in tool.variables}, st.scope)
+        return await jobs.start(ws, tool, build_argv(tool, values, options, st.mode), out_base)
+
+    runner = PlaybookRunner(jobs, launch)
+    app.state.runner = runner
+
+    @app.post("/api/workspaces/{name}/playbooks/{pb_id}", dependencies=[api])
+    async def start_playbook(name: str, pb_id: str):
+        ws = ws_or_404(name)
+        reg = load_registry()
+        if pb_id not in reg.playbooks:
+            raise HTTPException(404, "Playbook inconnu")
+        try:
+            return runner.start(ws, reg.playbooks[pb_id], reg.tools).to_dict()
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+
+    @app.get("/api/workspaces/{name}/playbooks", dependencies=[api])
+    def list_runs(name: str):
+        ws_or_404(name)
+        return runner.list(name)
+
+    @app.delete("/api/playbooks/runs/{run_id}", dependencies=[api])
+    async def cancel_run(run_id: str):
+        await runner.cancel(run_id)
+        return {"ok": True}
+
+    # ── CVE ───────────────────────────────────────────────────────────────────
+    async def start_check(ws: Workspace, st, vuln, f):
+        """Lance la commande de vérification d'une CVE comme un job normal."""
+        check = vuln.check
+        svc = next((s for s in st.services if s.host == f.host and s.port == f.port), None)
+        if svc is None:
+            raise ValueError("Service introuvable")
+        tool = Tool(id=f"check-{vuln.id.lower()}", name=f"Vérif {vuln.id} ({f.port})",
+                    phase="exploits", cmd=check.cmd, needs=check.needs, parser="cvecheck",
+                    highlight=[check.confirm])
+        tool.variables = list(dict.fromkeys(PLACEHOLDER.findall(check.cmd)))
+        if not tool.installed:
+            raise ValueError(f"{check.needs} n'est pas installé")
+        # IP plutôt que domaine : la preuve ne dépend pas du vhost et marche sans /etc/hosts
+        values = {"host": f.host, "port": str(f.port), "url": service_url(svc, f.host)}
+        out_base = jobs.new_out_base(ws, tool)
+        values["out"] = str(out_base)
+        check_scope({"target": f.host, "url": values["url"] if "url" in tool.variables else ""}, st.scope)
+        argv = build_argv(tool, values)
+        Path(f"{out_base}.check.json").parent.mkdir(parents=True, exist_ok=True)
+        Path(f"{out_base}.check.json").write_text(json.dumps(
+            {"cve": vuln.id, "host": f.host, "port": f.port, "confirm": check.confirm}))
+        return await jobs.start(ws, tool, argv, out_base)
+
+    @app.post("/api/workspaces/{name}/cves/verify", dependencies=[api])
+    async def verify_cves(name: str, body: VerifyRequest):
+        ws = ws_or_404(name)
+        st = ws.load()
+        vulns = load_vulns()
+        targets = [f for f in st.findings if f.source == "cve" and f.checkable and (
+            (body.all and f.confidence in (PROBABLE, VERIFY)) or
+            (not body.all and f.cve == body.cve and f.host == body.host and f.port == body.port))]
+        if not targets:
+            raise HTTPException(404, "Aucune CVE vérifiable")
+        started, errors = [], []
+        for f in targets:
+            try:
+                started.append((await start_check(ws, st, vulns[f.cve], f)).to_dict())
+            except (ValueError, PermissionError, KeyError) as e:
+                errors.append(f"{f.cve} : {e}")
+        if not started:
+            raise HTTPException(400, " ; ".join(errors))
+        return {"jobs": started, "errors": errors}
+
+    # ── Identifiants ─────────────────────────────────────────────────────────
+    @app.post("/api/workspaces/{name}/creds", dependencies=[api])
+    def save_cred(name: str, body: CredBody):
+        ws = ws_or_404(name)
+        if not (body.user.strip() or body.secret.strip()):
+            raise HTTPException(400, "Indique au moins un utilisateur ou un secret")
+        if body.id and not re.fullmatch(r"[0-9a-f]{8}", body.id):
+            raise HTTPException(400, "Identifiant invalide")
+        if len(body.secret) > 20000 or len(body.note) > 5000:
+            raise HTTPException(400, "Trop long")
+        cred = Cred(**{**body.model_dump(), "id": body.id or uuid.uuid4().hex[:8]})
+
+        who = (cred.user or "?") + (f" ({cred.service})" if cred.service else "")
+
+        def apply(st):
+            for i, c in enumerate(st.creds):
+                if c.id == cred.id:
+                    st.creds[i] = cred
+                    if cred.valid and not c.valid:
+                        journal_mod.add_entry(st, "cred", f"Identifiant valide : {who}", phase="access")
+                    return
+            st.creds.append(cred)
+            journal_mod.add_entry(st, "cred", f"Identifiant {'valide ' if cred.valid else ''}noté : {who}",
+                                  detail=cred.source)
+        ws.update(apply)
+        return cred
+
+    @app.delete("/api/workspaces/{name}/creds/{cred_id}", dependencies=[api])
+    def delete_cred(name: str, cred_id: str):
+        ws = ws_or_404(name)
+        ws.update(lambda st: setattr(st, "creds", [c for c in st.creds if c.id != cred_id]))
+        return {"ok": True}
+
+    @app.get("/api/workspaces/{name}/creds/{what}.txt", dependencies=[api],
+             response_class=PlainTextResponse)
+    def export_creds(name: str, what: str):
+        """users.txt / passwords.txt alignés ligne à ligne (pour nxc --no-bruteforce)."""
+        st = ws_or_404(name).load()
+        rows = [c for c in st.creds if c.kind == "mot de passe" and c.valid is not False]
+        if what == "users":
+            return "\n".join(c.user for c in rows) + "\n"
+        if what == "passwords":
+            return "\n".join(c.secret for c in rows) + "\n"
+        if what == "userlist":
+            return "\n".join(all_users(st)) + "\n"
+        if what == "hashes":
+            return "\n".join(f"{c.user}:{c.secret}" for c in st.creds if "hash" in c.kind) + "\n"
+        raise HTTPException(404, "users, passwords ou hashes")
+
+    @app.post("/api/workspaces/{name}/creds/{cred_id}/hashfile", dependencies=[api])
+    def cred_hashfile(name: str, cred_id: str, body: HashfileBody):
+        """Écrit le hash (ou tous les hashes du même type) dans un fichier pour hashcat."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        cred = next((c for c in st.creds if c.id == cred_id), None)
+        if cred is None:
+            raise HTTPException(404, "Identifiant introuvable")
+        mode, label = hashes_mod.detect(cred.secret, cred.kind)
+        if mode is None:
+            raise HTTPException(400, f"Pas de mode hashcat pour ce hash ({label})")
+        group = [cred]
+        if body.all:
+            group = [c for c in st.creds if "hash" in c.kind and hashes_mod.detect(c.secret, c.kind)[0] == mode]
+        lines = list(dict.fromkeys(hashes_mod.normalize(c.secret, c.kind) for c in group))
+        folder = ws.jobs_dir.parent / "hashes"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / (f"mode-{mode}.hash" if body.all else f"{cred.id}.hash")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return {"path": str(path), "mode": str(mode), "label": label, "count": len(lines)}
+
+    @app.post("/api/workspaces/{name}/users", dependencies=[api])
+    def add_users(name: str, body: UsersBody):
+        ws = ws_or_404(name)
+        names = [n.strip() for n in body.names if n.strip()][:5000]
+        added = {}
+        ws.update(lambda st: added.setdefault("n", merge_users(st, [DomUser(name=n, source="manuel") for n in names])))
+        return {"added": added["n"]}
+
+    @app.delete("/api/workspaces/{name}/users/{user}", dependencies=[api])
+    def delete_user(name: str, user: str):
+        ws = ws_or_404(name)
+        ws.update(lambda st: setattr(st, "users", [u for u in st.users if u.name.lower() != user.lower()]))
+        return {"ok": True}
+
+    # ── Journal de bord ─────────────────────────────────────────────────────
+    @app.post("/api/workspaces/{name}/journal", dependencies=[api], status_code=201)
+    def add_entry(name: str, body: EntryBody):
+        ws = ws_or_404(name)
+        if body.kind not in journal_mod.MANUAL_KINDS:
+            raise HTTPException(400, "Type : " + ", ".join(sorted(journal_mod.MANUAL_KINDS)))
+        if body.phase and body.phase not in journal_mod.PHASES:
+            raise HTTPException(400, "Phase inconnue")
+        if len(body.text) > 500 or len(body.detail) > 50000:
+            raise HTTPException(400, "Trop long")
+        if not (body.text.strip() or body.detail.strip()):
+            raise HTTPException(400, "Entrée vide")
+        phase, command, job_id = body.phase, "", ""
+        if body.job:      # ligne épinglée : on retrouve la commande et la phase du job
+            meta = next((j for j in jobs.list_jobs(ws) if j["id"] == body.job), None)
+            if meta is None:
+                raise HTTPException(404, "Job introuvable")
+            job_id, command = meta["id"], meta.get("command", "")
+            if not phase:
+                try:
+                    phase = load_registry().get(meta["tool"]).phase
+                except KeyError:
+                    phase = ""
+        default_phase = {"foothold": "access", "privesc": "post"}.get(body.kind, "")
+        text = body.text.strip() or (f"Extrait de {meta['tool_name']}" if body.job else body.detail.strip().splitlines()[0][:120])
+        out = {}
+
+        def apply(st):
+            p = phase or default_phase
+            if body.kind == "pin":
+                import time as _t
+                p = journal_mod.phase_for_pin(st, p, _t.time())
+            out["e"] = journal_mod.add_entry(st, body.kind, text, detail=body.detail.rstrip(),
+                                             phase=p, job=job_id, command=command)
+        ws.update(apply)
+        return out["e"]
+
+    @app.patch("/api/workspaces/{name}/journal/{entry_id}", dependencies=[api])
+    def edit_entry(name: str, entry_id: str, body: EntryPatch):
+        ws = ws_or_404(name)
+        if body.phase and body.phase not in journal_mod.PHASES:
+            raise HTTPException(400, "Phase inconnue")
+        found = {}
+
+        def apply(st):
+            for e in st.journal:
+                if e.id == entry_id:
+                    if body.text is not None:
+                        e.text = body.text[:500]
+                    if body.detail is not None:
+                        e.detail = body.detail[:50000]
+                    if body.phase is not None:
+                        e.phase = body.phase
+                    found["e"] = e
+        ws.update(apply)
+        if "e" not in found:
+            raise HTTPException(404, "Entrée introuvable")
+        return found["e"]
+
+    @app.delete("/api/workspaces/{name}/journal/{entry_id}", dependencies=[api])
+    def delete_entry(name: str, entry_id: str):
+        ws = ws_or_404(name)
+        ws.update(lambda st: setattr(st, "journal", [e for e in st.journal if e.id != entry_id]))
+        return {"ok": True}
+
+    @app.get("/api/workspaces/{name}/writeup.md", dependencies=[api], response_class=PlainTextResponse)
+    def get_writeup(name: str, style: str = "htb", flags: bool = False):
+        ws = ws_or_404(name)
+        if style not in ("htb", "pentest"):
+            raise HTTPException(400, "style : htb ou pentest")
+        reg = load_registry()
+        return writeup(ws.load(), jobs.list_jobs(ws), reg.phases, style=style, show_flags=flags,
+                       jobs_dir=ws.jobs_dir)
+
+    # ── Pense-bêtes ──────────────────────────────────────────────────────────
+    @app.get("/api/docs", dependencies=[api])
+    def list_docs():
+        out = []
+        for doc_id in docs_mod.list_docs():
+            d = docs_mod.load(doc_id)
+            out.append({"id": doc_id, "title": d["title"], "count": d["count"], "custom": d["custom"]})
+        return out
+
+    @app.get("/api/workspaces/{name}/docs/{doc_id}", dependencies=[api])
+    def get_doc(name: str, doc_id: str):
+        ws = ws_or_404(name)
+        try:
+            doc = docs_mod.load(doc_id)
+        except KeyError:
+            raise HTTPException(404, "Document introuvable")
+        done_tools = {j["tool"] for j in jobs.list_jobs(ws) if j["status"] == "done"}
+        return docs_mod.for_workspace(doc, ws.load(), done_tools)
+
+    @app.put("/api/workspaces/{name}/docs/{doc_id}/items/{item_id}", dependencies=[api])
+    def check_item(name: str, doc_id: str, item_id: str, body: CheckBody):
+        ws = ws_or_404(name)
+        try:
+            doc = docs_mod.load(doc_id)
+        except KeyError:
+            raise HTTPException(404, "Document introuvable")
+        if item_id not in {it["id"] for s in doc["sections"] for it in s["items"]}:
+            raise HTTPException(404, "Case introuvable")
+
+        def apply(st):
+            items = set(st.checklist.get(doc_id, []))
+            (items.add if body.checked else items.discard)(item_id)
+            st.checklist[doc_id] = sorted(items)
+        ws.update(apply)
+        return {"ok": True}
+
+    @app.get("/api/workspaces/{name}/dashboard", dependencies=[api])
+    def get_dashboard(name: str):
+        ws = ws_or_404(name)
+        return dashboard.build(ws.load(), jobs.list_jobs(ws), runner.list(name), load_registry())
+
+    @app.get("/api/workspaces/{name}/jobs", dependencies=[api])
+    def list_jobs(name: str):
+        return jobs.list_jobs(ws_or_404(name))
+
+    @app.get("/api/workspaces/{name}/jobs/{job_id}/log", dependencies=[api],
+             response_class=PlainTextResponse)
+    def job_log(name: str, job_id: str):
+        try:
+            return jobs.read_log(ws_or_404(name), job_id)
+        except KeyError:
+            raise HTTPException(404, "Log introuvable")
+
+    @app.delete("/api/workspaces/{name}/jobs/{job_id}", dependencies=[api])
+    async def cancel_job(name: str, job_id: str):
+        await jobs.cancel(job_id)
+        return {"ok": True}
+
+    # ── Divers ────────────────────────────────────────────────────────────────
+    @app.get("/api/revshells", dependencies=[api])
+    def revshells(lhost: str, lport: int = 4444):
+        try:
+            return build_shells(lhost, lport)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/workspaces/{name}/report.md", dependencies=[api],
+             response_class=PlainTextResponse)
+    def report(name: str):
+        ws = ws_or_404(name)
+        return to_markdown(ws.load(), jobs.list_jobs(ws))
+
+    # ── Temps réel ────────────────────────────────────────────────────────────
+    @app.websocket("/ws")
+    async def stream(websocket: WebSocket, t: str = Query(default="")):
+        if not secrets.compare_digest(t, token):
+            await websocket.close(code=4401)
+            return
+        await websocket.accept()
+        q = jobs.subscribe()
+
+        async def sender():
+            while True:
+                await websocket.send_json(await q.get())
+
+        send_task = asyncio.create_task(sender())
+        try:
+            while True:
+                msg = await websocket.receive_json()
+                if msg.get("type") == "stdin":
+                    try:
+                        await jobs.write(msg["job"], msg.get("data", ""))
+                    except (KeyError, BrokenPipeError, ConnectionResetError):
+                        pass
+        except WebSocketDisconnect:
+            pass
+        finally:
+            send_task.cancel()
+            jobs.unsubscribe(q)
+
+    # ── Page unique ───────────────────────────────────────────────────────────
+    @app.get("/")
+    def index():
+        return FileResponse(STATIC / "index.html")
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    return app

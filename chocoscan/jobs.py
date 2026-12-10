@@ -1,0 +1,227 @@
+"""
+Moteur de jobs : lance les outils en tâche de fond, diffuse leur sortie en
+direct, permet d'écrire sur leur entrée standard et de les arrêter.
+
+Aucun shell n'est utilisé : la commande est une liste d'arguments (argv).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import signal
+import time
+import uuid
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from chocoscan import cves, hashes, journal
+from chocoscan.parsers import get_parser
+from chocoscan.registry import Tool, extra_path
+from chocoscan.workspace import Workspace, merge_results, merge_users
+
+# Les outils gardent leurs couleurs (la console de l'interface les affiche),
+# mais les parseurs reçoivent toujours du texte brut.
+COLOR_ENV = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "CLICOLOR_FORCE": "1", "PY_COLORS": "1"}
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>]")
+
+
+def strip_ansi(text: str) -> str:
+    return ANSI_RE.sub("", text)
+
+
+@dataclass
+class Job:
+    id: str
+    workspace: str
+    tool: str
+    tool_name: str
+    argv: list[str]
+    status: str = "running"      # running | done | failed | cancelled
+    returncode: int | None = None
+    started: float = 0.0
+    ended: float | None = None
+    parsed: str = ""
+
+    @property
+    def command(self) -> str:
+        import shlex
+        return shlex.join(self.argv)
+
+    def to_dict(self) -> dict:
+        return {**asdict(self), "command": self.command}
+
+
+class JobManager:
+    def __init__(self) -> None:
+        self.jobs: dict[str, Job] = {}
+        self._procs: dict[str, asyncio.subprocess.Process] = {}
+        self._subscribers: set[asyncio.Queue] = set()
+        self._done: dict[str, asyncio.Event] = {}
+
+    # ── Diffusion vers les navigateurs ────────────────────────────────────────
+    def subscribe(self) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue(maxsize=5000)
+        self._subscribers.add(q)
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue) -> None:
+        self._subscribers.discard(q)
+
+    def publish(self, event: dict) -> None:
+        for q in list(self._subscribers):
+            try:
+                q.put_nowait(event)
+            except asyncio.QueueFull:
+                pass  # navigateur trop lent : il relira le log complet
+
+    # ── Cycle de vie ──────────────────────────────────────────────────────────
+    async def start(self, ws: Workspace, tool: Tool, argv: list[str], out_base: Path) -> Job:
+        job = Job(id=out_base.name, workspace=ws.name, tool=tool.id,
+                  tool_name=tool.name, argv=argv, started=time.time())
+        ws.jobs_dir.mkdir(parents=True, exist_ok=True)
+        log_path = Path(f"{out_base}.log")
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                start_new_session=True,   # groupe de processus -> arrêt propre
+                cwd=ws.jobs_dir,          # fichiers écrits par l'outil (zip BloodHound…) rangés avec le job
+                env={**os.environ, "PATH": extra_path(), "PYTHONUNBUFFERED": "1", **COLOR_ENV},
+            )
+        except FileNotFoundError:
+            raise RuntimeError(f"{argv[0]} n'est pas installé")
+        self.jobs[job.id] = job
+        self._procs[job.id] = proc
+        self._done[job.id] = asyncio.Event()
+        self._save_meta(ws, job)
+        self.publish({"type": "job", "job": job.to_dict()})
+        asyncio.create_task(self._pump(ws, tool, job, proc, log_path, out_base))
+        return job
+
+    async def _pump(self, ws, tool, job, proc, log_path: Path, out_base: Path) -> None:
+        with log_path.open("ab") as log:
+            log.write(f"$ {job.command}\n".encode())
+            while True:
+                chunk = await proc.stdout.read(4096)
+                if not chunk:
+                    break
+                log.write(chunk)
+                log.flush()
+                self.publish({"type": "output", "job": job.id,
+                              "data": chunk.decode("utf-8", errors="replace")})
+        job.returncode = await proc.wait()
+        job.ended = time.time()
+        if job.status != "cancelled":
+            job.status = "done" if job.returncode == 0 else "failed"
+        self._procs.pop(job.id, None)
+
+        found: list = []
+        if tool.parser:
+            try:
+                console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
+                result = get_parser(tool.parser)(out_base, console, ws.load())
+                counts = {}
+
+                def apply(st):
+                    before = journal.snapshot(st)
+                    merge_results(st, result.services, result.urls, result.findings)
+                    counts["creds"] = hashes.merge_creds(st, result.creds)
+                    counts["users"] = merge_users(st, result.users)
+                    counts["cracked"] = hashes.apply_cracked(st, result.cracked)
+                    counts["cve"] = cves.refresh(st)
+                    for cve_id, host, port, vulnerable in result.verdicts:
+                        if not vulnerable and job.returncode != 0:
+                            continue        # la commande a échoué : on ne conclut rien
+                        cves.apply_verdict(st, cve_id, host, port, vulnerable)
+                    found[:] = journal.changes(before, st)
+                ws.update(apply)
+                if result.verdicts:
+                    job.parsed = "vulnérabilité CONFIRMÉE" if result.verdicts[0][3] else (
+                        "preuve non trouvée : CVE écartée" if job.returncode == 0 else "vérification impossible")
+                elif tool.parser == "users":
+                    job.parsed = f"{len(result.users)} utilisateur(s), {counts['users']} nouveau(x)"
+                elif result.creds or result.cracked or tool.parser in ("hashes", "secretsdump", "hashcat"):
+                    job.parsed = (f"{counts['cracked']} mot(s) de passe trouvé(s)" if tool.parser == "hashcat"
+                                  else f"{counts['creds']} hash(es) ajouté(s) aux identifiants")
+                else:
+                    job.parsed = (f"{len(result.services)} service(s), {len(result.urls)} URL(s), "
+                                  f"{len(result.findings)} résultat(s), {counts['cve']} CVE")
+            except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
+                job.parsed = f"échec du parseur : {exc}"
+        try:
+            ws.update(lambda st: journal.record_job(st, job, tool.phase, found))
+            self.publish({"type": "state", "workspace": ws.name})
+        except Exception:
+            pass                           # le journal ne doit jamais bloquer la fin d'un job
+        self._save_meta(ws, job)
+        self.publish({"type": "job", "job": job.to_dict()})
+        self._done.pop(job.id).set()       # après le parseur : l'étape suivante voit les résultats
+
+    async def wait(self, job_id: str) -> Job:
+        """Attend la fin d'un job (sortie lue ET résultats fusionnés dans le workspace)."""
+        event = self._done.get(job_id)
+        if event is not None:
+            await event.wait()
+        return self.jobs[job_id]
+
+    async def write(self, job_id: str, data: str) -> None:
+        proc = self._procs.get(job_id)
+        if proc is None or proc.stdin is None:
+            raise KeyError("Ce job n'est plus en cours")
+        proc.stdin.write(data.encode())
+        await proc.stdin.drain()
+
+    async def cancel(self, job_id: str) -> None:
+        proc = self._procs.get(job_id)
+        if proc is None:
+            return
+        self.jobs[job_id].status = "cancelled"
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+            await asyncio.wait_for(proc.wait(), timeout=3)
+        except (ProcessLookupError, asyncio.TimeoutError):
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    async def shutdown(self) -> None:
+        for job_id in list(self._procs):
+            await self.cancel(job_id)
+
+    # ── Historique ────────────────────────────────────────────────────────────
+    @staticmethod
+    def new_out_base(ws: Workspace, tool: Tool) -> Path:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        return ws.jobs_dir / f"{stamp}-{tool.id}-{uuid.uuid4().hex[:4]}"
+
+    @staticmethod
+    def _save_meta(ws: Workspace, job: Job) -> None:
+        (ws.jobs_dir / f"{job.id}.job.json").write_text(json.dumps(job.to_dict(), indent=2))
+
+    def list_jobs(self, ws: Workspace) -> list[dict]:
+        out = []
+        for meta in sorted(ws.jobs_dir.glob("*.job.json"), reverse=True):
+            job_id = meta.name[: -len(".job.json")]
+            if job_id in self.jobs:
+                out.append(self.jobs[job_id].to_dict())
+            else:
+                d = json.loads(meta.read_text())
+                if d.get("status") == "running":   # serveur redémarré pendant le job
+                    d["status"] = "interrupted"
+                out.append(d)
+        return out
+
+    @staticmethod
+    def read_log(ws: Workspace, job_id: str) -> str:
+        if "/" in job_id or ".." in job_id:
+            raise KeyError(job_id)
+        path = ws.jobs_dir / f"{job_id}.log"
+        if not path.exists():
+            raise KeyError(job_id)
+        return path.read_bytes().decode("utf-8", errors="replace")   # garde les \r (barres de progression)
