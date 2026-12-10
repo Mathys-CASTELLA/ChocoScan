@@ -56,9 +56,26 @@ chocoscan                 # ouvre l'interface dans le navigateur
 |---|---|
 | Recon | nmap (rapide, complet, UDP), whatweb, ffuf (dirs, vhosts), gobuster, feroxbuster, nikto |
 | Énumération | smbclient, nxc (partages, utilisateurs), enum4linux-ng, ldapsearch, showmount, snmpwalk |
+| Active Directory | rpcclient, kerbrute, AS-REP roasting et Kerberoasting (impacket), BloodHound CE (bloodhound-ce-python), Certipy (ADCS), ldapdomaindump |
 | Exploits | searchsploit (auto sur tous les services), nmap `--script vuln` |
-| Accès | reverse shells, listener nc, hydra SSH |
-| Post-exploitation | serveur HTTP pour PEAS, ChocoPrivesc |
+| Accès | reverse shells, listener nc, hydra SSH, NetExec (SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP), Evil-WinRM |
+| Post-exploitation | serveur HTTP pour PEAS, ChocoPrivesc, secretsdump |
+
+Les outils Windows/AD utilisent les noms des paquets Kali : `impacket-GetNPUsers`,
+`impacket-GetUserSPNs`, `impacket-secretsdump`, `bloodhound-ce-python`, `certipy-ad`. Avec
+une autre distribution (`GetUserSPNs.py`, `certipy`…), crée un outil perso du même id dans
+`~/.chocoscan/tools.d/` avec ton nom de binaire.
+
+Deux playbooks pour Windows :
+
+- **Active Directory** (Énumération) : sans compte, rpcclient, kerbrute et AS-REP roasting ;
+  avec un identifiant de l'onglet Identifiants, BloodHound, Kerberoasting, Certipy et
+  ldapdomaindump. Chaque étape ne tourne que si ses ports sont ouverts.
+- **Réutiliser les identifiants** (Accès) : teste l'identifiant valide (sinon le premier pas
+  encore testé) avec NetExec sur chaque service ouvert.
+
+Les fichiers écrits par les outils (zip BloodHound, hashes…) atterrissent dans le dossier du
+job : `~/.chocoscan/workspaces/<cible>/jobs/`.
 
 ## Pense-bête
 
@@ -119,6 +136,14 @@ la commande en direct. Tous les outils qui ont des options utiles en ont :
 | snmpwalk | v1 ou v2c, communauté au choix, `-t 2 -r 1`, `-Oqv` |
 | searchsploit | `-t`, `-e`, `-s` |
 | Hydra | `-e nsr`, `-f`, `-I`, `-V` |
+| rpcclient | `enumdomusers`, `enumdomgroups`, `querydispinfo` ou `srvinfo` |
+| kerbrute | `--downgrade`, `-v` (vitesse selon le mode) |
+| AS-REP / Kerberoasting | format hashcat ou john ; `-request`, `-stealth` |
+| BloodHound | `-c All`, `Default` ou `DCOnly`, `--dns-tcp` |
+| Certipy | `-vulnerable`, `-enabled`, `-hide-admins` |
+| NetExec (tester un identifiant) | protocole (SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP), `--local-auth`, `--continue-on-success` |
+| Evil-WinRM | `-S` (5986) |
+| secretsdump | `-just-dc-ntlm` ou `-just-dc` |
 
 Le listener nc, le serveur HTTP pour PEAS et ChocoPrivesc n'en ont pas besoin. Le mode peut
 aussi être changé pour un seul lancement.

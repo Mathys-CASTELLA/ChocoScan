@@ -394,7 +394,9 @@ function stepLabel(st) {
   let extra = "";
   if (st.for_each === "url") extra = " ×URL";
   if (st.for_each === "service") extra = " ×service";
-  if (st.when === "domain") extra += " (si domaine)";
+  if (st.when.includes("domain")) extra += " (si domaine)";
+  if (st.when.includes("user")) extra += " (avec identifiant)";
+  if (st.options) extra += ` [${st.options.join(", ")}]`;
   if (st.when_port.length) extra += ` (si ${st.when_port.join("/")})`;
   return st.name + extra;
 }
@@ -457,6 +459,11 @@ function defaultValue(v) {
   if (v === "domain") return st.domain;
   if (v === "url") return st.urls[0] || `http://${st.domain || st.target}`;
   if (v === "lhost") return st.lhost || S.lhost;
+  if (v === "user" || v === "password") {     // le meilleur identifiant de l'onglet Identifiants
+    const pw = st.creds.filter((c) => c.kind === "mot de passe" && c.user);
+    const c = pw.find((x) => x.valid) || pw.find((x) => x.valid == null);
+    if (c) return v === "user" ? c.user : c.secret;
+  }
   if (v === "query") { const s = st.services.find((s) => s.product); return s ? `${s.product} ${(s.version || "").split(" ")[0]}`.trim() : ""; }
   return S.reg.defaults[v] ?? "";
 }

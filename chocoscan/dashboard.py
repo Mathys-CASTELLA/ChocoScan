@@ -102,6 +102,12 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
         if ports & ENUM_PORTS and not any(p["id"] == "enum" and p["status"] != "à faire" for p in phases):
             actions.append({"label": "Lancer l'énumération SMB / AD", "why": "ports SMB, LDAP, NFS ou SNMP ouverts",
                             "kind": "playbook", "target": "enum-smb-ad"})
+        if ports & {88, 389, 3268} and not ran & {"kerbrute-users", "bloodhound", "asrep-roast"}:
+            why = "Kerberos/LDAP ouverts : contrôleur de domaine"
+            if not state.domain:
+                why += " (définis d'abord le domaine)"
+            actions.append({"label": "Lancer le playbook Active Directory", "why": why,
+                            "kind": "playbook", "target": "active-directory"})
         if "nmap-full" not in ran:
             actions.append({"label": "Scanner tous les ports", "why": "nmap rapide ne voit que le top 1000",
                             "kind": "tool", "target": "nmap-full"})
@@ -117,7 +123,9 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
     untested = [c for c in state.creds if c.valid is None]
     if untested:
         actions.append({"label": f"Tester {len(untested)} identifiant(s)",
-                        "why": "réutilisation sur SSH, SMB, WinRM, web…", "kind": "tab", "target": "creds"})
+                        "why": "réutilisation sur SMB, WinRM, LDAP, MSSQL, RDP, SSH…",
+                        "kind": "playbook" if state.services else "tab",
+                        "target": "reuse-creds" if state.services else "creds"})
 
     return {
         "target": state.target, "domain": state.domain,

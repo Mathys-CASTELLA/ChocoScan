@@ -133,3 +133,48 @@ def test_noisy_steps_skipped_in_real_mode(isolated_home):
         assert any("bruyant" in l for l in r["log"])
         job = c.get("/api/workspaces/box/jobs", headers=H).json()[0]
         assert "slow" in job["argv"] or "slow" in job.get("command", "")
+
+
+def test_step_options_and_creds_from_identifiants(isolated_home):
+    d = isolated_home / "tools.d"
+    d.mkdir(parents=True)
+    (d / "fake.yaml").write_text(yaml.safe_dump({
+        "tools": [{"id": "auth", "name": "Auth", "phase": "access", "needs": "python3",
+                   "cmd": "python3 -c \"import sys; print(*sys.argv[1:])\" {options} {user} {password}",
+                   "options": [{"id": "smb", "args": "smb", "group": "p", "default": True},
+                               {"id": "winrm", "args": "winrm", "group": "p"}]}],
+        "playbooks": [{"id": "reuse", "name": "Reuse", "phase": "access", "steps": [
+            {"tool": "auth", "when": ["user", "domain"], "options": ["winrm"]},
+            {"tool": "auth", "when": "user"}]}],
+    }))
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.11.5", "domain": "box.htb"})
+
+        def run_pb():
+            c.post("/api/workspaces/box/playbooks/reuse", headers=H)
+            for _ in range(100):
+                r = c.get("/api/workspaces/box/playbooks", headers=H).json()[0]
+                if r["status"] != "running":
+                    return r
+                time.sleep(0.1)
+
+        r = run_pb()                                   # aucun identifiant : tout est sauté
+        assert r["jobs"] == [] and any("aucun identifiant" in l for l in r["log"])
+
+        c.post("/api/workspaces/box/creds", headers=H, json={"user": "bad", "secret": "x", "valid": False})
+        c.post("/api/workspaces/box/creds", headers=H, json={"user": "svc", "secret": "Pass1"})
+        c.post("/api/workspaces/box/creds", headers=H, json={"user": "admin", "secret": "S3cret", "valid": True})
+        r = run_pb()
+        logs = sorted(c.get(f"/api/workspaces/box/jobs/{j}/log", headers=H).text.splitlines()[-1] for j in r["jobs"])
+        assert logs == ["smb admin S3cret", "winrm admin S3cret"]      # le valide passe avant le non testé
+
+
+def test_step_validation_errors():
+    reg = load_registry()
+    with pytest.raises(ValueError, match="option inconnue"):
+        validate_playbook({"id": "x", "name": "X", "phase": "access",
+                           "steps": [{"tool": "nxc-auth", "options": ["telnet"]}]}, reg.phases, reg.tools)
+    with pytest.raises(ValueError, match="when"):
+        validate_playbook({"id": "x", "name": "X", "phase": "access",
+                           "steps": [{"tool": "nxc-auth", "when": ["moon"]}]}, reg.phases, reg.tools)
+    assert {"active-directory", "reuse-creds"} <= set(reg.playbooks)

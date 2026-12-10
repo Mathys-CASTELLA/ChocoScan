@@ -35,8 +35,8 @@ from dataclasses import asdict, dataclass, field
 from chocoscan.registry import ID_RE, Tool
 
 FOR_EACH = {None, "url", "service"}
-WHEN = {None, "domain", "user"}
-STEP_FIELDS = {"tool", "for_each", "when", "when_port", "values", "max"}
+WHEN = {"domain", "user"}
+STEP_FIELDS = {"tool", "for_each", "when", "when_port", "values", "max", "options"}
 PB_FIELDS = {"id", "name", "phase", "help", "steps", "parallel"}
 
 
@@ -44,8 +44,9 @@ PB_FIELDS = {"id", "name", "phase", "help", "steps", "parallel"}
 class Step:
     tool: str
     for_each: str | None = None
-    when: str | None = None
+    when: list[str] = field(default_factory=list)      # domain, user
     when_port: list[int] = field(default_factory=list)
+    options: list[str] | None = None                   # None = options par défaut de l'outil
     values: dict[str, str] = field(default_factory=dict)
     max: int = 10            # nombre max de cibles pour un for_each
 
@@ -88,7 +89,12 @@ def validate_playbook(raw: dict, phases: dict, tools: dict[str, Tool], custom: b
             st = {"tool": st}
         if not isinstance(st, dict) or set(st) - STEP_FIELDS:
             raise ValueError(f"Étape {i} invalide")
-        step = Step(tool=str(st.get("tool", "")), for_each=st.get("for_each"), when=st.get("when"),
+        when = st.get("when") or []
+        when = [when] if isinstance(when, str) else when
+        opts = st.get("options")
+        step = Step(tool=str(st.get("tool", "")), for_each=st.get("for_each"),
+                    when=[str(w) for w in when],
+                    options=[str(o) for o in opts] if opts is not None else None,
                     when_port=[int(p) for p in st.get("when_port", [])],
                     values={str(k): str(v) for k, v in (st.get("values") or {}).items()},
                     max=int(st.get("max", 10)))
@@ -96,8 +102,12 @@ def validate_playbook(raw: dict, phases: dict, tools: dict[str, Tool], custom: b
             raise ValueError(f"Étape {i} : outil inconnu « {step.tool} »")
         if step.for_each not in FOR_EACH:
             raise ValueError(f"Étape {i} : for_each doit valoir url ou service")
-        if step.when not in WHEN:
-            raise ValueError(f"Étape {i} : when doit valoir domain ou user")
+        if set(step.when) - WHEN:
+            raise ValueError(f"Étape {i} : when doit valoir domain et/ou user")
+        if step.options is not None:
+            known = {o["id"] for o in tools[step.tool].options}
+            if set(step.options) - known:
+                raise ValueError(f"Étape {i} : option inconnue pour {step.tool}")
         if not 1 <= step.max <= 50:
             raise ValueError(f"Étape {i} : max doit être entre 1 et 50")
         steps.append(step)
@@ -113,13 +123,24 @@ def service_query(svc) -> str:
     return " ".join(x for x in (svc.product, version) if x).strip()
 
 
+def pick_cred(state):
+    """Le meilleur identifiant à utiliser : un mot de passe valide, sinon un pas encore testé."""
+    pw = [c for c in state.creds if c.kind == "mot de passe" and c.user]
+    return next((c for c in pw if c.valid), None) or next((c for c in pw if c.valid is None), None)
+
+
 def expand_step(step: Step, state) -> tuple[list[dict], str]:
     """
     Renvoie (liste de valeurs à appliquer, raison si l'étape est sautée).
     Chaque élément de la liste donne un job.
     """
-    if step.when == "domain" and not state.domain:
+    if "domain" in step.when and not state.domain:
         return [], "pas de domaine défini"
+    if "user" in step.when:
+        cred = pick_cred(state)
+        if cred is None:
+            return [], "aucun identifiant (onglet Identifiants)"
+        step = Step(**{**asdict(step), "values": {"user": cred.user, "password": cred.secret, **step.values}})
     if step.when_port:
         open_ports = {s.port for s in state.services}
         if not open_ports & set(step.when_port):
@@ -201,7 +222,7 @@ class PlaybookRunner:
                         if run.status != "running":
                             return
                         try:
-                            job = await self.launch(ws, tool, values)
+                            job = await self.launch(ws, tool, values, step.options)
                         except Exception as e:
                             run.log.append(f"  ✗ {tool.name} : {e}")
                             self._emit(run)

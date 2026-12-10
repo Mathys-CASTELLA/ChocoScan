@@ -233,3 +233,5 @@ label.chk.opt code { color: var(--accent2); }
 .noisy-confirm input { width: auto; margin-top: .2rem; }
 .noisy-confirm[hidden] { display: none; }
 .badge { white-space: nowrap; }
+.card-head { flex-wrap: wrap; }
+.card-head strong { flex: 1 1 100%; }

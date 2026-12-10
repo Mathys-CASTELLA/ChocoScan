@@ -293,14 +293,14 @@ def create_app(token: str | None = None) -> FastAPI:
         return job.to_dict()
 
     # ── Playbooks ─────────────────────────────────────────────────────────────
-    async def launch(ws: Workspace, tool, overrides: dict[str, str]):
+    async def launch(ws: Workspace, tool, overrides: dict[str, str], options: list[str] | None = None):
         """Lance un outil pour un playbook (mêmes contrôles de scope qu'un clic)."""
         values = resolve_values(ws, RunRequest(tool=tool.id, values=overrides))
         out_base = jobs.new_out_base(ws, tool)
         values["out"] = str(out_base)
         st = ws.load()
         check_scope({k: values.get(k, "") for k in tool.variables}, st.scope)
-        return await jobs.start(ws, tool, build_argv(tool, values, None, st.mode), out_base)
+        return await jobs.start(ws, tool, build_argv(tool, values, options, st.mode), out_base)
 
     runner = PlaybookRunner(jobs, launch)
     app.state.runner = runner

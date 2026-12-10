@@ -80,6 +80,7 @@ class JobManager:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
                 start_new_session=True,   # groupe de processus -> arrêt propre
+                cwd=ws.jobs_dir,          # fichiers écrits par l'outil (zip BloodHound…) rangés avec le job
                 env={**os.environ, "PATH": extra_path(), "PYTHONUNBUFFERED": "1"},
             )
         except FileNotFoundError:
