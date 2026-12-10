@@ -449,7 +449,7 @@ function renderRun() {
 
 // ── Lancement d'un outil ──────────────────────────────────────────────────────
 const LABELS = { target: "Cible", url: "URL", domain: "Domaine", query: "Recherche", user: "Utilisateur",
-  password: "Mot de passe", lhost: "LHOST", lport: "LPORT", http_port: "Port HTTP" };
+  password: "Mot de passe", community: "Communauté SNMP", lhost: "LHOST", lport: "LPORT", http_port: "Port HTTP" };
 
 function defaultValue(v) {
   const st = S.state;

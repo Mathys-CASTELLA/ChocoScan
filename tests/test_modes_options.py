@@ -89,3 +89,16 @@ def test_api_mode_and_noisy_guard(client):
     assert client.patch("/api/workspaces/box", headers=H, json={"mode": "ctf"}).json()["mode"] == "ctf"
     assert client.post("/api/workspaces", headers=H,
                        json={"name": "b2", "target": "10.0.0.2", "mode": "x"}).status_code == 400
+
+
+def test_every_tool_with_flags_has_options():
+    reg = load_registry()
+    without = {t.id for t in reg.tools.values() if not t.options}
+    assert without == {"listener", "serve-peas", "chocoprivesc"}
+    for t in reg.tools.values():                 # chaque option se construit seule
+        vals = {v: "x" for v in t.variables}
+        for o in t.options:
+            assert build_argv(t, vals, [o["id"]])
+    snmp = reg.get("snmpwalk")
+    assert build_argv(snmp, {"target": "10.0.0.1", "community": "private"}, ["v1"]) == \
+        ["snmpwalk", "-v1", "-c", "private", "10.0.0.1"]

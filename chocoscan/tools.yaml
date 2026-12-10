@@ -35,6 +35,7 @@ defaults:
   peas_dir: ~/tools/peas
   user: ""
   password: ""
+  community: public
 
 # ── Playbooks : une phase entière en un clic ─────────────────────────────────
 # Étapes enchaînées dans l'ordre. for_each: url | service, when: domain | user,
@@ -118,6 +119,7 @@ tools:
       - {id: pn, label: "Sans ping (-Pn), si l'hôte ignore l'ICMP", args: "-Pn"}
       - {id: top100, label: "Top 100 ports seulement", args: "--top-ports 100", group: ports}
       - {id: allports, label: "Les 65535 ports (-p-)", args: "-p-", group: ports}
+      - {id: open, label: "Afficher seulement les ports ouverts (--open)", args: "--open"}
       - {id: reason, label: "Raison de chaque état (--reason)", args: "--reason"}
     modes:
       ctf: "-T4"
@@ -135,9 +137,12 @@ tools:
     needs: nmap
     cmd: nmap -p- {options} {mode} -oX {out}.xml {target}
     options:
-      - {id: sv, label: "Versions des services (-sV)", args: "-sV", default: true}
       - {id: sc, label: "Scripts par défaut (-sC)", args: "-sC"}
+      - {id: sv, label: "Versions des services (-sV)", args: "-sV", default: true}
+      - {id: os, label: "Détection de l'OS (-O)", args: "-O", root: true}
       - {id: pn, label: "Sans ping (-Pn)", args: "-Pn"}
+      - {id: open, label: "Afficher seulement les ports ouverts (--open)", args: "--open", default: true}
+      - {id: reason, label: "Raison de chaque état (--reason)", args: "--reason"}
     modes:
       ctf: "-T4 --min-rate 2000"
       reel: "-T3 --max-rate 100 --max-retries 2"
@@ -147,19 +152,26 @@ tools:
       - '/(tcp|udp)\s+open'
 
   - id: nmap-udp
-    name: Nmap UDP (top 100)
+    name: Nmap UDP
     phase: recon
     needs: nmap
     root: true
-    cmd: nmap -sU --top-ports 100 {options} {mode} -oX {out}.xml {target}
+    cmd: nmap -sU {options} {mode} -oX {out}.xml {target}
     options:
+      - {id: top20, label: "Top 20 ports UDP", args: "--top-ports 20", group: ports}
+      - {id: top100, label: "Top 100 ports UDP", args: "--top-ports 100", group: ports, default: true}
+      - {id: top1000, label: "Top 1000 ports UDP (long)", args: "--top-ports 1000", group: ports}
+      - {id: common, label: "SNMP, TFTP, NTP, IPMI, IKE, mDNS seulement", args: "-p 69,123,161,500,623,5353", group: ports}
       - {id: sv, label: "Versions des services (-sV)", args: "-sV", default: true}
+      - {id: fastv, label: "Versions rapides (--version-intensity 0)", args: "--version-intensity 0"}
+      - {id: sc, label: "Scripts par défaut (-sC)", args: "-sC"}
       - {id: pn, label: "Sans ping (-Pn)", args: "-Pn"}
+      - {id: open, label: "Seulement les ports ouverts (--open)", args: "--open", default: true}
     modes:
       ctf: "-T4"
       reel: "-T3 --max-rate 50"
     parser: nmap
-    help: SNMP, TFTP, DNS... Nécessite root.
+    help: SNMP, TFTP, NTP, IKE… Top 100 ports par défaut. Nécessite root.
     highlight:
       - '/udp\s+open\b'
 
@@ -167,7 +179,10 @@ tools:
     name: WhatWeb
     phase: recon
     needs: whatweb
-    cmd: whatweb {mode} {url}
+    cmd: whatweb {options} {mode} {url}
+    options:
+      - {id: verbose, label: "Détail de chaque plugin (-v)", args: "-v"}
+      - {id: noerr, label: "Masquer les erreurs (--no-errors)", args: "--no-errors"}
     modes:
       ctf: "-a 3"
       reel: "-a 1"
@@ -182,6 +197,9 @@ tools:
       - {id: ext, label: "Extensions .php .txt .html (-e)", args: "-e .php,.txt,.html"}
       - {id: recursion, label: "Récursif, profondeur 2", args: "-recursion -recursion-depth 2"}
       - {id: follow, label: "Suivre les redirections (-r)", args: "-r"}
+      - {id: mcall, label: "Tous les codes sauf 404 (-mc all -fc 404)", args: "-mc all -fc 404"}
+      - {id: ic, label: "Ignorer les commentaires de la wordlist (-ic)", args: "-ic"}
+      - {id: verbose, label: "URL complète et redirections (-v)", args: "-v"}
     modes:
       ctf: "-t 50"
       reel: "-t 5 -rate 20"
@@ -194,7 +212,12 @@ tools:
     name: Ffuf vhosts
     phase: recon
     needs: ffuf
-    cmd: 'ffuf -u {url} -H "Host: FUZZ.{domain}" -w {wordlist_vhosts} -ac {mode} -of json -o {out}.json'
+    cmd: 'ffuf -u {url} -H "Host: FUZZ.{domain}" -w {wordlist_vhosts} -ac {options} {mode} -of json -o {out}.json'
+    options:
+      - {id: mcall, label: "Tous les codes sauf 404 (-mc all -fc 404)", args: "-mc all -fc 404"}
+      - {id: follow, label: "Suivre les redirections (-r)", args: "-r"}
+      - {id: ic, label: "Ignorer les commentaires de la wordlist (-ic)", args: "-ic"}
+      - {id: verbose, label: "Détail des réponses (-v)", args: "-v"}
     modes:
       ctf: "-t 50"
       reel: "-t 5 -rate 20"
@@ -211,6 +234,9 @@ tools:
     options:
       - {id: ext, label: "Extensions php, txt, html (-x)", args: "-x php,txt,html"}
       - {id: insecure, label: "Ignorer le certificat TLS (-k)", args: "-k"}
+      - {id: follow, label: "Suivre les redirections (-r)", args: "-r"}
+      - {id: expanded, label: "Afficher les URL complètes (-e)", args: "-e"}
+      - {id: noerr, label: "Masquer les erreurs (--no-error)", args: "--no-error"}
     modes:
       ctf: "-t 50"
       reel: "-t 5 --delay 200ms"
@@ -225,8 +251,11 @@ tools:
     cmd: feroxbuster -u {url} -w {wordlist_dirs} -q --no-state {options} {mode}
     options:
       - {id: ext, label: "Extensions php, txt, html (-x)", args: "-x php,txt,html"}
-      - {id: norecurse, label: "Pas de récursion (-n)", args: "-n"}
+      - {id: norecurse, label: "Pas de récursion (-n)", args: "-n", group: depth}
+      - {id: depth2, label: "Récursion limitée à 2 niveaux (-d 2)", args: "-d 2", group: depth}
       - {id: insecure, label: "Ignorer le certificat TLS (-k)", args: "-k"}
+      - {id: follow, label: "Suivre les redirections (-r)", args: "-r"}
+      - {id: no404, label: "Masquer les 404 (-C 404)", args: "-C 404"}
     modes:
       ctf: "-t 50"
       reel: "-t 5 --rate-limit 20"
@@ -238,9 +267,14 @@ tools:
     name: Nikto
     phase: recon
     needs: nikto
-    cmd: nikto -h {url} {mode}
+    cmd: nikto -h {url} {options} {mode}
     help: Scanner de vulnérabilités web classiques. Très bruyant.
     noisy: true
+    options:
+      - {id: nointeractive, label: "Sans questions interactives (-nointeractive)", args: "-nointeractive", default: true}
+      - {id: nodos, label: "Exclure les tests de déni de service (-Tuning x6)", args: "-Tuning x6", default: true}
+      - {id: ssl, label: "Forcer HTTPS (-ssl)", args: "-ssl"}
+      - {id: maxtime, label: "Arrêter après 10 minutes (-maxtime 10m)", args: "-maxtime 10m"}
     modes:
       reel: "-Pause 1"
 
@@ -249,8 +283,11 @@ tools:
     name: SMB partages (anonyme)
     phase: enum
     needs: smbclient
-    cmd: smbclient -N -L //{target}
+    cmd: smbclient -N -L //{target} {options}
     help: Liste les partages SMB sans identifiants.
+    options:
+      - {id: nt1, label: "Autoriser SMBv1, vieilles box (client min protocol=NT1)", args: "'--option=client min protocol=NT1'"}
+      - {id: grep, label: "Sortie compacte (-g)", args: "-g"}
     highlight:
       - 'Disk'
       - 'IPC'
@@ -259,7 +296,14 @@ tools:
     name: NetExec SMB
     phase: enum
     needs: nxc
-    cmd: nxc smb {target} -u {user} -p {password} --shares
+    cmd: nxc smb {target} -u {user} -p {password} {options}
+    options:
+      - {id: shares, label: "Partages et droits (--shares)", args: "--shares", default: true}
+      - {id: passpol, label: "Politique de mots de passe (--pass-pol)", args: "--pass-pol"}
+      - {id: sessions, label: "Sessions actives (--sessions)", args: "--sessions"}
+      - {id: loggedon, label: "Utilisateurs connectés (--loggedon-users)", args: "--loggedon-users"}
+      - {id: spider, label: "Lister les fichiers des partages (-M spider_plus)", args: "-M spider_plus"}
+      - {id: local, label: "Compte local, pas de domaine (--local-auth)", args: "--local-auth"}
     help: Partages accessibles avec (ou sans) identifiants. Laisse user/password vides pour une session nulle.
     highlight:
       - '\[\+\]'
@@ -274,6 +318,8 @@ tools:
     options:
       - {id: rid, label: "RID brute (--rid-brute)", args: "--rid-brute", default: true}
       - {id: pol, label: "Politique de mots de passe (--pass-pol)", args: "--pass-pol"}
+      - {id: groups, label: "Groupes (--groups)", args: "--groups"}
+      - {id: local, label: "Compte local, pas de domaine (--local-auth)", args: "--local-auth"}
     help: Énumère les comptes (RID brute).
     highlight:
       - 'SidTypeUser'
@@ -283,7 +329,12 @@ tools:
     name: enum4linux-ng
     phase: enum
     needs: enum4linux-ng
-    cmd: enum4linux-ng -A {target}
+    cmd: enum4linux-ng {options} {target}
+    options:
+      - {id: all, label: "Tout (-A)", args: "-A", group: scope, default: true}
+      - {id: simple, label: "Tout, version rapide (-As)", args: "-As", group: scope}
+      - {id: rid, label: "RID cycling en plus (-R)", args: "-R"}
+      - {id: detail, label: "Détails des utilisateurs et groupes (-d)", args: "-d"}
     help: Énumération SMB/RPC complète.
     highlight:
       - '\[\+\]'
@@ -294,29 +345,45 @@ tools:
     name: LDAP contextes
     phase: enum
     needs: ldapsearch
-    cmd: ldapsearch -x -H ldap://{target} -s base namingcontexts
+    cmd: ldapsearch -x -H ldap://{target} {options} -s base namingcontexts
+    options:
+      - {id: lll, label: "Sortie compacte (-LLL)", args: "-LLL", default: true}
+      - {id: starttls, label: "Chiffrer avec StartTLS (-ZZ)", args: "-ZZ"}
     help: Récupère le nom de domaine AD via LDAP anonyme.
 
   - id: showmount
     name: NFS exports
     phase: enum
     needs: showmount
-    cmd: showmount -e {target}
+    cmd: showmount {options} {target}
+    options:
+      - {id: exports, label: "Partages exportés (-e)", args: "-e", group: what, default: true}
+      - {id: all, label: "Clients et dossiers montés (-a)", args: "-a", group: what}
+      - {id: dirs, label: "Dossiers montés seulement (-d)", args: "-d", group: what}
     help: Liste les partages NFS exportés.
 
   - id: snmpwalk
     name: SNMP walk (public)
     phase: enum
     needs: snmpwalk
-    cmd: snmpwalk -v2c -c public {target}
-    help: Lit la MIB SNMP avec la communauté "public".
+    cmd: snmpwalk {options} -c {community} {target}
+    help: Lit la MIB SNMP avec la communauté indiquée ("public" par défaut).
+    options:
+      - {id: v2c, label: "SNMP v2c", args: "-v2c", group: version, default: true}
+      - {id: v1, label: "SNMP v1", args: "-v1", group: version}
+      - {id: fast, label: "Délai court, 1 seul essai (-t 2 -r 1)", args: "-t 2 -r 1"}
+      - {id: values, label: "Valeurs seulement (-Oqv)", args: "-Oqv"}
 
   # ── Recherche d'exploits ───────────────────────────────────────────────────
   - id: searchsploit
     name: Searchsploit
     phase: exploits
     needs: searchsploit
-    cmd: searchsploit -j {query}
+    cmd: searchsploit -j {options} {query}
+    options:
+      - {id: title, label: "Chercher dans le titre seulement (-t)", args: "-t"}
+      - {id: exact, label: "Correspondance exacte (-e)", args: "-e"}
+      - {id: strict, label: "Version stricte, pas de plage (-s)", args: "-s"}
     parser: searchsploit
     help: Cherche dans Exploit-DB. Le playbook « Chercher des exploits » le lance sur chaque version détectée.
 
@@ -324,12 +391,17 @@ tools:
     name: Nmap scripts vuln
     phase: exploits
     needs: nmap
-    cmd: nmap -sV --script vuln {options} {mode} -oX {out}.xml {target}
+    cmd: nmap -sV {options} {mode} -oX {out}.xml {target}
     parser: nmap
     help: Scripts NSE de la catégorie vuln. Bruyant, et certains scripts sont intrusifs.
     noisy: true
     options:
+      - {id: vuln, label: "Tous les scripts vuln (--script vuln)", args: "--script vuln", group: scripts, default: true}
+      - {id: safe, label: "Seulement les scripts vuln non intrusifs", args: "'--script=vuln and safe'", group: scripts}
+      - {id: vulners, label: "Base vulners, sans attaquer (--script vulners)", args: "--script vulners", group: scripts}
+      - {id: allports, label: "Les 65535 ports (-p-)", args: "-p-"}
       - {id: pn, label: "Sans ping (-Pn)", args: "-Pn"}
+      - {id: open, label: "Seulement les ports ouverts (--open)", args: "--open", default: true}
     modes:
       ctf: "-T4"
       reel: "-T3 --max-rate 50"
@@ -358,6 +430,8 @@ tools:
     options:
       - {id: nsr, label: "Tester aussi vide, login et login inversé (-e nsr)", args: "-e nsr"}
       - {id: first, label: "S'arrêter au premier trouvé (-f)", args: "-f", default: true}
+      - {id: norestore, label: "Ignorer une session interrompue (-I)", args: "-I", default: true}
+      - {id: verbose, label: "Afficher chaque essai (-V)", args: "-V"}
     modes:
       ctf: "-t 4"
       reel: "-t 1 -W 5"
