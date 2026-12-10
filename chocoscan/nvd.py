@@ -1,0 +1,237 @@
+"""
+Recherche des CVE en ligne, sur l'API du NVD (National Vulnerability Database).
+
+Pas de base locale : pour chaque service détecté par nmap, on interroge le NVD
+avec le CPE du produit (cpe:2.3:a:apache:http_server), puis on compare nous-mêmes
+la version exacte aux plages vulnérables de chaque CVE.
+
+    - une requête par produit, gardée 24 h en cache (~/.chocoscan/cache/nvd/) ;
+    - sans clé API, le NVD limite à 5 requêtes / 30 s : on attend entre deux ;
+      avec NVD_API_KEY (gratuite), c'est 10 fois plus rapide ;
+    - hors ligne : on réutilise le cache, sinon on le signale.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import asdict, dataclass, field
+
+from chocoscan.workspace import Service, home_dir
+
+API = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+CACHE_TTL = 24 * 3600
+PAGE = 2000
+USER_AGENT = "ChocoScan/2 (+https://github.com/Mathys-CASTELLA/ChocoScan)"
+
+# nmap et le NVD ne nomment pas toujours l'éditeur de la même façon
+ALIASES: dict[tuple[str, str], list[tuple[str, str]]] = {
+    ("igor_sysoev", "nginx"): [("f5", "nginx"), ("nginx", "nginx")],
+    ("nginx", "nginx"): [("f5", "nginx"), ("nginx", "nginx")],
+    ("vsftpd", "vsftpd"): [("vsftpd_project", "vsftpd"), ("beasts", "vsftpd")],
+    ("beasts", "vsftpd"): [("vsftpd_project", "vsftpd"), ("beasts", "vsftpd")],
+    ("mysql", "mysql"): [("oracle", "mysql"), ("mysql", "mysql")],
+    ("mortbay", "jetty"): [("eclipse", "jetty"), ("mortbay", "jetty")],
+    ("sun", "mysql"): [("oracle", "mysql")],
+    ("microsoft", "iis"): [("microsoft", "internet_information_services")],
+    ("proftpd_project", "proftpd"): [("proftpd", "proftpd")],
+    ("apache", "activemq"): [("apache", "activemq")],
+}
+
+# Produits nmap sans CPE dans la sortie (anciens workspaces, signatures incomplètes)
+FALLBACK: list[tuple[str, str, str]] = [
+    (r"^Apache httpd$", "apache", "http_server"),
+    (r"^Apache Tomcat", "apache", "tomcat"),
+    (r"^OpenSSH$", "openbsd", "openssh"),
+    (r"^nginx$", "f5", "nginx"),
+    (r"^vsftpd$", "vsftpd_project", "vsftpd"),
+    (r"^ProFTPD$", "proftpd", "proftpd"),
+    (r"^Samba smbd", "samba", "samba"),
+    (r"^Microsoft IIS httpd$", "microsoft", "internet_information_services"),
+    (r"^MySQL$", "oracle", "mysql"),
+    (r"^MariaDB", "mariadb", "mariadb"),
+    (r"^PostgreSQL", "postgresql", "postgresql"),
+    (r"^Exim smtpd$", "exim", "exim"),
+    (r"^Postfix smtpd$", "postfix", "postfix"),
+    (r"^Dovecot", "dovecot", "dovecot"),
+    (r"^lighttpd$", "lighttpd", "lighttpd"),
+    (r"^Jetty", "eclipse", "jetty"),
+    (r"^MiniServ$", "webmin", "webmin"),
+    (r"^OpenSMTPD$", "openbsd", "opensmtpd"),
+    (r"^ISC BIND", "isc", "bind"),
+    (r"^Redis", "redis", "redis"),
+    (r"^Elasticsearch", "elastic", "elasticsearch"),
+    (r"^HttpFileServer", "rejetto", "http_file_server"),
+    (r"^nostromo", "nazgul", "nostromo_nhttpd"),
+    (r"^UnrealIRCd$", "unrealircd", "unrealircd"),
+]
+
+
+@dataclass
+class NvdCve:
+    id: str
+    desc: str = ""
+    score: float | None = None
+    severity: str = ""
+    vector: str = ""            # NETWORK | ADJACENT_NETWORK | LOCAL | PHYSICAL
+    kev: str = ""               # date d'ajout au catalogue CISA KEV (exploitée dans la nature)
+    exploits: list[str] = field(default_factory=list)   # références marquées « Exploit »
+    matches: list[dict] = field(default_factory=list)   # critères vulnérables pour ce produit
+
+
+class NvdError(Exception):
+    pass
+
+
+# ── Produits à chercher ───────────────────────────────────────────────────────
+
+def _cpe_parts(cpe: str) -> tuple[str, str, str] | None:
+    """'cpe:/a:apache:http_server:2.4.49' ou 'cpe:2.3:a:apache:http_server:…' -> ('a', vendor, product)."""
+    m = re.match(r"^cpe:(?:/|2\.3:)([aoh]):([^:]+):([^:]+)", cpe.strip().lower())
+    return (m.group(1), m.group(2), m.group(3)) if m else None
+
+
+def products_for(svc: Service) -> list[tuple[str, str]]:
+    """[(vendor, product)] NVD à interroger pour ce service (applications seulement)."""
+    out: list[tuple[str, str]] = []
+    for cpe in getattr(svc, "cpe", []) or []:
+        parts = _cpe_parts(cpe)
+        if parts and parts[0] == "a":
+            out += ALIASES.get((parts[1], parts[2]), [(parts[1], parts[2])])
+    if not out and svc.product:
+        for pat, vendor, product in FALLBACK:
+            if re.search(pat, svc.product, re.I):
+                out += ALIASES.get((vendor, product), [(vendor, product)])
+                break
+    return list(dict.fromkeys(out))
+
+
+# ── Lecture de la réponse du NVD ──────────────────────────────────────────────
+
+def _metric(cve: dict) -> tuple[float | None, str, str]:
+    metrics = cve.get("metrics") or {}
+    for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV40"):
+        items = metrics.get(key) or []
+        item = next((m for m in items if m.get("type") == "Primary"), items[0] if items else None)
+        if item:
+            d = item.get("cvssData", {})
+            return d.get("baseScore"), d.get("baseSeverity", ""), d.get("attackVector", "")
+    items = metrics.get("cvssMetricV2") or []
+    if items:
+        d = items[0].get("cvssData", {})
+        return d.get("baseScore"), items[0].get("baseSeverity", ""), d.get("accessVector", "")
+    return None, "", ""
+
+
+def parse_cve(item: dict, vendor: str, product: str) -> NvdCve:
+    cve = item.get("cve", item)
+    desc = next((d.get("value", "") for d in cve.get("descriptions", []) if d.get("lang") == "en"), "")
+    score, severity, vector = _metric(cve)
+    exploits = [r["url"] for r in cve.get("references", [])
+                if "Exploit" in (r.get("tags") or []) and r.get("url", "").startswith(("http://", "https://"))]
+    matches = []
+    prefix = f"cpe:2.3:a:{vendor}:{product}:"
+    for conf in cve.get("configurations", []):
+        for node in conf.get("nodes", []):
+            if node.get("negate"):
+                continue
+            for m in node.get("cpeMatch", []):
+                crit = m.get("criteria", "").lower()
+                if not m.get("vulnerable") or not crit.startswith(prefix):
+                    continue
+                fields = crit.split(":")
+                matches.append({
+                    "version": fields[5] if len(fields) > 5 else "*",
+                    "update": fields[6] if len(fields) > 6 else "*",
+                    **{k: m[k] for k in ("versionStartIncluding", "versionStartExcluding",
+                                         "versionEndIncluding", "versionEndExcluding") if m.get(k)},
+                })
+    return NvdCve(id=cve.get("id", ""), desc=desc[:400], score=score, severity=severity, vector=vector,
+                  kev=cve.get("cisaExploitAdd", ""), exploits=list(dict.fromkeys(exploits))[:8],
+                  matches=matches)
+
+
+# ── Accès réseau + cache ──────────────────────────────────────────────────────
+
+_lock = threading.Lock()
+_last_call = [0.0]
+
+
+def _api_key() -> str:
+    return os.environ.get("NVD_API_KEY", "").strip()
+
+
+def _http_get(params: dict) -> dict:
+    """Une requête au NVD, en respectant la limite de débit."""
+    # Les drapeaux sans valeur (noRejected) s'écrivent sans « = »
+    query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+    flags = [k for k, v in params.items() if v is None]
+    url = f"{API}?{query}" + "".join(f"&{k}" for k in flags)
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    if _api_key():
+        headers["apiKey"] = _api_key()
+    delay = 0.7 if _api_key() else 6.5
+    for attempt in range(3):
+        with _lock:
+            wait = _last_call[0] + delay - time.time()
+            if wait > 0:
+                time.sleep(wait)
+            _last_call[0] = time.time()
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=40) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 429, 503) and attempt < 2:      # limite de débit : on patiente
+                time.sleep(10 * (attempt + 1))
+                continue
+            raise NvdError(f"le NVD a répondu {e.code}") from e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise NvdError(f"NVD injoignable ({getattr(e, 'reason', e)})") from e
+        except json.JSONDecodeError as e:
+            raise NvdError("réponse du NVD illisible") from e
+    raise NvdError("le NVD limite les requêtes : réessaie dans une minute")
+
+
+def cache_file(vendor: str, product: str):
+    safe = re.sub(r"[^a-z0-9_.-]", "_", f"{vendor}__{product}")
+    return home_dir() / "cache" / "nvd" / f"{safe}.json"
+
+
+def cached(vendor: str, product: str, max_age: float | None = None) -> list[NvdCve] | None:
+    """CVE en cache pour ce produit, ou None. max_age=None : peu importe l'âge."""
+    f = cache_file(vendor, product)
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if max_age is not None and time.time() - data.get("fetched", 0) > max_age:
+        return None
+    return [NvdCve(**c) for c in data.get("cves", [])]
+
+
+def fetch(vendor: str, product: str, force: bool = False) -> list[NvdCve]:
+    """Toutes les CVE du produit (toutes versions), depuis le cache ou le NVD."""
+    if not force:
+        hit = cached(vendor, product, CACHE_TTL)
+        if hit is not None:
+            return hit
+    out, start = [], 0
+    while True:
+        data = _http_get({"virtualMatchString": f"cpe:2.3:a:{vendor}:{product}",
+                          "noRejected": None, "resultsPerPage": PAGE, "startIndex": start})
+        items = data.get("vulnerabilities", [])
+        out += [parse_cve(i, vendor, product) for i in items]
+        start += len(items)
+        if not items or start >= int(data.get("totalResults", 0)):
+            break
+    f = cache_file(vendor, product)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"fetched": time.time(), "vendor": vendor, "product": product,
+                             "cves": [asdict(c) for c in out]}), encoding="utf-8")
+    return out

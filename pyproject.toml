@@ -27,7 +27,7 @@ chocoscan = "chocoscan.cli:main"
 packages = ["chocoscan", "chocoscan.parsers"]
 
 [tool.setuptools.package-data]
-chocoscan = ["tools.yaml", "cves.yaml", "static/*", "docs/*.md"]
+chocoscan = ["tools.yaml", "checks.yaml", "static/*", "docs/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

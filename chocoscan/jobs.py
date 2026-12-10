@@ -60,6 +60,7 @@ class JobManager:
         self._procs: dict[str, asyncio.subprocess.Process] = {}
         self._subscribers: set[asyncio.Queue] = set()
         self._done: dict[str, asyncio.Event] = {}
+        self.after_scan = None        # rappel après un scan nmap (recherche des CVE en ligne)
 
     # ── Diffusion vers les navigateurs ────────────────────────────────────────
     def subscribe(self) -> asyncio.Queue:
@@ -153,6 +154,11 @@ class JobManager:
                                   f"{len(result.findings)} résultat(s), {counts['cve']} CVE")
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
                 job.parsed = f"échec du parseur : {exc}"
+        if tool.parser == "nmap" and self.after_scan is not None:
+            try:
+                self.after_scan(ws)
+            except Exception:
+                pass
         try:
             ws.update(lambda st: journal.record_job(st, job, tool.phase, found))
             self.publish({"type": "state", "workspace": ws.name})

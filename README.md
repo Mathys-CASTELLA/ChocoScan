@@ -42,7 +42,7 @@ et les labs autorisés.*
 | 🖱️ **Un clic par outil** | 33 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
 | ▶️ **Des phases entières en un clic** | 6 playbooks enchaînent les outils : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit sur chaque version… |
 | 🗺️ **Un tableau de bord par cible** | Ports regroupés par type, avancement de chaque phase et **prochaines actions conseillées**, lançables directement. |
-| 🎯 **Des CVE sans faux positifs** | Une base courte de CVE exploitables, un niveau de confiance, et un bouton qui **vérifie** la vulnérabilité. |
+| 🎯 **Des CVE sans faux positifs** | Recherchées **en ligne sur le NVD** pour la version exacte de chaque service, triées par exploit public, exploitation connue (CISA KEV) et score CVSS, avec un bouton qui **vérifie** la vulnérabilité. |
 | 🔑 **Identifiants et hashes** | Les hashes (AS-REP, Kerberoast, NTLM) arrivent tout seuls, se cassent en un clic avec le bon mode hashcat, et les mots de passe trouvés sont réutilisés partout. |
 | 👥 **Utilisateurs récoltés** | kerbrute, rpcclient, nxc et enum4linux remplissent un `users.txt` par cible, prêt pour l'AS-REP roasting et les sprays. |
 | 🐚 **Shells confortables** | Listener intégré, boutons pour stabiliser le shell (PTY, `stty`), couleurs, linpeas et winPEAS servis et triés. |
@@ -64,7 +64,7 @@ pour toi** et exploite leurs résultats.
 | Utilisation | CLI à 64 options | Interface web, un bouton par outil |
 | Commandes | Affichées, à copier | Lancées, sortie en direct, entrée clavier possible |
 | Résultats | À relire soi-même | Ports, URLs, hashes, utilisateurs et CVE extraits automatiquement |
-| CVE | Beaucoup de faux positifs | Base vérifiée, niveaux de confiance, vérification en un clic |
+| CVE | Beaucoup de faux positifs | Recherche NVD sur la version exacte, filtres anti faux positifs, vérification en un clic |
 | Ajout d'outils | Modifier le code | Formulaire, YAML ou lien GitHub |
 
 La v1 reste disponible dans l'historique Git du dépôt.
@@ -95,6 +95,8 @@ l'interface (voir [Sécurité](#sécurité)) : garde l'URL complète.
 Variables d'environnement utiles :
 
 - `CHOCOSCAN_HOME=/chemin` : dossier des données (par défaut `~/.chocoscan`) ;
+- `NVD_API_KEY=…` : clé gratuite du NVD ([demande ici](https://nvd.nist.gov/developers/request-an-api-key)),
+  qui rend la recherche de CVE environ 10 fois plus rapide ;
 - `GITHUB_TOKEN=ghp_…` : si tu dépasses la limite de 60 requêtes par heure de l'API GitHub
   en installant des outils.
 
@@ -118,8 +120,8 @@ Variables d'environnement utiles :
    Active Directory sur un DC…
 4. **Énumérer.** Onglet Énumération : SMB, LDAP, NFS, SNMP et AD. Les utilisateurs trouvés
    arrivent dans l'onglet Identifiants et dans `users.txt`.
-5. **Chercher des exploits.** Les CVE probables et confirmées s'affichent avec leur lien NVD
-   ou Exploit-DB. Le bouton **Vérifier** lance la preuve.
+5. **Chercher des exploits.** Après chaque scan, les CVE sont recherchées sur le NVD. Les
+   probables et confirmées s'affichent avec leur score CVSS et leur exploit public. Le bouton **Vérifier** lance la preuve.
 6. **Obtenir un accès.** Générateur de reverse shells (IP `tun0` détectée), listener intégré,
    réutilisation des identifiants avec NetExec, Evil-WinRM. Stabilise le shell avec les
    boutons sous la console.
@@ -231,20 +233,34 @@ Le mode peut aussi être changé pour un seul lancement, dans la fenêtre de l'o
 
 <div align="center"><img src="docs/img/console-linpeas.png" width="600" alt="Sortie linpeas filtrée sur les lignes importantes"></div>
 
-### CVE : peu, mais fiables
+### CVE : recherchées en ligne, filtrées sévèrement
 
-Après chaque scan nmap, les versions détectées sont comparées à [`cves.yaml`](chocoscan/cves.yaml) :
-21 vulnérabilités **exploitables à distance avec un exploit public** (vsftpd 2.3.4,
-Apache 2.4.49/50, Samba usermap et SambaCry, EternalBlue, Webmin, ActiveMQ…).
+Il n'y a pas de base de CVE locale. Après chaque scan nmap, ChocoScan interroge
+l'[API du NVD](https://nvd.nist.gov/developers/vulnerabilities) pour chaque produit détecté
+(grâce au CPE que donne nmap, par exemple `cpe:/a:apache:http_server:2.4.49`), puis compare
+lui-même la **version exacte** aux plages vulnérables de chaque CVE.
 
-- **Pas de version précise, pas de CVE.**
-- **Backport** : si la bannière indique Ubuntu, Debian ou RHEL, la CVE passe en « à vérifier »,
-  car la distribution corrige souvent sans changer le numéro de version.
-- Trois niveaux : **confirmé**, **probable**, **à vérifier**. Seuls les deux premiers
-  s'affichent par défaut.
-- **Vérifier** lance la commande de preuve (script nmap ou `curl`) : la CVE passe en
-  *confirmé* ou en *écarté*.
-- Chaque CVE renvoie vers NVD, chaque `EDB-xxxxx` vers Exploit-DB, y compris dans la console.
+Pour éviter les faux positifs de la v1 :
+
+- **pas de version précise, pas de CVE** ;
+- une CVE n'est **probable** que si la version est dans la plage, que l'attaque se fait **à
+  distance**, et qu'il existe un **exploit public** (référence « Exploit » du NVD) ou une
+  **exploitation connue** (catalogue CISA KEV, badge 🔥) ;
+- tout le reste passe en **à vérifier**, masqué par défaut : version partielle, paquet
+  Ubuntu/Debian/RHEL (correctif souvent **rétroporté** sans changer de version), attaque
+  locale, aucun exploit connu, ou « toutes les versions » ;
+- tri par exploitation connue, exploit public, puis score CVSS ;
+- **Vérifier** lance une commande de preuve (script nmap ou `curl`) quand ChocoScan en connaît
+  une ([`checks.yaml`](chocoscan/checks.yaml)) : la CVE passe en *confirmé* ou en *écarté*.
+
+Les réponses du NVD restent **24 h en cache** (`~/.chocoscan/cache/nvd/`), ce qui rend les
+scans suivants instantanés et permet de travailler hors ligne. Sans clé, le NVD limite à
+5 requêtes par 30 s : compte quelques secondes par produit. Avec `NVD_API_KEY`, c'est presque
+immédiat. La barre au-dessus des résultats indique l'état de la recherche (en cours, à jour,
+hors ligne) et permet de la relancer.
+
+Chaque CVE renvoie vers sa fiche NVD, et chaque `EDB-xxxxx` vers Exploit-DB, y compris dans la
+console.
 
 ### Identifiants, hashes et utilisateurs
 
@@ -367,10 +383,20 @@ playbooks:
         options: [shares]
 ```
 
-### Ajouter des CVE
+### Ajouter des vérifications de CVE
 
-Fichiers `~/.chocoscan/cves.d/*.yaml`, au même format que [`cves.yaml`](chocoscan/cves.yaml)
-(produit, plage de versions, exploit, commande de vérification).
+Les CVE viennent du NVD. Tu peux seulement ajouter, pour une CVE, une commande qui prouve la
+vulnérabilité et le module d'exploit à utiliser, dans `~/.chocoscan/checks.d/*.yaml` :
+
+```yaml
+- id: CVE-2021-41773
+  title: Apache 2.4.49 — path traversal          # titre affiché à la place de celui du NVD
+  exploit: EDB-50383 · msf exploit/multi/http/apache_normalize_path_rce
+  check:
+    needs: curl
+    cmd: curl -s --path-as-is {url}/cgi-bin/.%2e/.%2e/.%2e/.%2e/.%2e/etc/passwd
+    confirm: 'root:.*:0:0:'
+```
 
 ### Écrire ses pense-bêtes
 
@@ -406,7 +432,8 @@ Un paragraphe sous un titre s'affiche comme introduction.
 │   ├── hashes/         fichiers préparés pour hashcat
 │   └── jobs/           sortie brute de chaque outil + fichiers qu'il écrit (zip BloodHound…)
 ├── tools.d/            tes outils et playbooks
-├── cves.d/             tes CVE
+├── checks.d/           tes commandes de vérification de CVE
+├── cache/nvd/          réponses du NVD (gardées 24 h)
 ├── docs/               tes pense-bêtes
 ├── bin/  opt/          outils installés depuis GitHub
 ```
@@ -445,8 +472,9 @@ chocoscan/
 ├── playbooks.py    enchaînement d'outils (for_each, conditions, identifiants)
 ├── workspace.py    fiche de la cible, scope, fusion des résultats, users.txt
 ├── dashboard.py    carte de la cible, avancement, prochaines actions
-├── cves.yaml       base de CVE vérifiées (+ cves.d)
-├── cves.py         correspondance des versions, backport, niveaux de confiance
+├── nvd.py          recherche des CVE sur l'API du NVD (CPE de nmap, cache, limite de débit)
+├── cves.py         version exacte contre les plages du NVD, backport, niveaux de confiance
+├── checks.yaml     commandes de vérification et modules d'exploit pour des CVE connues
 ├── hashes.py       détection du type de hash et du mode hashcat
 ├── journal.py      journal de bord automatique
 ├── report.py       exports Markdown (état, writeup HTB, rapport de pentest)
@@ -464,7 +492,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # 127 tests
+pytest                    # 129 tests
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent

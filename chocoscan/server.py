@@ -31,7 +31,8 @@ from chocoscan import dashboard, installer
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
-from chocoscan.cves import PROBABLE, VERIFY, load_vulns
+from chocoscan import cves as cves_mod
+from chocoscan.cves import PROBABLE, VERIFY, load_known
 from chocoscan.registry import (MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, save_user_tool, validate_tool)
 from chocoscan.report import to_markdown, writeup
@@ -359,6 +360,51 @@ def create_app(token: str | None = None) -> FastAPI:
         return {"ok": True}
 
     # ── CVE ───────────────────────────────────────────────────────────────────
+    lookups: dict[str, asyncio.Task] = {}
+
+    async def cve_lookup(ws: Workspace, force: bool = False) -> None:
+        """Recherche NVD en tâche de fond, puis recalcul des CVE de la cible."""
+        products = cves_mod.products_needed(ws.load())
+
+        def progress(i, n, what):
+            ws.update(lambda st: setattr(st, "cve_lookup", {**st.cve_lookup, "status": "running",
+                      "message": f"recherche sur le NVD : {what} ({i + 1}/{n})"}))
+            loop.call_soon_threadsafe(jobs.publish, {"type": "state", "workspace": ws.name})
+
+        loop = asyncio.get_running_loop()
+        status = await asyncio.to_thread(cves_mod.lookup_online, products, force, progress)
+
+        def apply(st):
+            probable_before = {(f.cve, f.host, f.port) for f in st.findings
+                               if f.source == "cve" and f.confidence == PROBABLE}
+            cves_mod.refresh(st)
+            st.cve_lookup = status
+            new = [f for f in st.findings if f.source == "cve" and f.confidence == PROBABLE
+                   and (f.cve, f.host, f.port) not in probable_before]
+            if new:
+                journal_mod.add_entry(st, "vuln", f"{len(new)} CVE avec exploit public (NVD) : "
+                                      + ", ".join(sorted({f.cve for f in new}))[:300], phase="exploits")
+        ws.update(apply)
+        jobs.publish({"type": "state", "workspace": ws.name})
+
+    def schedule_lookup(ws: Workspace, force: bool = False) -> bool:
+        task = lookups.get(ws.name)
+        if task and not task.done():
+            return False
+        ws.update(lambda st: setattr(st, "cve_lookup", {**st.cve_lookup, "status": "running",
+                                                         "message": "recherche sur le NVD…"}))
+        lookups[ws.name] = asyncio.create_task(cve_lookup(ws, force))
+        return True
+
+    jobs.after_scan = lambda ws: schedule_lookup(ws)
+
+    @app.post("/api/workspaces/{name}/cves/lookup", dependencies=[api])
+    async def lookup_cves(name: str, force: bool = False):
+        ws = ws_or_404(name)
+        started = schedule_lookup(ws, force)
+        jobs.publish({"type": "state", "workspace": ws.name})
+        return {"started": started, "products": len(cves_mod.products_needed(ws.load()))}
+
     async def start_check(ws: Workspace, st, vuln, f):
         """Lance la commande de vérification d'une CVE comme un job normal."""
         check = vuln.check
@@ -386,7 +432,7 @@ def create_app(token: str | None = None) -> FastAPI:
     async def verify_cves(name: str, body: VerifyRequest):
         ws = ws_or_404(name)
         st = ws.load()
-        vulns = load_vulns()
+        vulns = load_known()
         targets = [f for f in st.findings if f.source == "cve" and f.checkable and (
             (body.all and f.confidence in (PROBABLE, VERIFY)) or
             (not body.all and f.cve == body.cve and f.host == body.host and f.port == body.port))]
