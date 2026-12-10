@@ -79,6 +79,15 @@ class DomUser:
 
 
 @dataclass
+class HostName:
+    """Nom d'hôte trouvé pendant les scans (à mettre dans /etc/hosts)."""
+    name: str
+    ip: str
+    source: str = ""             # d'où il vient (redirection HTTP port 80, LDAP, vhost…)
+    kind: str = "host"           # domain (domaine du site ou de l'AD) | host (machine, vhost)
+
+
+@dataclass
 class Entry:
     """Une ligne du journal de bord (horodatée)."""
     id: str
@@ -112,6 +121,7 @@ class State:
     users: list[DomUser] = field(default_factory=list)             # comptes trouvés (kerbrute, rpcclient…)
     cve_lookup: dict = field(default_factory=dict)                 # état de la recherche NVD
     journal: list[Entry] = field(default_factory=list)             # journal de bord horodaté
+    hostnames: list[HostName] = field(default_factory=list)        # noms trouvés (domaine, DC, vhosts)
 
     @classmethod
     def from_dict(cls, d: dict) -> "State":
@@ -121,6 +131,7 @@ class State:
         d["creds"] = [Cred(**c) for c in d.get("creds", [])]
         d["users"] = [DomUser(**u) for u in d.get("users", [])]
         d["journal"] = [Entry(**e) for e in d.get("journal", [])]
+        d["hostnames"] = [HostName(**x) for x in d.get("hostnames", [])]
         return cls(**d)
 
 
@@ -272,6 +283,35 @@ def merge_users(state: State, users: list[DomUser]) -> int:
             added += 1
         elif u.desc and not cur.desc:
             cur.desc = u.desc[:300]
+    return added
+
+
+def _is_ip(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False
+
+
+def merge_hostnames(state: State, names) -> int:
+    """Ajoute les noms d'hôte inconnus ; un domaine trouvé plus tard garde le type « domain »."""
+    index = {(x.name, x.ip): x for x in state.hostnames}
+    added = 0
+    for n in names:
+        name = n.name.strip().rstrip(".").lower()
+        if (not name or not HOST_RE.match(name) or "." not in name or name.startswith("*")
+                or name == "localhost" or name.endswith(".localdomain") or _is_ip(name)
+                or not _is_ip(n.ip)):
+            continue
+        cur = index.get((name, n.ip))
+        if cur is None:
+            cur = HostName(name=name, ip=n.ip, source=n.source, kind=n.kind)
+            state.hostnames.append(cur)
+            index[(name, n.ip)] = cur
+            added += 1
+        elif n.kind == "domain" and cur.kind != "domain":
+            cur.kind, cur.source = "domain", n.source
     return added
 
 

@@ -292,3 +292,15 @@ button.install { background: var(--warn); }
 .inst-bin .method.off { opacity: .55; }
 .inst-apt { margin: .4rem 0; }
 .inst-hint button { margin-left: .4rem; }
+
+/* Noms d'hôte et /etc/hosts */
+button.ghost.chip-warn { border: 1px solid var(--warn); color: var(--warn); }
+.hosts-best { display: flex; align-items: center; gap: .8rem; padding: .6rem .8rem; margin: .4rem 0 .8rem;
+  border: 1px solid var(--accent); border-radius: 8px; }
+.hosts-table { width: 100%; border-collapse: collapse; margin: .4rem 0; }
+.hosts-table th, .hosts-table td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid rgba(255,255,255,.08); }
+.hosts-table th { font-weight: 600; font-size: .85em; opacity: .8; }
+.hstat { font-size: .85em; padding: .1rem .45rem; border-radius: 4px; }
+.hstat.ok { color: var(--ok); } .hstat.warn { color: var(--warn); } .hstat.bad { color: var(--bad); }
+.hosts-cmd { display: flex; align-items: flex-start; gap: .5rem; }
+.hosts-cmd pre { margin: 0; padding: .5rem .7rem; overflow-x: auto; white-space: pre; }

@@ -20,7 +20,7 @@ from pathlib import Path
 from chocoscan import cves, hashes, journal
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
-from chocoscan.workspace import Workspace, merge_results, merge_users
+from chocoscan.workspace import Workspace, merge_hostnames, merge_results, merge_users
 
 # Les outils gardent leurs couleurs (la console de l'interface les affiche),
 # mais les parseurs reçoivent toujours du texte brut.
@@ -133,6 +133,7 @@ class JobManager:
                     merge_results(st, result.services, result.urls, result.findings)
                     counts["creds"] = hashes.merge_creds(st, result.creds)
                     counts["users"] = merge_users(st, result.users)
+                    counts["hosts"] = merge_hostnames(st, result.hostnames)
                     counts["cracked"] = hashes.apply_cracked(st, result.cracked)
                     counts["cve"] = cves.refresh(st)
                     for cve_id, host, port, vulnerable in result.verdicts:
@@ -151,7 +152,8 @@ class JobManager:
                                   else f"{counts['creds']} hash(es) ajouté(s) aux identifiants")
                 else:
                     job.parsed = (f"{len(result.services)} service(s), {len(result.urls)} URL(s), "
-                                  f"{len(result.findings)} résultat(s), {counts['cve']} CVE")
+                                  f"{len(result.findings)} résultat(s), {counts['cve']} CVE"
+                                  + (f", {counts['hosts']} nom(s) d'hôte" if counts["hosts"] else ""))
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
                 job.parsed = f"échec du parseur : {exc}"
         if tool.parser == "nmap" and self.after_scan is not None:

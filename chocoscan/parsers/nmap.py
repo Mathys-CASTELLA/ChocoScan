@@ -7,10 +7,33 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from chocoscan.parsers import ParseResult
-from chocoscan.workspace import Finding, Service
+from chocoscan.workspace import Finding, HostName, Service
 
 HTTP_NAMES = {"http", "https", "http-proxy", "http-alt", "ssl/http", "ssl/https"}
 REDIRECT_RE = re.compile(r"redirect to https?://([A-Za-z0-9.-]+)")
+# LDAP d'un contrôleur de domaine : « Domain: htb.local0., Site: … » (nmap ajoute parfois « 0. »)
+LDAP_DOMAIN_RE = re.compile(r"Domain: ([A-Za-z0-9.-]+?)(?:0\.)?\.?,")
+# rdp-ntlm-info, smb-os-discovery, *-ntlm-info
+DNS_DOMAIN_RE = re.compile(r"^\s*(?:DNS_Domain_Name|Domain name|Forest name|DNS_Tree_Name):\s*([A-Za-z0-9.-]+)\s*$", re.M)
+DNS_HOST_RE = re.compile(r"^\s*(?:DNS_Computer_Name|FQDN):\s*([A-Za-z0-9.-]+)\s*$", re.M)
+# ssl-cert : « Subject: commonName=dc01.htb.local » et « Subject Alternative Name: DNS:a, DNS:b »
+CERT_CN_RE = re.compile(r"Subject: commonName=([A-Za-z0-9.-]+)")
+CERT_SAN_RE = re.compile(r"DNS:([A-Za-z0-9.*-]+)")
+
+
+def script_names(script_id: str, out: str, ip: str, where: str) -> list[HostName]:
+    """Noms d'hôte qu'un script nmap révèle."""
+    names = []
+    m = REDIRECT_RE.search(out)
+    if m:
+        names.append(HostName(m.group(1), ip, f"redirection HTTP {where}", "domain"))
+    if script_id.endswith("ntlm-info") or script_id == "smb-os-discovery":
+        names += [HostName(d, ip, f"{script_id} {where}", "domain") for d in DNS_DOMAIN_RE.findall(out)]
+        names += [HostName(d, ip, f"{script_id} {where}", "host") for d in DNS_HOST_RE.findall(out)]
+    if script_id == "ssl-cert":
+        for d in CERT_CN_RE.findall(out) + CERT_SAN_RE.findall(out):
+            names.append(HostName(d, ip, f"certificat TLS {where}", "host"))
+    return names
 
 
 def is_http(svc: Service, tunnel: str = "") -> bool:
@@ -53,20 +76,20 @@ def parse_xml(xml_text: str, domain: str = "") -> ParseResult:
             if svc.protocol == "tcp" and is_http(svc, tunnel):
                 res.urls.append(service_url(svc, domain or ip, tunnel))
 
+            m = LDAP_DOMAIN_RE.search(svc.extrainfo)
+            if m and svc.name.startswith("ldap"):
+                res.hostnames.append(HostName(m.group(1), ip, f"LDAP port {svc.port}", "domain"))
+
             for script in port.findall("script"):
                 out = script.get("output", "")
-                m = REDIRECT_RE.search(out)
-                if m and not re.match(r"^\d+\.\d+\.\d+\.\d+$", m.group(1)):
-                    res.findings.append(Finding(
-                        source="nmap",
-                        title=f"Domaine détecté : {m.group(1)}",
-                        detail=f"Ajoute-le à /etc/hosts : {ip} {m.group(1)}",
-                    ))
+                res.hostnames += script_names(script.get("id", ""), out, ip, f"port {svc.port}")
                 if "VULNERABLE" in out:
                     res.findings.append(Finding(
                         source="nmap", title=f"{script.get('id')} sur le port {svc.port}",
                         detail=out.strip()[:2000],
                     ))
+        for script in host.findall("hostscript/script"):
+            res.hostnames += script_names(script.get("id", ""), script.get("output", ""), ip, "(hôte)")
     return res
 
 

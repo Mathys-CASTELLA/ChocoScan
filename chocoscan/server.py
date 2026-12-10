@@ -28,7 +28,7 @@ import re
 
 import uuid
 
-from chocoscan import dashboard, installer, toolinstall
+from chocoscan import dashboard, hostsfile, installer, toolinstall
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -281,7 +281,19 @@ def create_app(token: str | None = None) -> FastAPI:
     def get_ws(name: str):
         ws = ws_or_404(name)
         st = ws.load()
-        return {**asdict(st), "users_file": str(ws.users_file), "user_count": len(all_users(st))}
+        return {**asdict(st), "users_file": str(ws.users_file), "user_count": len(all_users(st)),
+                **hosts_summary(st)}
+
+    def hosts_summary(st) -> dict:
+        if not st.hostnames:
+            return {"hosts_missing": 0, "domain_hint": ""}
+        etc = hostsfile.check(st)
+        return {"hosts_missing": etc["missing"], "domain_hint": etc["domain"] if etc["domain"] != st.domain else ""}
+
+    @app.get("/api/workspaces/{name}/hosts", dependencies=[api])
+    def etc_hosts(name: str):
+        """Noms trouvés (domaine, DC, vhosts) et ce qui manque dans /etc/hosts."""
+        return hostsfile.check(ws_or_404(name).load())
 
     @app.patch("/api/workspaces/{name}", dependencies=[api])
     def patch_ws(name: str, body: WorkspacePatch):

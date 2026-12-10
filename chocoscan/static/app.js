@@ -90,7 +90,55 @@ async function refreshState() {
   const st = S.state;
   renderModeSwitch();
   $("#ws-info").textContent = `${st.target}${st.domain ? " · " + st.domain : ""} · ${st.services.length} services · ${st.findings.length} résultats`;
+  const chip = $("#hosts-chip");
+  chip.hidden = !(st.domain_hint && !st.domain) && !st.hosts_missing;
+  chip.textContent = st.domain_hint && !st.domain ? `Domaine détecté : ${st.domain_hint}` : `/etc/hosts : ${st.hosts_missing} nom(s) à ajouter`;
   render();
+}
+
+// ── Noms d'hôte trouvés et /etc/hosts ─────────────────────────────────────────
+const HOST_STATUS = { ok: ["✓ dans le fichier", "ok"], manquant: ["manquant", "warn"], "autre-ip": ["autre IP", "bad"] };
+
+async function setDomain(dom) {
+  await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { domain: dom } });
+  toast(`Domaine ${dom} utilisé : ajouté au scope, URLs web mises à jour`);
+  await refreshState();
+}
+
+async function hostsDialog() {
+  const dlg = $("#dlg-hosts"), body = $("#hosts-body");
+  let r;
+  try { r = await api(`/api/workspaces/${S.ws}/hosts`); } catch (e) { toast(e.message, true); return; }
+  const st = S.state;
+  const use = (name) => h("button", { class: "small", onclick: async () => {
+    try { await setDomain(name); await hostsDialog(); } catch (e) { toast(e.message, true); } } }, "Utiliser ce domaine");
+  const best = r.names.find((n) => n.name === r.domain);
+  body.replaceChildren(...[
+    h("h3", {}, "Noms d'hôte trouvés"),
+    !r.names.length ? h("p", { class: "muted" },
+      "Rien pour l'instant. Lance un scan nmap : ChocoScan repère les redirections web (box.htb), le domaine AD (LDAP, NTLM, SMB), les certificats TLS et les vhosts trouvés par ffuf.") : null,
+    r.domain && r.domain !== st.domain ? h("div", { class: "hosts-best" },
+      h("div", { class: "grow" }, h("strong", {}, `Domaine conseillé : ${r.domain}`),
+        h("div", { class: "muted small" }, `trouvé par ${best ? best.source : "?"}` + (st.domain ? ` · domaine actuel : ${st.domain}` : ""))),
+      use(r.domain)) : null,
+    r.names.length ? h("table", { class: "hosts-table" },
+      h("tr", {}, h("th", {}, "Nom"), h("th", {}, "IP"), h("th", {}, "Trouvé par"), h("th", {}, r.path), h("th", {}, "")),
+      ...r.names.map((n) => h("tr", {},
+        h("td", { class: "mono" }, n.name + (n.name === st.domain ? "  (domaine)" : "")),
+        h("td", { class: "mono" }, n.ip),
+        h("td", { class: "muted small" }, n.source),
+        h("td", {}, h("span", { class: `hstat ${HOST_STATUS[n.status][1]}` }, HOST_STATUS[n.status][0])),
+        h("td", {}, n.kind === "domain" && n.name !== st.domain && n.name !== r.domain ? use(n.name) : null)))) : null,
+    ...r.stale.map((x) => h("p", { class: "error small" }, `${x} : supprime d'abord l'ancienne ligne (sudo nano ${r.path}).`)),
+    r.missing ? h("div", {},
+      h("p", { class: "small" }, `À ajouter dans ${r.path}. Il faut ${r.admin}, donc ChocoScan ne le fait pas lui-même : copie la commande dans ton terminal.`),
+      h("div", { class: "hosts-cmd" }, h("pre", { class: "mono grow" }, r.command),
+        h("button", { class: "small", onclick: () => copy(r.command) }, "Copier"))) : null,
+    r.names.length && !r.missing ? h("p", { class: "small" }, `✓ Tous les noms sont dans ${r.path}.`) : null,
+    r.names.length ? h("div", { class: "row left" }, h("button", { class: "ghost", onclick: async () => {
+      await hostsDialog(); await refreshState(); } }, "J'ai ajouté, revérifier")) : null,
+  ].filter(Boolean));
+  if (!dlg.open) dlg.showModal();
 }
 
 const MODE_LABEL = { ctf: "CTF", reel: "Réel" };
@@ -407,9 +455,10 @@ async function doAction(a) {
     const t = S.reg.tools.find((x) => x.id === a.target);
     if (t && t.installed) runDialog(t); else toast(`${t ? t.needs : a.target} n'est pas installé`, true);
   } else if (a.kind === "domain") {
-    try { await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { domain: a.target } });
-      toast(`Domaine ${a.target} défini. Pense à l'ajouter dans /etc/hosts`); await refreshState(); }
+    try { await setDomain(a.target); if (S.state.hosts_missing) await hostsDialog(); }
     catch (e) { toast(e.message, true); }
+  } else if (a.kind === "hosts") {
+    await hostsDialog();
   } else if (a.kind === "verify") {
     await verifyCve(null, true);
   } else if (a.kind === "cves") {
@@ -1511,6 +1560,7 @@ async function init() {
   S.lhost = S.reg.lhost;
   $("#ws-select").onchange = (e) => openWorkspace(e.target.value);
   $("#ws-new").onclick = $("#ws-new-2").onclick = newWorkspaceDialog;
+  $("#hosts-chip").onclick = hostsDialog;
   $("#console-stop").onclick = () => api(`/api/workspaces/${S.ws}/jobs/${S.job}`, { method: "DELETE" });
   $("#flt").oninput = scheduleConsole;
   $("#flt-imp").onchange = $("#flt-inv").onchange = renderConsole;

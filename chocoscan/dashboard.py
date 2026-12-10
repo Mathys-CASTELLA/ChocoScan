@@ -5,6 +5,7 @@ phase, et les prochaines actions conseillées (règles simples, pas de magie).
 
 from __future__ import annotations
 
+from chocoscan import hostsfile
 from chocoscan.cves import CONFIRMED, PROBABLE, VERIFY
 from chocoscan.parsers.nmap import is_http, service_url
 from chocoscan.workspace import SUSPICIOUS_DESC
@@ -86,16 +87,23 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
     ports = {s.port for s in state.services}
     busy = any(r.get("status") == "running" for r in runs)
 
+    if state.hostnames:
+        etc = hostsfile.check(state)
+        dom = etc["domain"]
+        if dom and dom != state.domain:
+            src = next(h.source for h in state.hostnames if h.name == dom)
+            actions.append({"label": f"Utiliser le domaine {dom}",
+                            "why": f"trouvé par {src}" + (f" (actuel : {state.domain})" if state.domain else ""),
+                            "kind": "domain", "target": dom})
+        if etc["missing"]:
+            actions.append({"label": f"Ajouter {etc['missing']} nom(s) à /etc/hosts",
+                            "why": ", ".join(etc["lines"])[:90], "kind": "hosts", "target": ""})
+
     if not state.services:
         if "nmap-quick" not in ran and "nmap-full" not in ran:
             actions.append({"label": "Lancer la Recon complète", "why": "aucun service connu pour l'instant",
                             "kind": "playbook", "target": "recon-complete"})
     else:
-        detected = [f for f in state.findings if f.source == "nmap" and f.title.startswith("Domaine détecté")]
-        if detected and not state.domain:
-            dom = detected[0].title.split(":", 1)[1].strip()
-            actions.append({"label": f"Définir le domaine {dom}", "why": detected[0].detail,
-                            "kind": "domain", "target": dom})
         if state.urls and not ran & {"ffuf-dirs", "gobuster-dir", "feroxbuster"}:
             actions.append({"label": "Fuzzer les répertoires web", "why": f"{len(state.urls)} URL(s) jamais fuzzée(s)",
                             "kind": "tool", "target": "ffuf-dirs"})

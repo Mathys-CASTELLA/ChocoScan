@@ -20,7 +20,7 @@ Une cible = un workspace : services trouvés, résultats, identifiants, jobs et 
 
 - [ ] Créer la cible >> Bouton « + Nouvelle cible » : nom, IP, domaine (ex. box.htb) et scope. Tout outil visant une cible hors scope est refusé.
 - [ ] Choisir le mode >> ⚡ CTF = rapide et bruyant. 🛡 Réel = lent et discret (mission, bug bounty) ; les outils bruyants demandent une confirmation et les playbooks les sautent. Bascule en haut à droite.
-- [ ] Ajouter le domaine à /etc/hosts >> Indispensable pour les vhosts sur HTB. Le tableau de bord propose le domaine quand nmap le détecte dans une redirection. :: echo "$IP $DOMAIN" | sudo tee -a /etc/hosts
+- [ ] Ajouter le domaine à /etc/hosts >> Indispensable pour les vhosts sur HTB. Quand nmap trouve un domaine (redirection web, LDAP, NTLM, certificat), le bandeau en haut et le tableau de bord proposent « Utiliser ce domaine » et donnent la ligne /etc/hosts à copier, avec les vhosts trouvés par ffuf. :: echo "$IP $DOMAIN" | sudo tee -a /etc/hosts
 
 ## 3. Le tableau de bord
 
@@ -86,5 +86,5 @@ L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réut
 
 - [ ] Un outil est grisé >> Son binaire n'est pas trouvé dans le PATH (ni dans ~/.chocoscan/bin, ~/.local/bin, ~/go/bin, ~/.cargo/bin). Installe-le, puis recharge la page. :: chocoscan tools
 - [ ] « hors scope » >> La valeur visée n'est pas dans le scope de la cible : ajoute-la dans Workspace & rapport (IP, CIDR ou domaine).
-- [ ] Les vhosts ou le web ne répondent pas >> Le domaine n'est sans doute pas dans /etc/hosts. :: grep -i "$DOMAIN" /etc/hosts
+- [ ] Les vhosts ou le web ne répondent pas >> Le domaine n'est sans doute pas dans /etc/hosts. L'action « Ajouter … à /etc/hosts » du tableau de bord dit ce qui manque, ou si un nom pointe encore vers l'ancienne IP de la box. :: grep -i "$DOMAIN" /etc/hosts
 - [ ] Un outil Windows est introuvable hors Kali >> Les commandes utilisent les noms Kali (impacket-GetUserSPNs, certipy-ad…). Crée un outil perso du même id avec ton nom de binaire (GetUserSPNs.py, certipy…).

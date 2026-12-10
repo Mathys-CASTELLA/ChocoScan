@@ -14,6 +14,7 @@
       <select id="ws-select" title="Workspace"></select>
       <button id="ws-new" class="ghost">+ Nouvelle cible</button>
       <span id="ws-info" class="muted"></span>
+      <button id="hosts-chip" class="ghost small chip-warn" hidden title="Noms d'hôte trouvés et /etc/hosts"></button>
       <div id="mode-switch" class="seg" title="Vitesse et discrétion des outils pour cette cible"></div>
     </div>
   </header>
@@ -93,6 +94,11 @@
     <pre id="inst-log" class="install-log" hidden></pre>
     <div class="row"><span id="inst-status" class="grow muted small"></span>
       <button class="ghost" onclick="document.getElementById('dlg-install').close()">Fermer</button></div>
+  </dialog>
+
+  <dialog id="dlg-hosts" class="wide">
+    <div id="hosts-body"></div>
+    <div class="row"><button class="ghost" onclick="document.getElementById('dlg-hosts').close()">Fermer</button></div>
   </dialog>
 
   <dialog id="dlg-tool" class="wide">
