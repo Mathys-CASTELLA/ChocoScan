@@ -336,6 +336,8 @@ async function doAction(a) {
     catch (e) { toast(e.message, true); }
   } else if (a.kind === "verify") {
     await verifyCve(null, true);
+  } else if (a.kind === "cves") {
+    await lookupCves(true);
   } else if (a.kind === "tab") goTab(a.target);
 }
 
@@ -378,8 +380,10 @@ function renderDashboard(d) {
             h("div", { class: "port-head" }, h("b", {}, `${p.port}`), h("span", { class: "muted small" }, `/${p.protocol} ${p.name}`)),
             p.product ? h("div", { class: "small" }, `${p.product} ${p.version}`.trim()) : null,
             p.urls.length ? h("a", { href: p.urls[0], target: "_blank", rel: "noreferrer", class: "small" }, p.urls[0]) : null,
-            p.cves.length ? h("div", { class: "port-cves" }, p.cves.map((x) =>
-              h("a", { href: x.url, target: "_blank", rel: "noreferrer", class: `conf ${CONF_CLASS[x.confidence]}` }, x.cve))) : null))))));
+            p.cves.length || p.cves_verify ? h("div", { class: "port-cves" }, p.cves.map((x) =>
+              h("a", { href: x.url, target: "_blank", rel: "noreferrer", class: `conf ${CONF_CLASS[x.confidence]}`,
+                title: x.kev ? "Exploitée dans la nature (CISA KEV)" : "" }, x.cve + (x.kev ? " 🔥" : ""))),
+              p.cves_verify ? h("span", { class: "muted small" }, `+${p.cves_verify} à vérifier`) : null) : null))))));
   }) : [h("p", { class: "muted" }, "Aucun service découvert. Lance la Recon complète pour remplir la carte.")];
 
   return [tiles,
@@ -860,17 +864,41 @@ async function verifyCve(f, all = false) {
   } catch (e) { toast(e.message, true); }
 }
 
+async function lookupCves(force = false) {
+  try {
+    const r = await api(`/api/workspaces/${S.ws}/cves/lookup?force=${force}`, { method: "POST" });
+    toast(r.started ? `Recherche des CVE sur le NVD (${r.products} produit(s))…` : "Recherche déjà en cours");
+    await refreshState();
+  } catch (e) { toast(e.message, true); }
+}
+
+function cveStatusBar() {
+  const st = S.state, l = st.cve_lookup || {};
+  const versioned = st.services.filter((s) => s.version).length;
+  if (!versioned && !l.status) return null;
+  const when = l.at ? new Date(l.at * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "";
+  const cls = { ok: "ok", running: "run", offline: "warn", partial: "warn" }[l.status] || "";
+  const text = l.status === "running" ? `⏳ ${l.message}`
+    : l.status ? `${l.status === "ok" ? "✓" : "⚠"} ${l.message}${when ? ` (${when})` : ""}`
+    : `${versioned} service(s) avec une version : CVE pas encore recherchées.`;
+  return h("div", { class: `cve-bar ${cls}` },
+    h("span", { class: "grow", title: (l.errors || []).join("\n") }, "CVE du ", h("a", { href: "https://nvd.nist.gov/", target: "_blank", rel: "noreferrer" }, "NVD"), " · ", text),
+    h("button", { class: "ghost small", disabled: l.status === "running", title: "Ignore le cache de 24 h",
+      onclick: () => lookupCves(true) }, l.status ? "Rechercher à nouveau" : "Rechercher les CVE"));
+}
+
 function findingsBlock(sources) {
+  const bar = sources.includes("cve") ? cveStatusBar() : null;
   const everything = S.state.findings.filter((f) => sources.includes(f.source));
-  if (!everything.length) return h("div");
+  if (!everything.length) return bar ? h("div", { class: "panel" }, bar) : h("div");
   const hidden = everything.filter((f) => f.confidence === "à vérifier" || f.confidence === "écarté");
   const all = R.showAll ? everything : everything.filter((f) => !hidden.includes(f));
   const wrap = h("div", { class: "panel" });
-  const cols = [["source", "Source"], ["confidence", "Confiance"], ["status", "Statut"], ["size", "Taille"],
+  const cols = [["source", "Source"], ["confidence", "Confiance"], ["score", "CVSS"], ["status", "Statut"], ["size", "Taille"],
     ["title", "Résultat"], ["detail", "Détail"]];
   const hasStatus = everything.some((f) => f.status != null);
   const hasCve = everything.some((f) => f.source === "cve");
-  const shownCols = cols.filter(([k]) => (hasStatus || (k !== "status" && k !== "size")) && (hasCve || k !== "confidence"));
+  const shownCols = cols.filter(([k]) => (hasStatus || (k !== "status" && k !== "size")) && (hasCve || (k !== "confidence" && k !== "score")));
   const srcs = [...new Set(all.map((f) => f.source))];
   const statuses = [...new Set(all.map((f) => f.status).filter((x) => x != null))].sort();
 
@@ -881,7 +909,8 @@ function findingsBlock(sources) {
       (!R.status.size || R.status.has(f.status)) &&
       (!q || `${f.title} ${f.detail} ${f.url}`.toLowerCase().includes(q)));
     const { key, dir } = R.sort;
-    const val = (f) => key === "confidence" ? (f.confidence ? CONF_ORDER[f.confidence] : null) : f[key];
+    const val = (f) => key === "confidence" ? (f.confidence ? CONF_ORDER[f.confidence] * 100 - (f.kev ? 20 : 0) - (f.exploit ? 10 : 0) - (f.score || 0) : null)
+      : key === "score" ? (f.score == null ? null : -f.score) : f[key];
     rows.sort((a, b) => {
       const x = val(a), y = val(b);
       if (x == null && y == null) return 0;
@@ -898,7 +927,10 @@ function findingsBlock(sources) {
       if (k === "confidence") return h("td", {}, f.confidence ? h("span", { class: `conf ${CONF_CLASS[f.confidence]}` }, f.confidence) : "",
         f.checkable && f.confidence !== "confirmé" ? h("button", { class: "ghost small verify", title: "Lancer la commande de vérification",
           onclick: () => verifyCve(f) }, "Vérifier") : null);
-      if (k === "title") return h("td", {}, f.url ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, linkify(f.title)));
+      if (k === "score") return h("td", {}, f.score != null ? h("span", { class: `cvss ${f.score >= 9 ? "crit" : f.score >= 7 ? "high" : f.score >= 4 ? "med" : "low"}` }, f.score.toFixed(1)) : "");
+      if (k === "title") return h("td", {}, f.url ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, linkify(f.title)),
+        f.kev ? h("span", { class: "badge kev", title: "Catalogue CISA des vulnérabilités exploitées (KEV)" }, "🔥 exploitée") : null,
+        f.exploit ? h("a", { class: "badge xpl", href: f.exploit, target: "_blank", rel: "noreferrer", title: f.exploit }, "exploit public") : null);
       if (k === "detail") return h("td", { class: "detail" }, linkify(f.detail));
       return h("td", {}, f[k] ?? "");
     })));
@@ -923,7 +955,7 @@ function findingsBlock(sources) {
   const checkable = everything.filter((f) => f.checkable && (f.confidence === "probable" || f.confidence === "à vérifier"));
   const verifyAll = checkable.length ? h("button", { class: "small", onclick: () => verifyCve(null, true) },
     `Vérifier les CVE (${checkable.length})`) : null;
-  wrap.append(h("h3", {}, "Résultats (", count, ")"),
+  wrap.append(h("h3", {}, "Résultats (", count, ")"), bar,
     h("div", { class: "res-tools" }, search, srcSel, chips.length ? h("span", { class: "muted small" }, "Statut :") : null, chips, toggle, verifyAll),
     h("div", { class: "res-wrap" }, table));
   draw();

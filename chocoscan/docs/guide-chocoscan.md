@@ -46,7 +46,7 @@ La console à droite affiche la sortie en direct, en couleurs. Clique sur un job
 - [ ] Filtrer >> Texte simple, ou /regex/ (ex. /\b(200|301)\b/). « Inverser » cache ce qui correspond, « Copier » copie les lignes affichées.
 - [ ] Garder l'essentiel >> « Importants » ne montre que les lignes utiles de l'outil (ports ouverts, [+], VULNERABLE, mots de passe…). Sur linpeas/winPEAS : les vecteurs à 95 % (rouge sur jaune) d'abord, puis les lignes rouges.
 - [ ] Trier les résultats >> Les tableaux de résultats (ffuf, searchsploit, CVE…) se trient par colonne et se filtrent par source et par statut.
-- [ ] Vérifier une CVE >> Une CVE n'apparaît que si la version correspond. « Vérifier » lance une preuve sans danger : la CVE passe en « confirmé » ou « écarté ». Le lien ouvre la fiche NVD.
+- [ ] Vérifier une CVE >> Les CVE sont recherchées sur le NVD après chaque scan, pour la version exacte ; seules celles avec un exploit public ou exploitées (🔥) sont « probables ». « Vérifier » lance une preuve sans danger : la CVE passe en « confirmé » ou « écarté ». Le lien ouvre la fiche NVD.
 
 ## 6. Identifiants et utilisateurs
 

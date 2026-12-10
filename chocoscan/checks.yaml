@@ -1,30 +1,21 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# ChocoScan v2 — base de CVE "peu mais fiables"
+# ChocoScan v2 — vérifications connues
 #
-# Règles de la base (pour éviter les faux positifs de la v1) :
-#   - uniquement des vulnérabilités exploitables à distance avec un exploit public
-#   - des bornes de version précises, jamais une simple "< X" sur un service
-#     que les distributions patchent sans changer de version (backport)
-#   - une commande de vérification quand c'est possible
+# Ce n'est PAS une base de CVE : les CVE sont recherchées en ligne sur le NVD.
+# Ce fichier ajoute seulement, pour des CVE que le NVD trouve, de quoi aller
+# plus vite :
 #
 #   id        CVE-AAAA-NNNN
-#   title     résumé court
-#   product   regex sur le produit détecté par nmap (insensible à la casse)
-#   versions  liste de plages ; une plage = conditions séparées par des virgules
-#             (==, >=, <=, >, <). "*" = toutes versions (confiance « à vérifier »)
-#   ports     (optionnel) limite à ces ports
-#   backport  (défaut true) la version peut être patchée par la distribution :
-#             une bannière Ubuntu/Debian/RHEL… fait passer en « à vérifier »
-#   exploit   où trouver l'exploit
-#   check     (optionnel) commande de vérification : {host} {port} {url}
+#   title     résumé court en français (sinon : description du NVD)
+#   exploit   où trouver l'exploit (EDB, module Metasploit…)
+#   check     (optionnel) commande qui prouve la vulnérabilité : {host} {port} {url}
 #             confirm = regex qui, trouvée dans la sortie, confirme la vulnérabilité
+#
+# Tes ajouts : ~/.chocoscan/checks.d/*.yaml (même format).
 # ─────────────────────────────────────────────────────────────────────────────
 
 - id: CVE-2011-2523
   title: vsftpd 2.3.4 — porte dérobée (shell root sur le port 6200)
-  product: vsftpd
-  versions: ["==2.3.4"]
-  backport: false
   exploit: EDB-49757 · msf exploit/unix/ftp/vsftpd_234_backdoor
   check:
     needs: nmap
@@ -33,26 +24,18 @@
 
 - id: CVE-2015-3306
   title: ProFTPD 1.3.5 mod_copy — copie de fichiers sans authentification (RCE via le webroot)
-  product: ProFTPD
-  versions: ["==1.3.5"]
   exploit: EDB-37262 · msf exploit/unix/ftp/proftpd_modcopy_exec
 
 - id: CVE-2010-2075
   title: UnrealIRCd 3.2.8.1 — porte dérobée (exécution de commandes)
-  product: UnrealIRCd
-  versions: ["==3.2.8.1"]
-  backport: false
   exploit: EDB-13853 · msf exploit/unix/irc/unreal_ircd_3281_backdoor
   check:
     needs: nmap
     cmd: nmap -Pn -p {port} --script irc-unrealircd-backdoor {host}
-    confirm: 'Looks like trojaned'
+    confirm: Looks like trojaned
 
 - id: CVE-2004-2687
   title: distccd — exécution de commandes sans authentification
-  product: distccd
-  versions: ["*"]
-  backport: false
   exploit: EDB-9915 · msf exploit/unix/misc/distcc_exec
   check:
     needs: nmap
@@ -61,14 +44,10 @@
 
 - id: CVE-2007-2447
   title: Samba « username map script » — exécution de commandes
-  product: Samba smbd
-  versions: [">=3.0.0,<=3.0.25"]
   exploit: EDB-16320 · msf exploit/multi/samba/usermap_script
 
 - id: CVE-2017-7494
   title: Samba « SambaCry » — chargement d'une bibliothèque via un partage inscriptible
-  product: Samba smbd
-  versions: [">=3.5.0,<4.4.14", ">=4.5.0,<4.5.10", ">=4.6.0,<4.6.4"]
   exploit: EDB-42084 · msf exploit/linux/samba/is_known_pipename (nécessite un partage inscriptible)
   check:
     needs: nmap
@@ -77,9 +56,6 @@
 
 - id: CVE-2017-0144
   title: MS17-010 « EternalBlue » — RCE SMBv1 (Windows)
-  product: microsoft-ds
-  versions: ["*"]
-  ports: [139, 445]
   exploit: msf exploit/windows/smb/ms17_010_eternalblue · AutoBlue-MS17-010
   check:
     needs: nmap
@@ -88,9 +64,6 @@
 
 - id: CVE-2008-4250
   title: MS08-067 — RCE du service Server (Windows XP / 2003)
-  product: 'Windows (XP|Server 2003|2000)'
-  versions: ["*"]
-  ports: [139, 445]
   exploit: msf exploit/windows/smb/ms08_067_netapi
   check:
     needs: nmap
@@ -99,9 +72,6 @@
 
 - id: CVE-2021-41773
   title: Apache 2.4.49 — path traversal, RCE si mod_cgi est actif
-  product: '^Apache httpd$'
-  versions: ["==2.4.49"]
-  backport: false
   exploit: EDB-50383 · msf exploit/multi/http/apache_normalize_path_rce
   check:
     needs: curl
@@ -110,9 +80,6 @@
 
 - id: CVE-2021-42013
   title: Apache 2.4.49 / 2.4.50 — contournement du correctif de CVE-2021-41773
-  product: '^Apache httpd$'
-  versions: [">=2.4.49,<=2.4.50"]
-  backport: false
   exploit: EDB-50406 · msf exploit/multi/http/apache_normalize_path_rce
   check:
     needs: curl
@@ -121,73 +88,44 @@
 
 - id: CVE-2017-7269
   title: IIS 6.0 WebDAV — dépassement de tampon (ScStoragePathFromUrl)
-  product: Microsoft IIS httpd
-  versions: ["==6.0"]
-  backport: false
   exploit: EDB-41738 · msf exploit/windows/iis/iis_webdav_scstoragepathfromurl
 
 - id: CVE-2014-6287
   title: Rejetto HFS 2.3 — exécution de commandes via la recherche
-  product: HttpFileServer
-  versions: ["<=2.3"]
-  backport: false
   exploit: EDB-39161 · msf exploit/windows/http/rejetto_hfs_exec
 
 - id: CVE-2019-16278
   title: Nostromo nhttpd ≤ 1.9.6 — path traversal vers RCE
-  product: nostromo
-  versions: ["<=1.9.6"]
-  backport: false
   exploit: EDB-47837 · msf exploit/multi/http/nostromo_code_exec
 
 - id: CVE-2019-15107
   title: Webmin 1.890 à 1.920 — porte dérobée dans password_change.cgi
-  product: MiniServ
-  versions: [">=1.890,<=1.920"]
-  backport: false
   exploit: EDB-47230 · msf exploit/linux/http/webmin_backdoor
 
 - id: CVE-2019-10149
   title: Exim 4.87 à 4.91 — exécution de commandes via l'adresse du destinataire
-  product: Exim smtpd
-  versions: [">=4.87,<=4.91"]
   exploit: EDB-46996
 
 - id: CVE-2020-7247
   title: OpenSMTPD 6.4 à 6.6.1 — exécution de commandes en root via MAIL FROM
-  product: OpenSMTPD
-  versions: [">=6.4.0,<=6.6.1"]
   exploit: EDB-47984 · msf exploit/unix/smtp/opensmtpd_mail_from_rce
 
 - id: CVE-2015-7611
   title: Apache James 2.3.2 — exécution de commandes via un nom d'utilisateur piégé
-  product: JAMES
-  versions: ["==2.3.2"]
-  backport: false
   exploit: EDB-35513
 
 - id: CVE-2014-3120
   title: Elasticsearch < 1.2 — exécution de code via le scripting dynamique
-  product: Elasticsearch
-  versions: ["<1.2.0"]
-  backport: false
   exploit: EDB-33370 · msf exploit/multi/elasticsearch/script_mvel_rce
 
 - id: CVE-2023-46604
   title: Apache ActiveMQ — RCE par désérialisation (OpenWire, port 61616)
-  product: ActiveMQ
-  versions: ["<5.15.16", ">=5.16.0,<5.16.7", ">=5.17.0,<5.17.6", ">=5.18.0,<5.18.3"]
-  backport: false
   exploit: msf exploit/multi/misc/apache_activemq_rce_cve_2023_46604
 
 - id: CVE-2020-1938
   title: Tomcat AJP « Ghostcat » — lecture de fichiers de la webapp (port 8009)
-  product: Apache Jserv
-  versions: ["*"]
   exploit: EDB-48143 · ajpShooter (dépend de la version de Tomcat, non visible via AJP)
 
 - id: CVE-2018-15473
   title: OpenSSH < 7.7 — énumération des noms d'utilisateur
-  product: OpenSSH
-  versions: ["<7.7"]
   exploit: EDB-45939

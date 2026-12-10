@@ -46,6 +46,7 @@ def parse_xml(xml_text: str, domain: str = "") -> ParseResult:
                 product=s.get("product", "") if s is not None else "",
                 version=s.get("version", "") if s is not None else "",
                 extrainfo=s.get("extrainfo", "") if s is not None else "",
+                cpe=[c.text.strip() for c in s.findall("cpe") if c.text] if s is not None else [],
             )
             res.services.append(svc)
             tunnel = s.get("tunnel", "") if s is not None else ""

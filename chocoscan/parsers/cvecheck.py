@@ -1,4 +1,4 @@
-"""Verdict d'une commande de vérification de CVE (voir cves.yaml, champ check)."""
+"""Verdict d'une commande de vérification de CVE (voir checks.yaml, champ check)."""
 
 from __future__ import annotations
 

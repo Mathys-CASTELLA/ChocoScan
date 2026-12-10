@@ -51,11 +51,13 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
     hosts: dict[str, dict] = {}
     for s in state.services:
         h = hosts.setdefault(s.host, {"host": s.host, "ports": []})
-        port_cves = [{"cve": f.cve, "confidence": f.confidence, "url": f.url}
-                     for f in cves if f.host == s.host and f.port == s.port and f.confidence != "écarté"]
+        here = [f for f in cves if f.host == s.host and f.port == s.port]
+        port_cves = [{"cve": f.cve, "confidence": f.confidence, "url": f.url, "kev": f.kev}
+                     for f in here if f.confidence in (CONFIRMED, PROBABLE)]
+        to_verify = len([f for f in here if f.confidence == VERIFY])
         h["ports"].append({
             "port": s.port, "protocol": s.protocol, "name": s.name, "product": s.product,
-            "version": s.version, "category": category(s), "cves": port_cves,
+            "version": s.version, "category": category(s), "cves": port_cves, "cves_verify": to_verify,
             "urls": [u for u in (service_url(s, state.domain or s.host), service_url(s, s.host))
                      if u in state.urls][:1] if is_http(s) else [],
         })
@@ -112,6 +114,14 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
         if "nmap-full" not in ran:
             actions.append({"label": "Scanner tous les ports", "why": "nmap rapide ne voit que le top 1000",
                             "kind": "tool", "target": "nmap-full"})
+    lookup = state.cve_lookup or {}
+    versioned = [s for s in state.services if s.version]
+    if versioned and not lookup:
+        actions.append({"label": "Rechercher les CVE sur le NVD", "why": f"{len(versioned)} service(s) avec une version",
+                        "kind": "cves", "target": ""})
+    elif lookup.get("status") in ("offline", "partial"):
+        actions.append({"label": "Relancer la recherche de CVE", "why": lookup.get("message", "")[:90],
+                        "kind": "cves", "target": ""})
     to_check = [f for f in cves if f.checkable and f.confidence in (PROBABLE, VERIFY)]
     if to_check:
         actions.append({"label": f"Vérifier {len(to_check)} CVE", "why": "confirmer avant d'exploiter",

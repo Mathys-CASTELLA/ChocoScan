@@ -1,9 +1,14 @@
 from fastapi.testclient import TestClient
 
-from chocoscan import cves, dashboard
+from chocoscan import cves, dashboard, nvd
 from chocoscan.registry import load_registry
 from chocoscan.server import create_app
 from chocoscan.workspace import Finding, Service, State, Workspace
+
+
+def offline_nvd(vendor, product):
+    from test_cves import NVD          # réponses NVD simulées
+    return [nvd.parse_cve(i, vendor, product) for i in NVD.get(f"{vendor}:{product}", [])]
 
 
 def job(tool, status="done", name=None):
@@ -25,7 +30,7 @@ def test_phases_categories_and_actions():
         Service("10.10.11.5", 9999, name="abyss"),
     ])
     st.findings.append(Finding("nmap", "Domaine détecté : box.htb", "Ajoute-le à /etc/hosts"))
-    cves.refresh(st)
+    cves.refresh(st, lookup=offline_nvd)
     d = dashboard.build(st, [job("nmap-quick", name="Nmap rapide"), job("whatweb", "running")], [], load_registry())
     phases = {p["id"]: p["status"] for p in d["phases"]}
     assert phases["recon"] == "en cours" and phases["enum"] == "à faire"
@@ -36,7 +41,8 @@ def test_phases_categories_and_actions():
     assert {c["cve"] for c in ports[80]["cves"]} == {"CVE-2021-41773", "CVE-2021-42013"}
     kinds = [a["kind"] + ":" + a["target"] for a in d["actions"]]
     assert "domain:box.htb" in kinds and "tool:ffuf-dirs" in kinds and "playbook:enum-smb-ad" in kinds
-    assert d["counts"]["cves"] >= 3
+    assert d["counts"]["cves"] >= 3                                       # Apache x2 + SambaCry
+    assert "cves:" in kinds                                              # CVE jamais recherchées en ligne
 
 
 def test_enum_not_relevant_without_enum_ports():

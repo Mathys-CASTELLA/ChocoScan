@@ -1,30 +1,38 @@
 """
-CVE « peu mais fiables ».
+CVE « peu mais fiables », recherchées en ligne.
 
-Chaque service détecté par nmap est comparé à cves.yaml (+ tes ajouts dans
-~/.chocoscan/cves.d/*.yaml). Trois niveaux de confiance :
+Les CVE viennent du NVD (voir nvd.py) : pour chaque service, toutes les CVE de
+son produit, puis ChocoScan compare lui-même la version exacte aux plages
+vulnérables. Niveaux de confiance :
 
     confirmé     la commande de vérification a trouvé la preuve
-    probable     version exacte dans la plage, pas de signe de backport
-    à vérifier   version partielle, backport possible (Ubuntu, Debian…),
-                 ou vulnérabilité qui dépend de la configuration ("*")
+    probable     version exacte dans la plage, attaque à distance, exploit
+                 public ou exploitation connue (CISA KEV), pas de backport
+    à vérifier   le reste : version partielle, backport possible (Ubuntu,
+                 Debian…), pas d'exploit public, attaque locale…
     écarté       la vérification n'a pas trouvé la preuve (masqué par défaut)
 
 Pas de version détectée = pas de CVE. C'est la principale source de faux
 positifs de la v1.
+
+checks.yaml (+ ~/.chocoscan/checks.d/) n'est pas une base de CVE : il donne,
+pour quelques CVE connues, une commande qui prouve la vulnérabilité et le
+module d'exploit à utiliser.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
+from chocoscan import nvd
 from chocoscan.workspace import Finding, Service, home_dir
 
-CVES_FILE = Path(__file__).with_name("cves.yaml")
+CHECKS_FILE = Path(__file__).with_name("checks.yaml")
 CVE_ID_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
 VERSION_RE = re.compile(r"^\d+(?:\.\d+)+[a-z]*\d*", re.I)   # 2.4.49, 8.9p1, 3.2.8.1
 DISTRO_RE = re.compile(r"\b(ubuntu|debian|deb\d+u\d+|el\d|centos|red ?hat|rhel|fedora|suse|"
@@ -77,7 +85,7 @@ def precision(spec: str) -> int:
     return max(len(re.findall(r"\d+", c)) for c in spec.split(","))
 
 
-# ── Base ──────────────────────────────────────────────────────────────────────
+# ── Vérifications connues (checks.yaml) ───────────────────────────────────────
 
 @dataclass
 class Check:
@@ -87,36 +95,19 @@ class Check:
 
 
 @dataclass
-class Vuln:
+class Known:
     id: str
-    title: str
-    product: str
-    versions: list[str]
+    title: str = ""
     exploit: str = ""
-    backport: bool = True
-    ports: list[int] = field(default_factory=list)
     check: Check | None = None
 
-    def __post_init__(self):
-        self._product_re = re.compile(self.product, re.I)
 
-
-def validate_vuln(raw: dict) -> Vuln:
-    allowed = {"id", "title", "product", "versions", "exploit", "backport", "ports", "check"}
+def validate_known(raw: dict) -> Known:
+    allowed = {"id", "title", "exploit", "check"}
     if not isinstance(raw, dict) or set(raw) - allowed:
         raise ValueError(f"Entrée invalide : {raw!r:.80}")
     if not CVE_ID_RE.match(str(raw.get("id", ""))):
         raise ValueError(f"id invalide : {raw.get('id')}")
-    for key in ("title", "product", "versions"):
-        if not raw.get(key):
-            raise ValueError(f"{raw['id']} : champ {key} manquant")
-    re.compile(raw["product"])
-    for spec in raw["versions"]:
-        if spec != "*":
-            for cond in str(spec).split(","):
-                cond = cond.strip()
-                if not cond.startswith(OPS) or not re.search(r"\d", cond):
-                    raise ValueError(f"{raw['id']} : plage invalide « {spec} »")
     check = None
     if raw.get("check"):
         c = raw["check"]
@@ -124,91 +115,193 @@ def validate_vuln(raw: dict) -> Vuln:
             raise ValueError(f"{raw['id']} : check doit avoir cmd et confirm")
         re.compile(c["confirm"])
         check = Check(cmd=c["cmd"], confirm=c["confirm"], needs=c.get("needs", ""))
-    return Vuln(id=raw["id"], title=raw["title"], product=raw["product"],
-                versions=[str(v) for v in raw["versions"]], exploit=raw.get("exploit", ""),
-                backport=bool(raw.get("backport", True)),
-                ports=[int(p) for p in raw.get("ports", [])], check=check)
+    return Known(id=raw["id"], title=raw.get("title", ""), exploit=raw.get("exploit", ""), check=check)
 
 
-def load_vulns(path: Path = CVES_FILE) -> dict[str, Vuln]:
-    vulns: dict[str, Vuln] = {}
-    files = [path, *sorted((home_dir() / "cves.d").glob("*.yaml"))]
-    for f in files:
+def load_known(path: Path = CHECKS_FILE) -> dict[str, Known]:
+    known: dict[str, Known] = {}
+    for f in [path, *sorted((home_dir() / "checks.d").glob("*.yaml"))]:
         if not f.exists():
             continue
         for raw in yaml.safe_load(f.read_text(encoding="utf-8")) or []:
             try:
-                v = validate_vuln(raw)
+                k = validate_known(raw)
             except (ValueError, re.error) as e:
                 if f == path:
                     raise
                 print(f"[chocoscan] {f.name} : {e}")
                 continue
-            vulns[v.id] = v
-    return vulns
+            known[k.id] = k
+    return known
 
 
-# ── Correspondance ────────────────────────────────────────────────────────────
+# ── Correspondance version <-> critères du NVD ────────────────────────────────
 
-def match_service(svc: Service, vulns: dict[str, Vuln]) -> list[tuple[Vuln, str, str]]:
-    """Renvoie [(vuln, confiance, raison)] pour un service."""
-    out = []
-    full = f"{svc.product} {svc.version} {getattr(svc, 'extrainfo', '')}"
-    m = VERSION_RE.match(svc.version.strip())
-    version = m.group(0) if m else ""
+def _nums(version: str) -> int:
+    return len(re.findall(r"\d+", version))
+
+
+def match_criteria(version: str, m: dict) -> tuple[bool, str, bool]:
+    """(version touchée ?, plage lisible, version assez précise ?)"""
+    v, upd = m.get("version", "*"), m.get("update", "*")
+    if v not in ("*", "-", ""):
+        target = v + ("" if upd in ("*", "-", "") else upd)
+        if vkey(version) == vkey(target):
+            return True, f"=={target}", _nums(version) >= _nums(target)
+        # nmap écrit « 7.4 » pour OpenSSH 7.4p1 : même version, suffixe portable
+        if upd.startswith("p") and vkey(version) == vkey(v) and not re.search(r"[a-z]", version, re.I):
+            return True, f"=={target}", True
+        return False, "", False
+    conds = [op + m[k] for k, op in (("versionStartIncluding", ">="), ("versionStartExcluding", ">"),
+                                     ("versionEndIncluding", "<="), ("versionEndExcluding", "<")) if m.get(k)]
+    if not conds:
+        return True, "*", False                      # « toutes les versions » : trop vague
+    spec = ",".join(conds)
+    try:
+        ok = in_range(version, spec)
+    except (StopIteration, ValueError):
+        return False, "", False
+    return ok, spec, ok and _nums(version) >= precision(spec)
+
+
+def readable(spec: str) -> str:
+    if spec.startswith("=="):
+        return "version touchée selon le NVD"
+    return "dans la plage " + spec.replace(">=", "≥ ").replace("<=", "≤ ").replace(">", "> ").replace("<", "< ").replace(",", ", ")
+
+
+def classify(svc: Service, version: str, cve: nvd.NvdCve) -> tuple[str, str] | None:
+    """(confiance, raison) si la version est touchée, sinon None."""
+    hits = [match_criteria(version, m) for m in cve.matches]
+    hits = [h for h in hits if h[0]]
+    if not hits:
+        return None
+    _, spec, precise = max(hits, key=lambda h: (h[2], h[1] != "*"))
+    full = f"{svc.product} {svc.version} {svc.extrainfo}"
     distro = DISTRO_RE.search(full)
-
-    for v in vulns.values():
-        if not svc.product or not v._product_re.search(svc.product):
-            continue
-        if v.ports and svc.port not in v.ports:
-            continue
-        if v.versions == ["*"]:
-            out.append((v, VERIFY, "dépend de la configuration ou de l'OS : à confirmer"))
-            continue
-        if not version:
-            continue                                    # pas de version = pas de CVE
-        spec = next((s for s in v.versions if s != "*" and in_range(version, s)), None)
-        if spec is None:
-            continue
-        if len(re.findall(r"\d+", version)) < precision(spec):
-            out.append((v, VERIFY, f"version partielle ({version}) pour la plage {spec}"))
-        elif v.backport and distro:
-            out.append((v, VERIFY, f"{version} est dans la plage {spec}, mais paquet "
-                                   f"{distro.group(0)} : correctif peut-être rétroporté"))
-        else:
-            out.append((v, PROBABLE, f"{version} est dans la plage {spec}"))
-    return out
+    remote = cve.vector in ("NETWORK", "ADJACENT_NETWORK", "")
+    if spec == "*":
+        return VERIFY, "le NVD liste toutes les versions : dépend de la configuration"
+    if not precise:
+        return VERIFY, f"version partielle ({version}) : la CVE touche {spec.replace(',', ', ')}"
+    where = readable(spec)
+    if distro:
+        return VERIFY, f"{where}, mais paquet {distro.group(0)} : correctif peut-être rétroporté"
+    if not remote:
+        return VERIFY, f"{where}, mais attaque locale ou physique"
+    if not (cve.kev or cve.exploits):
+        return VERIFY, f"{where}, aucun exploit public connu"
+    return PROBABLE, where
 
 
-def finding_for(svc: Service, vuln: Vuln, confidence: str, reason: str) -> Finding:
+def _exploit_link(cve: nvd.NvdCve) -> str:
+    return next((u for u in cve.exploits if "exploit-db.com" in u), cve.exploits[0] if cve.exploits else "")
+
+
+def finding_for(svc: Service, cve: nvd.NvdCve, confidence: str, reason: str, known: Known | None) -> Finding:
+    desc = re.sub(r"\s+", " ", cve.desc).strip()
+    short = known.title if known and known.title else (desc[:110] + ("…" if len(desc) > 110 else ""))
+    bits = [f"{svc.host}:{svc.port} {svc.product} {svc.version}".strip(), reason]
+    if cve.score is not None:
+        bits.append(f"CVSS {cve.score:g}" + (f" ({cve.severity.lower()})" if cve.severity else ""))
+    if cve.kev:
+        bits.append("exploitée dans la nature (CISA KEV)")
+    if known and known.exploit:
+        bits.append(known.exploit)
     return Finding(
-        source="cve", title=f"{vuln.id} — {vuln.title}", url=nvd_url(vuln.id),
-        detail=f"{svc.host}:{svc.port} {svc.product} {svc.version}".strip()
-               + f" · {reason}" + (f" · {vuln.exploit}" if vuln.exploit else ""),
-        cve=vuln.id, confidence=confidence, host=svc.host, port=svc.port,
-        checkable=vuln.check is not None,
+        source="cve", title=f"{cve.id} — {short}" if short else cve.id, url=nvd_url(cve.id),
+        detail=" · ".join(bits), cve=cve.id, confidence=confidence, host=svc.host, port=svc.port,
+        checkable=bool(known and known.check), score=cve.score, kev=bool(cve.kev), exploit=_exploit_link(cve),
     )
 
 
-def refresh(state, vulns: dict[str, Vuln] | None = None) -> int:
+MAX_VERIFY_PER_SERVICE = 25
+
+
+def service_version(svc: Service) -> str:
+    m = VERSION_RE.match(svc.version.strip())
+    return m.group(0) if m else ""
+
+
+def products_needed(state) -> list[tuple[str, str]]:
+    out = []
+    for svc in state.services:
+        if service_version(svc):
+            out += nvd.products_for(svc)
+    return list(dict.fromkeys(out))
+
+
+def refresh(state, lookup=None, known: dict[str, Known] | None = None) -> int:
     """
-    Recalcule les CVE du workspace après chaque scan. Garde les verdicts des
-    vérifications déjà faites (confirmé / écarté). Renvoie le nombre de CVE.
+    Recalcule les CVE du workspace à partir des CVE du NVD déjà récupérées
+    (lookup(vendor, product) -> liste ou None ; par défaut : le cache, sans réseau).
+    Garde les verdicts des vérifications déjà faites. Renvoie le nombre de CVE.
     """
-    vulns = vulns if vulns is not None else load_vulns()
+    lookup = lookup or (lambda v, p: nvd.cached(v, p))
+    known = known if known is not None else load_known()
     old = {(f.cve, f.host, f.port): f for f in state.findings if f.source == "cve"}
     fresh = []
     for svc in state.services:
-        for vuln, conf, reason in match_service(svc, vulns):
-            key = (vuln.id, svc.host, svc.port)
-            prev = old.get(key)
+        version = service_version(svc)
+        if not version:
+            continue                                    # pas de version = pas de CVE
+        seen, rows = set(), []
+        for vendor, product in nvd.products_for(svc):
+            for cve in lookup(vendor, product) or []:
+                if cve.id in seen:
+                    continue
+                res = classify(svc, version, cve)
+                if res:
+                    seen.add(cve.id)
+                    rows.append((cve, *res))
+        rows.sort(key=lambda r: (r[1] != PROBABLE, not r[0].kev, not r[0].exploits, -(r[0].score or 0)))
+        verify = 0
+        for cve, conf, reason in rows:
+            prev = old.get((cve.id, svc.host, svc.port))
             if prev and prev.confidence in (CONFIRMED, DISMISSED):
                 fresh.append(prev)
-            else:
-                fresh.append(finding_for(svc, vuln, conf, reason))
+                continue
+            if conf == VERIFY:
+                verify += 1
+                if verify > MAX_VERIFY_PER_SERVICE:
+                    continue
+            fresh.append(finding_for(svc, cve, conf, reason, known.get(cve.id)))
     state.findings = [f for f in state.findings if f.source != "cve"] + fresh
     return len(fresh)
+
+
+def lookup_online(products: list[tuple[str, str]], force: bool = False, progress=None) -> dict:
+    """Télécharge (ou relit du cache) les CVE de chaque produit. Renvoie l'état de la recherche."""
+    errors, done, from_cache, offline = [], 0, 0, False
+    for i, (vendor, product) in enumerate(products):
+        if offline:                                     # hors ligne : le cache seulement
+            if nvd.cached(vendor, product) is not None:
+                from_cache += 1
+            continue
+        if progress:
+            progress(i, len(products), f"{vendor}:{product}")
+        try:
+            nvd.fetch(vendor, product, force=force)
+            done += 1
+        except nvd.NvdError as e:
+            if "injoignable" in str(e):
+                offline = True
+                if nvd.cached(vendor, product) is not None:
+                    from_cache += 1
+            errors.append(f"{product} : {e}")
+    if not products:
+        status, msg = "ok", "aucun service avec une version précise : rien à chercher"
+    elif not errors:
+        status, msg = "ok", f"{done} produit(s) recherché(s) sur le NVD"
+    elif offline:
+        status = "offline"
+        msg = (f"NVD injoignable : {done + from_cache}/{len(products)} produit(s) depuis le cache"
+               f" (vérifie ta connexion, ou un proxy)")
+    else:
+        status = "partial"
+        msg = f"{done}/{len(products)} produit(s) : " + " ; ".join(errors[:3])
+    return {"status": status, "at": time.time(), "products": len(products), "done": done,
+            "message": msg, "errors": errors[:5]}
 
 
 def apply_verdict(state, cve_id: str, host: str, port: int, vulnerable: bool) -> None:

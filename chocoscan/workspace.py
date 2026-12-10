@@ -34,6 +34,7 @@ class Service:
     product: str = ""
     version: str = ""
     extrainfo: str = ""
+    cpe: list[str] = field(default_factory=list)   # CPE donnés par nmap (cpe:/a:apache:http_server:2.4.49)
 
     @property
     def key(self) -> tuple:
@@ -53,6 +54,9 @@ class Finding:
     host: str = ""
     port: int | None = None
     checkable: bool = False     # une commande de vérification existe
+    score: float | None = None  # CVSS (source "cve")
+    kev: bool = False           # exploitée dans la nature (catalogue CISA KEV)
+    exploit: str = ""           # lien vers un exploit public (référence NVD « Exploit »)
 
 
 @dataclass
@@ -106,6 +110,7 @@ class State:
     creds: list[Cred] = field(default_factory=list)
     checklist: dict[str, list[str]] = field(default_factory=dict)   # doc -> cases cochées
     users: list[DomUser] = field(default_factory=list)             # comptes trouvés (kerbrute, rpcclient…)
+    cve_lookup: dict = field(default_factory=dict)                 # état de la recherche NVD
     journal: list[Entry] = field(default_factory=list)             # journal de bord horodaté
 
     @classmethod
@@ -276,7 +281,7 @@ def merge_results(state: State, services=(), urls=(), findings=()) -> None:
         if svc.key in known:
             old = state.services[known[svc.key]]
             # On garde l'info la plus riche
-            for attr in ("name", "product", "version", "extrainfo"):
+            for attr in ("name", "product", "version", "extrainfo", "cpe"):
                 if getattr(svc, attr):
                     setattr(old, attr, getattr(svc, attr))
         else:
