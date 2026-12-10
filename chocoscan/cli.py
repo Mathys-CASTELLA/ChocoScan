@@ -43,6 +43,19 @@ def cmd_tools(args) -> None:
                       "[green]oui[/]" if t.installed else "[red]non[/]")
     console.print(table)
 
+    from chocoscan import toolinstall
+    specs = toolinstall.load_specs()
+    missing = {t.needs: t for t in reg.tools.values() if not t.installed}
+    apt = sorted({toolinstall.spec_for(t, specs).get("apt") for t in missing.values()} - {None})
+    if apt:
+        console.print("\n[bold]Installer ce qui manque[/] (Kali / Debian) :")
+        console.print(f"  sudo apt install -y {' '.join(apt)}", soft_wrap=True, highlight=False)
+    other = [(n, toolinstall.methods_for(t, specs)) for n, t in missing.items() if not toolinstall.spec_for(t, specs).get("apt")]
+    for name, methods in other:
+        console.print(f"  {name} : " + (methods[0]["command"] if methods else "pas de méthode connue"), highlight=False)
+    if missing:
+        console.print("[dim]Ou depuis l'interface : bouton « Installer » sur la carte de l'outil.[/]")
+
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="chocoscan", description="Boîte à outils de pentest avec interface web.")

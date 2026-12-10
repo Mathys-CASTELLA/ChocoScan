@@ -1,0 +1,38 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Comment installer chaque binaire dont les outils fournis ont besoin (« needs »).
+#
+#   apt     paquet Debian / Kali / Ubuntu  -> commande « sudo apt install » à copier
+#   pipx    paquet Python                  -> installé depuis l'interface, sans sudo
+#   go      module Go (avec @version)      -> installé depuis l'interface, sans sudo
+#   github  dépôt avec un binaire Linux dans ses releases -> ~/.chocoscan/bin
+#
+# Une méthode n'est listée que si elle fournit bien ce binaire sous ce nom.
+# Un outil perso peut avoir son propre champ « install » (même format).
+# ─────────────────────────────────────────────────────────────────────────────
+
+nmap: {apt: nmap}
+whatweb: {apt: whatweb}
+ffuf: {apt: ffuf, go: "github.com/ffuf/ffuf/v2@latest", github: "https://github.com/ffuf/ffuf"}
+gobuster: {apt: gobuster, go: "github.com/OJ/gobuster/v3@latest"}
+feroxbuster: {apt: feroxbuster, github: "https://github.com/epi052/feroxbuster"}
+nikto: {apt: nikto}
+smbclient: {apt: smbclient}
+rpcclient: {apt: smbclient}
+nxc: {apt: netexec, pipx: "git+https://github.com/Pennyw0rth/NetExec"}
+enum4linux-ng: {apt: enum4linux-ng}
+ldapsearch: {apt: ldap-utils}
+showmount: {apt: nfs-common}
+snmpwalk: {apt: snmp}
+kerbrute: {apt: kerbrute, github: "https://github.com/ropnop/kerbrute"}
+impacket-GetNPUsers: {apt: impacket-scripts}
+impacket-GetUserSPNs: {apt: impacket-scripts}
+impacket-secretsdump: {apt: impacket-scripts}
+bloodhound-ce-python: {apt: bloodhound-ce-python, pipx: bloodhound-ce}
+certipy-ad: {apt: certipy-ad}
+ldapdomaindump: {apt: python3-ldapdomaindump, pipx: ldapdomaindump}
+searchsploit: {apt: exploitdb}
+hydra: {apt: hydra}
+hashcat: {apt: hashcat}
+evil-winrm: {apt: evil-winrm}
+nc: {apt: netcat-openbsd}
+python3: {apt: python3}

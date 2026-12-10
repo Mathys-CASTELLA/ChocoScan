@@ -283,3 +283,12 @@ ul.journal { list-style: none; margin: .6rem 0 0; padding: 0; }
 .cvss.med { color: var(--warn); border: 1px solid var(--warn); } .cvss.low { color: var(--muted); border: 1px solid var(--line); }
 .badge.kev { margin-left: .4rem; color: var(--bad); border-color: var(--bad); }
 .badge.xpl { margin-left: .4rem; color: var(--ok); border-color: var(--ok); text-decoration: none; }
+
+/* Installation des outils absents */
+button.install { background: var(--warn); }
+.install-log { max-height: 260px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: .5rem; font-size: .78rem; white-space: pre-wrap; }
+.inst-bin { border-top: 1px solid var(--line); padding: .5rem 0; }
+.inst-bin .method { display: flex; gap: .6rem; align-items: center; margin: .3rem 0; }
+.inst-bin .method.off { opacity: .55; }
+.inst-apt { margin: .4rem 0; }
+.inst-hint button { margin-left: .4rem; }

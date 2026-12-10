@@ -90,7 +90,7 @@ l'interface (voir [Sécurité](#sécurité)) : garde l'URL complète.
 | `chocoscan` | Lance l'interface (comme `chocoscan gui`) |
 | `chocoscan gui --port 8080` | Change de port |
 | `chocoscan gui --no-browser` | N'ouvre pas le navigateur |
-| `chocoscan tools` | Liste les outils et indique ceux qui sont installés |
+| `chocoscan tools` | Liste les outils, ceux qui sont installés, et comment installer les autres |
 
 Variables d'environnement utiles :
 
@@ -99,6 +99,23 @@ Variables d'environnement utiles :
   qui rend la recherche de CVE environ 10 fois plus rapide ;
 - `GITHUB_TOKEN=ghp_…` : si tu dépasses la limite de 60 requêtes par heure de l'API GitHub
   en installant des outils.
+
+### Les outils de pentest
+
+ChocoScan **pilote** les outils installés sur ta machine (nmap, ffuf, nxc…) : il ne les
+contient pas. S'il en manque :
+
+- `chocoscan tools` liste ce qui est installé et donne la commande `sudo apt install -y …`
+  pour tout le reste ;
+- dans l'interface, la carte d'un outil absent a un bouton **Installer** :
+  - **pipx**, **go** ou **binaire d'une release GitHub** : l'installation se lance depuis
+    l'interface, sans sudo, dans ton dossier personnel (`~/.chocoscan/bin`, `~/.local/bin`,
+    `~/go/bin`) ;
+  - **apt** : ChocoScan ne lance jamais `sudo`, il te donne la commande à coller dans ton
+    terminal, puis « J'ai installé, revérifier » ;
+- en haut de chaque phase, « Installer ce qui manque » regroupe tout en une seule commande.
+
+Les méthodes connues sont dans [`install.yaml`](chocoscan/install.yaml).
 
 > Les outils Windows/AD utilisent les noms des paquets Kali (`impacket-GetNPUsers`,
 > `bloodhound-ce-python`, `certipy-ad`…). Sur une autre distribution, voir
@@ -354,6 +371,8 @@ modes:
   reel: "-c 5 -rl 10"
 ```
 
+- `install:` (facultatif) dit comment installer le binaire : `apt`, `pipx`, `go` (avec
+  `@version`) ou `github` (lien du dépôt). Exemple : `install: {go: "github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"}`.
 - Chaque `{variable}` devient un champ, prérempli quand ChocoScan la connaît : `{target}`,
   `{url}`, `{domain}`, `{lhost}`, `{user}`, `{password}`, `{wordlist_users}`…
 - `{options}` et `{mode}` sont remplacés par les arguments fixes écrits dans le YAML.
@@ -481,6 +500,7 @@ chocoscan/
 ├── docs.py         pense-bêtes Markdown, progression par cible
 ├── docs/           checklist-machine.md, guide-chocoscan.md
 ├── installer.py    analyse d'un dépôt GitHub et installation
+├── toolinstall.py  bouton « Installer » des outils absents (install.yaml)
 ├── revshells.py    reverse shells + détection de l'IP tun0
 ├── parsers/        nmap, ffuf, searchsploit, cvecheck, hashes, secretsdump, hashcat, users
 └── static/         index.html, app.js, style.css (JavaScript natif, sans build)
@@ -492,7 +512,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # 129 tests
+pytest                    # 140 tests
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent

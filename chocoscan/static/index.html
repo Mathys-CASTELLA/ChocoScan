@@ -88,6 +88,13 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-install" class="wide">
+    <div id="inst-body"></div>
+    <pre id="inst-log" class="install-log" hidden></pre>
+    <div class="row"><span id="inst-status" class="grow muted small"></span>
+      <button class="ghost" onclick="document.getElementById('dlg-install').close()">Fermer</button></div>
+  </dialog>
+
   <dialog id="dlg-tool" class="wide">
     <div class="dlg-head">
       <h3>Ajouter un outil</h3>

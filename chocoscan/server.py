@@ -9,6 +9,7 @@ qu'aucun autre site ouvert dans ton navigateur ne puisse l'utiliser.
 from __future__ import annotations
 
 import asyncio
+import shutil
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -27,7 +28,7 @@ import re
 
 import uuid
 
-from chocoscan import dashboard, installer
+from chocoscan import dashboard, installer, toolinstall
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -68,6 +69,10 @@ class ImportRequest(BaseModel):
 class InstallRequest(BaseModel):
     url: str
     kind: str = ""
+
+
+class ToolInstallRequest(BaseModel):
+    kind: str
 
 
 class VerifyRequest(BaseModel):
@@ -158,7 +163,35 @@ def create_app(token: str | None = None) -> FastAPI:
     # ── Outils ────────────────────────────────────────────────────────────────
     @app.get("/api/tools", dependencies=[api])
     def tools():
-        return {**load_registry().to_dict(), "lhost": detect_lhost()}
+        reg = load_registry()
+        data = reg.to_dict()
+        specs = toolinstall.load_specs()
+        for t in data["tools"]:
+            if not t["installed"]:
+                t["install_methods"] = toolinstall.methods_for(reg.tools[t["id"]], specs)
+        return {**data, "lhost": detect_lhost(), "apt": shutil.which("apt-get") is not None}
+
+    @app.post("/api/tools/{tool_id}/install", dependencies=[api])
+    async def install_tool(tool_id: str, body: ToolInstallRequest):
+        """Installe le binaire d'un outil absent (pipx, go, release GitHub). Jamais sudo."""
+        try:
+            tool = load_registry().get(tool_id)
+        except KeyError as e:
+            raise HTTPException(404, str(e))
+        if tool.installed:
+            raise HTTPException(400, f"{tool.needs} est déjà installé")
+        method = next((m for m in toolinstall.methods_for(tool) if m["kind"] == body.kind), None)
+        if method is None:
+            raise HTTPException(400, "Méthode d'installation inconnue pour cet outil")
+        if method["sudo"]:
+            raise HTTPException(400, "ChocoScan ne lance jamais sudo : copie la commande dans ton terminal")
+        if not method["available"]:
+            raise HTTPException(400, f"{method['missing']} n'est pas installé sur ta machine")
+        ws = Workspace("_install")
+        job_tool = Tool(id=f"install-{tool.id}", name=f"Installation de {tool.needs}", phase="post",
+                        cmd=method["command"])
+        job = await jobs.start(ws, job_tool, method["argv"], jobs.new_out_base(ws, job_tool))
+        return job.to_dict()
 
     def save_tools(raws: list[dict]) -> list[dict]:
         reg = load_registry()
