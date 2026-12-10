@@ -32,7 +32,11 @@ chocoscan                 # ouvre l'interface dans le navigateur
 
 ## Utilisation
 
-1. **+ Nouvelle cible** : nom, IP, domaine éventuel (`box.htb`).
+1. **+ Nouvelle cible** : nom, IP, domaine éventuel (`box.htb`). Le **Tableau de bord** montre
+   la carte de la cible (ports regroupés par type : web, SMB/AD, accès distant, bases de
+   données…, avec leurs CVE), l'avancement de chaque phase et les **prochaines actions
+   conseillées** (fuzzer le web, énumérer SMB, définir le domaine détecté, vérifier les CVE…),
+   chacune lançable en un clic.
 2. Onglet **Recon** puis **Nmap rapide**. Les ports trouvés remplissent le workspace, et les
    URL HTTP deviennent les valeurs proposées pour ffuf, gobuster, whatweb…
 3. **Recherche d'exploits** : le playbook « Chercher des exploits » lance searchsploit sur
@@ -182,6 +186,7 @@ chocoscan/
 ├── workspace.py    ~/.chocoscan/workspaces/<cible>/ (state.json + jobs/), scope
 ├── cves.yaml       base de CVE vérifiées (+ ~/.chocoscan/cves.d)
 ├── cves.py         correspondance version/plage, backport, niveaux de confiance
+├── dashboard.py    carte de la cible, avancement des phases, prochaines actions
 ├── parsers/        nmap, ffuf, searchsploit, cvecheck -> alimentent le workspace
 ├── revshells.py    reverse shells + détection de l'IP tun0
 ├── report.py       export Markdown

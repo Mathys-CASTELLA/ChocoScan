@@ -24,7 +24,7 @@ from chocoscan.parsers.nmap import service_url, is_http
 from chocoscan.playbooks import PlaybookRunner
 import json
 
-from chocoscan import installer
+from chocoscan import dashboard, installer
 from chocoscan.cves import PROBABLE, VERIFY, load_vulns
 from chocoscan.registry import (PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, save_user_tool, validate_tool)
@@ -306,7 +306,8 @@ def create_app(token: str | None = None) -> FastAPI:
         tool.variables = list(dict.fromkeys(PLACEHOLDER.findall(check.cmd)))
         if not tool.installed:
             raise ValueError(f"{check.needs} n'est pas installé")
-        values = {"host": f.host, "port": str(f.port), "url": service_url(svc, st.domain or f.host)}
+        # IP plutôt que domaine : la preuve ne dépend pas du vhost et marche sans /etc/hosts
+        values = {"host": f.host, "port": str(f.port), "url": service_url(svc, f.host)}
         out_base = jobs.new_out_base(ws, tool)
         values["out"] = str(out_base)
         check_scope({"target": f.host, "url": values["url"] if "url" in tool.variables else ""}, st.scope)
@@ -335,6 +336,11 @@ def create_app(token: str | None = None) -> FastAPI:
         if not started:
             raise HTTPException(400, " ; ".join(errors))
         return {"jobs": started, "errors": errors}
+
+    @app.get("/api/workspaces/{name}/dashboard", dependencies=[api])
+    def get_dashboard(name: str):
+        ws = ws_or_404(name)
+        return dashboard.build(ws.load(), jobs.list_jobs(ws), runner.list(name), load_registry())
 
     @app.get("/api/workspaces/{name}/jobs", dependencies=[api])
     def list_jobs(name: str):

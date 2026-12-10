@@ -58,7 +58,7 @@ function linkify(text) {
 const copy = (text) => navigator.clipboard.writeText(text).then(() => toast("Copié"));
 
 // ── État ──────────────────────────────────────────────────────────────────────
-const S = { reg: null, ws: null, state: null, jobs: [], phase: "recon", job: null, lhost: "", runs: [] };
+const S = { reg: null, ws: null, state: null, jobs: [], phase: "dashboard", job: null, lhost: "", runs: [] };
 
 // ── Workspaces ────────────────────────────────────────────────────────────────
 async function loadWorkspaces(select) {
@@ -113,13 +113,13 @@ function newWorkspaceDialog() {
 
 // ── Rendu des phases ──────────────────────────────────────────────────────────
 function render() {
-  const phases = { ...S.reg.phases, workspace: "Workspace & rapport" };
+  const phases = { dashboard: "Tableau de bord", ...S.reg.phases, workspace: "Workspace & rapport" };
   $("#tabs").replaceChildren(...Object.entries(phases).map(([id, label]) =>
     h("button", { class: id === S.phase ? "tab active" : "tab", onclick: () => { S.phase = id; render(); } }, label)));
 
   const tools = S.reg.tools.filter((t) => t.phase === S.phase);
   $("#tool-grid").replaceChildren(...tools.map(toolCard));
-  if (S.phase !== "workspace")
+  if (S.phase !== "workspace" && S.phase !== "dashboard")
     $("#tool-grid").append(h("div", { class: "card add", onclick: () => toolDialog({ phase: S.phase }) }, "+ Ajouter un outil"));
   $("#phase-actions").replaceChildren();
   $("#extra").replaceChildren();
@@ -136,6 +136,7 @@ function render() {
   if (S.phase === "recon") $("#extra").append(findingsBlock(["ffuf", "nmap"]));
   if (S.phase === "access") $("#extra").append(revshellBlock());
   if (S.phase === "workspace") $("#extra").append(workspaceBlock());
+  if (S.phase === "dashboard") $("#extra").append(dashboardBlock());
 }
 
 function toolCard(t) {
@@ -265,6 +266,89 @@ function installFinished(job) {
       help: T.plan.description.slice(0, 140) }) }, "Créer le bouton pour cet outil") : null,
     ok && m.kind === "clone" ? h("p", { class: "muted small" }, "Dépôt cloné. Crée un outil dont la commande pointe vers le script voulu (chemin complet).") : null);
   reloadTools();
+}
+
+// ── Tableau de bord ───────────────────────────────────────────────────────────
+const STATUS_CLASS = { "fait": "ok", "en cours": "run", "à faire": "todo", "rien à énumérer": "na" };
+
+function dashboardBlock() {
+  const box = h("div", { class: "dash" }, h("p", { class: "muted" }, "Chargement…"));
+  api(`/api/workspaces/${S.ws}/dashboard`).then((d) => box.replaceChildren(...renderDashboard(d)))
+    .catch((e) => box.replaceChildren(h("p", { class: "error" }, e.message)));
+  return box;
+}
+
+let dashTimer;
+function scheduleDash() {
+  if (S.phase !== "dashboard") return;
+  clearTimeout(dashTimer); dashTimer = setTimeout(render, 400);
+}
+
+function goTab(id) { S.phase = id; render(); }
+
+async function doAction(a) {
+  if (a.kind === "playbook") {
+    const pb = S.reg.playbooks.find((p) => p.id === a.target);
+    if (pb) await startPlaybook(pb);
+  } else if (a.kind === "tool") {
+    const t = S.reg.tools.find((x) => x.id === a.target);
+    if (t && t.installed) runDialog(t); else toast(`${t ? t.needs : a.target} n'est pas installé`, true);
+  } else if (a.kind === "domain") {
+    try { await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { domain: a.target } });
+      toast(`Domaine ${a.target} défini. Pense à l'ajouter dans /etc/hosts`); await refreshState(); }
+    catch (e) { toast(e.message, true); }
+  } else if (a.kind === "verify") {
+    await verifyCve(null, true);
+  } else if (a.kind === "tab") goTab(a.target);
+}
+
+function renderDashboard(d) {
+  const c = d.counts;
+  const tile = (n, label, cls = "", onclick = null) =>
+    h("div", { class: `tile ${cls}` + (onclick ? " link" : ""), onclick }, h("b", {}, n), h("span", {}, label));
+  const tiles = h("div", { class: "tiles" },
+    tile(c.hosts, c.hosts > 1 ? "hôtes" : "hôte"),
+    tile(c.ports, "ports ouverts"),
+    tile(c.urls, "URLs web", "", () => goTab("recon")),
+    tile(c.cves, "CVE fiables", c.cves ? "hot" : "", () => goTab("exploits")),
+    tile(c.confirmed, "confirmées", c.confirmed ? "win" : "", () => goTab("exploits")),
+    tile(c.jobs, "jobs lancés"));
+
+  const steps = h("div", { class: "phases" }, d.phases.map((p, i) =>
+    h("div", { class: `phase-step ${STATUS_CLASS[p.status] || ""}`, onclick: () => goTab(p.id), title: p.tools.join(", ") },
+      h("div", { class: "phase-num" }, p.status === "fait" ? "✓" : String(i + 1)),
+      h("div", {}, h("strong", {}, p.label), h("div", { class: "small" }, p.status),
+        p.tools.length ? h("div", { class: "muted small" }, p.tools.slice(0, 3).join(", ") + (p.tools.length > 3 ? "…" : "")) : null))));
+
+  const actions = d.actions.length
+    ? h("ul", { class: "actions" }, d.actions.map((a) => h("li", {},
+        h("div", { class: "grow" }, h("strong", {}, a.label), h("div", { class: "muted small" }, a.why)),
+        h("button", { class: "small", onclick: () => doAction(a), disabled: a.kind === "playbook" && d.busy }, "Go"))))
+    : h("p", { class: "muted" }, "Rien d'évident à faire : regarde les résultats et tes notes.");
+
+  const cats = Object.fromEntries(d.categories.map((x) => [x.id, x.label]));
+  const hosts = d.hosts.length ? d.hosts.map((host) => {
+    const groups = {};
+    for (const p of host.ports) (groups[p.category] ||= []).push(p);
+    return h("div", { class: "host" },
+      h("div", { class: "host-head" }, h("strong", {}, host.host),
+        host.host === d.target && d.domain ? h("span", { class: "muted" }, ` · ${d.domain}`) : null,
+        h("span", { class: "muted small" }, ` · ${host.ports.length} port(s)`)),
+      h("div", { class: "cat-grid" }, d.categories.filter((x) => groups[x.id]).map((cat) =>
+        h("div", { class: `cat cat-${cat.id}` }, h("div", { class: "cat-title" }, cats[cat.id]),
+          groups[cat.id].map((p) => h("div", { class: "port" + (p.cves.some((x) => x.confidence === "confirmé") ? " pwned" : p.cves.length ? " vuln" : "") },
+            h("div", { class: "port-head" }, h("b", {}, `${p.port}`), h("span", { class: "muted small" }, `/${p.protocol} ${p.name}`)),
+            p.product ? h("div", { class: "small" }, `${p.product} ${p.version}`.trim()) : null,
+            p.urls.length ? h("a", { href: p.urls[0], target: "_blank", rel: "noreferrer", class: "small" }, p.urls[0]) : null,
+            p.cves.length ? h("div", { class: "port-cves" }, p.cves.map((x) =>
+              h("a", { href: x.url, target: "_blank", rel: "noreferrer", class: `conf ${CONF_CLASS[x.confidence]}` }, x.cve))) : null))))));
+  }) : [h("p", { class: "muted" }, "Aucun service découvert. Lance la Recon complète pour remplir la carte.")];
+
+  return [tiles,
+    h("div", { class: "dash-row" },
+      h("div", { class: "panel grow" }, h("h3", {}, "Avancement"), steps),
+      h("div", { class: "panel next" }, h("h3", {}, "Prochaines actions"), actions)),
+    h("div", { class: "panel" }, h("h3", {}, "Carte de la cible"), ...hosts)];
 }
 
 // ── Playbooks ─────────────────────────────────────────────────────────────────
@@ -478,6 +562,7 @@ function connect() {
       const i = S.jobs.findIndex((j) => j.id === msg.job.id);
       if (i >= 0) S.jobs[i] = msg.job; else S.jobs.unshift(msg.job);
       renderJobs();
+      if (msg.job.status !== "running" || i < 0) scheduleDash();
       if (msg.job.id === S.job) {
         const running = msg.job.status === "running";
         $("#stdin-form").hidden = !running; $("#console-stop").hidden = !running;
@@ -486,6 +571,7 @@ function connect() {
       const wasRunning = !!running();
       upsertRun(msg.run);
       if (wasRunning !== !!running()) render();
+      else scheduleDash();
     } else if (msg.type === "state" && msg.workspace === S.ws) {
       await refreshState();
     }
