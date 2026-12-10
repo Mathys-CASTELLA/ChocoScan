@@ -252,3 +252,5 @@ button.crack { background: var(--warn); color: #0a0c20; }
 .chip-x { background: none; border: 0; color: var(--muted); padding: 0 .3rem; font-size: .9rem; cursor: pointer; }
 .chip-x:hover { color: var(--bad); }
 .warn-hint { border-left-color: var(--warn); margin-bottom: .5rem; }
+.n-text { margin: 0 .9rem .5rem 2.2rem; color: var(--muted); font-size: .88rem; }
+.n-note { color: var(--muted); font-size: .86rem; margin-top: .15rem; }

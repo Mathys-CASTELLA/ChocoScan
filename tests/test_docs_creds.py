@@ -120,3 +120,28 @@ def test_creds_crud_export_and_report(client):
 
     client.delete(f"{base}/{b['id']}", headers=H)
     assert [c.user for c in Workspace("box").load().creds] == ["admin", "svc"]
+
+
+def test_item_note_and_section_text():
+    d = docs.parse("""# G
+## Étape
+Texte d'explication
+sur deux lignes.
+- [ ] Faire un truc >> Pourquoi et comment. {auto: nmap-quick}
+- [ ] Commande :: nmap $IP
+""")
+    sec = d["sections"][0]
+    assert "Texte d'explication" in sec["text"] and "deux lignes." in sec["text"]
+    first, second = sec["items"]
+    assert first["label"] == "Faire un truc" and first["note"] == "Pourquoi et comment."
+    assert first["auto"] == ["nmap-quick"] and first["body"] == ""
+    assert second["note"] == "" and second["body"] == "nmap $IP"
+
+
+def test_builtin_guide_loads():
+    assert "guide-chocoscan" in [x["id"] if isinstance(x, dict) else x for x in docs.list_docs()]
+    g = docs.load("guide-chocoscan")
+    items = [it for s in g["sections"] for it in s["items"]]
+    assert g["title"].startswith("Guide") and len(items) >= 30
+    assert len({it["id"] for it in items}) == len(items)
+    assert any(it["note"] for it in items) and any(s.get("text") for s in g["sections"])

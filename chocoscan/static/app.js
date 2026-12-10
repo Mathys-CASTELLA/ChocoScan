@@ -1188,7 +1188,7 @@ function renderNotes() {
 
   const secs = d.sections.filter((s) => s.items.length && (!N.relevant || s.relevant || q)).map((s) => {
     let items = s.items;
-    if (q) items = items.filter((it) => `${s.title} ${s.parent} ${it.label} ${it.body}`.toLowerCase().includes(q));
+    if (q) items = items.filter((it) => `${s.title} ${s.parent} ${it.label} ${it.note} ${it.body}`.toLowerCase().includes(q));
     if (N.hideDone) items = items.filter((it) => !isDone(it));
     if (!items.length) return null;
     const sdone = s.items.filter(isDone).length;
@@ -1200,6 +1200,7 @@ function renderNotes() {
         h("strong", { class: "grow" }, s.parent ? h("span", { class: "muted" }, `${s.parent} › `) : null, s.title),
         tags ? h("span", { class: "badge" }, tags) : null,
         h("span", { class: "n-count" }, `${sdone}/${s.items.length}`)),
+      open && s.text ? h("p", { class: "n-text" }, s.text) : null,
       open ? h("ul", { class: "n-items" }, items.map((it) => {
         const body = fillVars(it.body);
         return h("li", { class: isDone(it) ? "done" : "" },
@@ -1207,6 +1208,7 @@ function renderNotes() {
             onchange: (e) => checkItem(it, e.target.checked) }),
           h("div", { class: "grow" },
             h("div", {}, it.label, it.auto_done.length ? h("span", { class: "badge auto", title: "Outil déjà lancé depuis ChocoScan" }, `fait par ChocoScan (${it.auto_done.join(", ")})`) : null),
+            it.note ? h("div", { class: "n-note" }, fillVars(it.note)) : null,
             body ? h("div", { class: "n-body" }, h("code", {}, body), h("button", { class: "ghost small", onclick: () => copy(body) }, "Copier")) : null));
       })) : null);
   }).filter(Boolean);

@@ -12,6 +12,8 @@ Format (simple à écrire à la main) :
 
 - `## ` et `### ` = sections ; une sous-section hérite des étiquettes de sa section
 - `- [ ] Titre :: commande ou note` = une case (le `::` est optionnel)
+- `- [ ] Titre >> explication :: commande` = une case avec un texte explicatif
+- un paragraphe sous un titre de section = texte d'introduction de la section
 - `{ports: 139,445}` = section pertinente seulement si un de ces ports est ouvert
 - `{web}` = section pertinente seulement s'il y a un service web
 - `{auto: outil1,outil2}` = case considérée comme faite si ChocoScan a lancé l'outil
@@ -84,24 +86,28 @@ def parse(md: str) -> dict:
             current = {"id": hashlib.sha1(f"{parent_title}|{text}".encode()).hexdigest()[:8],
                        "title": text, "level": level, "parent": parent_title if level == 3 else "",
                        "ports": inherited.get("ports", []), "web": inherited.get("web", False),
-                       "items": []}
+                       "text": "", "items": []}
             sections.append(current)
             continue
         m = ITEM_RE.match(line)
         if m:
             text, tags = _tags(m.group(2))
             label, _, body = text.partition("::")
+            label, _, note = label.partition(">>")
             if current is None:
                 current = {"id": "general", "title": "Général", "level": 2, "parent": "",
-                           "ports": [], "web": False, "items": []}
+                           "ports": [], "web": False, "text": "", "items": []}
                 sections.append(current)
             current["items"].append({
                 "id": _item_id(f"{current['parent']}|{current['title']}", label.strip(), seen),
-                "label": label.strip(), "body": body.strip(), "auto": tags.get("auto", []),
+                "label": label.strip(), "note": note.strip(), "body": body.strip(),
+                "auto": tags.get("auto", []),
             })
             continue
         if current is None:
             intro.append(line.strip())
+        elif not current["items"]:
+            current["text"] = (current["text"] + " " + line.strip()).strip()   # intro de la section
         elif current["items"]:
             current["items"][-1]["body"] += " " + line.strip()     # suite d'une case sur plusieurs lignes
     return {"title": title or "Sans titre", "intro": " ".join(intro), "sections": sections,

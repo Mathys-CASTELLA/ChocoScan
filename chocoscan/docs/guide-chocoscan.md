@@ -1,0 +1,90 @@
+<!-- Guide d'utilisation de ChocoScan, affiché dans l'onglet Pense-bête.
+     Même format que la checklist : ## section, « - [ ] Titre >> explication :: commande ».
+     Coche les étapes au fur et à mesure pour suivre ta prise en main. -->
+# Guide d'utilisation de ChocoScan
+
+Prise en main rapide, de l'installation au rapport. Coche les étapes au fur et à mesure : la progression est gardée pour la cible ouverte. Les commandes se copient avec le bouton Copier.
+
+## 1. Installer et lancer
+
+ChocoScan est une interface web locale : un serveur sur ta machine, une page dans ton navigateur. Il lance les outils déjà installés (Kali en a la plupart).
+
+- [ ] Installer >> Depuis le dossier du projet, avec pipx (ou pip). :: pipx install .
+- [ ] Lancer l'interface >> Le navigateur s'ouvre tout seul. L'URL contient un jeton secret : garde-la pour toi. :: chocoscan
+- [ ] Vérifier les outils présents >> Liste chaque outil et dit s'il est installé. Un outil absent apparaît grisé dans l'interface. :: chocoscan tools
+- [ ] Lancer en root si besoin >> Les scans marqués « root » (nmap -O, UDP…) demandent les droits root. ChocoScan n'utilise jamais sudo tout seul. :: sudo -E chocoscan
+
+## 2. Créer une cible
+
+Une cible = un workspace : services trouvés, résultats, identifiants, jobs et notes, rangés dans ~/.chocoscan/workspaces/NOM.
+
+- [ ] Créer la cible >> Bouton « + Nouvelle cible » : nom, IP, domaine (ex. box.htb) et scope. Tout outil visant une cible hors scope est refusé.
+- [ ] Choisir le mode >> ⚡ CTF = rapide et bruyant. 🛡 Réel = lent et discret (mission, bug bounty) ; les outils bruyants demandent une confirmation et les playbooks les sautent. Bascule en haut à droite.
+- [ ] Ajouter le domaine à /etc/hosts >> Indispensable pour les vhosts sur HTB. Le tableau de bord propose le domaine quand nmap le détecte dans une redirection. :: echo "$IP $DOMAIN" | sudo tee -a /etc/hosts
+
+## 3. Le tableau de bord
+
+Le point de départ de chaque box : carte des ports par catégorie (web, SMB/AD, accès distant, bases de données…), avancement des phases et prochaines actions.
+
+- [ ] Lancer la Recon complète >> Nmap, puis WhatWeb et ffuf sur chaque URL, vhosts si un domaine est défini, puis searchsploit sur les versions. Un clic sur « Go » dans les prochaines actions, ou le playbook dans l'onglet Recon. {auto: nmap-quick}
+- [ ] Suivre les prochaines actions >> Elles changent avec ce qui est trouvé : fuzzer le web, énumérer SMB/AD, vérifier les CVE, tester un identifiant, mot de passe repéré dans une description AD…
+- [ ] Scanner tous les ports >> Nmap rapide ne voit que le top 1000 : lance « Nmap tous les ports » en parallèle. {auto: nmap-full}
+
+## 4. Lancer un outil
+
+Chaque onglet de phase (Recon, Énumération, Exploits, Accès initial, Post-exploitation) a ses outils et ses playbooks.
+
+- [ ] Ouvrir la fenêtre de lancement >> Bouton « Lancer » sur la carte de l'outil. Les champs sont préremplis : cible, URL trouvée, domaine, identifiant, liste d'utilisateurs…
+- [ ] Cocher les options >> Chaque outil propose ses options (-sC, -sV, -O, -Pn, tous les ports, extensions, récursion…). L'aperçu de la commande se met à jour en direct : c'est exactement ce qui sera lancé.
+- [ ] Changer le mode pour un seul lancement >> Le sélecteur CTF / Réel de la fenêtre n'affecte que ce lancement.
+- [ ] Lancer un playbook >> Une phase entière en un clic. Les étapes ne tournent que si leurs ports sont ouverts, et les outils absents sont sautés. Le déroulé s'affiche à droite, au-dessus des jobs.
+
+## 5. Lire la sortie
+
+La console à droite affiche la sortie en direct, en couleurs. Clique sur un job de la liste pour revoir sa sortie.
+
+- [ ] Filtrer >> Texte simple, ou /regex/ (ex. /\b(200|301)\b/). « Inverser » cache ce qui correspond, « Copier » copie les lignes affichées.
+- [ ] Garder l'essentiel >> « Importants » ne montre que les lignes utiles de l'outil (ports ouverts, [+], VULNERABLE, mots de passe…). Sur linpeas/winPEAS : les vecteurs à 95 % (rouge sur jaune) d'abord, puis les lignes rouges.
+- [ ] Trier les résultats >> Les tableaux de résultats (ffuf, searchsploit, CVE…) se trient par colonne et se filtrent par source et par statut.
+- [ ] Vérifier une CVE >> Une CVE n'apparaît que si la version correspond. « Vérifier » lance une preuve sans danger : la CVE passe en « confirmé » ou « écarté ». Le lien ouvre la fiche NVD.
+
+## 6. Identifiants et utilisateurs
+
+L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réutilise partout.
+
+- [ ] Noter un identifiant >> Utilisateur, secret, type, service, où il a été trouvé. Marque-le « valide » une fois testé : il sera prérempli dans les outils et utilisé par les playbooks.
+- [ ] Récolter les utilisateurs >> kerbrute, rpcclient, nxc --users / --rid-brute et enum4linux-ng remplissent « Utilisateurs trouvés ». Les descriptions qui parlent de mot de passe sont signalées en jaune. {auto: rpcclient,kerbrute-users,nxc-users,enum4linux}
+- [ ] Utiliser users.txt >> Toujours à jour, et utilisé par défaut par l'AS-REP roasting et les sprays. Bouton « Copier le chemin » pour tes propres commandes.
+- [ ] Casser un hash >> Les hashes AS-REP, Kerberoast et NTLM (secretsdump) arrivent tout seuls. « Casser » lance hashcat avec le bon mode, et le mot de passe trouvé devient un nouvel identifiant. {auto: hashcat}
+- [ ] Réutiliser partout >> Le playbook « Réutiliser les identifiants » (Accès initial) teste l'identifiant sur chaque service ouvert avec nxc. {auto: nxc-auth}
+
+## 7. Shells
+
+- [ ] Préparer un reverse shell >> Onglet Accès initial : choisis le payload, l'IP tun0 est détectée. Lance le « Listener netcat » sur le même port.
+- [ ] Stabiliser le shell reçu >> Sous la console du listener : « 1. PTY python3 », puis « 2. TERM + taille ». Ensuite su, sudo, nano et Ctrl-C fonctionnent. {auto: listener}
+- [ ] Taper des commandes >> Le champ sous la console envoie une ligne dans le shell. Les boutons « Qui suis-je », « linpeas » et « winPEAS » envoient les commandes classiques.
+- [ ] Servir linpeas / winPEAS >> Mets linpeas.sh et winPEASx64.exe dans ~/tools/peas, lance « Servir linpeas/winpeas », puis le bouton « linpeas » dans le shell. {auto: serve-peas}
+
+## 8. Pense-bête et notes
+
+- [ ] Suivre la checklist de la box >> Ce même onglet, document « Pense-bête : checklist complète ». Les sections des services fermés sont masquées, les commandes ont $IP, $DOMAIN et $URL remplis, et les cases se cochent quand ChocoScan a lancé l'outil.
+- [ ] Ajouter tes propres pense-bêtes >> Un fichier Markdown par document, même format que celui-ci. Un fichier du même nom qu'un document fourni le remplace. :: mkdir -p ~/.chocoscan/docs && cp mon-pense-bete.md ~/.chocoscan/docs/
+- [ ] Prendre des notes >> Onglet Workspace & rapport : notes libres, enregistrées automatiquement.
+
+## 9. Ajouter des outils
+
+- [ ] Créer un outil >> « + Ajouter un outil » dans une phase : nom, binaire, commande avec {target}, {url}, {domain}… Chaque {variable} reste un seul argument : pas d'injection possible.
+- [ ] Importer un YAML >> Pour les options cochables ({options}), les vitesses CTF/réel ({mode}), un parseur ou des playbooks. Exemple complet dans le README. :: ls ~/.chocoscan/tools.d/
+- [ ] Installer depuis GitHub >> Colle le lien du dépôt : ChocoScan propose release, pipx, go install ou cargo, affiche la commande, puis l'installe dans ~/.chocoscan/bin. Si GitHub limite les requêtes, exporte un jeton. :: export GITHUB_TOKEN=ghp_...
+
+## 10. Finir la box
+
+- [ ] Exporter le rapport >> Onglet Workspace & rapport : services, résultats, CVE vérifiées, identifiants et notes en Markdown, prêt pour un writeup ou un rapport.
+- [ ] Sauvegarder le workspace >> Tout est dans un dossier : copie-le pour l'archiver. :: tar czf box.tgz -C ~/.chocoscan/workspaces NOM
+
+## En cas de problème
+
+- [ ] Un outil est grisé >> Son binaire n'est pas trouvé dans le PATH (ni dans ~/.chocoscan/bin, ~/.local/bin, ~/go/bin, ~/.cargo/bin). Installe-le, puis recharge la page. :: chocoscan tools
+- [ ] « hors scope » >> La valeur visée n'est pas dans le scope de la cible : ajoute-la dans Workspace & rapport (IP, CIDR ou domaine).
+- [ ] Les vhosts ou le web ne répondent pas >> Le domaine n'est sans doute pas dans /etc/hosts. :: grep -i "$DOMAIN" /etc/hosts
+- [ ] Un outil Windows est introuvable hors Kali >> Les commandes utilisent les noms Kali (impacket-GetUserSPNs, certipy-ad…). Crée un outil perso du même id avec ton nom de binaire (GetUserSPNs.py, certipy…).

@@ -49,7 +49,7 @@ chocoscan                 # ouvre l'interface dans le navigateur
    token…), avec où ils ont été trouvés, où ils marchent, et s'ils sont valides. Copie en un
    clic, export `users.txt` / `passwords.txt` / `hashes.txt`, commandes `nxc` de réutilisation,
    et proposés directement dans les outils qui demandent un utilisateur et un mot de passe.
-7. **Pense-bête** : ta checklist de machine (196 cases), cochée cible par cible.
+7. **Pense-bête** : ta checklist de machine (196 cases) et le guide d'utilisation, cochés cible par cible.
 8. **Workspace & rapport** : services, URLs, résultats, notes, et export Markdown.
 
 | Phase | Outils |
@@ -103,6 +103,14 @@ le remplace). Le format :
 
 `{ports: ...}` et `{web}` sur un titre disent quand la section est utile, `{auto: outil}` sur
 une case la coche quand ChocoScan a lancé cet outil.
+
+`Libellé >> explication` ajoute une ligne d'explication sous la case, et un paragraphe juste
+sous un titre de section s'affiche comme texte d'introduction.
+
+**Guide d'utilisation** : choisis « Guide d'utilisation de ChocoScan » dans le sélecteur du
+Pense-bête. Il suit une box du début à la fin (lancer, créer la cible, tableau de bord,
+options, sortie, identifiants, shells, ajout d'outils) et se coche tout seul au fur et à
+mesure que tu utilises les fonctions correspondantes.
 
 ## Mode CTF / réel et options
 
