@@ -232,6 +232,18 @@ Chaque outil peut définir ses propres lignes importantes dans `tools.yaml` :
     - '\[Status: (2\d\d|3\d\d|401|403)'
 ```
 
+## Couleurs dans la console
+
+La console affiche les couleurs ANSI des outils (16, 256 et RGB, gras, souligné, inversé), y
+compris dans un shell reçu par le listener. Les outils sont lancés avec `TERM=xterm-256color`
+et `FORCE_COLOR=1` pour garder leurs couleurs. Les parseurs, le filtre et « Copier »
+travaillent toujours sur le texte brut, et les barres de progression (`\r`) n'affichent que
+leur dernier état.
+
+Sur une sortie **linpeas/winPEAS**, « Importants » lit les couleurs : les lignes rouge sur
+jaune (vecteurs à 95 %) remontent en tête, suivies des lignes rouges. Le compteur indique
+le nombre de vecteurs à 95 %.
+
 ## Ajouter des outils
 
 Tout se fait depuis l'interface, avec la carte **+ Ajouter un outil** de chaque phase :

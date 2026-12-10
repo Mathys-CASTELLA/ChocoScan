@@ -75,7 +75,7 @@ async function loadWorkspaces(select) {
 
 async function openWorkspace(name) {
   S.ws = name; localStorage.setItem("chocows", name);
-  S.job = null; C.raw = ""; $("#console").textContent = ""; $("#flt-count").textContent = ""; $("#console-title").textContent = "Sélectionne un job";
+  S.job = null; consoleReset(); $("#console").textContent = ""; $("#flt-count").textContent = ""; $("#console-title").textContent = "Sélectionne un job";
   $("#stdin-form").hidden = true; $("#console-stop").hidden = true;
   await Promise.all([refreshState(), refreshJobs(), refreshRuns()]);
 }
@@ -561,11 +561,114 @@ function renderJobs() {
   if (!S.jobs.length) $("#jobs").append(h("li", { class: "muted small" }, "Aucun job lancé"));
 }
 
+// ── Couleurs ANSI ─────────────────────────────────────────────────────────────
+// Les séquences SGR (\x1b[...m) deviennent des <span> stylés via element.style :
+// rien n'est jamais interprété comme du HTML. Les autres séquences (curseur,
+// titre de fenêtre…) sont retirées.
+const SGR_RE = /\x1b\[([0-9;:]*)m/g;
+const OTHER_ESC = /\x1b\[[0-9;?]*[ -/]*[@-ln-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>]/g;
+// Palette des 16 couleurs, lisible sur fond sombre (proche de celle du logo)
+const PALETTE16 = ["#3b4166", "#e8677a", "#5fcf96", "#e6b85c", "#5b8bd6", "#c792ea", "#56c8e8", "#c8cde6",
+                   "#6b7299", "#ff8a9b", "#8af0b8", "#ffd98a", "#8fb4f0", "#e2b4ff", "#9be8ff", "#ffffff"];
+const BLANK = Object.freeze({ fg: null, bg: null, bold: false, dim: false, italic: false, under: false, inv: false });
+
+function color256(n) {
+  if (n < 16) return PALETTE16[n];
+  if (n >= 232) { const v = 8 + (n - 232) * 10; return `rgb(${v},${v},${v})`; }
+  n -= 16; const c = (x) => (x ? 55 + x * 40 : 0);
+  return `rgb(${c(Math.floor(n / 36))},${c(Math.floor(n / 6) % 6)},${c(n % 6)})`;
+}
+
+function applySgr(st, params) {
+  const p = params === "" ? [0] : params.split(/[;:]/).map((x) => parseInt(x || "0", 10));
+  st = { ...st };
+  for (let i = 0; i < p.length; i++) {
+    const n = p[i];
+    if (n === 0) st = { ...BLANK };
+    else if (n === 1) st.bold = true;
+    else if (n === 2) st.dim = true;
+    else if (n === 3) st.italic = true;
+    else if (n === 4) st.under = true;
+    else if (n === 7) st.inv = true;
+    else if (n === 22) { st.bold = false; st.dim = false; }
+    else if (n === 23) st.italic = false;
+    else if (n === 24) st.under = false;
+    else if (n === 27) st.inv = false;
+    else if (n >= 30 && n <= 37) st.fg = n - 30;
+    else if (n >= 90 && n <= 97) st.fg = n - 90 + 8;
+    else if (n === 39) st.fg = null;
+    else if (n >= 40 && n <= 47) st.bg = n - 40;
+    else if (n >= 100 && n <= 107) st.bg = n - 100 + 8;
+    else if (n === 49) st.bg = null;
+    else if ((n === 38 || n === 48) && p[i + 1] === 5) { st[n === 38 ? "fg" : "bg"] = color256(p[i + 2] & 255); i += 2; }
+    else if ((n === 38 || n === 48) && p[i + 1] === 2) {
+      st[n === 38 ? "fg" : "bg"] = `rgb(${p[i + 2] & 255},${p[i + 3] & 255},${p[i + 4] & 255})`; i += 4;
+    }
+  }
+  return st;
+}
+
+const isPlain = (st) => st.fg == null && st.bg == null && !st.bold && !st.dim && !st.italic && !st.under && !st.inv;
+const isRed = (c) => c === 1 || c === 9;
+const isYellow = (c) => c === 3 || c === 11;
+
+// Une ligne brute -> { plain, segs: [[texte, style]], level } ; level 2 = rouge sur
+// jaune (linpeas « 95 % »), 1 = rouge gras (piste intéressante chez linpeas/winPEAS).
+function parseLine(raw, st) {
+  let line = raw.replace(OTHER_ESC, "");
+  if (line.endsWith("\r")) line = line.slice(0, -1);
+  const cr = line.lastIndexOf("\r");                 // barre de progression : seule la dernière version compte
+  if (cr >= 0) line = line.slice(cr + 1);
+  const segs = []; let last = 0, level = 0, m;
+  SGR_RE.lastIndex = 0;
+  const push = (t) => {
+    if (!t) return;
+    segs.push([t, st]);
+    if (isRed(st.fg) && isYellow(st.bg)) level = 2;
+    else if (isRed(st.fg) && st.bold && level < 1 && t.trim()) level = 1;
+  };
+  while ((m = SGR_RE.exec(line))) { push(line.slice(last, m.index)); st = applySgr(st, m[1]); last = m.index + m[0].length; }
+  push(line.slice(last));
+  return { line: { plain: segs.map((x) => x[0]).join(""), segs, level }, st };
+}
+
+function styleSpan(text, st) {
+  const span = document.createElement("span");
+  let fg = st.fg, bg = st.bg;
+  if (st.inv) [fg, bg] = [bg ?? 0, fg ?? 7];
+  const lightBg = [3, 7, 11, 15].includes(bg);            // fond jaune/blanc : texte foncé pour rester lisible
+  if (fg != null && lightBg && typeof fg === "number") span.style.color = isRed(fg) ? "#a3001a" : "#0a0c20";
+  else if (fg != null) span.style.color = typeof fg === "number" ? PALETTE16[st.bold && fg < 8 ? fg + 8 : fg] : fg;
+  if (bg != null) span.style.backgroundColor = typeof bg === "number" ? PALETTE16[bg] : bg;
+  if (st.bold) span.style.fontWeight = "700";
+  if (st.dim) span.style.opacity = ".65";
+  if (st.italic) span.style.fontStyle = "italic";
+  if (st.under) span.style.textDecoration = "underline";
+  if (/CVE-|EDB-/i.test(text)) span.append(linkify(text)); else span.textContent = text;
+  return span;
+}
+
 // ── Filtre de la console ──────────────────────────────────────────────────────
 // Motifs toujours considérés comme importants, quel que soit l'outil.
 const GENERIC_IMP = [/\b(password|passwd|pwd|secret|token|api[_-]?key|credential)s?\b/i,
   /CVE-\d{4}-\d+/, /VULNERABLE/, /\[\+\]/, /(flag|HTB|THM|RM)\{/i];
-const C = { raw: "", imp: [], pending: false };
+const C = { lines: [], tail: "", st: BLANK, imp: [], peas: false, pending: false };
+
+function consoleReset(text = "") { C.lines = []; C.tail = ""; C.st = BLANK; C.peas = false; consoleFeed(text); }
+
+function consoleFeed(data) {
+  const parts = (C.tail + data).split("\n");
+  C.tail = parts.pop();
+  for (const raw of parts) {
+    const r = parseLine(raw, C.st); C.st = r.st; C.lines.push(r.line);
+    if (!C.peas && C.lines.length < 400 && /linpeas|winpeas|PEASS-ng/i.test(r.line.plain)) C.peas = true;
+  }
+}
+
+function allLines() {
+  if (!C.tail) return C.lines;
+  return [...C.lines, parseLine(C.tail, C.st).line];       // ligne en cours (prompt d'un shell)
+}
 
 function jobImportant(job) {
   const tool = job && S.reg.tools.find((t) => t.id === job.tool);
@@ -586,16 +689,25 @@ function filterFn() {
   return (l) => l.toLowerCase().includes(low);
 }
 
+// Niveau d'importance d'une ligne : 2 = linpeas 95 %, 1 = important, 0 = normal
+function importance(l) {
+  if (l.level === 2) return 2;
+  if (l.level === 1 && C.peas) return 1;
+  return C.imp.some((re) => re.test(l.plain)) ? 1 : 0;
+}
+
 function visibleLines() {
-  const lines = C.raw.split("\n");
+  const lines = allLines();
   const f = filterFn(), inv = $("#flt-inv").checked, onlyImp = $("#flt-imp").checked;
-  const out = [];
-  for (const line of lines) {
-    const imp = C.imp.some((re) => re.test(line));
+  let out = [];
+  for (const l of lines) {
+    const imp = importance(l);
     if (onlyImp && !imp) continue;
-    if (f && f(line) === inv) continue;
-    out.push([line, imp]);
+    if (f && f(l.plain) === inv) continue;
+    out.push([l, imp]);
   }
+  // Importants sur une sortie linpeas/winPEAS : les « 95 % » d'abord, puis le reste
+  if (onlyImp && C.peas) out = [...out.filter((x) => x[1] === 2), ...out.filter((x) => x[1] !== 2)];
   return { out, total: lines.length };
 }
 
@@ -606,15 +718,18 @@ function renderConsole() {
   const { out, total } = visibleLines();
   const shown = out.slice(-5000);              // on garde le navigateur fluide
   const frag = document.createDocumentFragment();
-  for (const [line, imp] of shown) {
+  for (const [l, imp] of shown) {
     const div = document.createElement("div");
-    if (imp) div.className = "imp";
-    if (/CVE-|EDB-/i.test(line)) div.append(linkify(line)); else div.textContent = line || "\u00a0";
+    if (imp) div.className = imp === 2 ? "imp imp2" : "imp";
+    if (!l.segs.length) div.textContent = " ";
+    for (const [t, st] of l.segs) div.append(isPlain(st) && !/CVE-|EDB-/i.test(t) ? t : styleSpan(t, st));
     frag.append(div);
   }
   c.replaceChildren(frag);
   const filtered = $("#flt").value || $("#flt-imp").checked;
-  $("#flt-count").textContent = filtered ? `${out.length} / ${total} lignes` : `${total} lignes`;
+  const hot = C.peas ? allLines().filter((l) => l.level === 2).length : 0;
+  $("#flt-count").textContent = (filtered ? `${out.length} / ${total} lignes` : `${total} lignes`) +
+    (hot ? ` · ${hot} vecteur(s) 95 %` : "");
   if (stick) c.scrollTop = c.scrollHeight;
 }
 
@@ -629,8 +744,8 @@ async function selectJob(id) {
   const running = job && job.status === "running";
   $("#stdin-form").hidden = !running; $("#console-stop").hidden = !running;
   C.imp = jobImportant(job);
-  try { C.raw = (await api(`/api/workspaces/${S.ws}/jobs/${id}/log`)).replace(ANSI, ""); }
-  catch { C.raw = ""; }
+  try { consoleReset(await api(`/api/workspaces/${S.ws}/jobs/${id}/log`)); }
+  catch { consoleReset(); }
   renderConsole(); scrollConsole(true);
 }
 
@@ -649,7 +764,7 @@ function connect() {
     } else if (msg.type === "job" && msg.job.id === T.installJob && msg.job.status !== "running") {
       installFinished(msg.job);
     } else if (msg.type === "output" && msg.job === S.job) {
-      C.raw += msg.data.replace(ANSI, ""); scheduleConsole();
+      consoleFeed(msg.data); scheduleConsole();
     } else if (msg.type === "job" && msg.job.workspace === S.ws) {
       const i = S.jobs.findIndex((j) => j.id === msg.job.id);
       if (i >= 0) S.jobs[i] = msg.job; else S.jobs.unshift(msg.job);
@@ -1011,7 +1126,7 @@ async function init() {
   $("#console-stop").onclick = () => api(`/api/workspaces/${S.ws}/jobs/${S.job}`, { method: "DELETE" });
   $("#flt").oninput = scheduleConsole;
   $("#flt-imp").onchange = $("#flt-inv").onchange = renderConsole;
-  $("#flt-copy").onclick = () => copy(visibleLines().out.map(([l]) => l).join("\n"));
+  $("#flt-copy").onclick = () => copy(visibleLines().out.map(([l]) => l.plain).join("\n"));
   $("#stdin-form").onsubmit = (e) => {
     e.preventDefault();
     sock.send(JSON.stringify({ type: "stdin", job: S.job, data: $("#stdin").value + "\n" }));

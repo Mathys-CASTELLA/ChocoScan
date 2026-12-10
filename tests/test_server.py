@@ -64,3 +64,9 @@ def test_report(client):
     client.patch("/api/workspaces/box", headers=H, json={"notes": "creds: bob / hunter2"})
     md = client.get("/api/workspaces/box/report.md", headers=H).text
     assert "# box" in md and "hunter2" in md
+
+
+def test_colors_kept_in_log_but_stripped_for_parsers():
+    from chocoscan.jobs import COLOR_ENV, strip_ansi
+    assert strip_ansi("\x1b[1;31;103mpkexec\x1b[0m \x1b]0;t\x07ok\x1b[2K") == "pkexec ok"
+    assert COLOR_ENV["FORCE_COLOR"] == "1" and COLOR_ENV["TERM"] == "xterm-256color"

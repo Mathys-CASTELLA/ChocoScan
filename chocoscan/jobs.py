@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import signal
 import time
 import uuid
@@ -20,6 +21,15 @@ from chocoscan import cves
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import Workspace, merge_results
+
+# Les outils gardent leurs couleurs (la console de l'interface les affiche),
+# mais les parseurs reçoivent toujours du texte brut.
+COLOR_ENV = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "CLICOLOR_FORCE": "1", "PY_COLORS": "1"}
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>]")
+
+
+def strip_ansi(text: str) -> str:
+    return ANSI_RE.sub("", text)
 
 
 @dataclass
@@ -81,7 +91,7 @@ class JobManager:
                 stderr=asyncio.subprocess.STDOUT,
                 start_new_session=True,   # groupe de processus -> arrêt propre
                 cwd=ws.jobs_dir,          # fichiers écrits par l'outil (zip BloodHound…) rangés avec le job
-                env={**os.environ, "PATH": extra_path(), "PYTHONUNBUFFERED": "1"},
+                env={**os.environ, "PATH": extra_path(), "PYTHONUNBUFFERED": "1", **COLOR_ENV},
             )
         except FileNotFoundError:
             raise RuntimeError(f"{argv[0]} n'est pas installé")
@@ -112,7 +122,7 @@ class JobManager:
 
         if tool.parser:
             try:
-                console = log_path.read_text(encoding="utf-8", errors="replace")
+                console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
                 result = get_parser(tool.parser)(out_base, console, ws.load())
                 counts = {}
 
@@ -199,4 +209,4 @@ class JobManager:
         path = ws.jobs_dir / f"{job_id}.log"
         if not path.exists():
             raise KeyError(job_id)
-        return path.read_text(encoding="utf-8", errors="replace")
+        return path.read_bytes().decode("utf-8", errors="replace")   # garde les \r (barres de progression)
