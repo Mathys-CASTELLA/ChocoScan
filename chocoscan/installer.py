@@ -247,11 +247,28 @@ def install_release(asset_url: str, name: str) -> list[Path]:
     return written
 
 
+def install_latest(repo_url: str, name: str) -> list[Path]:
+    """Binaire Linux de la dernière release d'un dépôt GitHub -> ~/.chocoscan/bin/<nom>."""
+    owner, repo = parse_repo(repo_url)
+    print(f"Recherche de la dernière release de {owner}/{repo}", flush=True)
+    try:
+        rel = _get(f"{API}/repos/{owner}/{repo}/releases/latest")
+    except ValueError as e:
+        raise SystemExit(str(e))
+    asset = pick_asset(rel.get("assets", []))
+    if asset is None:
+        raise SystemExit(f"Pas de binaire Linux ({platform.machine()}) dans la release {rel.get('tag_name', '')}")
+    print(f"Release {rel.get('tag_name', '')} : {asset['name']}", flush=True)
+    return install_release(asset["browser_download_url"], name)
+
+
 def _main(argv: list[str]) -> None:
     if len(argv) == 3 and argv[0] == "release":
         install_release(argv[1], argv[2])
+    elif len(argv) == 3 and argv[0] == "latest":
+        install_latest(argv[1], argv[2])
     else:
-        raise SystemExit("usage : python -m chocoscan.installer release <url> <nom>")
+        raise SystemExit("usage : python -m chocoscan.installer release <url> <nom> | latest <dépôt> <nom>")
 
 
 if __name__ == "__main__":

@@ -151,6 +151,11 @@ function render() {
 
   if (S.phase === "recon" && !S.state.services.length)
     $("#phase-actions").append(h("p", { class: "hint" }, "Commence par « Recon complète » : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit. Ou lance les outils un par un en dessous."));
+  const absent = missingTools().filter((t) => t.phase === S.phase);
+  if (!SPECIAL.has(S.phase) && absent.length)
+    $("#phase-actions").append(h("p", { class: "hint inst-hint" },
+      `${absent.length} outil(s) de cette phase absent(s) de ta machine (${[...new Set(absent.map((t) => t.needs))].join(", ")}). `,
+      h("button", { class: "small", onclick: () => installDialog(missingTools()) }, "Installer ce qui manque")));
   const pbs = S.reg.playbooks.filter((p) => p.phase === S.phase);
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
   if (pbs.length && S.state.mode === "reel")
@@ -179,12 +184,83 @@ function toolCard(t) {
       t.installed ? null : h("span", { class: "badge" }, `${t.needs} absent`)),
     h("p", { class: "muted small" }, t.help),
     h("div", { class: "row left" },
-      h("button", { class: "grow", onclick: () => runDialog(t), disabled: !t.installed }, "Lancer"),
+      t.installed || !(t.install_methods || []).length
+        ? h("button", { class: "grow", onclick: () => runDialog(t), disabled: !t.installed }, "Lancer")
+        : h("button", { class: "grow install", onclick: () => installDialog(missingTools().filter((x) => x.needs === t.needs)) }, `Installer ${t.needs}`),
       t.custom ? h("button", { class: "ghost small", title: "Modifier", onclick: () => toolDialog(t) }, "✎") : null,
       t.custom ? h("button", { class: "ghost small", title: "Supprimer", onclick: () => deleteTool(t) }, "✕") : null));
 }
 
 async function reloadTools() { S.reg = await api("/api/tools"); render(); }
+
+// ── Installer les outils absents ──────────────────────────────────────────────
+const missingTools = () => S.reg.tools.filter((t) => !t.installed && (t.install_methods || []).length);
+
+function installDialog(tools) {
+  const dlg = $("#dlg-install");
+  // Un binaire peut servir à plusieurs outils (nmap -> 4 boutons) : on regroupe
+  const bins = new Map();
+  for (const t of tools) {
+    if (!bins.has(t.needs)) bins.set(t.needs, { needs: t.needs, tool: t, users: [] });
+    bins.get(t.needs).users.push(t.name);
+  }
+  const all = [...bins.values()];
+  const aptPkgs = [...new Set(all.map((b) => (b.tool.install_methods.find((m) => m.kind === "apt") || {}).package).filter(Boolean))];
+  const aptCmd = aptPkgs.length ? `sudo apt install -y ${aptPkgs.join(" ")}` : "";
+  $("#inst-log").hidden = true; $("#inst-log").textContent = ""; $("#inst-status").textContent = "";
+
+  const methodRow = (b, m) => h("div", { class: "method" + (m.available ? "" : " off") },
+    h("div", { class: "grow" }, h("strong", {}, m.label),
+      m.sudo ? h("span", { class: "muted small" }, "  · à coller dans ton terminal (sudo)") : null,
+      !m.available ? h("span", { class: "muted small" }, `  · ${m.missing} n'est pas installé`) : null,
+      h("pre", { class: "preview" }, m.command)),
+    m.sudo ? h("button", { class: "ghost small", onclick: () => copy(m.command) }, "Copier")
+      : h("button", { class: "small", disabled: !m.available, onclick: () => runToolInstall(b.tool, m) }, "Installer"));
+
+  const blocks = all.map((b) => h("div", { class: "inst-bin" },
+    h("div", { class: "card-head" }, h("strong", {}, b.needs), h("span", { class: "muted small" }, `pour ${b.users.join(", ")}`)),
+    ...b.tool.install_methods.filter((m) => all.length === 1 || !m.sudo).map((m) => methodRow(b, m))));
+
+  $("#inst-body").replaceChildren(...[
+    h("h3", {}, all.length === 1 ? `Installer ${all[0].needs}` : `Installer les ${all.length} outils absents`),
+    h("p", { class: "muted small" }, "pipx, go et les releases GitHub s'installent ici, sans sudo, dans ton dossier personnel. ",
+      "Les paquets apt demandent sudo : ChocoScan ne le lance jamais, copie la commande dans ton terminal."),
+    all.length > 1 && aptCmd ? h("div", { class: "panel inst-apt" }, h("strong", {}, `Tout en une commande (${S.reg.apt ? "Kali / Debian" : "nom des paquets Debian"})`),
+      h("div", { class: "n-body" }, h("code", {}, aptCmd), h("button", { class: "ghost small", onclick: () => copy(aptCmd) }, "Copier"))) : null,
+    ...(all.length > 1 ? [h("p", { class: "muted small" }, "Ou un par un, sans sudo quand c'est possible :")] : []),
+    ...blocks,
+    h("div", { class: "row left" }, h("button", { class: "ghost", onclick: recheckTools }, "J'ai installé, revérifier")),
+  ].filter(Boolean));
+  if (!dlg.open) dlg.showModal();
+}
+
+async function recheckTools() {
+  const before = new Set(S.reg.tools.filter((t) => t.installed).map((t) => t.id));
+  await reloadTools();
+  const now = S.reg.tools.filter((t) => t.installed && !before.has(t.id)).map((t) => t.needs);
+  const left = missingTools();
+  $("#inst-status").textContent = now.length ? `✓ Installé : ${[...new Set(now)].join(", ")}` : "Rien de nouveau : vérifie que le binaire est dans ton PATH.";
+  if (!left.length) { toast("Tous les outils sont installés"); $("#dlg-install").close(); }
+}
+
+async function runToolInstall(tool, m) {
+  try {
+    const job = await api(`/api/tools/${tool.id}/install`, { method: "POST", body: { kind: m.kind } });
+    T.installJob = job.id;
+    T.installHook = {
+      log: $("#inst-log"),
+      done: async (j) => {
+        await recheckTools();
+        $("#inst-status").textContent = j.status === "done"
+          ? (S.reg.tools.find((t) => t.id === tool.id)?.installed ? `✓ ${tool.needs} est installé` : `Terminé, mais ${tool.needs} reste introuvable dans le PATH`)
+          : `Échec (code ${j.returncode}) : regarde la sortie ci-dessus`;
+        T.installHook = null;
+      },
+    };
+    const log = $("#inst-log"); log.hidden = false; log.textContent = `$ ${job.command}\n`;
+    $("#inst-status").textContent = `Installation de ${tool.needs}…`;
+  } catch (e) { toast(e.message, true); }
+}
 
 async function deleteTool(t) {
   if (!confirm(`Supprimer l'outil perso « ${t.name} » ?`)) return;
@@ -822,9 +898,9 @@ function connect() {
   sock.onmessage = async (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === "output" && msg.job === T.installJob) {
-      const log = $("#gh-log"); log.append(msg.data.replace(ANSI, "")); log.scrollTop = log.scrollHeight;
+      const log = T.installHook ? T.installHook.log : $("#gh-log"); log.append(msg.data.replace(ANSI, "")); log.scrollTop = log.scrollHeight;
     } else if (msg.type === "job" && msg.job.id === T.installJob && msg.job.status !== "running") {
-      installFinished(msg.job);
+      if (T.installHook) T.installHook.done(msg.job); else installFinished(msg.job);
     } else if (msg.type === "output" && msg.job === S.job) {
       consoleFeed(msg.data); scheduleConsole();
     } else if (msg.type === "job" && msg.job.workspace === S.ws) {

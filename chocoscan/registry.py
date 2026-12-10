@@ -25,7 +25,7 @@ PLACEHOLDER = re.compile(r"\{(\w+)\}")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,48}$")
 BIN_RE = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
 FIELDS = {"id", "name", "phase", "cmd", "needs", "help", "parser", "root", "highlight",
-          "options", "modes", "noisy"}
+          "options", "modes", "noisy", "install"}
 MODES = ("ctf", "reel")          # CTF : rapide et bruyant ; réel : lent et discret
 SPECIAL = {"options", "mode"}     # {options} et {mode} : remplacés par plusieurs arguments
 OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
@@ -65,6 +65,7 @@ class Tool:
     options: list[dict] = field(default_factory=list)    # cases à cocher : id, label, args, default, group
     modes: dict[str, str] = field(default_factory=dict)  # ctf / reel -> arguments de vitesse
     noisy: bool = False                                  # bruyant même en mode réel
+    install: dict[str, str] = field(default_factory=dict)  # apt / pipx / go / github (voir install.yaml)
     variables: list[str] = field(default_factory=list)
 
     @property
@@ -86,6 +87,8 @@ class Tool:
             d["modes"] = self.modes
         if self.noisy:
             d["noisy"] = True
+        if self.install:
+            d["install"] = self.install
         return d
 
     def to_dict(self) -> dict:
@@ -164,6 +167,9 @@ def validate_tool(raw: dict, phases: dict[str, str], custom: bool = False) -> To
     tool.options = _validate_options(raw.get("options") or [])
     tool.modes = _validate_modes(raw.get("modes") or {})
     tool.noisy = bool(raw.get("noisy", False))
+    if raw.get("install"):
+        from chocoscan.toolinstall import validate_spec
+        tool.install = dict(validate_spec(raw["install"]))
     if tool.options and "{options}" not in argv:
         raise ValueError("Des options sont définies : place {options} dans la commande")
     if tool.modes and "{mode}" not in argv:
