@@ -254,3 +254,21 @@ button.crack { background: var(--warn); color: #0a0c20; }
 .warn-hint { border-left-color: var(--warn); margin-bottom: .5rem; }
 .n-text { margin: 0 .9rem .5rem 2.2rem; color: var(--muted); font-size: .88rem; }
 .n-note { color: var(--muted); font-size: .86rem; margin-top: .15rem; }
+
+/* Journal de bord */
+ul.journal { list-style: none; margin: .6rem 0 0; padding: 0; }
+.j-item { display: flex; gap: .6rem; align-items: flex-start; padding: .5rem .2rem; border-top: 1px solid var(--line); }
+.j-item.failed { opacity: .6; }
+.j-time { font-family: var(--mono); font-size: .78rem; color: var(--muted); min-width: 3.2rem; padding-top: .1rem; white-space: nowrap; }
+.j-icon { width: 1.4rem; text-align: center; }
+.j-title { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.j-title strong { font-weight: 600; }
+.j-item.k-foothold .j-title strong, .j-item.k-privesc .j-title strong { color: var(--ok); }
+.j-item.k-flag .j-title strong { color: var(--warn); }
+.j-item.k-vuln .j-title strong { color: var(--bad); }
+.j-item.k-job .j-title strong { color: var(--accent2); }
+.j-detail { margin: .3rem 0 0; padding: .45rem .6rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-family: var(--mono); font-size: .78rem; white-space: pre-wrap; word-break: break-all; max-height: 420px; overflow: auto; }
+.j-flag { cursor: pointer; font-family: var(--mono); color: var(--warn); }
+.j-actions { display: flex; gap: .25rem; opacity: .5; }
+.j-item:hover .j-actions { opacity: 1; }
+.j-preview { max-height: 520px; overflow: auto; white-space: pre-wrap; margin-top: .6rem; }

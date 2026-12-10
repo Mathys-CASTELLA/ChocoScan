@@ -50,7 +50,8 @@ chocoscan                 # ouvre l'interface dans le navigateur
    clic, export `users.txt` / `passwords.txt` / `hashes.txt`, commandes `nxc` de réutilisation,
    et proposés directement dans les outils qui demandent un utilisateur et un mot de passe.
 7. **Pense-bête** : ta checklist de machine (196 cases) et le guide d'utilisation, cochés cible par cible.
-8. **Workspace & rapport** : services, URLs, résultats, notes, et export Markdown.
+8. **Journal & writeup** : chronologie horodatée de la box, et export en writeup HTB ou en trame de rapport.
+9. **Workspace & rapport** : services, URLs, résultats, notes, et export Markdown de l'état.
 
 | Phase | Outils |
 |---|---|
@@ -264,6 +265,29 @@ liste « Utilisateurs trouvés » de l'onglet Identifiants, sans doublon ni comp
 - Les descriptions AD qui parlent de mot de passe (« Password set to Welcome123! ») sont
   signalées en jaune, et remontent en tête des prochaines actions du tableau de bord.
 - Ajout ou suppression à la main, téléchargement de `users.txt`, copie du chemin.
+
+## Journal de bord et writeup
+
+L'onglet **Journal & writeup** garde la chronologie de la box, sans rien saisir :
+
+- chaque job ajoute sa **commande exacte** et son résumé ; ce qu'il trouve s'ajoute aussi
+  (nouveaux ports, hashes, mots de passe cassés, CVE confirmées, descriptions AD suspectes) ;
+- **📌 Épingler** (au-dessus de la console) garde la sélection, ou les lignes filtrées, comme
+  preuve. Un extrait épinglé depuis un shell après l'accès initial est rangé en post-exploitation ;
+- boutons rapides : « J'ai un shell », « Je suis root / admin », « user.txt », « root.txt »,
+  « Vulnérabilité », plus des notes libres. Tout se modifie ou se supprime ensuite.
+
+**Exporter** produit du Markdown :
+
+- **Writeup HTB** : résumé (accès, élévation, flags), une section par phase avec les commandes,
+  les extraits et tes notes, puis la chronologie. Une commande relancée n'apparaît qu'une fois ;
+- **Rapport de pentest** : périmètre, synthèse, constats avec recommandation (CVE confirmées,
+  mots de passe cassés, mot de passe dans une description, identifiants valides, vulnérabilités
+  notées), déroulé technique, et en annexe toutes les commandes lancées.
+
+Les chemins internes sont raccourcis (`-oX nmap-quick.xml`, `./users.txt`). Les flags sont
+masqués par défaut, puisqu'il ne faut pas publier ceux d'une box active : coche « Inclure les
+flags en clair » pour ton usage perso.
 
 ## Stabiliser un shell
 

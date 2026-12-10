@@ -29,11 +29,12 @@ import uuid
 
 from chocoscan import dashboard, installer
 from chocoscan import docs as docs_mod
+from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_vulns
 from chocoscan.registry import (MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, save_user_tool, validate_tool)
-from chocoscan.report import to_markdown
+from chocoscan.report import to_markdown, writeup
 from chocoscan.revshells import build_shells, detect_lhost
 from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, check_scope, merge_users,
                                  validate_host)
@@ -92,6 +93,20 @@ class UsersBody(BaseModel):
 
 class HashfileBody(BaseModel):
     all: bool = False
+
+
+class EntryBody(BaseModel):
+    kind: str = "note"
+    text: str = ""
+    detail: str = ""
+    phase: str = ""
+    job: str = ""
+
+
+class EntryPatch(BaseModel):
+    text: str | None = None
+    detail: str | None = None
+    phase: str | None = None
 
 
 class CheckBody(BaseModel):
@@ -399,12 +414,18 @@ def create_app(token: str | None = None) -> FastAPI:
             raise HTTPException(400, "Trop long")
         cred = Cred(**{**body.model_dump(), "id": body.id or uuid.uuid4().hex[:8]})
 
+        who = (cred.user or "?") + (f" ({cred.service})" if cred.service else "")
+
         def apply(st):
             for i, c in enumerate(st.creds):
                 if c.id == cred.id:
                     st.creds[i] = cred
+                    if cred.valid and not c.valid:
+                        journal_mod.add_entry(st, "cred", f"Identifiant valide : {who}", phase="access")
                     return
             st.creds.append(cred)
+            journal_mod.add_entry(st, "cred", f"Identifiant {'valide ' if cred.valid else ''}noté : {who}",
+                                  detail=cred.source)
         ws.update(apply)
         return cred
 
@@ -464,6 +485,80 @@ def create_app(token: str | None = None) -> FastAPI:
         ws = ws_or_404(name)
         ws.update(lambda st: setattr(st, "users", [u for u in st.users if u.name.lower() != user.lower()]))
         return {"ok": True}
+
+    # ── Journal de bord ─────────────────────────────────────────────────────
+    @app.post("/api/workspaces/{name}/journal", dependencies=[api], status_code=201)
+    def add_entry(name: str, body: EntryBody):
+        ws = ws_or_404(name)
+        if body.kind not in journal_mod.MANUAL_KINDS:
+            raise HTTPException(400, "Type : " + ", ".join(sorted(journal_mod.MANUAL_KINDS)))
+        if body.phase and body.phase not in journal_mod.PHASES:
+            raise HTTPException(400, "Phase inconnue")
+        if len(body.text) > 500 or len(body.detail) > 50000:
+            raise HTTPException(400, "Trop long")
+        if not (body.text.strip() or body.detail.strip()):
+            raise HTTPException(400, "Entrée vide")
+        phase, command, job_id = body.phase, "", ""
+        if body.job:      # ligne épinglée : on retrouve la commande et la phase du job
+            meta = next((j for j in jobs.list_jobs(ws) if j["id"] == body.job), None)
+            if meta is None:
+                raise HTTPException(404, "Job introuvable")
+            job_id, command = meta["id"], meta.get("command", "")
+            if not phase:
+                try:
+                    phase = load_registry().get(meta["tool"]).phase
+                except KeyError:
+                    phase = ""
+        default_phase = {"foothold": "access", "privesc": "post"}.get(body.kind, "")
+        text = body.text.strip() or (f"Extrait de {meta['tool_name']}" if body.job else body.detail.strip().splitlines()[0][:120])
+        out = {}
+
+        def apply(st):
+            p = phase or default_phase
+            if body.kind == "pin":
+                import time as _t
+                p = journal_mod.phase_for_pin(st, p, _t.time())
+            out["e"] = journal_mod.add_entry(st, body.kind, text, detail=body.detail.rstrip(),
+                                             phase=p, job=job_id, command=command)
+        ws.update(apply)
+        return out["e"]
+
+    @app.patch("/api/workspaces/{name}/journal/{entry_id}", dependencies=[api])
+    def edit_entry(name: str, entry_id: str, body: EntryPatch):
+        ws = ws_or_404(name)
+        if body.phase and body.phase not in journal_mod.PHASES:
+            raise HTTPException(400, "Phase inconnue")
+        found = {}
+
+        def apply(st):
+            for e in st.journal:
+                if e.id == entry_id:
+                    if body.text is not None:
+                        e.text = body.text[:500]
+                    if body.detail is not None:
+                        e.detail = body.detail[:50000]
+                    if body.phase is not None:
+                        e.phase = body.phase
+                    found["e"] = e
+        ws.update(apply)
+        if "e" not in found:
+            raise HTTPException(404, "Entrée introuvable")
+        return found["e"]
+
+    @app.delete("/api/workspaces/{name}/journal/{entry_id}", dependencies=[api])
+    def delete_entry(name: str, entry_id: str):
+        ws = ws_or_404(name)
+        ws.update(lambda st: setattr(st, "journal", [e for e in st.journal if e.id != entry_id]))
+        return {"ok": True}
+
+    @app.get("/api/workspaces/{name}/writeup.md", dependencies=[api], response_class=PlainTextResponse)
+    def get_writeup(name: str, style: str = "htb", flags: bool = False):
+        ws = ws_or_404(name)
+        if style not in ("htb", "pentest"):
+            raise HTTPException(400, "style : htb ou pentest")
+        reg = load_registry()
+        return writeup(ws.load(), jobs.list_jobs(ws), reg.phases, style=style, show_flags=flags,
+                       jobs_dir=ws.jobs_dir)
 
     # ── Pense-bêtes ──────────────────────────────────────────────────────────
     @app.get("/api/docs", dependencies=[api])

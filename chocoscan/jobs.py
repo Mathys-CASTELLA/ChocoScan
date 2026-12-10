@@ -17,7 +17,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from chocoscan import cves, hashes
+from chocoscan import cves, hashes, journal
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import Workspace, merge_results, merge_users
@@ -120,6 +120,7 @@ class JobManager:
             job.status = "done" if job.returncode == 0 else "failed"
         self._procs.pop(job.id, None)
 
+        found: list = []
         if tool.parser:
             try:
                 console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
@@ -127,6 +128,7 @@ class JobManager:
                 counts = {}
 
                 def apply(st):
+                    before = journal.snapshot(st)
                     merge_results(st, result.services, result.urls, result.findings)
                     counts["creds"] = hashes.merge_creds(st, result.creds)
                     counts["users"] = merge_users(st, result.users)
@@ -136,6 +138,7 @@ class JobManager:
                         if not vulnerable and job.returncode != 0:
                             continue        # la commande a échoué : on ne conclut rien
                         cves.apply_verdict(st, cve_id, host, port, vulnerable)
+                    found[:] = journal.changes(before, st)
                 ws.update(apply)
                 if result.verdicts:
                     job.parsed = "vulnérabilité CONFIRMÉE" if result.verdicts[0][3] else (
@@ -148,9 +151,13 @@ class JobManager:
                 else:
                     job.parsed = (f"{len(result.services)} service(s), {len(result.urls)} URL(s), "
                                   f"{len(result.findings)} résultat(s), {counts['cve']} CVE")
-                self.publish({"type": "state", "workspace": ws.name})
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
                 job.parsed = f"échec du parseur : {exc}"
+        try:
+            ws.update(lambda st: journal.record_job(st, job, tool.phase, found))
+            self.publish({"type": "state", "workspace": ws.name})
+        except Exception:
+            pass                           # le journal ne doit jamais bloquer la fin d'un job
         self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
         self._done.pop(job.id).set()       # après le parseur : l'étape suivante voit les résultats

@@ -74,6 +74,20 @@ class DomUser:
     desc: str = ""               # description AD (contient parfois un mot de passe !)
 
 
+@dataclass
+class Entry:
+    """Une ligne du journal de bord (horodatée)."""
+    id: str
+    ts: float
+    kind: str                    # start | job | port | cred | cracked | user | vuln | pin | note | foothold | privesc | flag
+    text: str
+    detail: str = ""             # extrait de console épinglé, valeur du flag, explication…
+    phase: str = ""              # recon | enum | exploits | access | post
+    job: str = ""                # job d'origine
+    command: str = ""            # commande exacte (pour le writeup)
+    status: str = ""             # statut du job (done, failed, cancelled)
+
+
 SUSPICIOUS_DESC = re.compile(r"pass|pwd|mdp|mot de passe|temp|initial|default|\bpw\b", re.I)
 
 
@@ -92,6 +106,7 @@ class State:
     creds: list[Cred] = field(default_factory=list)
     checklist: dict[str, list[str]] = field(default_factory=dict)   # doc -> cases cochées
     users: list[DomUser] = field(default_factory=list)             # comptes trouvés (kerbrute, rpcclient…)
+    journal: list[Entry] = field(default_factory=list)             # journal de bord horodaté
 
     @classmethod
     def from_dict(cls, d: dict) -> "State":
@@ -100,6 +115,7 @@ class State:
         d["findings"] = [Finding(**f) for f in d.get("findings", [])]
         d["creds"] = [Cred(**c) for c in d.get("creds", [])]
         d["users"] = [DomUser(**u) for u in d.get("users", [])]
+        d["journal"] = [Entry(**e) for e in d.get("journal", [])]
         return cls(**d)
 
 
@@ -184,6 +200,9 @@ class Workspace:
         if mode not in ("ctf", "reel"):
             raise ValueError("Mode : ctf ou reel")
         state = State(name=self.name, target=target, domain=domain, scope=scope, mode=mode)
+        from chocoscan.journal import add_entry
+        add_entry(state, "start", f"Cible créée : {target}" + (f" ({domain})" if domain else ""),
+                  detail=f"Mode {'CTF' if mode == 'ctf' else 'réel'}, scope : {', '.join(scope)}")
         self.save(state)
         return state
 
