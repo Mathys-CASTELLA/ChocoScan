@@ -43,6 +43,7 @@ et les labs autorisés.*
 |---|---|
 | 🖱️ **Un clic par outil** | 33 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
 | ▶️ **Des phases entières en un clic** | 6 playbooks enchaînent les outils : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit sur chaque version… |
+| 🚀 **Un pilote automatique** | **Tout lancer** enchaîne recon, SMB/AD, Active Directory et réutilisation des identifiants selon les ports trouvés (mode CTF), puis écrit un **petit rapport Markdown** de ce qui a été trouvé. |
 | 🗺️ **Un tableau de bord par cible** | Ports regroupés par type, avancement de chaque phase et **prochaines actions conseillées**, lançables directement. |
 | 🎯 **Des CVE sans faux positifs** | Recherchées **en ligne sur le NVD** pour la version exacte de chaque service, triées par exploit public, exploitation connue (CISA KEV) et score CVSS, avec un bouton qui **vérifie** la vulnérabilité. |
 | 🔑 **Identifiants et hashes** | Les hashes (AS-REP, Kerberoast, NTLM) arrivent tout seuls, se cassent en un clic avec le bon mode hashcat, et les mots de passe trouvés sont réutilisés partout. |
@@ -213,6 +214,28 @@ les couleurs.
 Chaque étape relit la fiche de la cible : les URLs trouvées par nmap alimentent directement
 ffuf. Les outils absents sont sautés et signalés, la progression s'affiche en direct, et
 *Arrêter* stoppe tout.
+
+### Pilote automatique : tout lancer et lire le rapport
+
+En haut du tableau de bord, **Tout lancer** enchaîne les playbooks utiles selon ce qui est
+trouvé, comme AutoRecon :
+
+1. **Recon complète** ;
+2. **Énumération SMB / AD** si un port SMB, LDAP, NFS ou SNMP est ouvert ;
+3. **Active Directory** si la cible ressemble à un contrôleur de domaine (88, 389, 3268).
+   Le domaine trouvé par nmap est appliqué tout seul s'il n'est pas encore réglé ;
+4. **Réutiliser les identifiants** si un identifiant a été trouvé ;
+5. **Recon approfondie** (tous les ports, puis `--script vuln`), puis attente des CVE.
+
+Le pilote ne tourne qu'en **mode CTF**, respecte le scope, ne lance aucun exploit et
+s'arrête avec *Arrêter*. Chaque étape sautée est expliquée dans la bannière.
+
+À la fin (même s'il est arrêté), il écrit un **rapport Markdown** dans
+`~/.chocoscan/workspaces/<cible>/rapports/` : services et nombre de CVE par port, noms
+d'hôte et ligne `/etc/hosts` à ajouter, URLs et résultats ffuf intéressants, CVE fiables,
+identifiants (mots de passe masqués), prochaines actions, ce que le pilote a fait et les
+commandes lancées. **📄 Voir le rapport** l'ouvre dans l'interface, avec Télécharger et
+Copier ; **📄 Dernier rapport** retrouve le plus récent.
 
 ### Mode CTF ou réel, et options
 
@@ -512,6 +535,7 @@ Un paragraphe sous un titre s'affiche comme introduction.
 │   ├── state.json      cible, scope, mode, services, résultats, identifiants, journal…
 │   ├── users.txt       utilisateurs trouvés, toujours à jour
 │   ├── hashes/         fichiers préparés pour hashcat
+│   ├── rapports/       rapports du pilote automatique
 │   └── jobs/           sortie brute de chaque outil + fichiers qu'il écrit (zip BloodHound…)
 ├── tools.d/            tes outils et playbooks
 ├── checks.d/           tes commandes de vérification de CVE
@@ -552,6 +576,7 @@ chocoscan/
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
 ├── jobs.py         lancement, sortie en direct, stdin, arrêt, parseurs
 ├── playbooks.py    enchaînement d'outils (for_each, conditions, identifiants)
+├── autopilot.py    pilote automatique : playbooks enchaînés selon les ports, rapport final
 ├── workspace.py    fiche de la cible, scope, fusion des résultats, users.txt
 ├── dashboard.py    carte de la cible, avancement, prochaines actions
 ├── nvd.py          recherche des CVE sur l'API du NVD (CPE de nmap, cache, limite de débit)
@@ -577,7 +602,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # 160 tests
+pytest                    # 165 tests
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent

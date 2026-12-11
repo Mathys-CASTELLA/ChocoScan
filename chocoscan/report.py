@@ -260,3 +260,92 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
         lines.append(f"| {when(j.get('started', 0))} | {j.get('status')} | `{cmd}` |")
     lines += ["", "## Annexe B. Chronologie", ""] + timeline()
     return "\n".join(lines) + "\n"
+
+
+# ── Rapport du pilote automatique ─────────────────────────────────────────────
+
+AUTO_STATUS = {"done": "terminé", "cancelled": "arrêté avant la fin", "failed": "interrompu par une erreur",
+               "running": "en cours"}
+WEB_STATUS = {200, 204, 301, 302, 307, 308, 401, 403}
+
+
+def _mask_secret(secret: str) -> str:
+    return (secret[:2] + "…" + "*" * 4) if len(secret) > 4 else "****"
+
+
+def autopilot_report(state: State, run, jobs: list[dict], dash: dict, hosts: dict | None,
+                     jobs_dir=None) -> str:
+    """Petit rapport Markdown : ce que le pilote a lancé, ce qu'il a trouvé, et la suite."""
+    started = time.strftime("%Y-%m-%d %H:%M", time.localtime(run.started))
+    c = dash["counts"]
+    cves = [f for f in state.findings if f.source == "cve" and f.confidence in ("confirmé", "probable")]
+    cves.sort(key=lambda f: (f.confidence != "confirmé", not f.kev, -(f.score or 0)))
+    hidden = len([f for f in state.findings if f.source == "cve" and f.confidence == "à vérifier"])
+    L = [f"# Pilote automatique : {state.name}", "",
+         f"- **Cible** : `{state.target}`" + (f" · domaine `{state.domain}`" if state.domain else ""),
+         f"- **Lancé le** : {started} · durée {_duration((run.ended or time.time()) - run.started)}",
+         f"- **Statut** : {AUTO_STATUS.get(run.status, run.status)} · mode {'CTF' if state.mode == 'ctf' else 'réel'}",
+         "", "## En bref", "",
+         f"- **{c['ports']}** port(s) ouvert(s), **{c['urls']}** URL(s) web",
+         f"- **{len(cves)}** CVE fiable(s)" + (f", dont **{c['confirmed']}** confirmée(s)" if c["confirmed"] else "")
+         + (f" ({hidden} autre(s) à vérifier)" if hidden else ""),
+         f"- **{c['creds']}** identifiant(s), **{c['users']}** utilisateur(s) du domaine",
+         f"- **{len(state.hostnames)}** nom(s) d'hôte trouvé(s)", ""]
+
+    L += ["## Services", "", "| Port | Service | Version | CVE |", "|---|---|---|---|"]
+    for s in state.services:
+        n = len([f for f in cves if f.host == s.host and f.port == s.port])
+        L.append(f"| {s.port}/{s.protocol} | {s.name} | {s.product} {s.version}".rstrip() + f" | {n or ''} |")
+    if not state.services:
+        L.append("| | aucun service trouvé | | |")
+    L.append("")
+
+    if state.hostnames:
+        L += ["## Noms d'hôte", ""]
+        L += [f"- `{h.name}` → {h.ip} ({h.source})" for h in state.hostnames]
+        if hosts and hosts.get("missing"):
+            L += ["", f"À ajouter dans `{hosts['path']}` :", ""] + _fence(hosts["command"], "bash")
+        L.append("")
+
+    web = [f for f in state.findings if f.source == "ffuf" and (f.status in WEB_STATUS or f.title.startswith("vhost"))]
+    if state.urls or web:
+        L += ["## Web", ""] + [f"- {u}" for u in state.urls]
+        if web:
+            L += ["", "Résultats ffuf intéressants :", ""] + [f"- {f.title}" for f in web[:15]]
+            if len(web) > 15:
+                L.append(f"- … et {len(web) - 15} autre(s)")
+        L.append("")
+
+    if cves:
+        L += ["## CVE", ""]
+        for f in cves[:15]:
+            extra = " · 🔥 exploitée (CISA KEV)" if f.kev else ""
+            link = f" · exploit : {f.exploit}" if f.exploit else ""
+            score = f" · CVSS {f.score:.1f}" if f.score is not None else ""
+            L.append(f"- **{f.cve}** [{f.confidence}] port {f.port}{score}{extra} : {f.title}{link}")
+        L.append("")
+
+    if state.creds or state.users:
+        L += ["## Identifiants et utilisateurs", ""]
+        for cr in state.creds:
+            valid = {True: "valide", False: "invalide", None: "pas testé"}[cr.valid]
+            L.append(f"- `{cr.user or '?'}` : {cr.kind} `{_mask_secret(cr.secret)}` ({valid}"
+                     + (f", {cr.service}" if cr.service else "") + ")")
+        if state.users:
+            names = ", ".join(u.name for u in state.users[:20])
+            L.append(f"- {len(state.users)} utilisateur(s) : {names}" + ("…" if len(state.users) > 20 else ""))
+        L += ["", "_Secrets masqués : ils sont en clair dans l'onglet Identifiants._", ""]
+
+    L += ["## À faire ensuite", ""]
+    L += [f"- **{a['label']}** : {a['why']}" for a in dash["actions"]] or ["- Rien d'évident : relis les résultats."]
+    L.append("")
+
+    L += ["## Ce que le pilote a fait", ""] + [f"- {line}" for line in run.log] + [""]
+    mine = [j for j in jobs if j.get("id") in set(run.jobs)]
+    if mine:
+        L += ["## Commandes lancées", ""]
+        for j in sorted(mine, key=lambda j: j.get("started", 0)):
+            cmd = _clean_command(j.get("command", ""), j["id"], j.get("tool", ""), jobs_dir)
+            L.append(f"- [{j.get('status')}] `{cmd}`")
+        L.append("")
+    return "\n".join(L)

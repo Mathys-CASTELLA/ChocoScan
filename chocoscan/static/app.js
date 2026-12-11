@@ -493,6 +493,44 @@ async function doAction(a) {
   } else if (a.kind === "tab") goTab(a.target);
 }
 
+// ── Pilote automatique ────────────────────────────────────────────────────────
+function autopilotBar(d) {
+  const reel = S.state.mode !== "ctf";
+  const bar = h("div", { class: "autopilot" },
+    h("div", { class: "grow" }, h("strong", {}, "🚀 Pilote automatique"),
+      h("div", { class: "muted small" }, reel
+        ? "Disponible en mode CTF seulement : en mode réel, tu choisis ce que tu lances."
+        : "Recon complète, puis énumération SMB/AD, Active Directory et réutilisation des identifiants selon ce qui est trouvé, puis tous les ports. Un rapport résume tout à la fin.")),
+    h("span", { class: "ap-reports" }),
+    h("button", { onclick: startAutopilot, disabled: reel || d.busy,
+      title: d.busy ? "Un playbook tourne déjà" : "" }, "Tout lancer"));
+  api(`/api/workspaces/${S.ws}/rapports`).then((list) => {
+    if (list.length) bar.querySelector(".ap-reports").replaceChildren(
+      h("button", { class: "ghost small", onclick: () => showReport(list[0]), title: list[0] }, "📄 Dernier rapport"));
+  }).catch(() => {});
+  return bar;
+}
+
+async function startAutopilot() {
+  if (!confirm(`Lancer le pilote automatique sur ${S.state.target}${S.state.domain ? " / " + S.state.domain : ""} ?\n\n` +
+    "Il enchaîne la recon, l'énumération et l'Active Directory selon les ports trouvés, dans le scope de la cible. Tu peux l'arrêter à tout moment.")) return;
+  try { const run = await api(`/api/workspaces/${S.ws}/autopilot`, { method: "POST" }); upsertRun(run); render(); toast("Pilote automatique lancé"); }
+  catch (e) { toast(e.message, true); }
+}
+
+async function showReport(name) {
+  try {
+    const text = await api(`/api/workspaces/${S.ws}/rapports/${encodeURIComponent(name)}`);
+    $("#xpl-title").textContent = `Rapport du pilote : ${name}`;
+    $("#xpl-body").replaceChildren(
+      h("div", { class: "row left" },
+        h("button", { class: "small", onclick: () => download(`/api/workspaces/${S.ws}/rapports/${encodeURIComponent(name)}`, name) }, "Télécharger (.md)"),
+        h("button", { class: "ghost small", onclick: () => copy(text) }, "Copier")),
+      h("pre", { class: "xpl-code report-md" }, text));
+    if (!$("#dlg-exploit").open) $("#dlg-exploit").showModal();
+  } catch (e) { toast(e.message, true); }
+}
+
 function renderDashboard(d) {
   const c = d.counts;
   const tile = (n, label, cls = "", onclick = null) =>
@@ -538,7 +576,7 @@ function renderDashboard(d) {
               p.cves_verify ? h("span", { class: "muted small" }, `+${p.cves_verify} à vérifier`) : null) : null))))));
   }) : [h("p", { class: "muted" }, "Aucun service découvert. Lance la Recon complète pour remplir la carte.")];
 
-  return [tiles,
+  return [autopilotBar(d), tiles,
     h("div", { class: "dash-row" },
       h("div", { class: "panel grow" }, h("h3", {}, "Avancement"), steps),
       h("div", { class: "panel next" }, h("h3", {}, "Prochaines actions"), actions)),
@@ -597,7 +635,8 @@ function renderRun() {
   box.hidden = false;
   const label = { running: "en cours", done: "terminé", cancelled: "arrêté", failed: "échec" }[run.status] || run.status;
   box.replaceChildren(...[
-    h("h3", {}, h("span", {}, `Playbook : ${run.name} · ${label}`),
+    h("h3", {}, h("span", {}, `${run.playbook === "auto" ? "🚀" : "Playbook :"} ${run.name} · ${label}`),
+      run.report ? h("button", { class: "small", onclick: () => showReport(run.report) }, "📄 Voir le rapport") : null,
       run.status === "running"
         ? h("button", { class: "danger small", onclick: () => api(`/api/playbooks/runs/${run.id}`, { method: "DELETE" }) }, "Arrêter")
         : h("button", { class: "ghost small", onclick: () => { box.hidden = true; } }, "Masquer")),

@@ -167,6 +167,7 @@ class Run:
     jobs: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.time)
     ended: float | None = None
+    report: str = ""                 # rapport du pilote automatique (nom du fichier)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -194,46 +195,50 @@ class PlaybookRunner:
         self._emit(run)
         return run
 
-    async def _run(self, ws, pb: Playbook, tools: dict[str, Tool], run: Run) -> None:
+    async def _steps(self, ws, pb: Playbook, tools: dict[str, Tool], run: Run) -> None:
+        """Les étapes d'un playbook, dans un run (le pilote automatique en enchaîne plusieurs)."""
         sem = asyncio.Semaphore(pb.parallel)
-        try:
-            for i, step in enumerate(pb.steps):
-                run.current = i
-                tool = tools[step.tool]
-                if not tool.installed:
-                    run.log.append(f"⏭ {tool.name} : {tool.needs} n'est pas installé, étape sautée")
-                    self._emit(run)
-                    continue
-                state = ws.load()
-                if tool.noisy and state.mode == "reel":
-                    run.log.append(f"⏭ {tool.name} : bruyant, sauté en mode réel")
-                    self._emit(run)
-                    continue
-                items, reason = expand_step(step, state)
-                if not items:
-                    run.log.append(f"⏭ {tool.name} : {reason}")
-                    self._emit(run)
-                    continue
-                run.log.append(f"▶ {tool.name}" + (f" × {len(items)}" if len(items) > 1 else ""))
+        for i, step in enumerate(pb.steps):
+            run.current = i
+            tool = tools[step.tool]
+            if not tool.installed:
+                run.log.append(f"⏭ {tool.name} : {tool.needs} n'est pas installé, étape sautée")
                 self._emit(run)
+                continue
+            state = ws.load()
+            if tool.noisy and state.mode == "reel":
+                run.log.append(f"⏭ {tool.name} : bruyant, sauté en mode réel")
+                self._emit(run)
+                continue
+            items, reason = expand_step(step, state)
+            if not items:
+                run.log.append(f"⏭ {tool.name} : {reason}")
+                self._emit(run)
+                continue
+            run.log.append(f"▶ {tool.name}" + (f" × {len(items)}" if len(items) > 1 else ""))
+            self._emit(run)
 
-                async def one(values: dict):
-                    async with sem:
-                        if run.status != "running":
-                            return
-                        try:
-                            job = await self.launch(ws, tool, values, step.options)
-                        except Exception as e:
-                            run.log.append(f"  ✗ {tool.name} : {e}")
-                            self._emit(run)
-                            return
-                        run.jobs.append(job.id)
+            async def one(values: dict):
+                async with sem:
+                    if run.status != "running":
+                        return
+                    try:
+                        job = await self.launch(ws, tool, values, step.options)
+                    except Exception as e:
+                        run.log.append(f"  ✗ {tool.name} : {e}")
                         self._emit(run)
-                        await self.jobs.wait(job.id)
+                        return
+                    run.jobs.append(job.id)
+                    self._emit(run)
+                    await self.jobs.wait(job.id)
 
-                await asyncio.gather(*(one(v) for v in items))
-                if run.status != "running":
-                    break
+            await asyncio.gather(*(one(v) for v in items))
+            if run.status != "running":
+                return
+
+    async def _run(self, ws, pb: Playbook, tools: dict[str, Tool], run: Run) -> None:
+        try:
+            await self._steps(ws, pb, tools, run)
             if run.status == "running":
                 run.status = "done"
                 run.log.append("✓ Playbook terminé")
@@ -244,6 +249,15 @@ class PlaybookRunner:
             run.ended = time.time()
             self._tasks.pop(run.id, None)
             self._emit(run)
+
+    def start_task(self, ws, run: Run, coro_factory) -> Run:
+        """Démarre un run personnalisé (pilote automatique) : un seul run à la fois par workspace."""
+        if any(r.workspace == ws.name and r.status == "running" for r in self.runs.values()):
+            raise RuntimeError("Un playbook tourne déjà sur ce workspace")
+        self.runs[run.id] = run
+        self._tasks[run.id] = asyncio.create_task(coro_factory(run))
+        self._emit(run)
+        return run
 
     async def cancel(self, run_id: str) -> None:
         run = self.runs.get(run_id)

@@ -103,6 +103,9 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
         if "nmap-quick" not in ran and "nmap-full" not in ran:
             actions.append({"label": "Lancer la Recon complète", "why": "aucun service connu pour l'instant",
                             "kind": "playbook", "target": "recon-complete"})
+        elif "nmap-full" not in ran:
+            actions.append({"label": "Scanner tous les ports", "why": "rien dans le top 1000 : le service est peut-être sur un port haut",
+                            "kind": "tool", "target": "nmap-full"})
     else:
         if state.urls and not ran & {"ffuf-dirs", "gobuster-dir", "feroxbuster"}:
             actions.append({"label": "Fuzzer les répertoires web", "why": f"{len(state.urls)} URL(s) jamais fuzzée(s)",
