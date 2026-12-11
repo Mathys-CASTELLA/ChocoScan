@@ -5,6 +5,8 @@ phase, et les prochaines actions conseillées (règles simples, pas de magie).
 
 from __future__ import annotations
 
+import time
+
 from chocoscan import hostsfile
 from chocoscan.cves import CONFIRMED, PROBABLE, VERIFY
 from chocoscan.parsers.nmap import is_http, service_url
@@ -44,7 +46,8 @@ def job_phase(job: dict, registry) -> str | None:
     return None
 
 
-def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
+def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None = None,
+          js_count: int = 0) -> dict:
     cves = [f for f in state.findings if f.source == "cve"]
     reliable = [f for f in cves if f.confidence in (CONFIRMED, PROBABLE)]
 
@@ -101,7 +104,7 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
 
     bounty = state.mode == "bounty"
     if bounty:
-        actions += bounty_actions(state, ran)
+        actions += bounty_actions(state, ran, jobs, js_count)
     elif not state.services:
         if "nmap-quick" not in ran and "nmap-full" not in ran:
             actions.append({"label": "Lancer la Recon complète", "why": "aucun service connu pour l'instant",
@@ -171,6 +174,15 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
             "nuclei": len(nuclei),
             "nuclei_high": len([f for f in nuclei if f.severity in ("critical", "high")]),
             "exclude": state.exclude, "header": state.header,
+            "takeover": len([f for f in state.findings if f.source == "takeover"]),
+            "takeover_high": len([f for f in state.findings if f.source == "takeover" and f.severity == "high"]),
+            "js_secrets": len([f for f in state.findings if f.source == "js" and f.severity == "high"]),
+            "js": len([f for f in state.findings if f.source == "js"]),
+            "js_files": js_count,
+            "captures": len(state.captures),
+            "news": (news or {}).get("counts", {}),
+            "seen_ts": state.seen_ts,
+            "last_recon": last_run(jobs, RECON_TOOLS),
         } if bounty else None,
         "counts": {
             "hosts": len(hosts), "ports": len(state.services), "urls": len(state.urls),
@@ -189,9 +201,28 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
     }
 
 
-def bounty_actions(state, ran: set) -> list[dict]:
+RECON_TOOLS = {"subfinder", "httpx", "gau", "katana"}
+RECON_STALE_DAYS = 7
+
+
+def last_run(jobs: list[dict], tools: set) -> float:
+    """Date du dernier job terminé parmi ces outils (0 si jamais)."""
+    return max((j.get("started") or 0 for j in jobs if j.get("tool") in tools and j.get("status") == "done"),
+               default=0.0)
+
+
+def bounty_actions(state, ran: set, jobs: list[dict] = (), js_count: int = 0) -> list[dict]:
     """Prochaines actions en bug bounty : subdomains -> hôtes vivants -> URLs -> tests."""
     out = []
+    takeover = [f for f in state.findings if f.source == "takeover" and f.severity == "high"]
+    if takeover:
+        out.append({"label": f"Vérifier {len(takeover)} prise(s) de contrôle probable(s)",
+                    "why": takeover[0].title[:90], "kind": "tab", "target": "recon"})
+    secrets = [f for f in state.findings if f.source == "js" and f.severity == "high"]
+    if secrets:
+        out.append({"label": f"Vérifier {len(secrets)} secret(s) trouvé(s) dans le JavaScript",
+                    "why": "clé valide ? quels droits ? (sans l'utiliser au-delà du nécessaire)",
+                    "kind": "tab", "target": "enum"})
     if not state.header:
         out.append({"label": "Régler l'en-tête du programme", "why": "beaucoup de programmes demandent X-Bug-Bounty ou un User-Agent",
                     "kind": "tab", "target": "workspace"})
@@ -212,7 +243,21 @@ def bounty_actions(state, ran: set) -> list[dict]:
     if state.urls and "nuclei" not in ran:
         out.append({"label": "Lancer nuclei (lent, low et plus)", "why": "si le programme autorise les scanners automatiques",
                     "kind": "tool", "target": "nuclei"})
+    if state.subdomains and "dnsx" not in ran:
+        out.append({"label": "Chercher des prises de contrôle de sous-domaines", "why": f"CNAME de {len(state.subdomains)} sous-domaine(s) vers des services abandonnés ?",
+                    "kind": "playbook", "target": "takeover-bugbounty"})
+    if js_count and "js-analyse" not in ran:
+        out.append({"label": f"Analyser {js_count} fichier(s) JavaScript", "why": "routes d'API cachées, clés, source maps",
+                    "kind": "tool", "target": "js-analyse"})
+    if state.urls and not state.captures and "httpx-captures" not in ran:
+        out.append({"label": f"Capturer {len(state.urls)} site(s) en image", "why": "repérer d'un coup d'œil les pages de login, panneaux d'admin, erreurs",
+                    "kind": "tool", "target": "httpx-captures"})
     if leads and "arjun" not in ran:
         out.append({"label": "Chercher des paramètres cachés (Arjun)", "why": "sur une page précise, pas sur la racine",
                     "kind": "tool", "target": "arjun"})
+    last = last_run(list(jobs), RECON_TOOLS)
+    if last and time.time() - last > RECON_STALE_DAYS * 86400:
+        days = int((time.time() - last) // 86400)
+        out.insert(0, {"label": "Relancer la recon", "why": f"dernière recon il y a {days} jours : de nouveaux sous-domaines sont peut-être apparus",
+                       "kind": "playbook", "target": "recon-bugbounty"})
     return out

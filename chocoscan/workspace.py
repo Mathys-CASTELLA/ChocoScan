@@ -13,6 +13,7 @@ import json
 import os
 import re
 import threading
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -130,6 +131,8 @@ class State:
     exclude: list[str] = field(default_factory=list)               # hors scope malgré le scope (règles du programme)
     header: str = ""                                               # en-tête ajouté aux requêtes web
     subdomains: list[str] = field(default_factory=list)            # sous-domaines trouvés (subfinder…)
+    captures: list[dict] = field(default_factory=list)             # captures d'écran : url, file, status, title, ts
+    seen_ts: float = 0.0                                           # « nouveautés » vues jusqu'à cette date
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         d = dict(d)
@@ -308,7 +311,38 @@ class Workspace:
                 self.dir.mkdir(parents=True, exist_ok=True)
                 with self.endpoints_file.open("a", encoding="utf-8") as f:
                     f.write("\n".join(new) + "\n")
-            return len(new)
+        self.record_new("url", new)
+        return len(new)
+
+    # ── Surveillance : ce qui apparaît d'une recon à l'autre ──────────────────
+    @property
+    def news_file(self) -> Path:
+        return self.dir / "nouveautes.jsonl"
+
+    def record_new(self, kind: str, items, ts: float | None = None) -> None:
+        """Note chaque sous-domaine, site ou URL vu pour la première fois (avec la date)."""
+        items = list(items)
+        if not items:
+            return
+        ts = ts or time.time()
+        with self._lock, self.news_file.open("a", encoding="utf-8") as f:
+            for it in items:
+                f.write(json.dumps({"ts": ts, "kind": kind, "item": it}, ensure_ascii=False) + "\n")
+
+    def news(self, since: float = 0.0, limit: int = 1000) -> dict:
+        """Nouveautés depuis `since` : par type, les plus récentes d'abord."""
+        out: dict[str, list] = {"subdomain": [], "site": [], "url": []}
+        if self.news_file.exists():
+            for line in self.news_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if e.get("ts", 0) > since and e.get("kind") in out:
+                    out[e["kind"]].append(e)
+        counts = {k: len(v) for k, v in out.items()}
+        return {"since": since, "counts": counts,
+                "items": {k: sorted(v, key=lambda e: -e["ts"])[:limit] for k, v in out.items()}}
 
     def save(self, state: State) -> None:
         tmp = self.state_file.with_suffix(".tmp")

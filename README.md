@@ -41,9 +41,9 @@ et les labs autorisés.*
 
 | | |
 |---|---|
-| 🖱️ **Un clic par outil** | 39 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM, subfinder, httpx, nuclei…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
+| 🖱️ **Un clic par outil** | 44 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM, subfinder, httpx, nuclei, dnsx…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
 | ▶️ **Des phases entières en un clic** | 7 playbooks enchaînent les outils : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit sur chaque version… |
-| 🐞 **Un mode bug bounty** | Exclusions de scope et en-tête du programme respectés, recon subfinder → httpx → gau → katana, pistes repérées dans les URLs, nuclei et arjun, méthodo et checklist, et un brouillon de rapport par vulnérabilité. |
+| 🐞 **Un mode bug bounty** | Scope importé depuis HackerOne, YesWeHack ou Intigriti, exclusions et en-tête du programme respectés, recon subfinder → httpx → gau → katana, nouveautés depuis ta dernière visite, prises de contrôle de sous-domaines, analyse du JavaScript, captures d'écran, scope et pistes envoyés vers Burp, nuclei et arjun, méthodo et checklist, et un brouillon de rapport par vulnérabilité. |
 | 🚀 **Un pilote automatique** | **Tout lancer** enchaîne recon, SMB/AD, Active Directory et réutilisation des identifiants selon les ports trouvés (mode CTF), puis écrit un **petit rapport Markdown** de ce qui a été trouvé. |
 | 🗺️ **Un tableau de bord par cible** | Ports regroupés par type, avancement de chaque phase et **prochaines actions conseillées**, lançables directement. |
 | 🎯 **Des CVE sans faux positifs** | Recherchées **en ligne sur le NVD** pour la version exacte de chaque service, triées par exploit public, exploitation connue (CISA KEV) et score CVSS, avec un bouton qui **vérifie** la vulnérabilité. |
@@ -208,6 +208,7 @@ les couleurs.
 | **Recon complète** | Recon | nmap → WhatWeb et ffuf sur chaque URL → ffuf vhosts (si domaine) → searchsploit sur chaque version |
 | **Recon approfondie** | Recon | nmap tous les ports → nmap `--script vuln` |
 | **Recon bug bounty** | Recon | subfinder → httpx → gau → katana sur chaque site vivant (pas de scan de ports ni de vulnérabilités) |
+| **Prises de contrôle de sous-domaines** | Recherche d'exploits | dnsx (CNAME et réponses DNS) → nuclei `-tags takeover` |
 | **Énumération SMB / AD** | Énumération | smbclient, nxc, enum4linux-ng, LDAP, NFS, SNMP, chacun si son port est ouvert |
 | **Active Directory** | Énumération | Sans compte : rpcclient, kerbrute, AS-REP roasting. Avec un identifiant : BloodHound, Kerberoasting, Certipy, ldapdomaindump |
 | **Réutiliser les identifiants** | Accès initial | NetExec avec l'identifiant valide (sinon le premier non testé) sur chaque service ouvert |
@@ -299,6 +300,12 @@ Le mode peut aussi être changé pour un seul lancement, dans la fenêtre de l'o
 demandé par le programme (ex : `X-Bug-Bounty: ton_pseudo`). Tout se modifie ensuite dans
 *Workspace & rapport*.
 
+- **📥 Importer le scope** : colle la section Scope de la page du programme (HackerOne,
+  YesWeHack, Intigriti, Bugcrowd) ou le CSV exporté depuis HackerOne. ChocoScan en tire les
+  domaines, wildcards, URLs, IP et plages CIDR, sépare « in scope » et « out of scope »,
+  repère l'en-tête demandé (`X-Bug-Bounty: …`) et ignore les applis mobiles. Tu relis et
+  corriges la proposition avant de l'appliquer.
+
 - **Scope strict** : un outil qui vise un hôte exclu est refusé, et tout ce qui sort du scope
   ou des exclusions est ignoré dans les résultats (sous-domaines, URLs, nuclei).
 - **En-tête imposé** ajouté par ChocoScan à httpx, katana, nuclei, arjun, ffuf, gobuster,
@@ -312,7 +319,26 @@ demandé par le programme (ex : `X-Bug-Bounty: ton_pseudo`). Tout se modifie ens
   pour une IDOR, `q=` pour une XSS…), les fichiers sensibles (`.zip`, `.env`, `.bak`…) et les
   chemins intéressants (`/api`, `/graphql`, `/swagger`, `/.git`…).
 - **Tableau de bord dédié** : sous-domaines, sites vivants, URLs collectées, pistes,
-  résultats nuclei high/critical, surface d'attaque et prochaines actions.
+  résultats nuclei high/critical, prises de contrôle probables, secrets JavaScript,
+  surface d'attaque, captures et prochaines actions.
+- **🆕 Nouveautés** : chaque sous-domaine, site vivant et URL est daté à sa première
+  apparition. Le tableau de bord montre ce qui est apparu depuis ta dernière visite
+  (« Tout marquer comme vu »), et propose de relancer la recon au bout de 7 jours.
+- **Prises de contrôle de sous-domaines** : dnsx lit le CNAME et la réponse DNS de chaque
+  sous-domaine. Un CNAME vers un service connu (S3, Heroku, GitHub Pages, Azure, Netlify,
+  Shopify, Zendesk…) dont la ressource n'existe plus est signalé « probable », à confirmer
+  avec nuclei `-tags takeover` (playbook « Prises de contrôle de sous-domaines »).
+- **Analyse JavaScript** (`chocoscan js`) : télécharge les fichiers `.js` du scope
+  collectés par katana et gau, en extrait les routes (ajoutées aux URLs collectées, celles
+  d'API signalées), les clés et jetons probables (AWS, Google, GitHub, Slack, Stripe, JWT,
+  clés privées…) et les source maps exposées. Lent par défaut, avec l'en-tête du programme.
+- **Captures d'écran** : httpx `-ss` photographie chaque site vivant ; la galerie du tableau
+  de bord se filtre par URL, titre ou statut pour repérer logins et panneaux d'admin.
+- **Burp** : « ⬇ Scope Burp » donne un fichier de scope (mode avancé, exclusions comprises)
+  à charger dans *Settings > Project > Scope*. L'outil « Envoyer vers Burp »
+  (`chocoscan burp`) rejoue en GET, par le proxy de Burp, les URLs à pistes, les sites
+  vivants, les fichiers JS ou toutes les URLs collectées : elles arrivent dans l'historique,
+  prêtes pour Repeater. Seules les URLs du scope partent.
 - **Listes prêtes** (`subdomains.txt`, `urls.txt`, `endpoints.txt`) à télécharger pour tes
   propres outils, et les URLs collectées filtrables (`?id=`, `.js`, `/api/`…).
 - **📝 Rapport** sur chaque résultat : brouillon au format HackerOne, YesWeHack ou
@@ -585,7 +611,8 @@ Un paragraphe sous un titre s'affiche comme introduction.
 │   ├── rapports/       rapports du pilote automatique
 │   ├── subdomains.txt  cible + sous-domaines (bug bounty, dans le scope)
 │   ├── urls.txt        sites web vivants (nuclei -l)
-│   ├── endpoints.txt   URLs collectées par gau et katana
+│   ├── endpoints.txt   URLs collectées par gau, katana et l'analyse JavaScript
+│   ├── nouveautes.jsonl date d'apparition de chaque sous-domaine, site et URL
 │   └── jobs/           sortie brute de chaque outil + fichiers qu'il écrit (zip BloodHound…)
 ├── tools.d/            tes outils et playbooks
 ├── checks.d/           tes commandes de vérification de CVE
@@ -642,8 +669,10 @@ chocoscan/
 ├── hostsfile.py    noms d'hôte trouvés et ce qui manque dans /etc/hosts
 ├── exploits.py     script de vérification d'une CVE, copie des exploits Exploit-DB
 ├── revshells.py    reverse shells + détection de l'IP tun0
+├── scopeimport.py  import du scope d'un programme (texte copié ou CSV HackerOne)
+├── webtools.py     chocoscan js (analyse JavaScript) et chocoscan burp (envoi vers Burp)
 ├── parsers/        nmap, ffuf, searchsploit, cvecheck, hashes, secretsdump, hashcat, users,
-│                   bounty (subfinder, httpx, gau/katana, nuclei, arjun)
+│                   bounty (subfinder, httpx, gau/katana, nuclei, arjun, dnsx, captures, JS)
 └── static/         index.html, app.js, theme.js, style.css (JavaScript natif, sans build)
 ```
 

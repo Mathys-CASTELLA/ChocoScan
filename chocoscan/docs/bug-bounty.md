@@ -11,12 +11,12 @@ Le bug bounty n'est pas un CTF. La cible est en production, de vrais utilisateur
 On ne touche à rien avant d'avoir lu la page du programme en entier. Un asset hors scope ou une technique interdite peut te faire bannir, même si le bug est réel.
 
 - [ ] Page du programme lue en entier >> scope, exclusions, types de bugs refusés (DoS, social engineering, « best practices », rate limit…) :: noter tout dans les notes du workspace
-- [ ] Scope et exclusions reportés dans ChocoScan >> un domaine couvre ses sous-domaines ; les exclusions passent avant :: onglet Workspace & rapport, champs Scope et Exclus du scope
+- [ ] Scope et exclusions reportés dans ChocoScan >> colle la section Scope (ou le CSV HackerOne) dans « 📥 Importer le scope », relis puis applique ; un domaine couvre ses sous-domaines, les exclusions passent avant :: tableau de bord, bouton 📥 Importer le scope
 - [ ] En-tête imposé configuré >> beaucoup de programmes demandent un en-tête ou un User-Agent qui t'identifie :: onglet Workspace & rapport, champ En-tête (ex : X-Bug-Bounty: ton_pseudo)
 - [ ] Débit maximum noté >> souvent 5 à 10 requêtes/s ; le mode Bug bounty règle les outils au plus bas :: adapter -rl / -rate si le programme demande moins
 - [ ] Scanners automatiques autorisés ? >> si non : pas de nuclei, pas de ffuf, uniquement du passif et du manuel
 - [ ] Comptes de test créés >> deux comptes (A et B) pour tester les IDOR, avec l'adresse e-mail fournie par la plateforme si elle existe
-- [ ] Burp configuré >> scope Burp = scope du programme, en-tête ajouté par une règle « Match and replace »
+- [ ] Burp configuré >> charge le fichier « ⬇ Scope Burp » (Settings > Project > Scope > Load), puis ajoute l'en-tête avec une règle « Match and replace » :: tableau de bord, bouton ⬇ Scope Burp
 
 ## 1. Recon passive : sans toucher la cible
 
@@ -28,6 +28,7 @@ Tout ce qui suit interroge des sources publiques (certificats, archives, DNS), j
 - [ ] Fuites sur GitHub >> clés d'API, mots de passe, URLs internes. Un secret trouvé se signale, il ne s'utilise pas :: rechercher "$DOMAIN" avec password, api_key, token, secret
 - [ ] Google dorks >> pages d'admin, fichiers exposés :: site:$DOMAIN inurl:admin | site:$DOMAIN ext:env | site:$DOMAIN ext:log
 - [ ] Wildcard DNS vérifié >> sinon chaque nom inventé « existe » et les résultats sont faux :: dig +short nimportequoi123.$DOMAIN
+- [ ] CNAME des sous-domaines >> un CNAME vers un service supprimé (S3, Heroku, GitHub Pages, Azure…) = prise de contrôle possible :: dnsx -l subdomains.txt -cname -a -resp {auto: dnsx}
 
 ## 2. Cartographie active : légère et lente
 
@@ -36,7 +37,8 @@ On touche maintenant la cible, au débit du mode Bug bounty, avec l'en-tête du 
 - [ ] Hôtes web vivants >> code, titre, serveur et technos de chaque sous-domaine :: httpx -l subdomains.txt -sc -title -td {auto: httpx}
 - [ ] Sites triés >> commencer par les titres rares : login, admin, staging, API, vieilles technos
 - [ ] Crawl de chaque site >> toutes les URLs, y compris celles du JavaScript :: katana -u $URL -jc {auto: katana}
-- [ ] JavaScript lu >> routes d'API cachées, clés, commentaires, fonctions d'admin :: filtrer les URLs collectées sur .js
+- [ ] JavaScript analysé >> routes d'API cachées, clés, source maps ; les routes rejoignent les URLs collectées :: outil « Analyse JavaScript » (chocoscan js) {auto: js-analyse}
+- [ ] Captures d'écran des sites >> repérer d'un coup d'œil logins, panneaux d'admin, pages par défaut et erreurs :: httpx -l urls.txt -ss {auto: httpx-captures}
 - [ ] Technos et versions notées >> chaque version précise mérite une recherche de CVE
 - [ ] Répertoires des sites intéressants >> seulement si autorisé, débit bas :: ffuf -u $URL/FUZZ -w raft-small-words.txt -rate 10 {auto: ffuf-dirs,feroxbuster,gobuster-dir}
 - [ ] Paramètres cachés >> sur une page précise (debug=1, admin=true, redirect=…) :: arjun -u $URL {auto: arjun}
@@ -46,12 +48,14 @@ On touche maintenant la cible, au débit du mode Bug bounty, avec l'en-tête du 
 Les scanners trouvent surtout ce que des milliers d'autres chasseurs ont déjà trouvé. Ils servent à ne rien rater d'évident, pas à remplacer les tests manuels. Chaque résultat doit être reproduit à la main avant d'être signalé.
 
 - [ ] Nuclei, sévérité low et plus >> lent, sans DoS ni brute force :: nuclei -l urls.txt -s low,medium,high,critical -etags dos,fuzz,intrusive,bruteforce -rl 10 {auto: nuclei}
-- [ ] Prises de contrôle de sous-domaines >> CNAME vers un service abandonné (S3, Heroku, GitHub Pages…) :: nuclei -l urls.txt -tags takeover
+- [ ] Prises de contrôle de sous-domaines >> confirmer les CNAME suspects ; ne réclame la ressource que si le programme l'autorise, avec une page neutre :: nuclei -l subdomains.txt -tags takeover {auto: nuclei-takeover}
 - [ ] Chaque résultat vérifié à la main >> un faux positif envoyé fait baisser ta réputation sur la plateforme
 
 ## 4. Tests manuels : là où sont les vrais bugs {web}
 
 Navigue dans l'application avec Burp, comme un utilisateur normal, et note chaque fonctionnalité. Ensuite, pour chaque requête intéressante, demande-toi « que se passe-t-il si je change ça ? ».
+
+- [ ] Pistes envoyées dans Burp >> les URLs à pistes (paramètres, routes d'API du JavaScript) passent par le proxy de Burp et remplissent l'historique, prêtes pour Repeater :: outil « Envoyer vers Burp » (Burp ouvert sur 127.0.0.1:8080) {auto: burp-send}
 
 ### Contrôle d'accès (IDOR, BAC)
 
@@ -106,3 +110,11 @@ Un bon rapport se lit en deux minutes et se reproduit en cinq. Le bouton « 📝
 - [ ] Sévérité calculée avec CVSS >> sans gonfler : le triage la corrige de toute façon
 - [ ] Arrêt dès la preuve obtenue >> pas de données réelles d'autres utilisateurs téléchargées, pas d'accès gardé
 - [ ] Rapport relu puis envoyé >> titre clair : type de bug, où, impact (ex : « IDOR sur /api/orders/{id} : lecture des commandes de tous les clients »)
+
+## 6. Surveiller le programme
+
+Les nouveaux assets sont les moins testés : celui qui les voit en premier a le plus de chances de trouver un bug non dupliqué.
+
+- [ ] Nouveautés marquées comme vues après la première recon >> les recons suivantes ne montreront que ce qui est apparu :: tableau de bord, panneau 🆕 Nouveautés
+- [ ] Recon relancée régulièrement >> toutes les semaines ou deux ; ChocoScan le rappelle au bout de 7 jours :: playbook Recon bug bounty
+- [ ] Nouveaux sous-domaines et sites testés en priorité >> captures, analyse JavaScript et CNAME d'abord, puis tests manuels
