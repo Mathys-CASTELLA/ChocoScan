@@ -1,0 +1,108 @@
+<!-- Méthodo et checklist bug bounty pour ChocoScan.
+     Format : ## section, ### sous-section, « - [ ] Titre >> explication :: commande ».
+     {auto: outil} = cochée automatiquement quand ChocoScan a lancé cet outil ;
+     {web} = section pertinente s'il y a un site web. -->
+# Bug bounty : méthodo et checklist
+
+Le bug bounty n'est pas un CTF. La cible est en production, de vrais utilisateurs l'utilisent, et seules les règles du programme te protègent. La méthode tient en cinq étapes : lire les règles, cartographier sans bruit, laisser les outils trouver le facile, chercher à la main ce que les outils ratent (contrôle d'accès, logique métier), puis écrire un rapport qui prouve l'impact. Les vrais bugs sont presque toujours dans l'étape 4. `$DOMAIN` et `$URL` sont à remplacer par le domaine et une URL du programme.
+
+## 0. Avant de commencer : les règles du programme
+
+On ne touche à rien avant d'avoir lu la page du programme en entier. Un asset hors scope ou une technique interdite peut te faire bannir, même si le bug est réel.
+
+- [ ] Page du programme lue en entier >> scope, exclusions, types de bugs refusés (DoS, social engineering, « best practices », rate limit…) :: noter tout dans les notes du workspace
+- [ ] Scope et exclusions reportés dans ChocoScan >> un domaine couvre ses sous-domaines ; les exclusions passent avant :: onglet Workspace & rapport, champs Scope et Exclus du scope
+- [ ] En-tête imposé configuré >> beaucoup de programmes demandent un en-tête ou un User-Agent qui t'identifie :: onglet Workspace & rapport, champ En-tête (ex : X-Bug-Bounty: ton_pseudo)
+- [ ] Débit maximum noté >> souvent 5 à 10 requêtes/s ; le mode Bug bounty règle les outils au plus bas :: adapter -rl / -rate si le programme demande moins
+- [ ] Scanners automatiques autorisés ? >> si non : pas de nuclei, pas de ffuf, uniquement du passif et du manuel
+- [ ] Comptes de test créés >> deux comptes (A et B) pour tester les IDOR, avec l'adresse e-mail fournie par la plateforme si elle existe
+- [ ] Burp configuré >> scope Burp = scope du programme, en-tête ajouté par une règle « Match and replace »
+
+## 1. Recon passive : sans toucher la cible
+
+Tout ce qui suit interroge des sources publiques (certificats, archives, DNS), jamais les serveurs du programme. C'est sans risque et ça donne souvent les assets oubliés : préprod, anciennes API, back-offices.
+
+- [ ] Sous-domaines >> sources passives, résultats filtrés sur le scope et les exclusions :: subfinder -d $DOMAIN -all -silent {auto: subfinder}
+- [ ] Certificats (crt.sh) >> les certificats listent souvent des noms internes :: curl -s "https://crt.sh/?q=%25.$DOMAIN&output=json" | jq -r '.[].name_value' | sort -u
+- [ ] URLs archivées >> anciennes pages, paramètres, fichiers oubliés ; les pistes sont signalées dans Recon :: gau --subs $DOMAIN {auto: gau}
+- [ ] Fuites sur GitHub >> clés d'API, mots de passe, URLs internes. Un secret trouvé se signale, il ne s'utilise pas :: rechercher "$DOMAIN" avec password, api_key, token, secret
+- [ ] Google dorks >> pages d'admin, fichiers exposés :: site:$DOMAIN inurl:admin | site:$DOMAIN ext:env | site:$DOMAIN ext:log
+- [ ] Wildcard DNS vérifié >> sinon chaque nom inventé « existe » et les résultats sont faux :: dig +short nimportequoi123.$DOMAIN
+
+## 2. Cartographie active : légère et lente
+
+On touche maintenant la cible, au débit du mode Bug bounty, avec l'en-tête du programme. Le but est de savoir ce qui répond et ce qui tourne dessus, pas encore d'attaquer.
+
+- [ ] Hôtes web vivants >> code, titre, serveur et technos de chaque sous-domaine :: httpx -l subdomains.txt -sc -title -td {auto: httpx}
+- [ ] Sites triés >> commencer par les titres rares : login, admin, staging, API, vieilles technos
+- [ ] Crawl de chaque site >> toutes les URLs, y compris celles du JavaScript :: katana -u $URL -jc {auto: katana}
+- [ ] JavaScript lu >> routes d'API cachées, clés, commentaires, fonctions d'admin :: filtrer les URLs collectées sur .js
+- [ ] Technos et versions notées >> chaque version précise mérite une recherche de CVE
+- [ ] Répertoires des sites intéressants >> seulement si autorisé, débit bas :: ffuf -u $URL/FUZZ -w raft-small-words.txt -rate 10 {auto: ffuf-dirs,feroxbuster,gobuster-dir}
+- [ ] Paramètres cachés >> sur une page précise (debug=1, admin=true, redirect=…) :: arjun -u $URL {auto: arjun}
+
+## 3. Tests automatiques : seulement si le programme les autorise
+
+Les scanners trouvent surtout ce que des milliers d'autres chasseurs ont déjà trouvé. Ils servent à ne rien rater d'évident, pas à remplacer les tests manuels. Chaque résultat doit être reproduit à la main avant d'être signalé.
+
+- [ ] Nuclei, sévérité low et plus >> lent, sans DoS ni brute force :: nuclei -l urls.txt -s low,medium,high,critical -etags dos,fuzz,intrusive,bruteforce -rl 10 {auto: nuclei}
+- [ ] Prises de contrôle de sous-domaines >> CNAME vers un service abandonné (S3, Heroku, GitHub Pages…) :: nuclei -l urls.txt -tags takeover
+- [ ] Chaque résultat vérifié à la main >> un faux positif envoyé fait baisser ta réputation sur la plateforme
+
+## 4. Tests manuels : là où sont les vrais bugs {web}
+
+Navigue dans l'application avec Burp, comme un utilisateur normal, et note chaque fonctionnalité. Ensuite, pour chaque requête intéressante, demande-toi « que se passe-t-il si je change ça ? ».
+
+### Contrôle d'accès (IDOR, BAC)
+
+- [ ] IDOR avec deux comptes >> rejouer les requêtes de A avec la session de B, et l'inverse :: remplacer chaque identifiant (id, uuid, email) de A par celui de B
+- [ ] Fonctions d'admin en simple utilisateur >> pages et appels d'API vus dans le JavaScript
+- [ ] Méthodes HTTP >> un GET protégé n'implique pas un PUT ou DELETE protégé
+- [ ] Mass assignment >> ajouter des champs au JSON (role, isAdmin, price, user_id)
+- [ ] Anciennes versions d'API >> /api/v1 moins protégée que /api/v2 ?
+
+### Authentification et session
+
+- [ ] Réinitialisation de mot de passe >> jeton réutilisable ou prévisible, injection d'en-tête Host, jeton dans le Referer
+- [ ] OAuth >> redirect_uri modifiable, paramètre state absent
+- [ ] 2FA contournable >> sauter l'étape, réutiliser un code, pas de limite d'essais
+- [ ] JWT >> alg none, clé faible, signature non vérifiée :: jwt_tool ou l'extension JWT Editor de Burp
+- [ ] Limite d'essais sur login et OTP >> seulement si le programme accepte ce type de rapport
+
+### Injections
+
+- [ ] XSS réfléchi, stocké et DOM >> chaque valeur renvoyée dans la page, les pistes « valeur réfléchie » de ChocoScan
+- [ ] Injection SQL >> à la main d'abord ; sqlmap seulement si autorisé :: sqlmap -u "$URL" --level 1 --risk 1 --delay 1 --batch
+- [ ] Injection de template (SSTI) >> ${7*7}, {{7*7}}, <%= 7*7 %> renvoient 49 ?
+- [ ] Injection de commande >> paramètres de type cmd, ping, host
+
+### Côté serveur
+
+- [ ] SSRF >> url=, webhook, import d'image ou de PDF ; utiliser un serveur à toi (Burp Collaborator, interactsh) :: jamais de requête vers les métadonnées cloud sans accord explicite
+- [ ] LFI et path traversal >> paramètres de type file, page, template :: ../../../../etc/passwd, puis encodages
+- [ ] Upload de fichiers >> extension, Content-Type, SVG avec XSS, fichiers polyglottes
+- [ ] XXE >> imports XML, DOCX, SVG
+
+### Logique métier
+
+- [ ] Quantités et prix >> négatifs, décimaux, très grands
+- [ ] Coupons et crédits >> réutilisation, cumul
+- [ ] Race conditions >> deux requêtes au même moment (envoi groupé de Burp Repeater)
+- [ ] Parcours sautés >> aller directement à l'étape 3 d'un formulaire en 3 étapes
+
+### Configuration
+
+- [ ] CORS >> Origin reflétée avec Access-Control-Allow-Credentials: true
+- [ ] Redirection ouverte >> faible seule, intéressante en chaîne (OAuth, SSRF)
+- [ ] Fichiers exposés >> .git, .env, sauvegardes, swagger, actuator ; les pistes de gau et katana les signalent
+
+## 5. Rapport
+
+Un bon rapport se lit en deux minutes et se reproduit en cinq. Le bouton « 📝 Rapport » de chaque résultat donne un brouillon à compléter.
+
+- [ ] Doublon vérifié >> rapports publics (hacktivity) et changelog du programme
+- [ ] Impact démontré >> ce que l'attaquant obtient vraiment, sur un compte à toi
+- [ ] Étapes reproductibles >> requêtes brutes copiées depuis Burp, dans l'ordre
+- [ ] Sévérité calculée avec CVSS >> sans gonfler : le triage la corrige de toute façon
+- [ ] Arrêt dès la preuve obtenue >> pas de données réelles d'autres utilisateurs téléchargées, pas d'accès gardé
+- [ ] Rapport relu puis envoyé >> titre clair : type de bug, où, impact (ex : « IDOR sur /api/orders/{id} : lecture des commandes de tous les clients »)

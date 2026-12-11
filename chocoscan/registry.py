@@ -25,14 +25,25 @@ PLACEHOLDER = re.compile(r"\{(\w+)\}")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,48}$")
 BIN_RE = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
 FIELDS = {"id", "name", "phase", "cmd", "needs", "help", "parser", "root", "highlight",
-          "options", "modes", "noisy", "install"}
-MODES = ("ctf", "reel")          # CTF : rapide et bruyant ; réel : lent et discret
-SPECIAL = {"options", "mode"}     # {options} et {mode} : remplacés par plusieurs arguments
+          "options", "modes", "noisy", "install", "header_flag"}
+# CTF : rapide et bruyant ; réel : lent et discret ; bug bounty : lent, scope strict,
+# en-tête imposé par le programme. Un outil sans réglage « bounty » prend celui du mode réel.
+MODES = ("ctf", "reel", "bounty")
+MODE_FALLBACK = {"bounty": "reel"}
+MODE_LABEL = {"ctf": "CTF", "reel": "réel", "bounty": "bug bounty"}
+SPECIAL = {"options", "mode", "header"}   # remplacés par plusieurs arguments (ou aucun)
+FLAG_RE = re.compile(r"^-{1,2}[A-Za-z][A-Za-z-]{0,30}$")
 OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
-PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat", "users"}
+PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat", "users",
+           "subdomains", "httpx", "urls", "nuclei", "arjun"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
-AUTO_VARS = {"out"}
+AUTO_VARS = {"out", "subdomains_file", "urls_file"}
+
+
+def quiet(mode: str) -> bool:
+    """Modes où les outils bruyants demandent confirmation et sont sautés par les playbooks."""
+    return mode in ("reel", "bounty")
 
 
 def user_tools_dir() -> Path:
@@ -66,6 +77,7 @@ class Tool:
     modes: dict[str, str] = field(default_factory=dict)  # ctf / reel -> arguments de vitesse
     noisy: bool = False                                  # bruyant même en mode réel
     install: dict[str, str] = field(default_factory=dict)  # apt / pipx / go / github (voir install.yaml)
+    header_flag: str = "-H"                              # option qui reçoit l'en-tête imposé ({header})
     variables: list[str] = field(default_factory=list)
 
     @property
@@ -89,6 +101,8 @@ class Tool:
             d["noisy"] = True
         if self.install:
             d["install"] = self.install
+        if self.header_flag != "-H":
+            d["header_flag"] = self.header_flag
         return d
 
     def to_dict(self) -> dict:
@@ -170,6 +184,9 @@ def validate_tool(raw: dict, phases: dict[str, str], custom: bool = False) -> To
     if raw.get("install"):
         from chocoscan.toolinstall import validate_spec
         tool.install = dict(validate_spec(raw["install"]))
+    tool.header_flag = str(raw.get("header_flag", "-H")).strip()
+    if not FLAG_RE.match(tool.header_flag):
+        raise ValueError("header_flag doit être une option (ex : -H, --header)")
     if tool.options and "{options}" not in argv:
         raise ValueError("Des options sont définies : place {options} dans la commande")
     if tool.modes and "{mode}" not in argv:
@@ -313,8 +330,14 @@ def selected_options(tool: Tool, chosen: list[str] | None) -> list[dict]:
     return picked
 
 
+def mode_args(tool: Tool, mode: str) -> str:
+    if mode in tool.modes:
+        return tool.modes[mode]
+    return tool.modes.get(MODE_FALLBACK.get(mode, ""), "")
+
+
 def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = None,
-               mode: str = "ctf") -> list[str]:
+               mode: str = "ctf", header: str = "") -> list[str]:
     """
     Découpe la commande comme un shell PUIS remplace les variables dans chaque
     argument. Une valeur ne peut donc jamais créer d'argument supplémentaire,
@@ -322,13 +345,18 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
 
     {options} et {mode} sont les seules exceptions : ils deviennent plusieurs
     arguments, mais ceux-ci viennent de la définition de l'outil (fixes,
-    sans variable), jamais de ce qui est saisi.
+    sans variable), jamais de ce qui est saisi. {header} devient l'option de
+    l'outil suivie de l'en-tête imposé (validé, un seul argument), ou rien.
     """
     if mode not in MODES:
         raise ValueError(f"Mode inconnu : {mode}")
+    if header:
+        from chocoscan.workspace import validate_header
+        header = validate_header(header)
     special = {
         "{options}": [a for o in selected_options(tool, options) for a in shlex.split(o["args"])],
-        "{mode}": shlex.split(tool.modes.get(mode, "")),
+        "{mode}": shlex.split(mode_args(tool, mode)),
+        "{header}": [tool.header_flag, header] if header else [],
     }
     missing = [v for v in tool.variables if v not in values and v not in SPECIAL]
     if missing:

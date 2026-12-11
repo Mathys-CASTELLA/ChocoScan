@@ -21,6 +21,14 @@
 #   {wordlist_dirs} {wordlist_vhosts} {wordlist_users} {wordlist_passwords}
 #   {out}     chemin de sortie du job (fourni automatiquement)
 #   {peas_dir} dossier où tu ranges linpeas.sh / winPEAS.exe
+#   {subdomains_file} cible + sous-domaines trouvés (une ligne par hôte, dans le scope)
+#   {urls_file}       URLs web vivantes du workspace (une par ligne, dans le scope)
+#
+# Arguments spéciaux (chacun seul, entouré d'espaces) :
+#   {options}  cases cochées      {mode}  réglage de vitesse (ctf / reel / bounty)
+#   {header}   en-tête imposé par le programme de bug bounty (ex : X-Bug-Bounty: pseudo),
+#              précédé de l'option de l'outil (header_flag, -H par défaut) ; rien s'il n'y en a pas.
+#   Un outil sans réglage « bounty » utilise celui du mode réel.
 #
 # Les playbooks (en bas de ce bloc) enchaînent plusieurs outils en un clic.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -57,6 +65,19 @@ playbooks:
         max: 2
       - tool: searchsploit
         for_each: service
+
+  - id: recon-bugbounty
+    name: Recon bug bounty
+    phase: recon
+    help: Sous-domaines (subfinder), hôtes web vivants (httpx), URLs archivées (gau), puis crawl de chaque site (katana). Pas de scan de ports ni de scan de vulnérabilités.
+    parallel: 2
+    steps:
+      - tool: subfinder
+      - tool: httpx
+      - tool: gau
+      - tool: katana
+        for_each: url
+        max: 15
 
   - id: recon-approfondie
     name: Recon approfondie
@@ -223,7 +244,8 @@ tools:
     name: WhatWeb
     phase: recon
     needs: whatweb
-    cmd: whatweb {options} {mode} {url}
+    cmd: whatweb {options} {mode} {header} {url}
+    header_flag: --header
     options:
       - {id: verbose, label: "Détail de chaque plugin (-v)", args: "-v"}
       - {id: noerr, label: "Masquer les erreurs (--no-errors)", args: "--no-errors"}
@@ -236,7 +258,7 @@ tools:
     name: Ffuf répertoires
     phase: recon
     needs: ffuf
-    cmd: ffuf -u {url}/FUZZ -w {wordlist_dirs} -ac {options} {mode} -of json -o {out}.json
+    cmd: ffuf -u {url}/FUZZ -w {wordlist_dirs} -ac {options} {mode} {header} -of json -o {out}.json
     options:
       - {id: ext, label: "Extensions .php .txt .html (-e)", args: "-e .php,.txt,.html"}
       - {id: recursion, label: "Récursif, profondeur 2", args: "-recursion -recursion-depth 2"}
@@ -256,7 +278,7 @@ tools:
     name: Ffuf vhosts
     phase: recon
     needs: ffuf
-    cmd: 'ffuf -u {url} -H "Host: FUZZ.{domain}" -w {wordlist_vhosts} -ac {options} {mode} -of json -o {out}.json'
+    cmd: 'ffuf -u {url} -H "Host: FUZZ.{domain}" -w {wordlist_vhosts} -ac {options} {mode} {header} -of json -o {out}.json'
     options:
       - {id: mcall, label: "Tous les codes sauf 404 (-mc all -fc 404)", args: "-mc all -fc 404"}
       - {id: follow, label: "Suivre les redirections (-r)", args: "-r"}
@@ -274,7 +296,7 @@ tools:
     name: Gobuster dir
     phase: recon
     needs: gobuster
-    cmd: gobuster dir -u {url} -w {wordlist_dirs} -q {options} {mode}
+    cmd: gobuster dir -u {url} -w {wordlist_dirs} -q {options} {mode} {header}
     options:
       - {id: ext, label: "Extensions php, txt, html (-x)", args: "-x php,txt,html"}
       - {id: insecure, label: "Ignorer le certificat TLS (-k)", args: "-k"}
@@ -292,7 +314,7 @@ tools:
     name: Feroxbuster
     phase: recon
     needs: feroxbuster
-    cmd: feroxbuster -u {url} -w {wordlist_dirs} -q --no-state {options} {mode}
+    cmd: feroxbuster -u {url} -w {wordlist_dirs} -q --no-state {options} {mode} {header}
     options:
       - {id: ext, label: "Extensions php, txt, html (-x)", args: "-x php,txt,html"}
       - {id: norecurse, label: "Pas de récursion (-n)", args: "-n", group: depth}
@@ -321,6 +343,82 @@ tools:
       - {id: maxtime, label: "Arrêter après 10 minutes (-maxtime 10m)", args: "-maxtime 10m"}
     modes:
       reel: "-Pause 1"
+
+  # ── Bug bounty (passif puis léger) ─────────────────────────────────────────
+  - id: subfinder
+    name: Subfinder
+    phase: recon
+    needs: subfinder
+    cmd: subfinder -d {target} -silent {options} -o {out}.txt
+    parser: subdomains
+    help: Sous-domaines par sources passives (certificats, DNS publics…), sans toucher la cible. La cible doit être un domaine.
+    options:
+      - {id: all, label: "Toutes les sources (-all, plus lent)", args: "-all"}
+      - {id: recursive, label: "Sources récursives seulement (-recursive)", args: "-recursive"}
+
+  - id: httpx
+    name: Httpx
+    phase: recon
+    needs: httpx
+    cmd: httpx -l {subdomains_file} -sc -title -server -td -silent -nc {options} {mode} {header} -j -o {out}.json
+    parser: httpx
+    help: "Sonde la cible et chaque sous-domaine trouvé : garde ceux qui répondent en HTTP(S), avec code, titre, serveur et technos. C'est le httpx de ProjectDiscovery, pas celui de Python."
+    options:
+      - {id: follow, label: "Suivre les redirections (-fr)", args: "-fr", default: true}
+      - {id: ports, label: "Ports web courants (80, 443, 8080, 8443, 8000, 8888)", args: "-p 80,443,8080,8443,8000,8888"}
+      - {id: ip, label: "Afficher l'IP (-ip)", args: "-ip"}
+    modes:
+      ctf: "-t 50"
+      reel: "-t 10 -rl 10"
+    highlight:
+      - '"status_code":\s*(2\d\d|401|403)'
+
+  - id: gau
+    name: Gau (URLs archivées)
+    phase: recon
+    needs: gau
+    cmd: gau {options} {mode} --o {out}.txt {target}
+    parser: urls
+    help: Anciennes URLs connues de Wayback Machine, Common Crawl, OTX et URLScan. Passif. Les URLs avec des paramètres intéressants sont signalées.
+    options:
+      - {id: subs, label: "Inclure les sous-domaines (--subs)", args: "--subs", default: true}
+      - {id: blacklist, label: "Ignorer images, polices et CSS", args: "--blacklist png,jpg,jpeg,gif,svg,ico,woff,woff2,ttf,eot,css", default: true}
+      - {id: fp, label: "Une seule URL par chemin (--fp)", args: "--fp"}
+    modes:
+      ctf: "--threads 5"
+      reel: "--threads 2"
+
+  - id: katana
+    name: Katana (crawl)
+    phase: recon
+    needs: katana
+    cmd: katana -u {url} -silent -nc {options} {mode} {header} -o {out}.txt
+    parser: urls
+    help: Parcourt le site comme un navigateur et liste ses URLs, y compris celles trouvées dans le JavaScript. Reste sur le domaine racine.
+    options:
+      - {id: js, label: "Analyser le JavaScript (-jc)", args: "-jc", default: true}
+      - {id: known, label: "robots.txt et sitemap.xml (-kf)", args: "-kf robotstxt,sitemapxml"}
+      - {id: deep, label: "Profondeur 5 (-d 5)", args: "-d 5"}
+      - {id: static, label: "Ignorer images, polices et CSS", args: "-ef png,jpg,jpeg,gif,svg,ico,woff,woff2,ttf,eot,css", default: true}
+    modes:
+      ctf: "-c 10"
+      reel: "-c 2 -rl 10 -d 2"
+
+  - id: arjun
+    name: Arjun (paramètres cachés)
+    phase: enum
+    needs: arjun
+    cmd: arjun -u {url} {options} {mode} {header} -oJ {out}.json
+    header_flag: --headers
+    parser: arjun
+    help: Devine les paramètres cachés d'une page (debug=1, admin=true…). Choisis une URL précise, pas la racine du site.
+    options:
+      - {id: post, label: "Méthode POST (-m POST)", args: "-m POST", group: method}
+      - {id: json, label: "Corps JSON (-m JSON)", args: "-m JSON", group: method}
+      - {id: passive, label: "Ajouter les paramètres connus des archives (--passive)", args: "--passive"}
+    modes:
+      ctf: "-t 10"
+      reel: "-t 2 --rate-limit 10 --stable"
 
   # ── Énumération ────────────────────────────────────────────────────────────
   - id: smb-null
@@ -557,6 +655,25 @@ tools:
       - 'VULNERABLE'
       - 'CVE-\d{4}-\d+'
       - 'State: (LIKELY )?VULNERABLE'
+
+  - id: nuclei
+    name: Nuclei
+    phase: exploits
+    needs: nuclei
+    cmd: nuclei -l {urls_file} -silent -nc {options} {mode} {header} -j -o {out}.json
+    parser: nuclei
+    help: Teste les sites web vivants avec les modèles de la communauté (CVE, expositions, mauvaises configurations). Lis les règles du programme avant.
+    options:
+      - {id: lowplus, label: "Sévérité low et plus (-s low,medium,high,critical)", args: "-s low,medium,high,critical", default: true, group: sev}
+      - {id: highplus, label: "Seulement high et critical", args: "-s high,critical", group: sev}
+      - {id: safe, label: "Exclure DoS, fuzzing et brute force", args: "-etags dos,fuzz,intrusive,bruteforce", default: true}
+      - {id: auto, label: "Modèles choisis selon les technos (-as)", args: "-as"}
+      - {id: nooast, label: "Sans serveur OAST externe (-ni)", args: "-ni"}
+    modes:
+      ctf: "-c 25"
+      reel: "-c 5 -bs 5 -rl 10"
+    highlight:
+      - '"severity":\s*"(critical|high|medium)"'
 
   # ── Accès initial ──────────────────────────────────────────────────────────
   - id: listener

@@ -166,17 +166,20 @@ async function hostsDialog() {
   if (!dlg.open) dlg.showModal();
 }
 
-const MODE_LABEL = { ctf: "CTF", reel: "Réel" };
+const MODE_LABEL = { ctf: "CTF", reel: "Réel", bounty: "Bug bounty" };
+const MODE_BTN = { ctf: "⚡ CTF", reel: "🛡 Réel", bounty: "🐞 Bug bounty" };
+const QUIET = new Set(["reel", "bounty"]);
 const MODE_HELP = {
   ctf: "CTF : rapide et agressif (nmap -T4, ffuf 50 threads…)",
   reel: "Réel : lent et discret (nmap -T3 --max-rate 100, ffuf -rate 20…). Les outils bruyants demandent confirmation et les playbooks les sautent.",
+  bounty: "Bug bounty : aussi lent que le mode réel, exclusions de scope respectées et en-tête du programme ajouté aux requêtes web. Lis toujours les règles du programme.",
 };
 
 function renderModeSwitch() {
   const cur = S.state.mode || "ctf";
   $("#mode-switch").replaceChildren(...Object.keys(MODE_LABEL).map((m) =>
     h("button", { class: `seg-btn${m === cur ? " active " + m : ""}`, title: MODE_HELP[m], onclick: () => setMode(m) },
-      m === "ctf" ? "⚡ CTF" : "🛡 Réel")));
+      MODE_BTN[m])));
 }
 
 async function setMode(mode) {
@@ -201,6 +204,7 @@ function newWorkspaceDialog() {
       await api("/api/workspaces", { method: "POST", body: {
         name: f.get("name"), target: f.get("target"), domain: f.get("domain"), mode: f.get("mode"),
         scope: f.get("scope").split(",").map((s) => s.trim()).filter(Boolean),
+        exclude: f.get("exclude").split(",").map((s) => s.trim()).filter(Boolean), header: f.get("header").trim(),
       }});
       await loadWorkspaces(f.get("name"));
     } catch (e) { toast(e.message, true); }
@@ -222,23 +226,27 @@ function render() {
   $("#phase-actions").replaceChildren();
   $("#extra").replaceChildren();
 
-  if (S.phase === "recon" && !S.state.services.length)
+  if (S.phase === "recon" && S.state.mode === "bounty" && !S.state.subdomains.length)
+    $("#phase-actions").append(h("p", { class: "hint" }, "Bug bounty : commence par « Recon bug bounty » (subfinder, httpx, gau, katana). Elle ne scanne pas les ports et ne lance aucun test de vulnérabilité."));
+  else if (S.phase === "recon" && S.state.mode !== "bounty" && !S.state.services.length)
     $("#phase-actions").append(h("p", { class: "hint" }, "Commence par « Recon complète » : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit. Ou lance les outils un par un en dessous."));
   const absent = missingTools().filter((t) => t.phase === S.phase);
   if (!SPECIAL.has(S.phase) && absent.length)
     $("#phase-actions").append(h("p", { class: "hint inst-hint" },
       `${absent.length} outil(s) de cette phase absent(s) de ta machine (${[...new Set(absent.map((t) => t.needs))].join(", ")}). `,
       h("button", { class: "small", onclick: () => installDialog(missingTools()) }, "Installer ce qui manque")));
-  const pbs = S.reg.playbooks.filter((p) => p.phase === S.phase);
+  const pbs = S.reg.playbooks.filter((p) => p.phase === S.phase)
+    .sort((x, y) => S.state.mode === "bounty" ? (y.id === "recon-bugbounty") - (x.id === "recon-bugbounty") : 0);
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
-  if (pbs.length && S.state.mode === "reel")
-    $("#phase-actions").append(h("p", { class: "muted small" }, "🛡 Mode réel : les playbooks tournent lentement et sautent les outils bruyants (nmap vuln, nikto, hydra…)."));
-  if (S.phase === "exploits") $("#extra").append(findingsBlock(["cve", "searchsploit", "nmap"]), exploitsPanel());
+  if (pbs.length && QUIET.has(S.state.mode))
+    $("#phase-actions").append(h("p", { class: "muted small" }, `${MODE_BTN[S.state.mode]} : les playbooks tournent lentement et sautent les outils bruyants (nmap vuln, nikto, hydra…).`));
+  if (S.phase === "exploits") $("#extra").append(findingsBlock(["nuclei", "cve", "searchsploit", "nmap"]), exploitsPanel());
   const nCve = S.state.findings.filter((f) => f.source === "cve" && (f.confidence === "probable" || f.confidence === "confirmé")).length;
   if (S.phase === "recon" && nCve)
     $("#phase-actions").append(h("p", { class: "hint" }, `${nCve} CVE probable(s) ou confirmée(s) sur les versions détectées. `,
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); S.phase = "exploits"; render(); } }, "Voir dans Recherche d'exploits")));
-  if (S.phase === "recon") $("#extra").append(findingsBlock(["ffuf", "nmap"]));
+  if (S.phase === "recon") $("#extra").append(findingsBlock(["httpx", "urls", "ffuf", "nmap"]));
+  if (S.phase === "enum" && S.state.findings.some((f) => f.source === "arjun")) $("#extra").append(findingsBlock(["arjun"]));
   if (S.phase === "access") $("#extra").append(revshellBlock());
   if (S.phase === "workspace") $("#extra").append(workspaceBlock());
   if (S.phase === "dashboard") $("#extra").append(dashboardBlock());
@@ -252,7 +260,7 @@ function toolCard(t) {
     h("div", { class: "card-head" }, h("strong", {}, t.name),
       t.custom ? h("span", { class: "badge mine" }, "perso") : null,
       t.root ? h("span", { class: "badge warn" }, "root") : null,
-      t.noisy ? h("span", { class: "badge noisy", title: "Bruyant : confirmation en mode réel" }, "bruyant") : null,
+      t.noisy ? h("span", { class: "badge noisy", title: "Bruyant : confirmation en mode réel et bug bounty" }, "bruyant") : null,
       t.options.length ? h("span", { class: "badge", title: t.options.map((o) => o.label).join("\n") }, `${t.options.length} options`) : null,
       t.installed ? null : h("span", { class: "badge" }, `${t.needs} absent`)),
     h("p", { class: "muted small" }, t.help),
@@ -499,7 +507,7 @@ function autopilotBar(d) {
   const bar = h("div", { class: "autopilot" },
     h("div", { class: "grow" }, h("strong", {}, "🚀 Pilote automatique"),
       h("div", { class: "muted small" }, reel
-        ? "Disponible en mode CTF seulement : en mode réel, tu choisis ce que tu lances."
+        ? "Disponible en mode CTF seulement : en mode réel ou bug bounty, tu choisis ce que tu lances."
         : "Recon complète, puis énumération SMB/AD, Active Directory et réutilisation des identifiants selon ce qui est trouvé, puis tous les ports. Un rapport résume tout à la fin.")),
     h("span", { class: "ap-reports" }),
     h("button", { onclick: startAutopilot, disabled: reel || d.busy,
@@ -531,11 +539,48 @@ async function showReport(name) {
   } catch (e) { toast(e.message, true); }
 }
 
+// ── Bug bounty ────────────────────────────────────────────────────────────────
+function bountyBar(d) {
+  const b = d.bounty;
+  const pb = S.reg.playbooks.find((p) => p.id === "recon-bugbounty");
+  return h("div", { class: "autopilot bounty" },
+    h("div", { class: "grow" }, h("strong", {}, "🐞 Bug bounty"),
+      h("div", { class: "muted small" },
+        `Scope : ${S.state.scope.join(", ")}` + (b.exclude.length ? ` · exclus : ${b.exclude.join(", ")}` : "") +
+        (b.header ? ` · en-tête : ${b.header}` : " · aucun en-tête de programme")),
+      h("div", { class: "muted small" }, "Relis les règles du programme : scanners automatiques autorisés ? débit maximum ? assets exclus ?")),
+    h("button", { class: "ghost small", onclick: () => { N.doc = "bug-bounty"; localStorage.setItem("chocodoc", N.doc); goTab("notes"); } }, "📋 Méthodo et checklist"),
+    pb ? h("button", { onclick: () => startPlaybook(pb), disabled: d.busy, title: pb.help }, "Recon bug bounty") : null);
+}
+
+function bountyMap(d) {
+  const live = S.state.findings.filter((f) => f.source === "httpx");
+  const leads = S.state.findings.filter((f) => f.source === "urls" || f.source === "arjun");
+  const vulns = S.state.findings.filter((f) => f.source === "nuclei" && f.severity !== "info");
+  return h("div", { class: "panel" }, h("h3", {}, "Surface d'attaque"),
+    live.length ? h("table", {}, h("tr", {}, ["Statut", "Site", "Titre, serveur, technos"].map((x) => h("th", {}, x))),
+      live.slice(0, 60).map((f) => h("tr", {}, h("td", { class: f.status ? `st-${String(f.status)[0]}` : "" }, f.status ?? ""),
+        h("td", {}, h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.url)), h("td", { class: "detail" }, f.detail))))
+      : h("p", { class: "muted" }, d.bounty.subdomains ? "Sous-domaines trouvés : lance httpx pour voir lesquels répondent."
+        : "Aucun site pour l'instant. Lance la Recon bug bounty."),
+    leads.length || vulns.length ? h("p", { class: "small" },
+      vulns.length ? `${vulns.length} résultat(s) nuclei à vérifier à la main. ` : "",
+      leads.length ? `${leads.length} piste(s) dans les URLs et paramètres. ` : "",
+      h("a", { href: "#", onclick: (e) => { e.preventDefault(); goTab(vulns.length ? "exploits" : "recon"); } }, "Voir")) : null);
+}
+
 function renderDashboard(d) {
   const c = d.counts;
   const tile = (n, label, cls = "", onclick = null) =>
     h("div", { class: `tile ${cls}` + (onclick ? " link" : ""), onclick }, h("b", {}, n), h("span", {}, label));
-  const tiles = h("div", { class: "tiles" },
+  const b = d.bounty;
+  const tiles = b ? h("div", { class: "tiles" },
+    tile(b.subdomains, "sous-domaines", "", () => goTab("workspace")),
+    tile(b.live, "sites vivants", "", () => goTab("recon")),
+    tile(S.state.endpoint_count || 0, "URLs collectées", "", () => goTab("workspace")),
+    tile(b.leads, "pistes", b.leads ? "hot" : "", () => goTab("recon")),
+    tile(b.nuclei_high, "nuclei high/critical", b.nuclei_high ? "hot" : "", () => goTab("exploits")),
+    tile(c.jobs, "jobs lancés")) : h("div", { class: "tiles" },
     tile(c.hosts, c.hosts > 1 ? "hôtes" : "hôte"),
     tile(c.ports, "ports ouverts"),
     tile(c.urls, "URLs web", "", () => goTab("recon")),
@@ -576,11 +621,12 @@ function renderDashboard(d) {
               p.cves_verify ? h("span", { class: "muted small" }, `+${p.cves_verify} à vérifier`) : null) : null))))));
   }) : [h("p", { class: "muted" }, "Aucun service découvert. Lance la Recon complète pour remplir la carte.")];
 
-  return [autopilotBar(d), tiles,
+  return [b ? bountyBar(d) : autopilotBar(d), tiles,
     h("div", { class: "dash-row" },
       h("div", { class: "panel grow" }, h("h3", {}, "Avancement"), steps),
       h("div", { class: "panel next" }, h("h3", {}, "Prochaines actions"), actions)),
-    h("div", { class: "panel" }, h("h3", {}, "Carte de la cible"), ...hosts)];
+    b && !d.hosts.length ? bountyMap(d) : h("div", { class: "panel" }, h("h3", {}, "Carte de la cible"), ...hosts),
+    b && d.hosts.length ? bountyMap(d) : null].filter(Boolean);
 }
 
 // ── Playbooks ─────────────────────────────────────────────────────────────────
@@ -714,11 +760,11 @@ function runDialog(tool, prefill = {}) {
   });
   const modeBox = h("div", { class: "seg" });
   const confirm = h("label", { class: "chk noisy-confirm" }, h("input", { type: "checkbox", onchange: (e) => { run.force = e.target.checked; updateGo(); } }),
-    `${tool.name} est bruyant (IDS, logs, blocage possible). Je confirme le lancer en mode réel.`);
+    `${tool.name} est bruyant (IDS, logs, blocage possible). Je confirme le lancer dans ce mode.`);
   const drawMode = () => {
-    modeBox.replaceChildren(...["ctf", "reel"].map((m) => h("button", { type: "button", class: `seg-btn${m === run.mode ? " active " + m : ""}`,
-      title: MODE_HELP[m], onclick: () => { run.mode = m; drawMode(); preview(); } }, m === "ctf" ? "⚡ CTF" : "🛡 Réel")));
-    confirm.hidden = !(tool.noisy && run.mode === "reel");
+    modeBox.replaceChildren(...Object.keys(MODE_BTN).map((m) => h("button", { type: "button", class: `seg-btn${m === run.mode ? " active " + m : ""}`,
+      title: MODE_HELP[m], onclick: () => { run.mode = m; drawMode(); preview(); } }, MODE_BTN[m])));
+    confirm.hidden = !(tool.noisy && QUIET.has(run.mode));
     updateGo();
   };
   $("#run-opts").replaceChildren(
@@ -727,7 +773,7 @@ function runDialog(tool, prefill = {}) {
       h("span", { class: "muted small grow" }, Object.keys(tool.modes).length ? "" : "(aucun réglage de vitesse pour cet outil)")),
     confirm);
 
-  function updateGo() { $("#run-go").disabled = !run.ok || (tool.noisy && run.mode === "reel" && !run.force); }
+  function updateGo() { $("#run-go").disabled = !run.ok || (tool.noisy && QUIET.has(run.mode) && !run.force); }
   const values = () => Object.fromEntries(new FormData($("#form-run")).entries());
   const body = (extra = {}) => ({ tool: tool.id, values: values(), options: [...run.opts], mode: run.mode, force: run.force, ...extra });
   let timer;
@@ -1083,11 +1129,32 @@ function cveStatusBar() {
 const EDB_RE = /exploit-db\.com\/(?:exploits|download)\/(\d{1,7})|\bEDB-(\d{1,7})\b/g;
 const edbIds = (f) => [...new Set([...`${f.exploit || ""} ${f.url || ""} ${f.detail || ""}`.matchAll(EDB_RE)].map((m) => m[1] || m[2]))];
 
+const BOUNTY_SOURCES = new Set(["nuclei", "urls", "arjun"]);
+
+async function bountyReport(f) {
+  try {
+    const text = await api(`/api/workspaces/${S.ws}/findings/report`, { method: "POST",
+      body: { source: f.source, title: f.title, url: f.url || "" } });
+    const name = `rapport-${f.source}-${(f.title.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "resultat")}.md`;
+    $("#xpl-title").textContent = "Brouillon de rapport bug bounty";
+    $("#xpl-body").replaceChildren(
+      h("p", { class: "muted small" }, "À compléter : étapes exactes, preuve et impact. Reproduis à la main et vérifie le scope avant d'envoyer."),
+      h("div", { class: "row left" },
+        h("button", { class: "small", onclick: () => h("a", { href: URL.createObjectURL(new Blob([text], { type: "text/markdown" })), download: name }).click() }, "Télécharger (.md)"),
+        h("button", { class: "ghost small", onclick: () => copy(text) }, "Copier")),
+      h("pre", { class: "xpl-code report-md" }, text));
+    if (!$("#dlg-exploit").open) $("#dlg-exploit").showModal();
+  } catch (e) { toast(e.message, true); }
+}
+
 function scriptButtons(f) {
   const ids = f.source === "cve" || f.source === "searchsploit" ? edbIds(f).slice(0, 3) : [];
   const check = f.source === "cve" && f.checkable;
-  if (!check && !ids.length) return null;
+  const report = BOUNTY_SOURCES.has(f.source) || (S.state.mode === "bounty" && f.source !== "searchsploit");
+  if (!check && !ids.length && !report) return null;
   return h("span", { class: "script-btns" },
+    report ? h("button", { class: "ghost small", title: "Brouillon de rapport (HackerOne, YesWeHack, Intigriti)",
+      onclick: () => bountyReport(f) }, "📝 Rapport") : null,
     check ? h("button", { class: "ghost small", title: "Script bash qui lance la vérification (ne fait que tester)",
       onclick: () => download(`/api/workspaces/${S.ws}/cves/check.sh?cve=${encodeURIComponent(f.cve)}&host=${encodeURIComponent(f.host)}&port=${f.port}`,
         `verif-${f.cve}-${f.host}-${f.port}.sh`) }, "⬇ Vérification .sh") : null,
@@ -1178,6 +1245,7 @@ function findingsBlock(sources) {
           onclick: () => verifyCve(f) }, "Vérifier") : null);
       if (k === "score") return h("td", {}, f.score != null ? h("span", { class: `cvss ${f.score >= 9 ? "crit" : f.score >= 7 ? "high" : f.score >= 4 ? "med" : "low"}` }, f.score.toFixed(1)) : "");
       if (k === "title") return h("td", {}, f.url ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, linkify(f.title)),
+        f.severity ? h("span", { class: `badge sev sev-${f.severity}` }, f.severity) : null,
         f.kev ? h("span", { class: "badge kev", title: "Catalogue CISA des vulnérabilités exploitées (KEV)" }, "🔥 exploitée") : null,
         f.exploit ? h("a", { class: "badge xpl", href: f.exploit, target: "_blank", rel: "noreferrer", title: f.exploit }, "exploit public") : null,
         scriptButtons(f));
@@ -1205,9 +1273,9 @@ function findingsBlock(sources) {
   const checkable = everything.filter((f) => f.checkable && (f.confidence === "probable" || f.confidence === "à vérifier"));
   const verifyAll = checkable.length ? h("button", { class: "small", onclick: () => verifyCve(null, true) },
     `Vérifier les CVE (${checkable.length})`) : null;
-  wrap.append(h("h3", {}, "Résultats (", count, ")"), bar,
+  wrap.append(...[h("h3", {}, "Résultats (", count, ")"), bar,
     h("div", { class: "res-tools" }, search, srcSel, chips.length ? h("span", { class: "muted small" }, "Statut :") : null, chips, toggle, verifyAll),
-    h("div", { class: "res-wrap" }, table));
+    h("div", { class: "res-wrap" }, table)].filter(Boolean));
   draw();
   return wrap;
 }
@@ -1242,10 +1310,13 @@ function workspaceBlock() {
 
   const domain = h("input", { value: st.domain, placeholder: "box.htb" });
   const scope = h("input", { value: st.scope.join(", ") });
+  const exclude = h("input", { value: (st.exclude || []).join(", "), placeholder: "admin.site.com, 10.0.0.5" });
+  const header = h("input", { value: st.header || "", placeholder: "X-Bug-Bounty: ton_pseudo" });
+  const list = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
   const save = async () => {
     try {
       await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: {
-        domain: domain.value.trim(), scope: scope.value.split(",").map((s) => s.trim()).filter(Boolean) } });
+        domain: domain.value.trim(), scope: list(scope.value), exclude: list(exclude.value), header: header.value.trim() } });
       toast("Workspace mis à jour"); await refreshState();
     } catch (e) { toast(e.message, true); }
   };
@@ -1258,7 +1329,11 @@ function workspaceBlock() {
   return h("div", {},
     h("div", { class: "panel" }, h("h3", {}, "Cible"),
       h("div", { class: "row left" }, h("label", {}, "Domaine", domain), h("label", { class: "grow" }, "Scope", scope),
-        h("button", { onclick: save }, "Enregistrer"))),
+        h("button", { onclick: save }, "Enregistrer")),
+      h("div", { class: "row left" }, h("label", { class: "grow" }, "Exclus du scope (règles du programme)", exclude),
+        h("label", { class: "grow" }, "En-tête ajouté aux requêtes web", header)),
+      h("p", { class: "muted small" }, "Un domaine du scope couvre ses sous-domaines (*.site.com s'écrit site.com). Les exclusions passent avant : un outil visant un hôte exclu est refusé, et ses résultats sont ignorés.")),
+    bountyLists(st),
     h("div", { class: "panel" }, h("h3", {}, `Services (${st.services.length})`),
       st.services.length ? h("table", {}, h("tr", {}, ["Hôte", "Port", "Service", "Version"].map((c) => h("th", {}, c))),
         st.services.map((s) => h("tr", {}, h("td", {}, s.host), h("td", {}, `${s.port}/${s.protocol}`),
@@ -1270,6 +1345,30 @@ function workspaceBlock() {
     h("div", { class: "panel" }, h("h3", {}, "Notes"), notes),
     h("div", { class: "row left" }, h("button", { onclick: exportMd }, "Exporter l'état en Markdown"),
       h("span", { class: "muted small" }, "Pour un writeup HTB ou une trame de rapport de pentest : onglet « Journal & writeup ».")));
+}
+
+function bountyLists(st) {
+  if (!st.subdomains.length && !st.endpoint_count) return null;
+  const box = h("div", { class: "panel" });
+  const results = h("ul", { class: "endpoints mono small" });
+  const q = h("input", { placeholder: "Filtrer les URLs (ex : ?id=, .js, /api/)…" });
+  const load = async () => {
+    try {
+      const r = await api(`/api/workspaces/${S.ws}/endpoints?limit=300&q=${encodeURIComponent(q.value)}`);
+      results.replaceChildren(...r.items.map((u) => h("li", {}, h("a", { href: u, target: "_blank", rel: "noreferrer" }, u))),
+        r.total > r.items.length ? h("li", { class: "muted" }, `… ${r.total - r.items.length} autre(s) : filtre ou télécharge la liste`) : null);
+    } catch (e) { toast(e.message, true); }
+  };
+  q.oninput = () => { clearTimeout(q._t); q._t = setTimeout(load, 300); };
+  const dl = (kind) => h("button", { class: "ghost small", onclick: () => download(`/api/workspaces/${S.ws}/files/${kind}`, `${S.ws}-${kind}.txt`) }, `⬇ ${kind}.txt`);
+  box.append(h("h3", {}, `Sous-domaines (${st.subdomains.length}) et URLs collectées (${st.endpoint_count || 0})`),
+    h("div", { class: "row left" }, dl("subdomains"), dl("urls"), dl("endpoints"),
+      h("span", { class: "muted small" }, "Listes prêtes pour tes propres outils (toujours dans le scope).")),
+    st.subdomains.length ? h("details", {}, h("summary", {}, "Sous-domaines"),
+      h("ul", { class: "mono small" }, st.subdomains.slice(0, 500).map((x) => h("li", {}, x)))) : null,
+    st.endpoint_count ? h("div", {}, q, results) : null);
+  if (st.endpoint_count) load();
+  return box;
 }
 
 // ── Identifiants ──────────────────────────────────────────────────────────────
@@ -1589,7 +1688,7 @@ const N = { doc: localStorage.getItem("chocodoc") || "checklist-machine", data: 
 function fillVars(text) {
   if (!N.fill) return text;
   const st = S.state;
-  const vars = { IP: st.target, DC: st.target, DOMAIN: st.domain, URL: st.urls[0] || "", WL: "/usr/share/seclists" };
+  const vars = { IP: st.target, DC: st.target, DOMAIN: st.domain || (st.mode === "bounty" ? st.target : ""), URL: st.urls[0] || "", WL: "/usr/share/seclists" };
   let out = text.replace(/\$\{?(IP|DC|DOMAIN|URL|WL)\}?\b/g, (m, k) => vars[k] || m);
   const lh = st.lhost || S.lhost;
   if (lh) out = out.replace(/\bATTACKER_IP\b/g, lh);

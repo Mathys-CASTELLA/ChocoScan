@@ -36,3 +36,9 @@ hashcat: {apt: hashcat}
 evil-winrm: {apt: evil-winrm}
 nc: {apt: netcat-openbsd}
 python3: {apt: python3}
+subfinder: {go: "github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest", github: "https://github.com/projectdiscovery/subfinder"}
+httpx: {go: "github.com/projectdiscovery/httpx/cmd/httpx@latest", github: "https://github.com/projectdiscovery/httpx"}
+katana: {go: "github.com/projectdiscovery/katana/cmd/katana@latest", github: "https://github.com/projectdiscovery/katana"}
+nuclei: {go: "github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest", github: "https://github.com/projectdiscovery/nuclei"}
+gau: {go: "github.com/lc/gau/v2/cmd/gau@latest", github: "https://github.com/lc/gau"}
+arjun: {pipx: arjun}

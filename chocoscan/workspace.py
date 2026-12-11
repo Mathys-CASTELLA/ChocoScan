@@ -19,6 +19,10 @@ from urllib.parse import urlsplit
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$")
+# En-tête imposé par un programme de bug bounty (ex : « X-Bug-Bounty: pseudo »)
+HEADER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}: ?[^\r\n\x00]{1,256}$")
+MAX_SUBDOMAINS = 5000
+MAX_ENDPOINTS = 100_000
 
 
 def home_dir() -> Path:
@@ -57,6 +61,7 @@ class Finding:
     score: float | None = None  # CVSS (source "cve")
     kev: bool = False           # exploitée dans la nature (catalogue CISA KEV)
     exploit: str = ""           # lien vers un exploit public (référence NVD « Exploit »)
+    severity: str = ""          # info | low | medium | high | critical (nuclei)
 
 
 @dataclass
@@ -111,7 +116,7 @@ class State:
     domain: str = ""
     scope: list[str] = field(default_factory=list)
     lhost: str = ""
-    mode: str = "ctf"             # ctf (rapide, bruyant) | reel (lent, discret)
+    mode: str = "ctf"             # ctf (rapide, bruyant) | reel (lent, discret) | bounty (bug bounty)
     services: list[Service] = field(default_factory=list)
     urls: list[str] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
@@ -122,7 +127,9 @@ class State:
     cve_lookup: dict = field(default_factory=dict)                 # état de la recherche NVD
     journal: list[Entry] = field(default_factory=list)             # journal de bord horodaté
     hostnames: list[HostName] = field(default_factory=list)        # noms trouvés (domaine, DC, vhosts)
-
+    exclude: list[str] = field(default_factory=list)               # hors scope malgré le scope (règles du programme)
+    header: str = ""                                               # en-tête ajouté aux requêtes web
+    subdomains: list[str] = field(default_factory=list)            # sous-domaines trouvés (subfinder…)
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         d = dict(d)
@@ -149,7 +156,27 @@ def validate_host(value: str) -> str:
     return value.lower()
 
 
-def host_in_scope(host: str, scope: list[str]) -> bool:
+def validate_scope_entry(value: str) -> str:
+    """Comme validate_host, en acceptant « *.site.com » (un domaine couvre déjà ses sous-domaines)."""
+    value = value.strip()
+    if value.startswith("*."):
+        value = value[2:]
+    return validate_host(value)
+
+
+def validate_header(value: str) -> str:
+    value = value.strip()
+    if value and not HEADER_RE.match(value):
+        raise ValueError("En-tête invalide : écris-le comme « X-Bug-Bounty: ton_pseudo »")
+    return value
+
+
+def host_in_scope(host: str, scope: list[str], exclude=()) -> bool:
+    """Dans le scope (égal, sous-domaine ou dans le réseau) et pas dans les exclusions."""
+    return _matches(host, scope) and not (exclude and _matches(host, exclude))
+
+
+def _matches(host: str, scope) -> bool:
     host = host.lower().strip("[]")
     try:
         net_or_ip = ipaddress.ip_network(host, strict=False)
@@ -170,15 +197,20 @@ def host_in_scope(host: str, scope: list[str]) -> bool:
     return False
 
 
-def check_scope(values: dict[str, str], scope: list[str]) -> None:
-    """Refuse de lancer un outil sur une cible hors scope."""
+def _out_of_scope(value: str, host: str, scope, exclude) -> None:
+    if not host or not _matches(host, scope):
+        raise PermissionError(f"{value} est hors du scope du workspace")
+    if exclude and _matches(host, exclude):
+        raise PermissionError(f"{value} est exclu du scope (règles du programme)")
+
+
+def check_scope(values: dict[str, str], scope: list[str], exclude=()) -> None:
+    """Refuse de lancer un outil sur une cible hors scope ou exclue."""
     for key in ("target", "domain"):
-        if values.get(key) and not host_in_scope(values[key], scope):
-            raise PermissionError(f"{values[key]} est hors du scope du workspace")
+        if values.get(key):
+            _out_of_scope(values[key], values[key], scope, exclude)
     if values.get("url"):
-        host = urlsplit(values["url"]).hostname or ""
-        if not host or not host_in_scope(host, scope):
-            raise PermissionError(f"{values['url']} est hors du scope du workspace")
+        _out_of_scope(values["url"], urlsplit(values["url"]).hostname or "", scope, exclude)
     for key in ("target", "domain", "url", "query"):
         if str(values.get(key, "")).startswith("-"):
             raise ValueError(f"{key} ne peut pas commencer par '-'")
@@ -205,20 +237,27 @@ class Workspace:
         return self.state_file.exists()
 
     def create(self, target: str, domain: str = "", scope: list[str] | None = None,
-               mode: str = "ctf") -> State:
-        target = validate_host(target)
-        scope = [validate_host(s) for s in (scope or [])] or [target]
+               mode: str = "ctf", exclude: list[str] | None = None, header: str = "") -> State:
+        target = validate_scope_entry(target)
+        scope = [validate_scope_entry(s) for s in (scope or [])] or [target]
+        exclude = [validate_scope_entry(s) for s in (exclude or [])]
+        header = validate_header(header)
+        if exclude and _matches(target, exclude):
+            raise ValueError(f"La cible {target} est elle-même dans les exclusions")
         if domain:
             domain = validate_host(domain)
             if domain not in scope:
                 scope.append(domain)
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
-        if mode not in ("ctf", "reel"):
-            raise ValueError("Mode : ctf ou reel")
-        state = State(name=self.name, target=target, domain=domain, scope=scope, mode=mode)
+        from chocoscan.registry import MODE_LABEL
+        if mode not in MODE_LABEL:
+            raise ValueError("Mode : ctf, reel ou bounty")
+        state = State(name=self.name, target=target, domain=domain, scope=scope, mode=mode,
+                      exclude=exclude, header=header)
         from chocoscan.journal import add_entry
         add_entry(state, "start", f"Cible créée : {target}" + (f" ({domain})" if domain else ""),
-                  detail=f"Mode {'CTF' if mode == 'ctf' else 'réel'}, scope : {', '.join(scope)}")
+                  detail=f"Mode {MODE_LABEL[mode]}, scope : {', '.join(scope)}"
+                  + (f", exclus : {', '.join(exclude)}" if exclude else ""))
         self.save(state)
         return state
 
@@ -229,6 +268,38 @@ class Workspace:
     def users_file(self) -> Path:
         return self.dir / "users.txt"
 
+    @property
+    def subdomains_file(self) -> Path:
+        """Hôtes à sonder (httpx) : la cible si c'est un nom, puis les sous-domaines trouvés."""
+        return self.dir / "subdomains.txt"
+
+    @property
+    def urls_file(self) -> Path:
+        """URLs web vivantes (nuclei -l)."""
+        return self.dir / "urls.txt"
+
+    @property
+    def endpoints_file(self) -> Path:
+        """Toutes les URLs collectées (gau, katana) : trop nombreuses pour state.json."""
+        return self.dir / "endpoints.txt"
+
+    def endpoints(self) -> list[str]:
+        if not self.endpoints_file.exists():
+            return []
+        return self.endpoints_file.read_text(encoding="utf-8", errors="replace").splitlines()
+
+    def add_endpoints(self, urls) -> int:
+        """Ajoute les URLs nouvelles à endpoints.txt ; renvoie combien sont nouvelles."""
+        with self._lock:
+            known = self.endpoints()
+            seen = set(known)
+            new = [u for u in dict.fromkeys(urls) if u not in seen][: max(0, MAX_ENDPOINTS - len(known))]
+            if new:
+                self.dir.mkdir(parents=True, exist_ok=True)
+                with self.endpoints_file.open("a", encoding="utf-8") as f:
+                    f.write("\n".join(new) + "\n")
+            return len(new)
+
     def save(self, state: State) -> None:
         tmp = self.state_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(asdict(state), indent=2, ensure_ascii=False), encoding="utf-8")
@@ -237,6 +308,12 @@ class Workspace:
         names = all_users(state)
         if names or self.users_file.exists():
             self.users_file.write_text("\n".join(names) + ("\n" if names else ""), encoding="utf-8")
+        # Listes prêtes pour httpx -l et nuclei -l (toujours dans le scope)
+        hosts = ([] if _is_ip(state.target) else [state.target]) + state.subdomains
+        hosts = [h for h in dict.fromkeys(hosts) if host_in_scope(h, state.scope, state.exclude)]
+        self.subdomains_file.write_text("\n".join(hosts) + ("\n" if hosts else ""), encoding="utf-8")
+        urls = [u for u in state.urls if host_in_scope(urlsplit(u).hostname or "", state.scope, state.exclude)]
+        self.urls_file.write_text("\n".join(urls) + ("\n" if urls else ""), encoding="utf-8")
 
     def update(self, fn) -> State:
         """Modifie l'état de façon atomique : fn(state) -> None."""
@@ -323,6 +400,22 @@ def merge_hostnames(state: State, names) -> int:
             added += 1
         elif n.kind == "domain" and cur.kind != "domain":
             cur.kind, cur.source = "domain", n.source
+    return added
+
+
+def merge_subdomains(state: State, names) -> int:
+    """Ajoute les sous-domaines dans le scope (et pas exclus) ; renvoie combien sont nouveaux."""
+    known = set(state.subdomains)
+    added = 0
+    for n in names:
+        name = str(n).strip().rstrip(".").lower()
+        if (not name or name in known or not HOST_RE.match(name) or "." not in name or _is_ip(name)
+                or not host_in_scope(name, state.scope, state.exclude) or len(state.subdomains) >= MAX_SUBDOMAINS):
+            continue
+        known.add(name)
+        state.subdomains.append(name)
+        added += 1
+    state.subdomains.sort()
     return added
 
 

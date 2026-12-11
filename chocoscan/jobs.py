@@ -20,7 +20,7 @@ from pathlib import Path
 from chocoscan import cves, hashes, journal
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
-from chocoscan.workspace import Workspace, merge_hostnames, merge_results, merge_users
+from chocoscan.workspace import Workspace, merge_hostnames, merge_results, merge_subdomains, merge_users
 
 # Les outils gardent leurs couleurs (la console de l'interface les affiche),
 # mais les parseurs reçoivent toujours du texte brut.
@@ -134,6 +134,7 @@ class JobManager:
                     counts["creds"] = hashes.merge_creds(st, result.creds)
                     counts["users"] = merge_users(st, result.users)
                     counts["hosts"] = merge_hostnames(st, result.hostnames)
+                    counts["subs"] = merge_subdomains(st, result.subdomains)
                     counts["cracked"] = hashes.apply_cracked(st, result.cracked)
                     counts["cve"] = cves.refresh(st)
                     for cve_id, host, port, vulnerable in result.verdicts:
@@ -142,9 +143,19 @@ class JobManager:
                         cves.apply_verdict(st, cve_id, host, port, vulnerable)
                     found[:] = journal.changes(before, st)
                 ws.update(apply)
+                counts["endpoints"] = ws.add_endpoints(result.endpoints) if result.endpoints else 0
                 if result.verdicts:
                     job.parsed = "vulnérabilité CONFIRMÉE" if result.verdicts[0][3] else (
                         "preuve non trouvée : CVE écartée" if job.returncode == 0 else "vérification impossible")
+                elif tool.parser == "subdomains":
+                    job.parsed = f"{len(result.subdomains)} sous-domaine(s), {counts['subs']} nouveau(x)"
+                elif tool.parser == "urls":
+                    job.parsed = (f"{len(result.endpoints)} URL(s), {counts['endpoints']} nouvelle(s), "
+                                  f"{len(result.findings)} à regarder")
+                elif tool.parser == "nuclei":
+                    sev = [f.severity for f in result.findings]
+                    job.parsed = f"{len(sev)} résultat(s)" + "".join(
+                        f", {sev.count(x)} {x}" for x in ("critical", "high", "medium", "low") if x in sev)
                 elif tool.parser == "users":
                     job.parsed = f"{len(result.users)} utilisateur(s), {counts['users']} nouveau(x)"
                 elif result.creds or result.cracked or tool.parser in ("hashes", "secretsdump", "hashcat"):

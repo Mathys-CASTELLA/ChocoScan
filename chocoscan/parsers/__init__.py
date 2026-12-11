@@ -23,10 +23,12 @@ class ParseResult:
     cracked: list[tuple] = field(default_factory=list)       # (hash, mot de passe) cassés
     users: list[DomUser] = field(default_factory=list)       # comptes du domaine trouvés
     hostnames: list[HostName] = field(default_factory=list)  # domaine, DC, vhosts (pour /etc/hosts)
+    subdomains: list[str] = field(default_factory=list)      # sous-domaines (subfinder)
+    endpoints: list[str] = field(default_factory=list)       # URLs collectées (gau, katana) -> endpoints.txt
 
 
 def get_parser(name: str):
-    from chocoscan.parsers import cvecheck, ffuf, hashcat, hashes, nmap, searchsploit, secretsdump, users
-    return {"nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
+    from chocoscan.parsers import bounty, cvecheck, ffuf, hashcat, hashes, nmap, searchsploit, secretsdump, users
+    return {**bounty.PARSERS,"nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
             "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
             "hashcat": hashcat.parse, "users": users.parse}[name]

@@ -10,7 +10,7 @@ from chocoscan.registry import load_registry, parse_definitions, validate_tool
 from chocoscan.server import create_app
 
 H = {"X-Token": "t"}
-NUCLEI = {"id": "nuclei", "name": "Nuclei", "phase": "recon", "needs": "nuclei",
+NUCLEI = {"id": "nuclei-perso", "name": "Nuclei", "phase": "recon", "needs": "nuclei",
           "cmd": "nuclei -u {url} -severity {severity}", "help": "Templates"}
 
 
@@ -25,10 +25,10 @@ def client():
 def test_user_tool_loaded_from_tools_d(isolated_home):
     d = isolated_home / "tools.d"
     d.mkdir(parents=True)
-    (d / "nuclei.yaml").write_text(yaml.safe_dump(NUCLEI))
+    (d / "nuclei-perso.yaml").write_text(yaml.safe_dump(NUCLEI))
     (d / "broken.yaml").write_text("id: [oops")
     reg = load_registry()
-    t = reg.get("nuclei")
+    t = reg.get("nuclei-perso")
     assert t.custom and t.variables == ["url", "severity"]
     assert "nmap-quick" in reg.tools          # les outils fournis sont toujours là
 
@@ -60,13 +60,13 @@ def test_parse_definitions_formats():
 def test_add_edit_delete_tool(client, isolated_home):
     r = client.post("/api/tools", headers=H, json=NUCLEI)
     assert r.status_code == 201 and r.json()["custom"]
-    assert (isolated_home / "tools.d" / "nuclei.yaml").exists()
+    assert (isolated_home / "tools.d" / "nuclei-perso.yaml").exists()
     # Modification = même id
     r = client.post("/api/tools", headers=H, json={**NUCLEI, "name": "Nuclei v3"})
     assert r.status_code == 201
     names = {t["id"]: t["name"] for t in client.get("/api/tools", headers=H).json()["tools"]}
-    assert names["nuclei"] == "Nuclei v3"
-    assert client.delete("/api/tools/nuclei", headers=H).status_code == 200
+    assert names["nuclei-perso"] == "Nuclei v3"
+    assert client.delete("/api/tools/nuclei-perso", headers=H).status_code == 200
     assert client.delete("/api/tools/nmap-quick", headers=H).status_code == 404   # outil fourni
 
 
@@ -77,7 +77,7 @@ def test_cannot_shadow_builtin_from_ui(client):
 
 def test_import_text_and_rejects_bad_urls(client):
     r = client.post("/api/tools/import", headers=H, json={"text": yaml.safe_dump({"tools": [NUCLEI]})})
-    assert r.status_code == 201 and r.json()[0]["id"] == "nuclei"
+    assert r.status_code == 201 and r.json()[0]["id"] == "nuclei-perso"
     r = client.post("/api/tools/import", headers=H, json={"url": "https://evil.example/x.yaml"})
     assert r.status_code == 400
 
@@ -86,7 +86,7 @@ def test_custom_tool_runs_with_new_variable(client):
     client.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.11.5"})
     client.post("/api/tools", headers=H, json=NUCLEI)
     r = client.post("/api/workspaces/box/jobs", headers=H, json={
-        "tool": "nuclei", "preview": True, "values": {"severity": "high", "url": "http://10.10.11.5"}})
+        "tool": "nuclei-perso", "preview": True, "values": {"severity": "high", "url": "http://10.10.11.5"}})
     assert r.json()["command"] == "nuclei -u http://10.10.11.5 -severity high"
 
 

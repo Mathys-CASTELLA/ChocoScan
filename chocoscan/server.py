@@ -35,12 +35,12 @@ from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
 from chocoscan import cves as cves_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_known
-from chocoscan.registry import (MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
-                                parse_definitions, save_user_tool, validate_tool)
-from chocoscan.report import autopilot_report, to_markdown, writeup
+from chocoscan.registry import (AUTO_VARS, MODE_LABEL, MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
+                                parse_definitions, quiet, save_user_tool, validate_tool)
+from chocoscan.report import autopilot_report, bounty_report, to_markdown, writeup
 from chocoscan.revshells import build_shells, detect_lhost
 from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, apply_domain, check_scope, merge_users,
-                                 validate_host)
+                                 validate_header, validate_host, validate_scope_entry)
 from dataclasses import asdict
 
 STATIC = Path(__file__).with_name("static")
@@ -52,6 +52,8 @@ class NewWorkspace(BaseModel):
     domain: str = ""
     scope: list[str] = []
     mode: str = "ctf"
+    exclude: list[str] = []
+    header: str = ""
 
 
 class WorkspacePatch(BaseModel):
@@ -60,6 +62,14 @@ class WorkspacePatch(BaseModel):
     scope: list[str] | None = None
     lhost: str | None = None
     mode: str | None = None
+    exclude: list[str] | None = None
+    header: str | None = None
+
+
+class FindingRef(BaseModel):
+    source: str
+    title: str
+    url: str = ""
 
 
 class ImportRequest(BaseModel):
@@ -278,7 +288,7 @@ def create_app(token: str | None = None) -> FastAPI:
             ws = Workspace(body.name)
             if ws.exists():
                 raise HTTPException(409, "Ce workspace existe déjà")
-            return ws.create(body.target, body.domain, body.scope, body.mode)
+            return ws.create(body.target, body.domain, body.scope, body.mode, body.exclude, body.header)
         except ValueError as e:
             raise HTTPException(400, str(e))
 
@@ -287,6 +297,7 @@ def create_app(token: str | None = None) -> FastAPI:
         ws = ws_or_404(name)
         st = ws.load()
         return {**asdict(st), "users_file": str(ws.users_file), "user_count": len(all_users(st)),
+                "endpoint_count": len(ws.endpoints()),
                 **hosts_summary(st)}
 
     def hosts_summary(st) -> dict:
@@ -294,6 +305,33 @@ def create_app(token: str | None = None) -> FastAPI:
             return {"hosts_missing": 0, "domain_hint": ""}
         etc = hostsfile.check(st)
         return {"hosts_missing": etc["missing"], "domain_hint": etc["domain"] if etc["domain"] != st.domain else ""}
+
+    @app.get("/api/workspaces/{name}/endpoints", dependencies=[api])
+    def list_endpoints(name: str, q: str = "", limit: int = Query(300, ge=1, le=5000)):
+        """URLs collectées par gau et katana (endpoints.txt), filtrables."""
+        items = ws_or_404(name).endpoints()
+        if q:
+            items = [u for u in items if q.lower() in u.lower()]
+        return {"total": len(items), "items": items[:limit]}
+
+    @app.get("/api/workspaces/{name}/files/{kind}", dependencies=[api], response_class=PlainTextResponse)
+    def workspace_list_file(name: str, kind: str):
+        """subdomains.txt, urls.txt ou endpoints.txt, pour les reprendre dans d'autres outils."""
+        ws = ws_or_404(name)
+        files = {"subdomains": ws.subdomains_file, "urls": ws.urls_file, "endpoints": ws.endpoints_file}
+        if kind not in files:
+            raise HTTPException(404, "Liste inconnue")
+        return files[kind].read_text(encoding="utf-8") if files[kind].exists() else ""
+
+    @app.post("/api/workspaces/{name}/findings/report", dependencies=[api], response_class=PlainTextResponse)
+    def finding_report(name: str, ref: FindingRef):
+        """Brouillon de rapport bug bounty (HackerOne, YesWeHack, Intigriti) pour un résultat."""
+        st = ws_or_404(name).load()
+        f = next((f for f in st.findings if f.source == ref.source and f.title == ref.title
+                  and f.url == ref.url), None)
+        if f is None:
+            raise HTTPException(404, "Résultat introuvable")
+        return bounty_report(st, f)
 
     @app.get("/api/workspaces/{name}/hosts", dependencies=[api])
     def etc_hosts(name: str):
@@ -305,7 +343,9 @@ def create_app(token: str | None = None) -> FastAPI:
         ws = ws_or_404(name)
         try:
             domain = validate_host(body.domain) if body.domain else body.domain
-            scope = [validate_host(s) for s in body.scope] if body.scope is not None else None
+            scope = [validate_scope_entry(s) for s in body.scope] if body.scope is not None else None
+            exclude = [validate_scope_entry(s) for s in body.exclude] if body.exclude is not None else None
+            header = validate_header(body.header) if body.header is not None else None
         except ValueError as e:
             raise HTTPException(400, str(e))
 
@@ -320,21 +360,28 @@ def create_app(token: str | None = None) -> FastAPI:
                 st.lhost = body.lhost
             if body.mode is not None:
                 st.mode = body.mode
+            if exclude is not None:
+                st.exclude = exclude
+            if header is not None:
+                st.header = header
         if body.mode is not None and body.mode not in MODES:
-            raise HTTPException(400, "Mode : ctf ou reel")
+            raise HTTPException(400, "Mode : ctf, reel ou bounty")
         return ws.update(apply)
 
     # ── Jobs ──────────────────────────────────────────────────────────────────
     def resolve_values(ws: Workspace, req: RunRequest) -> dict[str, str]:
         st = ws.load()
         ctx = {**load_registry().defaults, "target": st.target, "domain": st.domain,
+               "subdomains_file": str(ws.subdomains_file), "urls_file": str(ws.urls_file),
                "lhost": st.lhost or detect_lhost(),
                "url": st.urls[0] if st.urls else f"http://{st.domain or st.target}"}
         # Liste d'utilisateurs : celle de la cible dès qu'elle existe (sauf pour kerbrute,
         # qui sert justement à la remplir à partir d'une grosse wordlist)
         if req.tool != "kerbrute-users" and all_users(st):
             ctx["wordlist_users"] = str(ws.users_file)
-        ctx.update({k: v for k, v in req.values.items() if v is not None})
+        ctx.update({k: v for k, v in req.values.items() if v is not None and k not in AUTO_VARS})
+        if not ws.subdomains_file.exists():
+            ws.update(lambda _st: None)          # workspace d'avant le mode bug bounty : crée les listes
         return ctx
 
     @app.post("/api/workspaces/{name}/jobs", dependencies=[api])
@@ -349,11 +396,11 @@ def create_app(token: str | None = None) -> FastAPI:
         values["out"] = "<job>" if req.preview else str(out_base)
         st = ws.load()
         mode = req.mode or st.mode
-        if tool.noisy and mode == "reel" and not (req.force or req.preview):
-            raise HTTPException(409, f"{tool.name} est bruyant : en mode réel, confirme pour le lancer")
+        if tool.noisy and quiet(mode) and not (req.force or req.preview):
+            raise HTTPException(409, f"{tool.name} est bruyant : dans ce mode, confirme pour le lancer")
         try:
-            check_scope({k: values.get(k, "") for k in tool.variables}, st.scope)
-            argv = build_argv(tool, values, req.options, mode)
+            check_scope({k: values.get(k, "") for k in tool.variables}, st.scope, st.exclude)
+            argv = build_argv(tool, values, req.options, mode, st.header)
         except PermissionError as e:
             raise HTTPException(403, str(e))
         except ValueError as e:
@@ -376,8 +423,8 @@ def create_app(token: str | None = None) -> FastAPI:
         out_base = jobs.new_out_base(ws, tool)
         values["out"] = str(out_base)
         st = ws.load()
-        check_scope({k: values.get(k, "") for k in tool.variables}, st.scope)
-        return await jobs.start(ws, tool, build_argv(tool, values, options, st.mode), out_base)
+        check_scope({k: values.get(k, "") for k in tool.variables}, st.scope, st.exclude)
+        return await jobs.start(ws, tool, build_argv(tool, values, options, st.mode, st.header), out_base)
 
     runner = PlaybookRunner(jobs, launch)
     app.state.runner = runner
@@ -410,7 +457,7 @@ def create_app(token: str | None = None) -> FastAPI:
     async def start_autopilot(name: str):
         ws = ws_or_404(name)
         if ws.load().mode != "ctf":
-            raise HTTPException(400, "Le pilote automatique ne tourne qu'en mode CTF : en mode réel, "
+            raise HTTPException(400, "Le pilote automatique ne tourne qu'en mode CTF : en mode réel ou bug bounty, "
                                      "choisis toi-même ce que tu lances.")
         reg = load_registry()
         run_ = autopilot.new_run(ws)
@@ -506,7 +553,7 @@ def create_app(token: str | None = None) -> FastAPI:
         values = {"host": f.host, "port": str(f.port), "url": service_url(svc, f.host)}
         out_base = jobs.new_out_base(ws, tool)
         values["out"] = str(out_base)
-        check_scope({"target": f.host, "url": values["url"] if "url" in tool.variables else ""}, st.scope)
+        check_scope({"target": f.host, "url": values["url"] if "url" in tool.variables else ""}, st.scope, st.exclude)
         argv = build_argv(tool, values)
         Path(f"{out_base}.check.json").parent.mkdir(parents=True, exist_ok=True)
         Path(f"{out_base}.check.json").write_text(json.dumps(
@@ -550,7 +597,7 @@ def create_app(token: str | None = None) -> FastAPI:
         tool.variables = list(dict.fromkeys(PLACEHOLDER.findall(vuln.check.cmd)))
         values = {"host": host, "port": str(port), "url": service_url(svc, host), "out": f"chocoscan-{cve}"}
         try:
-            check_scope({"target": host, "url": values["url"] if "url" in tool.variables else ""}, st.scope)
+            check_scope({"target": host, "url": values["url"] if "url" in tool.variables else ""}, st.scope, st.exclude)
             argv = build_argv(tool, values)
         except (ValueError, PermissionError) as e:
             raise HTTPException(400, str(e))
