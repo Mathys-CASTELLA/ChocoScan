@@ -577,7 +577,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # 157 tests
+pytest                    # 160 tests
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent

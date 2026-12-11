@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import secrets
+import socket
 import sys
 import webbrowser
 
@@ -16,6 +17,29 @@ from chocoscan.registry import load_registry
 console = Console()
 
 
+def port_free(host: str, port: int) -> str:
+    """'' si on peut écouter sur host:port, sinon la raison (port pris, adresse inconnue…)."""
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as e:
+        return f"adresse {host} inconnue ({e.strerror})"
+    family, _, _, _, addr = infos[0]
+    with socket.socket(family, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # comme uvicorn
+        try:
+            s.bind(addr)
+        except OSError as e:
+            return "déjà utilisé" if e.errno in (48, 98, 10048) else (e.strerror or str(e))
+    return ""
+
+
+def gui_url(host: str, port: int, token: str) -> str:
+    shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    if ":" in shown:                                  # IPv6 : http://[::1]:8000
+        shown = f"[{shown}]"
+    return f"http://{shown}:{port}/#t={token}"
+
+
 def cmd_gui(args) -> None:
     import uvicorn
 
@@ -25,8 +49,16 @@ def cmd_gui(args) -> None:
         console.print("[bold red]⚠ Le serveur lance des commandes sur ta machine.[/] "
                       f"L'exposer sur {args.host} le rend accessible depuis le réseau "
                       "(protégé uniquement par le jeton).")
+    # Avant d'ouvrir le navigateur : sinon il tombe sur l'autre programme qui a le port
+    # (souvent un ChocoScan déjà lancé, avec un autre jeton → « Accès refusé »).
+    problem = port_free(args.host, args.port)
+    if problem:
+        console.print(f"[bold red]Impossible d'écouter sur {args.host}:{args.port} : {problem}.[/] "
+                      f"ChocoScan tourne peut-être déjà. Choisis un autre port : "
+                      f"chocoscan gui --port {args.port + 1}")
+        sys.exit(1)
     token = secrets.token_urlsafe(24)
-    url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else args.host}:{args.port}/#t={token}"
+    url = gui_url(args.host, args.port, token)
     console.print(f"[bold #5b8bd6]ChocoScan {__version__}[/] → [link={url}]{url}[/link]")
     if not args.no_browser:
         webbrowser.open(url)
