@@ -96,6 +96,31 @@ async function refreshState() {
   render();
 }
 
+// ── Thème de l'interface (voir theme.js) ──────────────────────────────────────
+const DEFAULT_ACCENT = "#5b8bd6";
+
+function themeDialog() {
+  const cur = ChocoTheme.get();
+  const pick = (theme, accent) => { ChocoTheme.save(theme, accent); themeDialog(); };
+  // Chaque aperçu porte data-theme : il prend les couleurs du thème, quel que soit le thème actif
+  const card = (t) => h("button", { class: "theme-card" + (cur.theme === t.id ? " active" : ""), "data-theme": t.id,
+      title: t.help, onclick: () => pick(t.id, cur.accent) },
+    h("div", { class: "tc-dots" }, ["accent", "ok", "warn", "bad", "run"].map((c) => h("span", { class: `tc-dot tc-${c}` }))),
+    h("div", { class: "tc-panel" }, h("strong", {}, t.label), h("span", { class: "tc-muted" }, t.help)),
+    h("div", { class: "tc-row" }, h("span", { class: "tc-btn" }, "Lancer"), h("code", { class: "tc-console" }, "80/tcp open")),
+    cur.theme === t.id ? h("span", { class: "tc-check" }, "✓") : null);
+  const color = h("input", { type: "color", value: cur.accent || getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || DEFAULT_ACCENT,
+    oninput: (e) => ChocoTheme.apply(cur.theme, e.target.value), onchange: (e) => pick(cur.theme, e.target.value) });
+  $("#theme-body").replaceChildren(
+    h("div", { class: "theme-grid" }, ChocoTheme.THEMES.map(card)),
+    h("div", { class: "theme-accent" },
+      h("label", { class: "accent-pick" }, "Couleur d'accent", color),
+      h("span", { class: "muted small" }, "Boutons, onglet actif, liens. Elle s'applique par-dessus le thème choisi."),
+      cur.accent ? h("button", { class: "ghost small", onclick: () => pick(cur.theme, "") }, "Couleur du thème") : null),
+    h("p", { class: "muted small" }, "Le choix est gardé dans ce navigateur. La console reste sombre pour que les couleurs des outils restent lisibles."));
+  if (!$("#dlg-theme").open) $("#dlg-theme").showModal();
+}
+
 // ── Noms d'hôte trouvés et /etc/hosts ─────────────────────────────────────────
 const HOST_STATUS = { ok: ["✓ dans le fichier", "ok"], manquant: ["manquant", "warn"], "autre-ip": ["autre IP", "bad"] };
 
@@ -1561,6 +1586,7 @@ async function init() {
   $("#ws-select").onchange = (e) => openWorkspace(e.target.value);
   $("#ws-new").onclick = $("#ws-new-2").onclick = newWorkspaceDialog;
   $("#hosts-chip").onclick = hostsDialog;
+  $("#theme-btn").onclick = themeDialog;
   $("#console-stop").onclick = () => api(`/api/workspaces/${S.ws}/jobs/${S.job}`, { method: "DELETE" });
   $("#flt").oninput = scheduleConsole;
   $("#flt-imp").onchange = $("#flt-inv").onchange = renderConsole;

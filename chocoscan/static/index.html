@@ -6,6 +6,7 @@
   <title>ChocoScan</title>
   <link rel="icon" href="/static/icon.png">
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/theme.js"></script>
 </head>
 <body>
   <header>
@@ -16,6 +17,7 @@
       <span id="ws-info" class="muted"></span>
       <button id="hosts-chip" class="ghost small chip-warn" hidden title="Noms d'hôte trouvés et /etc/hosts"></button>
       <div id="mode-switch" class="seg" title="Vitesse et discrétion des outils pour cette cible"></div>
+      <button id="theme-btn" class="ghost small" title="Couleurs de l'interface">🎨 Thème</button>
     </div>
   </header>
 
@@ -94,6 +96,12 @@
     <pre id="inst-log" class="install-log" hidden></pre>
     <div class="row"><span id="inst-status" class="grow muted small"></span>
       <button class="ghost" onclick="document.getElementById('dlg-install').close()">Fermer</button></div>
+  </dialog>
+
+  <dialog id="dlg-theme" class="wide">
+    <div class="dlg-head"><h3>Couleurs de l'interface</h3>
+      <button class="ghost small" onclick="document.getElementById('dlg-theme').close()">Fermer</button></div>
+    <div id="theme-body"></div>
   </dialog>
 
   <dialog id="dlg-hosts" class="wide">
