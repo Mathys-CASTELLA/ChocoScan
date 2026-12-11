@@ -42,11 +42,12 @@ from chocoscan.registry import (AUTO_VARS, MODE_LABEL, MODES, PLACEHOLDER, Tool,
 from chocoscan.report import autopilot_report, bounty_report, to_markdown, writeup
 from chocoscan.revshells import build_shells, detect_lhost
 from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, apply_domain, check_scope,
-                                 check_target_not_excluded, merge_users, validate_header, validate_host,
+                                 check_target_not_excluded, merge_users, parse_ab_request, validate_session_headers, validate_header, validate_host,
                                  host_in_scope, validate_scope_entry)
 from dataclasses import asdict
 
 STATIC = Path(__file__).with_name("static")
+SCHEDULER_EVERY = 15 * 60          # vérification de la recon planifiée, en secondes
 
 
 class NewWorkspace(BaseModel):
@@ -67,10 +68,34 @@ class WorkspacePatch(BaseModel):
     mode: str | None = None
     exclude: list[str] | None = None
     header: str | None = None
+    rate_limit: float | None = None
+    recon_every_days: int | None = None
 
 
 class ScopeText(BaseModel):
     text: str
+
+
+class AbBody(BaseModel):
+    a_headers: str = ""
+    a_marker: str = ""
+    b_headers: str = ""
+    b_marker: str = ""
+    requests: list[str] = []
+
+
+SUB_STATUSES = ("brouillon", "envoyé", "trié", "doublon", "informatif", "non applicable", "résolu", "payé")
+
+
+class SubmissionBody(BaseModel):
+    title: str = ""
+    platform: str = ""
+    link: str = ""
+    severity: str = ""
+    status: str = "envoyé"
+    bounty: float = 0
+    note: str = ""
+    finding: str = ""
 
 
 class FindingRef(BaseModel):
@@ -157,7 +182,9 @@ def create_app(token: str | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app):
+        sched = asyncio.create_task(recon_scheduler())
         yield
+        sched.cancel()
         for run in list(app.state.runner.runs.values()):
             await app.state.runner.cancel(run.id)
         await jobs.shutdown()
@@ -395,6 +422,90 @@ def create_app(token: str | None = None) -> FastAPI:
         """Scope à charger dans Burp : Settings > Project > Scope (ou Target > Scope) > Load."""
         return webtools.burp_scope(ws_or_404(name).load())
 
+    # ── Bug bounty : comparateur A/B et suivi des rapports ────────────────────
+    @app.put("/api/workspaces/{name}/ab", dependencies=[api])
+    def save_ab(name: str, body: AbBody):
+        """Sessions des comptes A et B, et requêtes du compte A à rejouer (dans le scope)."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        try:
+            ha, hb = validate_session_headers(body.a_headers), validate_session_headers(body.b_headers)
+            reqs = [l.strip() for l in body.requests if l.strip()][:500]
+            for line in reqs:
+                _m, url, _b = parse_ab_request(line)
+                host = urlsplit(url).hostname or ""
+                if not host_in_scope(host, st.scope, st.exclude):
+                    raise ValueError(f"Hors scope ou exclu : {url}")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if ha and ha == hb:
+            raise HTTPException(400, "Les sessions A et B sont identiques : il faut deux comptes différents")
+
+        def apply(st):
+            st.accounts = {"a_headers": ha, "a_marker": body.a_marker.strip()[:200],
+                           "b_headers": hb, "b_marker": body.b_marker.strip()[:200]}
+            st.ab_requests = reqs
+        ws.update(apply)
+        return {"ok": True, "requests": len(reqs)}
+
+    def clean_submission(body: SubmissionBody) -> dict:
+        if body.status not in SUB_STATUSES:
+            raise HTTPException(400, "Statut : " + ", ".join(SUB_STATUSES))
+        if body.link and not body.link.startswith(("https://", "http://")):
+            raise HTTPException(400, "Le lien doit commencer par https://")
+        if not body.title.strip():
+            raise HTTPException(400, "Donne un titre au rapport")
+        return {"title": body.title.strip()[:200], "platform": body.platform.strip()[:60],
+                "link": body.link.strip()[:500], "severity": body.severity.strip()[:20], "status": body.status,
+                "bounty": max(0.0, round(float(body.bounty), 2)), "note": body.note.strip()[:2000],
+                "finding": body.finding.strip()[:300]}
+
+    @app.post("/api/workspaces/{name}/submissions", dependencies=[api], status_code=201)
+    def add_submission(name: str, body: SubmissionBody):
+        ws = ws_or_404(name)
+        sub = {"id": uuid.uuid4().hex[:8], "created": time.time(), "updated": time.time(), **clean_submission(body)}
+        ws.update(lambda st: st.submissions.append(sub))
+        return sub
+
+    @app.patch("/api/workspaces/{name}/submissions/{sub_id}", dependencies=[api])
+    def edit_submission(name: str, sub_id: str, body: SubmissionBody):
+        ws = ws_or_404(name)
+        if not any(x["id"] == sub_id for x in ws.load().submissions):
+            raise HTTPException(404, "Rapport introuvable")
+        data = clean_submission(body)
+
+        def apply(st):
+            for x in st.submissions:
+                if x["id"] == sub_id:
+                    x.update(data, updated=time.time())
+        st = ws.update(apply)
+        return next(x for x in st.submissions if x["id"] == sub_id)
+
+    @app.delete("/api/workspaces/{name}/submissions/{sub_id}", dependencies=[api])
+    def delete_submission(name: str, sub_id: str):
+        ws = ws_or_404(name)
+        ws.update(lambda st: setattr(st, "submissions", [x for x in st.submissions if x["id"] != sub_id]))
+        return {"ok": True}
+
+    @app.get("/api/submissions", dependencies=[api])
+    def all_submissions():
+        """Tous tes rapports, tous programmes confondus, avec les chiffres qui comptent."""
+        items = []
+        for n in Workspace.list_all():
+            try:
+                st = Workspace(n).load()
+            except Exception:                           # noqa: BLE001
+                continue
+            items += [{**x, "workspace": n} for x in st.submissions]
+        sent = [x for x in items if x["status"] != "brouillon"]
+        closed = [x for x in sent if x["status"] not in ("envoyé", "trié")]
+        dupes = [x for x in sent if x["status"] == "doublon"]
+        return {"items": sorted(items, key=lambda x: -x.get("updated", 0)),
+                "stats": {"sent": len(sent), "paid": len([x for x in sent if x["status"] == "payé"]),
+                          "duplicates": len(dupes), "pending": len(sent) - len(closed),
+                          "duplicate_rate": round(len(dupes) / len(closed), 2) if closed else 0,
+                          "total_bounty": round(sum(x.get("bounty") or 0 for x in sent), 2)}}
+
     @app.get("/api/workspaces/{name}/hosts", dependencies=[api])
     def etc_hosts(name: str):
         """Noms trouvés (domaine, DC, vhosts) et ce qui manque dans /etc/hosts."""
@@ -413,7 +524,16 @@ def create_app(token: str | None = None) -> FastAPI:
         except ValueError as e:
             raise HTTPException(400, str(e))
 
+        if body.rate_limit is not None and not 0 <= body.rate_limit <= 1000:
+            raise HTTPException(400, "Débit : entre 0 (aucune limite) et 1000 requêtes/s")
+        if body.recon_every_days is not None and body.recon_every_days not in (0, 1, 3, 7, 14, 30):
+            raise HTTPException(400, "Recon planifiée : 0, 1, 3, 7, 14 ou 30 jours")
+
         def apply(st):
+            if body.rate_limit is not None:
+                st.rate_limit = round(body.rate_limit, 3)
+            if body.recon_every_days is not None:
+                st.recon_every_days = body.recon_every_days
             if body.notes is not None:
                 st.notes = body.notes
             if scope is not None:
@@ -464,7 +584,7 @@ def create_app(token: str | None = None) -> FastAPI:
             raise HTTPException(409, f"{tool.name} est bruyant : dans ce mode, confirme pour le lancer")
         try:
             check_scope({k: values.get(k, "") for k in tool.variables}, st.scope, st.exclude)
-            argv = build_argv(tool, values, req.options, mode, st.header)
+            argv = build_argv(tool, values, req.options, mode, st.header, st.rate_limit)
         except PermissionError as e:
             raise HTTPException(403, str(e))
         except ValueError as e:
@@ -488,10 +608,45 @@ def create_app(token: str | None = None) -> FastAPI:
         values["out"] = str(out_base)
         st = ws.load()
         check_scope({k: values.get(k, "") for k in tool.variables}, st.scope, st.exclude)
-        return await jobs.start(ws, tool, build_argv(tool, values, options, st.mode, st.header), out_base)
+        return await jobs.start(ws, tool, build_argv(tool, values, options, st.mode, st.header, st.rate_limit),
+                                out_base)
 
     runner = PlaybookRunner(jobs, launch)
     app.state.runner = runner
+
+    # ── Recon planifiée (bug bounty) : tant que ChocoScan tourne ──────────────
+    def scheduled_recons() -> list[str]:
+        """Relance la Recon bug bounty des workspaces dont la dernière recon a trop vieilli."""
+        reg = load_registry()
+        pb = reg.playbooks.get("recon-bugbounty")
+        started = []
+        for n in Workspace.list_all() if pb else []:
+            try:
+                ws = Workspace(n)
+                st = ws.load()
+            except Exception:                           # noqa: BLE001
+                continue
+            if st.mode != "bounty" or not st.recon_every_days:
+                continue
+            last = dashboard.last_run(jobs.list_jobs(ws), dashboard.RECON_TOOLS)
+            if last and time.time() - last < st.recon_every_days * 86400:
+                continue
+            try:
+                runner.start(ws, pb, reg.tools)
+                started.append(n)
+            except RuntimeError:
+                continue                                # un playbook tourne déjà : au prochain tour
+        return started
+    app.state.scheduled_recons = scheduled_recons
+
+    async def recon_scheduler():
+        await asyncio.sleep(60)
+        while True:
+            try:
+                scheduled_recons()
+            except Exception:                           # noqa: BLE001
+                pass
+            await asyncio.sleep(SCHEDULER_EVERY)
 
     @app.post("/api/workspaces/{name}/playbooks/{pb_id}", dependencies=[api])
     async def start_playbook(name: str, pb_id: str):

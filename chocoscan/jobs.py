@@ -176,6 +176,11 @@ class JobManager:
                     n_sec = sum(1 for f in result.findings if f.severity == "high")
                     job.parsed = (f"{len(result.endpoints)} URL(s), {counts['endpoints']} nouvelle(s), "
                                   f"{n_sec} secret(s) possible(s), {len(kinds) - n_sec} autre(s) piste(s)")
+                elif tool.parser in ("abcompare", "leadcheck"):
+                    sev = [f.severity for f in result.findings]
+                    job.parsed = (f"{len(sev)} résultat(s) à vérifier à la main" + "".join(
+                        f", {sev.count(x)} {x}" for x in ("high", "medium", "low") if x in sev)) if sev \
+                        else "rien de suspect"
                 elif tool.parser == "users":
                     job.parsed = f"{len(result.users)} utilisateur(s), {counts['users']} nouveau(x)"
                 elif result.creds or result.cracked or tool.parser in ("hashes", "secretsdump", "hashcat"):

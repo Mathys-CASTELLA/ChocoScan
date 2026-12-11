@@ -309,6 +309,51 @@ def parse_jsscan(base: Path, console: str, state) -> ParseResult:
     return res
 
 
+# ── chocoscan ab / chocoscan leads : aides au test manuel ────────────────────
+
+AB_SEVERITY = {"high": "high", "medium": "medium", "public": "low"}
+
+
+def parse_abcompare(base: Path, console: str, state) -> ParseResult:
+    res = ParseResult()
+    for r in _jsonl(base, ".json"):
+        url, level = str(r.get("url") or ""), r.get("level")
+        if level not in AB_SEVERITY or not _in_scope(url, state):
+            continue
+        p = urlsplit(url)
+        where = f"{r.get('method', 'GET')} {p.netloc}{p.path or '/'}" + (f"?{p.query}" if p.query else "")
+        title = {"high": "IDOR / contrôle d'accès cassé", "medium": "IDOR possible (même réponse pour B)",
+                 "public": "Accessible sans session"}[level] + f" : {where[:120]}"
+        res.findings.append(Finding(
+            source="ab", title=title, url=url, severity=AB_SEVERITY[level], status=r.get("a_status"),
+            detail=f"{r.get('why', '')} · statuts A {r.get('a_status')} / B {r.get('b_status')} / "
+                   f"sans session {r.get('anon_status')}"))
+    return res
+
+
+def parse_leadcheck(base: Path, console: str, state) -> ParseResult:
+    res = ParseResult()
+    for r in _jsonl(base, ".json"):
+        url, param, test, result = (str(r.get(k) or "") for k in ("url", "param", "test", "result"))
+        if not _in_scope(url, state):
+            continue
+        path = urlsplit(url).netloc + (urlsplit(url).path or "/")
+        if test == "redirect":
+            res.findings.append(Finding(
+                source="verif", title=f"Redirection ouverte {result} : « {param} » sur {path}", url=url,
+                severity="medium", status=r.get("status"),
+                detail=f"{param}=https://example.com/… → {r.get('location', '')} · à enchaîner (OAuth, SSRF) pour l'impact"))
+        elif test == "reflet" and result == "sans encodage":
+            res.findings.append(Finding(
+                source="verif", title=f"Paramètre « {param} » reflété sans encodage ({r.get('raw')}) sur {path}",
+                url=url, severity="medium" if "<" in str(r.get("raw")) and r.get("type") == "html" else "low",
+                status=r.get("status"),
+                detail="XSS à creuser à la main : contexte du reflet, filtres, CSP" if r.get("type") == "html"
+                else "réponse non HTML : XSS peu probable, injection à vérifier selon le contexte"))
+    return res
+
+
 PARSERS = {"subdomains": parse_subdomains, "httpx": parse_httpx, "urls": parse_urls,
            "nuclei": parse_nuclei, "arjun": parse_arjun, "takeover": parse_takeover,
-           "captures": parse_captures, "jsscan": parse_jsscan}
+           "captures": parse_captures, "jsscan": parse_jsscan, "abcompare": parse_abcompare,
+           "leadcheck": parse_leadcheck}
