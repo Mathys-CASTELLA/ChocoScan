@@ -365,3 +365,11 @@ button.ghost.chip-warn { border: 1px solid var(--warn); color: var(--warn); }
 .theme-accent .muted { flex: 1; }
 label.accent-pick { flex-direction: row; align-items: center; gap: .6rem; margin: 0; color: var(--text); font-size: .9rem; white-space: nowrap; }
 dialog label.accent-pick input[type=color], .theme-accent input[type=color] { width: 44px; height: 30px; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); cursor: pointer; }
+
+/* Scripts d'une CVE et exploits copiés */
+.script-btns { display: inline-flex; flex-wrap: wrap; gap: .3rem; margin-left: .4rem; vertical-align: middle; }
+.script-btns button { padding: .1rem .45rem; font-size: .74rem; }
+.xpl-code { max-height: 55vh; overflow: auto; margin: .6rem 0 0; padding: .6rem .8rem; background: var(--console); color: var(--console-text);
+  border-radius: 6px; font: .78rem/1.45 var(--mono); white-space: pre; }
+.xpl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .35rem; }
+.xpl-list li { display: flex; align-items: center; gap: .5rem; }
