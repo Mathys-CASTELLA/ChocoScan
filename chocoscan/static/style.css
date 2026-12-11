@@ -188,7 +188,8 @@ a.xref { color: var(--accent2); }
 .tile.link { cursor: pointer; } .tile.link:hover { border-color: var(--accent); }
 .tile.hot b { color: var(--bad); } .tile.win b { color: var(--ok); }
 .dash-row { display: flex; gap: .8rem; flex-wrap: wrap; }
-.dash-row .grow { flex: 2; min-width: 320px; } .dash-row .next { flex: 1; min-width: 260px; }
+/* « > » : sans lui, la règle touchait aussi le texte des actions (.grow) et poussait Go hors du panneau */
+.dash-row > .grow { flex: 2; min-width: 320px; } .dash-row > .next { flex: 1; min-width: 260px; }
 .phases { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .5rem; }
 .phase-step { display: flex; gap: .5rem; align-items: flex-start; padding: .5rem; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); cursor: pointer; }
 .phase-step:hover { border-color: var(--accent); }
@@ -200,6 +201,7 @@ a.xref { color: var(--accent2); }
 .phase-step.na { opacity: .55; }
 .actions { list-style: none; margin: 0; padding: 0; }
 .actions li { display: flex; align-items: center; gap: .6rem; padding: .45rem 0; border-bottom: 1px solid var(--line); }
+.actions li > .grow { min-width: 0; overflow-wrap: anywhere; } .actions li > button { flex-shrink: 0; }
 .actions li:last-child { border-bottom: 0; }
 .host { margin-bottom: .8rem; }
 .host-head { margin-bottom: .5rem; font-family: var(--mono); }
