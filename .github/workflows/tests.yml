@@ -1,0 +1,28 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      # Installation normale (pas -e) : les tests tournent sur le paquet tel qu'il
+      # sera installé avec pipx, donc un fichier oublié dans le paquet se voit.
+      - name: Installer ChocoScan
+        run: pip install ".[dev]"
+      - name: Lancer les tests
+        run: pytest -q

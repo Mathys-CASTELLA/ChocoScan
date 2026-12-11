@@ -4,6 +4,8 @@
 
 # ChocoScan v2
 
+[![Tests](https://github.com/Mathys-CASTELLA/ChocoScan/actions/workflows/tests.yml/badge.svg)](https://github.com/Mathys-CASTELLA/ChocoScan/actions/workflows/tests.yml)
+
 **Ta boîte à outils de pentest dans le navigateur : un bouton par outil, pour chaque phase.**
 
 Recon, énumération, recherche d'exploits, accès initial, post-exploitation : les outils se
@@ -575,8 +577,11 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # 156 tests
+pytest                    # 157 tests
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent
-de vrais processus. Une idée, un bug, un outil à ajouter ? Ouvre une issue ou une pull request.
+de vrais processus. Sur GitHub, les tests tournent à chaque pull request et à chaque push sur
+`main` (Python 3.10, 3.12 et 3.13), sur ChocoScan installé comme avec `pipx` : un fichier
+oublié dans le paquet se voit tout de suite. Le badge en haut de cette page montre le
+dernier résultat. Une idée, un bug, un outil à ajouter ? Ouvre une issue ou une pull request.
