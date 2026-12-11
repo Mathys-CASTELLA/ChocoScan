@@ -1356,17 +1356,17 @@ function bountyLists(st) {
     try {
       const r = await api(`/api/workspaces/${S.ws}/endpoints?limit=300&q=${encodeURIComponent(q.value)}`);
       results.replaceChildren(...r.items.map((u) => h("li", {}, h("a", { href: u, target: "_blank", rel: "noreferrer" }, u))),
-        r.total > r.items.length ? h("li", { class: "muted" }, `… ${r.total - r.items.length} autre(s) : filtre ou télécharge la liste`) : null);
+        ...(r.total > r.items.length ? [h("li", { class: "muted" }, `… ${r.total - r.items.length} autre(s) : filtre ou télécharge la liste`)] : []));
     } catch (e) { toast(e.message, true); }
   };
   q.oninput = () => { clearTimeout(q._t); q._t = setTimeout(load, 300); };
   const dl = (kind) => h("button", { class: "ghost small", onclick: () => download(`/api/workspaces/${S.ws}/files/${kind}`, `${S.ws}-${kind}.txt`) }, `⬇ ${kind}.txt`);
-  box.append(h("h3", {}, `Sous-domaines (${st.subdomains.length}) et URLs collectées (${st.endpoint_count || 0})`),
+  box.append(...[h("h3", {}, `Sous-domaines (${st.subdomains.length}) et URLs collectées (${st.endpoint_count || 0})`),
     h("div", { class: "row left" }, dl("subdomains"), dl("urls"), dl("endpoints"),
       h("span", { class: "muted small" }, "Listes prêtes pour tes propres outils (toujours dans le scope).")),
     st.subdomains.length ? h("details", {}, h("summary", {}, "Sous-domaines"),
       h("ul", { class: "mono small" }, st.subdomains.slice(0, 500).map((x) => h("li", {}, x)))) : null,
-    st.endpoint_count ? h("div", {}, q, results) : null);
+    st.endpoint_count ? h("div", {}, q, results) : null].filter(Boolean));
   if (st.endpoint_count) load();
   return box;
 }

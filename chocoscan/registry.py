@@ -46,6 +46,38 @@ def quiet(mode: str) -> bool:
     return mode in ("reel", "bounty")
 
 
+# Même outil, autre nom selon la distribution (Kali : httpx-toolkit, getallurls)
+BINARY_ALIASES = {"httpx": ("httpx", "httpx-toolkit"), "gau": ("gau", "getallurls")}
+# Homonymes à ignorer : /usr/bin/httpx de Kali est le client HTTP Python (python3-httpx),
+# pas le httpx de ProjectDiscovery.
+PYTHON_IMPOSTORS = {"httpx"}
+
+
+def _is_python_script(path: str) -> bool:
+    try:
+        with open(path, "rb") as f:
+            head = f.read(128)
+    except OSError:
+        return False
+    return head.startswith(b"#!") and b"python" in head.split(b"\n", 1)[0]
+
+
+def resolve_binary(name: str) -> str | None:
+    """
+    Chemin du binaire à lancer pour « needs », ou None s'il manque.
+    Suit les alias (httpx-toolkit…) et saute les homonymes Python (client httpx).
+    """
+    if not name:
+        return None
+    dirs = extra_path().split(os.pathsep)
+    for candidate in BINARY_ALIASES.get(name, (name,)):
+        for d in dirs:
+            path = shutil.which(candidate, path=d) if d else None
+            if path and not (name in PYTHON_IMPOSTORS and candidate == name and _is_python_script(path)):
+                return path
+    return None
+
+
 def user_tools_dir() -> Path:
     return home_dir() / "tools.d"
 
@@ -82,7 +114,7 @@ class Tool:
 
     @property
     def installed(self) -> bool:
-        return not self.needs or shutil.which(self.needs, path=extra_path()) is not None
+        return not self.needs or resolve_binary(self.needs) is not None
 
     def definition(self) -> dict:
         d = {"id": self.id, "name": self.name, "phase": self.phase, "needs": self.needs,
@@ -371,4 +403,10 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
     argv: list[str] = []
     for tok in shlex.split(tool.cmd):
         argv += special[tok] if tok in special else [fill(tok)]
+    # Alias ou homonyme plus tôt dans le PATH : on lance le bon binaire, par son chemin
+    if tool.needs and argv and argv[0] == tool.needs and (
+            tool.needs in BINARY_ALIASES or tool.needs in PYTHON_IMPOSTORS):
+        path = resolve_binary(tool.needs)
+        if path and path != shutil.which(tool.needs, path=extra_path()):
+            argv[0] = path
     return argv

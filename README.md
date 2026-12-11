@@ -322,6 +322,10 @@ demandé par le programme (ex : `X-Bug-Bounty: ton_pseudo`). Tout se modifie ens
   (IDOR, auth, injections, SSRF, logique métier…) et rapport. Les cases des outils lancés
   par ChocoScan se cochent seules.
 
+Sur Kali, `/usr/bin/httpx` est le client HTTP de Python, pas l'outil de ProjectDiscovery :
+ChocoScan l'ignore et utilise `httpx-toolkit` (`sudo apt install httpx-toolkit`) ou le httpx
+installé avec Go. De même, gau s'appelle `getallurls` dans le paquet Kali.
+
 > Lis toujours les règles du programme avant de lancer quoi que ce soit : beaucoup
 > interdisent les scanners automatiques, limitent le débit ou excluent des assets.
 
@@ -649,7 +653,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # 177 tests
+pytest                    # 180 tests
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent

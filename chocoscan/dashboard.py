@@ -208,7 +208,7 @@ def bounty_actions(state, ran: set) -> list[dict]:
     leads = [f for f in state.findings if f.source == "urls"]
     if leads:
         out.append({"label": f"Regarder {len(leads)} piste(s) dans les URLs", "why": "paramètres de redirection, fichiers, IDs…",
-                    "kind": "tab", "target": "workspace"})
+                    "kind": "tab", "target": "recon"})
     if state.urls and "nuclei" not in ran:
         out.append({"label": "Lancer nuclei (lent, low et plus)", "why": "si le programme autorise les scanners automatiques",
                     "kind": "tool", "target": "nuclei"})

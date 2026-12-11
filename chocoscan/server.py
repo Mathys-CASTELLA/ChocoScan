@@ -39,8 +39,9 @@ from chocoscan.registry import (AUTO_VARS, MODE_LABEL, MODES, PLACEHOLDER, Tool,
                                 parse_definitions, quiet, save_user_tool, validate_tool)
 from chocoscan.report import autopilot_report, bounty_report, to_markdown, writeup
 from chocoscan.revshells import build_shells, detect_lhost
-from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, apply_domain, check_scope, merge_users,
-                                 validate_header, validate_host, validate_scope_entry)
+from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, apply_domain, check_scope,
+                                 check_target_not_excluded, merge_users, validate_header, validate_host,
+                                 validate_scope_entry)
 from dataclasses import asdict
 
 STATIC = Path(__file__).with_name("static")
@@ -346,6 +347,8 @@ def create_app(token: str | None = None) -> FastAPI:
             scope = [validate_scope_entry(s) for s in body.scope] if body.scope is not None else None
             exclude = [validate_scope_entry(s) for s in body.exclude] if body.exclude is not None else None
             header = validate_header(body.header) if body.header is not None else None
+            if exclude:
+                check_target_not_excluded(ws.load().target, exclude)
         except ValueError as e:
             raise HTTPException(400, str(e))
 

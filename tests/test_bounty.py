@@ -248,3 +248,51 @@ def test_bounty_workspace_end_to_end(isolated_home):
         dash = c.get("/api/workspaces/bb/dashboard", headers=H).json()
         assert dash["bounty"]["subdomains"] == 1 and dash["bounty"]["leads"] == 1
         assert c.post("/api/workspaces/bb/autopilot", headers=H).status_code == 400
+
+
+# ── Vérification des bugs ─────────────────────────────────────────────────────
+
+def test_header_cannot_redirect_requests():
+    for bad in ("Host: evil.org", "host:evil.org", "Content-Length: 0", "Transfer-Encoding: chunked",
+                "X-Forwarded-Host: evil.org"):
+        with pytest.raises(ValueError):
+            validate_header(bad)
+
+
+def test_patch_cannot_exclude_the_target_itself(isolated_home):
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "bb", "target": "ex.com", "mode": "bounty"})
+        r = c.patch("/api/workspaces/bb", headers=H, json={"exclude": ["ex.com"]})
+        assert r.status_code == 400 and "exclusions" in r.json()["detail"]
+        assert c.patch("/api/workspaces/bb", headers=H, json={"header": "Host: evil.org"}).status_code == 400
+        assert c.patch("/api/workspaces/bb", headers=H, json={"exclude": ["admin.ex.com"]}).status_code == 200
+
+
+def _script(path, first_line):
+    path.write_text(first_line + "\necho ok\n")
+    path.chmod(0o755)
+
+
+def test_python_httpx_is_not_projectdiscovery_httpx(tmp_path, monkeypatch):
+    """Kali : /usr/bin/httpx est le client HTTP Python ; le bon outil s'appelle httpx-toolkit."""
+    from chocoscan import registry
+    sysbin, gobin = tmp_path / "usr-bin", tmp_path / "go-bin"
+    sysbin.mkdir(), gobin.mkdir()
+    _script(sysbin / "httpx", "#!/usr/bin/python3")
+    monkeypatch.setattr(registry, "extra_path", lambda: str(sysbin))
+    reg = load_registry()
+    assert not reg.get("httpx").installed                      # seul le client Python : absent
+
+    _script(sysbin / "httpx-toolkit", "#!/bin/sh")
+    assert reg.get("httpx").installed
+    argv = build_argv(reg.get("httpx"), {"subdomains_file": "s", "out": "o"})
+    assert argv[0] == str(sysbin / "httpx-toolkit")
+
+    (sysbin / "httpx-toolkit").unlink()
+    _script(gobin / "httpx", "#!/bin/sh")                       # go install : plus loin dans le PATH
+    monkeypatch.setattr(registry, "extra_path", lambda: f"{sysbin}:{gobin}")
+    assert build_argv(reg.get("httpx"), {"subdomains_file": "s", "out": "o"})[0] == str(gobin / "httpx")
+
+    _script(sysbin / "getallurls", "#!/bin/sh")                 # gau sous son nom Kali
+    assert reg.get("gau").installed
+    assert build_argv(reg.get("gau"), {"target": "ex.com", "out": "o"})[0] == str(sysbin / "getallurls")

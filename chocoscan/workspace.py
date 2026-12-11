@@ -164,11 +164,22 @@ def validate_scope_entry(value: str) -> str:
     return validate_host(value)
 
 
+# En-têtes qui changent la cible ou le découpage de la requête : jamais imposés à tous les outils
+FORBIDDEN_HEADERS = {"host", "content-length", "transfer-encoding", "connection", "x-forwarded-host"}
+
+
 def validate_header(value: str) -> str:
     value = value.strip()
     if value and not HEADER_RE.match(value):
         raise ValueError("En-tête invalide : écris-le comme « X-Bug-Bounty: ton_pseudo »")
+    if value and value.split(":", 1)[0].strip().lower() in FORBIDDEN_HEADERS:
+        raise ValueError(f"L'en-tête {value.split(':', 1)[0]} ne peut pas être imposé à tous les outils")
     return value
+
+
+def check_target_not_excluded(target: str, exclude) -> None:
+    if exclude and _matches(target, exclude):
+        raise ValueError(f"La cible {target} est elle-même dans les exclusions")
 
 
 def host_in_scope(host: str, scope: list[str], exclude=()) -> bool:
@@ -242,8 +253,7 @@ class Workspace:
         scope = [validate_scope_entry(s) for s in (scope or [])] or [target]
         exclude = [validate_scope_entry(s) for s in (exclude or [])]
         header = validate_header(header)
-        if exclude and _matches(target, exclude):
-            raise ValueError(f"La cible {target} est elle-même dans les exclusions")
+        check_target_not_excluded(target, exclude)
         if domain:
             domain = validate_host(domain)
             if domain not in scope:
