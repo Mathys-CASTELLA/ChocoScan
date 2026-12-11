@@ -133,6 +133,11 @@ class State:
     subdomains: list[str] = field(default_factory=list)            # sous-domaines trouvés (subfinder…)
     captures: list[dict] = field(default_factory=list)             # captures d'écran : url, file, status, title, ts
     seen_ts: float = 0.0                                           # « nouveautés » vues jusqu'à cette date
+    rate_limit: float = 0.0                                        # débit max du programme (requêtes/s), 0 = aucun
+    recon_every_days: int = 0                                      # recon relancée seule tous les N jours (0 = non)
+    accounts: dict = field(default_factory=dict)                   # comparateur A/B : a_headers, a_marker, b_headers, b_marker
+    ab_requests: list[str] = field(default_factory=list)           # requêtes du compte A à rejouer (« GET url »)
+    submissions: list[dict] = field(default_factory=list)          # rapports envoyés : titre, statut, prime…
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         d = dict(d)
@@ -178,6 +183,41 @@ def validate_header(value: str) -> str:
     if value and value.split(":", 1)[0].strip().lower() in FORBIDDEN_HEADERS:
         raise ValueError(f"L'en-tête {value.split(':', 1)[0]} ne peut pas être imposé à tous les outils")
     return value
+
+
+SESSION_HEADER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}: ?[^\r\n\x00]{1,8192}$")
+
+
+def validate_session_headers(text: str) -> str:
+    """En-têtes d'une session (Cookie, Authorization…), un par ligne, pour le comparateur A/B."""
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
+    if len(lines) > 12:
+        raise ValueError("12 en-têtes maximum par compte")
+    out = []
+    for l in lines:
+        if not SESSION_HEADER_RE.match(l) or l.split(":", 1)[0].strip().lower() in FORBIDDEN_HEADERS:
+            raise ValueError(f"En-tête de session invalide : {l[:60]} (écris « Cookie: session=… »)")
+        out.append(l)
+    return "\n".join(out)
+
+
+AB_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
+
+
+def parse_ab_request(line: str) -> tuple[str, str, str]:
+    """« GET https://… », « POST https://… {json} » ou une URL seule -> (méthode, url, corps)."""
+    parts = line.strip().split(None, 2)
+    if not parts:
+        raise ValueError("Requête vide")
+    if parts[0].upper() in AB_METHODS and len(parts) >= 2:
+        method, url, body = parts[0].upper(), parts[1], parts[2] if len(parts) > 2 else ""
+    else:
+        method, url, body = "GET", parts[0], " ".join(parts[1:])
+    if not url.startswith(("http://", "https://")) or not urlsplit(url).hostname:
+        raise ValueError(f"URL invalide : {url}")
+    if method in ("GET", "HEAD") and body:
+        raise ValueError(f"Pas de corps pour {method} : {line[:80]}")
+    return method, url, body
 
 
 def check_target_not_excluded(target: str, exclude) -> None:

@@ -1,4 +1,4 @@
-"""Point d'entrée : `chocoscan gui`, `chocoscan tools`, et `chocoscan js` / `burp` (jobs bug bounty)."""
+"""Point d'entrée : `chocoscan gui`, `chocoscan tools`, et les jobs bug bounty `chocoscan js` / `burp` / `ab` / `leads`."""
 
 from __future__ import annotations
 
@@ -105,6 +105,8 @@ def main(argv: list[str] | None = None) -> None:
 
     from chocoscan import webtools
     webtools.add_parsers(sub)              # chocoscan js / chocoscan burp (lancés comme des jobs)
+    from chocoscan import manualtests
+    manualtests.add_parsers(sub)           # chocoscan ab / chocoscan leads (aides au test manuel)
 
     args = p.parse_args(argv)
     if not args.cmd:

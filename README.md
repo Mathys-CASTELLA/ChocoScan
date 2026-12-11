@@ -41,9 +41,9 @@ et les labs autorisés.*
 
 | | |
 |---|---|
-| 🖱️ **Un clic par outil** | 44 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM, subfinder, httpx, nuclei, dnsx…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
+| 🖱️ **Un clic par outil** | 46 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM, subfinder, httpx, nuclei, dnsx…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
 | ▶️ **Des phases entières en un clic** | 7 playbooks enchaînent les outils : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit sur chaque version… |
-| 🐞 **Un mode bug bounty** | Scope importé depuis HackerOne, YesWeHack ou Intigriti, exclusions et en-tête du programme respectés, recon subfinder → httpx → gau → katana, nouveautés depuis ta dernière visite, prises de contrôle de sous-domaines, analyse du JavaScript, captures d'écran, scope et pistes envoyés vers Burp, nuclei et arjun, méthodo et checklist, et un brouillon de rapport par vulnérabilité. |
+| 🐞 **Un mode bug bounty** | Centré sur le test manuel (comparateur deux comptes pour les IDOR, tri des pistes, suivi de tes rapports). Scope et débit importés depuis HackerOne, YesWeHack ou Intigriti, exclusions et en-tête du programme respectés, recon planifiée, recon subfinder → httpx → gau → katana, nouveautés depuis ta dernière visite, prises de contrôle de sous-domaines, analyse du JavaScript, captures d'écran, scope et pistes envoyés vers Burp, nuclei et arjun, méthodo et checklist, et un brouillon de rapport par vulnérabilité. |
 | 🚀 **Un pilote automatique** | **Tout lancer** enchaîne recon, SMB/AD, Active Directory et réutilisation des identifiants selon les ports trouvés (mode CTF), puis écrit un **petit rapport Markdown** de ce qui a été trouvé. |
 | 🗺️ **Un tableau de bord par cible** | Ports regroupés par type, avancement de chaque phase et **prochaines actions conseillées**, lançables directement. |
 | 🎯 **Des CVE sans faux positifs** | Recherchées **en ligne sur le NVD** pour la version exacte de chaque service, triées par exploit public, exploitation connue (CISA KEV) et score CVSS, avec un bouton qui **vérifie** la vulnérabilité. |
@@ -300,11 +300,33 @@ Le mode peut aussi être changé pour un seul lancement, dans la fenêtre de l'o
 demandé par le programme (ex : `X-Bug-Bounty: ton_pseudo`). Tout se modifie ensuite dans
 *Workspace & rapport*.
 
+**Pourquoi un mode centré sur le test manuel.** Des agents IA chassent maintenant en continu
+sur les programmes publics : ce qu'un scanner trouve seul (nuclei, fichiers exposés,
+takeovers évidents) part vite en doublon. Ce qui paie encore, c'est ce que les machines
+font mal : le contrôle d'accès avec deux comptes, la logique métier, les enchaînements,
+et un rapport reproduit et vérifié à la main. ChocoScan s'occupe du socle (scope strict,
+recon, surveillance des nouveaux assets) pour te laisser du temps pour ça.
+
+- **👥 Comparateur deux comptes** (Énumération, outil `chocoscan ab`) : colle les sessions
+  des comptes A et B (Cookie ou Authorization) et les requêtes de A qui touchent ses objets.
+  ChocoScan les rejoue avec B puis sans session. Si la donnée propre à A (e-mail, pseudo)
+  apparaît dans la réponse de B, c'est signalé comme IDOR ; sinon la ressemblance des
+  réponses guide la vérification. GET et HEAD seulement, sauf si tu autorises
+  POST/PUT/PATCH/DELETE. Les sessions restent dans `state.json`, jamais dans les commandes.
+- **Vérifier les pistes** (`chocoscan leads`) : pour chaque paramètre repéré dans les URLs
+  ou par Arjun, une requête vers `example.com` pour voir si la redirection ouverte est
+  réelle, et une valeur témoin pour voir si elle revient sans encodage (XSS à creuser).
+- **📌 Mes rapports** : chaque brouillon de rapport se suit (plateforme, lien, statut
+  envoyé / trié / doublon / payé, prime). Le tableau de bord donne ton taux de doublons et
+  tes primes, tous programmes confondus.
 - **📥 Importer le scope** : colle la section Scope de la page du programme (HackerOne,
   YesWeHack, Intigriti, Bugcrowd) ou le CSV exporté depuis HackerOne. ChocoScan en tire les
   domaines, wildcards, URLs, IP et plages CIDR, sépare « in scope » et « out of scope »,
-  repère l'en-tête demandé (`X-Bug-Bounty: …`) et ignore les applis mobiles. Tu relis et
-  corriges la proposition avant de l'appliquer.
+  repère l'en-tête demandé (`X-Bug-Bounty: …`) et le **débit maximum** (« 5 requests per
+  second »), et ignore les applis mobiles. Tu relis et corriges la proposition avant de
+  l'appliquer.
+- **Débit du programme** : en mode bug bounty, chaque outil est ralenti à ce débit
+  (`-rl`, `-rate`, `--rate-limit`, `--delay`), jamais accéléré.
 
 - **Scope strict** : un outil qui vise un hôte exclu est refusé, et tout ce qui sort du scope
   ou des exclusions est ignoré dans les résultats (sous-domaines, URLs, nuclei).
@@ -323,7 +345,8 @@ demandé par le programme (ex : `X-Bug-Bounty: ton_pseudo`). Tout se modifie ens
   surface d'attaque, captures et prochaines actions.
 - **🆕 Nouveautés** : chaque sous-domaine, site vivant et URL est daté à sa première
   apparition. Le tableau de bord montre ce qui est apparu depuis ta dernière visite
-  (« Tout marquer comme vu »), et propose de relancer la recon au bout de 7 jours.
+  (« Tout marquer comme vu »). La recon peut se relancer seule chaque jour, tous les 3 jours,
+  chaque semaine… tant que ChocoScan tourne ; sinon il propose de la relancer au bout de 7 jours.
 - **Prises de contrôle de sous-domaines** : dnsx lit le CNAME et la réponse DNS de chaque
   sous-domaine. Un CNAME vers un service connu (S3, Heroku, GitHub Pages, Azure, Netlify,
   Shopify, Zendesk…) dont la ressource n'existe plus est signalé « probable », à confirmer
@@ -671,6 +694,7 @@ chocoscan/
 ├── revshells.py    reverse shells + détection de l'IP tun0
 ├── scopeimport.py  import du scope d'un programme (texte copié ou CSV HackerOne)
 ├── webtools.py     chocoscan js (analyse JavaScript) et chocoscan burp (envoi vers Burp)
+├── manualtests.py  chocoscan ab (comparateur deux comptes) et chocoscan leads (tri des pistes)
 ├── parsers/        nmap, ffuf, searchsploit, cvecheck, hashes, secretsdump, hashcat, users,
 │                   bounty (subfinder, httpx, gau/katana, nuclei, arjun, dnsx, captures, JS)
 └── static/         index.html, app.js, theme.js, style.css (JavaScript natif, sans build)

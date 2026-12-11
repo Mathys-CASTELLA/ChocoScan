@@ -36,7 +36,8 @@ SPECIAL = {"options", "mode", "header"}   # remplacés par plusieurs arguments (
 FLAG_RE = re.compile(r"^-{1,2}[A-Za-z][A-Za-z-]{0,30}$")
 OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
 PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat", "users",
-           "subdomains", "httpx", "urls", "nuclei", "arjun", "takeover", "captures", "jsscan"}
+           "subdomains", "httpx", "urls", "nuclei", "arjun", "takeover", "captures", "jsscan",
+           "abcompare", "leadcheck"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
 AUTO_VARS = {"out", "subdomains_file", "urls_file", "ws_dir"}
@@ -369,8 +370,54 @@ def mode_args(tool: Tool, mode: str) -> str:
     return tool.modes.get(MODE_FALLBACK.get(mode, ""), "")
 
 
+# Options de débit reconnues dans les arguments de vitesse : (requêtes/s) ou (délai entre requêtes)
+RATE_FLAGS = {"-rl", "-rate", "--rate-limit", "--max-rate"}
+DELAY_FLAGS = {"--delay"}
+
+
+def _fmt(x: float) -> str:
+    return str(int(x)) if x == int(x) else f"{x:.2f}".rstrip("0")
+
+
+def cap_rate(args: list[str], rate: float) -> list[str]:
+    """
+    Applique le débit maximum du programme (requêtes/s) aux arguments de vitesse :
+    ne fait que ralentir (-rl 20 devient -rl 5, --delay 0.5 devient --delay 1 pour 1 req/s).
+    """
+    if not rate or rate <= 0:
+        return args
+    out = list(args)
+    for i, a in enumerate(out[:-1]):
+        val = out[i + 1]
+        if a in RATE_FLAGS:
+            try:
+                cur = float(val)
+            except ValueError:
+                continue
+            if a == "-rl" and rate < 1:              # outils ProjectDiscovery : par minute
+                out[i], out[i + 1] = "-rlm", str(max(1, int(rate * 60)))
+            elif cur > rate:
+                out[i + 1] = str(max(1, int(rate)))
+        elif a in DELAY_FLAGS:
+            unit = "ms" if val.endswith("ms") else ""
+            try:
+                cur = float(val[:-2] if unit else val)
+            except ValueError:
+                continue
+            threads = 1                               # gobuster : délai par thread
+            if "-t" in out[:-1]:
+                try:
+                    threads = max(1, int(out[out.index("-t") + 1]))
+                except ValueError:
+                    pass
+            need = (1000 if unit else 1) * threads / rate
+            if cur < need:
+                out[i + 1] = _fmt(round(need, 2)) + unit
+    return out
+
+
 def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = None,
-               mode: str = "ctf", header: str = "") -> list[str]:
+               mode: str = "ctf", header: str = "", rate: float = 0) -> list[str]:
     """
     Découpe la commande comme un shell PUIS remplace les variables dans chaque
     argument. Une valeur ne peut donc jamais créer d'argument supplémentaire,
@@ -388,7 +435,7 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
         header = validate_header(header)
     special = {
         "{options}": [a for o in selected_options(tool, options) for a in shlex.split(o["args"])],
-        "{mode}": shlex.split(mode_args(tool, mode)),
+        "{mode}": cap_rate(shlex.split(mode_args(tool, mode)), rate if mode == "bounty" else 0),
         "{header}": [tool.header_flag, header] if header else [],
     }
     missing = [v for v in tool.variables if v not in values and v not in SPECIAL]

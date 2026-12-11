@@ -105,6 +105,34 @@ def find_header(text: str) -> str:
     return f"{m.group(1)}: ton_pseudo" if m else ""
 
 
+RATE_RE = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*(?:requests?|requ[êe]tes?|reqs?|rps|hits?|calls?|appels?)?\s*"
+    r"(?:/|per|par|an?|each|chaque|every)\s*(second|seconde|sec|s|minute|min|m)\b", re.I)
+RATE_HINT = re.compile(r"(?i)rate|req|rps|débit|limit")
+RPS_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*rps\b", re.I)
+
+
+def find_rate(text: str) -> float:
+    """Débit maximum demandé par le programme, en requêtes par seconde (0 si rien)."""
+    best = 0.0
+    for line in text.splitlines():
+        if not RATE_HINT.search(line):
+            continue
+        for m in RATE_RE.finditer(line):
+            n = float(m.group(1).replace(",", "."))
+            per_min = m.group(2).lower().startswith("m")
+            if not per_min and m.group(2).lower() == "s" and not re.search(r"(?i)req|rps|/\s*s", m.group(0)):
+                continue                                   # « 5 s » seul : une durée, pas un débit
+            rate = n / 60 if per_min else n
+            if 0 < rate <= 1000:
+                best = rate if not best else min(best, rate)
+        for m in RPS_RE.finditer(line):
+            rate = float(m.group(1).replace(",", "."))
+            if 0 < rate <= 1000:
+                best = rate if not best else min(best, rate)
+    return round(best, 3)
+
+
 def parse_text(text: str) -> dict:
     res = {"scope": [], "exclude": [], "header": find_header(text), "ignored": [], "notes": [], "format": "texte"}
     out_section = False
@@ -147,6 +175,9 @@ def parse(text: str) -> dict:
         res["notes"].append(f"{len(covered)} entrée(s) déjà couverte(s) par une entrée plus large : "
                             + ", ".join(covered[:8]) + ("…" if len(covered) > 8 else ""))
     res["ignored"] = list(dict.fromkeys(res["ignored"]))[:50]
+    res["rate"] = find_rate(text)
+    if res["rate"]:
+        res["notes"].append(f"Débit maximum lu dans le programme : {res['rate']:g} requête(s)/s, appliqué à tous les outils")
     return res
 
 

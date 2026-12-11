@@ -410,3 +410,14 @@ ul.endpoints { max-height: 22rem; overflow: auto; margin: .5rem 0 0; padding-lef
 .cap figcaption { padding: .35rem .5rem; word-break: break-all; }
 .cap-full { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
 .src-takeover { color: var(--bad); border-color: var(--bad); } .src-js { color: var(--warn); }
+
+/* Bug bounty : test manuel (comparateur A/B, rapports suivis) */
+.bad-text { color: var(--bad); }
+label.inline { display: inline-flex; flex-direction: row; align-items: center; gap: .4rem; margin: 0; }
+.ab .ab-acc { min-width: 16rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: .6rem; }
+.ab .ab-acc label, .ab > label { display: block; margin-top: .4rem; }
+.ab textarea { margin-top: .25rem; }
+select.sub-st.win { color: var(--ok); } select.sub-st.bad { color: var(--bad); }
+select.sub-st.run { color: var(--run); } select.sub-st.muted { color: var(--muted); }
+#bb-subs input[type=number] { width: 6.5rem; }
+#bb-subs td:last-child { white-space: nowrap; }

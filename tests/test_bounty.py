@@ -170,7 +170,7 @@ def test_dashboard_bounty_actions():
     st.header, st.subdomains, st.urls = "X-Bug-Bounty: me", ["a.ex.com"], ["https://a.ex.com"]
     jobs = [{"tool": "subfinder", "status": "done", "tool_name": "Subfinder"}]
     labels = [a["label"] for a in dashboard.build(st, jobs, [], reg)["actions"]]
-    assert labels[0].startswith("Sonder 1 sous-domaine") and "Lancer nuclei (lent, low et plus)" in labels
+    assert labels[0].startswith("Sonder 1 sous-domaine") and "Lancer nuclei (base, lent)" in labels
 
 
 # ── Serveur ───────────────────────────────────────────────────────────────────

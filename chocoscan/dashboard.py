@@ -183,6 +183,12 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
             "news": (news or {}).get("counts", {}),
             "seen_ts": state.seen_ts,
             "last_recon": last_run(jobs, RECON_TOOLS),
+            "rate_limit": state.rate_limit,
+            "recon_every_days": state.recon_every_days,
+            "idor": len([f for f in state.findings if f.source == "ab" and f.severity in ("high", "medium")]),
+            "verified": len([f for f in state.findings if f.source == "verif"]),
+            "ab_ready": bool((state.accounts or {}).get("a_headers") and (state.accounts or {}).get("b_headers")),
+            "submissions": len(state.submissions),
         } if bounty else None,
         "counts": {
             "hosts": len(hosts), "ports": len(state.services), "urls": len(state.urls),
@@ -236,13 +242,26 @@ def bounty_actions(state, ran: set, jobs: list[dict] = (), js_count: int = 0) ->
     if state.urls and not ran & {"katana", "gau"}:
         out.append({"label": "Collecter les URLs (gau, katana)", "why": f"{len(state.urls)} site(s) vivant(s) jamais parcouru(s)",
                     "kind": "tool", "target": "katana"})
+    # Les scanners (et les bots IA) trouvent vite le facile : le test manuel passe avant
     leads = [f for f in state.findings if f.source == "urls"]
-    if leads:
-        out.append({"label": f"Regarder {len(leads)} piste(s) dans les URLs", "why": "paramètres de redirection, fichiers, IDs…",
-                    "kind": "tab", "target": "recon"})
-    if state.urls and "nuclei" not in ran:
-        out.append({"label": "Lancer nuclei (lent, low et plus)", "why": "si le programme autorise les scanners automatiques",
-                    "kind": "tool", "target": "nuclei"})
+    idor = [f for f in state.findings if f.source == "ab" and f.severity in ("high", "medium")]
+    if idor:
+        out.append({"label": f"Vérifier {len(idor)} IDOR possible(s) à la main", "why": idor[0].title[:90],
+                    "kind": "tab", "target": "enum"})
+    confirmed = [f for f in state.findings if f.source == "verif"]
+    if confirmed:
+        out.append({"label": f"Reprendre {len(confirmed)} piste(s) confirmée(s)", "why": confirmed[0].title[:90],
+                    "kind": "tab", "target": "enum"})
+    if leads and "lead-check" not in ran:
+        out.append({"label": f"Trier {len(leads)} piste(s) : redirections et reflets", "why": "une ou deux requêtes par paramètre, sans charge offensive",
+                    "kind": "tool", "target": "lead-check"})
+    acc = state.accounts or {}
+    if state.urls and not (acc.get("a_headers") and acc.get("b_headers")):
+        out.append({"label": "Préparer le comparateur deux comptes (IDOR)", "why": "le contrôle d'accès est ce que les scanners et les bots trouvent le moins",
+                    "kind": "tab", "target": "enum"})
+    elif state.ab_requests and "ab-compare" not in ran:
+        out.append({"label": f"Comparer A et B sur {len(state.ab_requests)} requête(s)", "why": "B ou un visiteur voit-il les données de A ?",
+                    "kind": "tool", "target": "ab-compare"})
     if state.subdomains and "dnsx" not in ran:
         out.append({"label": "Chercher des prises de contrôle de sous-domaines", "why": f"CNAME de {len(state.subdomains)} sous-domaine(s) vers des services abandonnés ?",
                     "kind": "playbook", "target": "takeover-bugbounty"})
@@ -252,11 +271,14 @@ def bounty_actions(state, ran: set, jobs: list[dict] = (), js_count: int = 0) ->
     if state.urls and not state.captures and "httpx-captures" not in ran:
         out.append({"label": f"Capturer {len(state.urls)} site(s) en image", "why": "repérer d'un coup d'œil les pages de login, panneaux d'admin, erreurs",
                     "kind": "tool", "target": "httpx-captures"})
+    if state.urls and "nuclei" not in ran:
+        out.append({"label": "Lancer nuclei (base, lent)", "why": "si le programme l'autorise ; ce qu'il trouve est souvent déjà signalé",
+                    "kind": "tool", "target": "nuclei"})
     if leads and "arjun" not in ran:
         out.append({"label": "Chercher des paramètres cachés (Arjun)", "why": "sur une page précise, pas sur la racine",
                     "kind": "tool", "target": "arjun"})
     last = last_run(list(jobs), RECON_TOOLS)
-    if last and time.time() - last > RECON_STALE_DAYS * 86400:
+    if last and time.time() - last > max(RECON_STALE_DAYS, state.recon_every_days + 1) * 86400:
         days = int((time.time() - last) // 86400)
         out.insert(0, {"label": "Relancer la recon", "why": f"dernière recon il y a {days} jours : de nouveaux sous-domaines sont peut-être apparus",
                        "kind": "playbook", "target": "recon-bugbounty"})

@@ -485,6 +485,35 @@ tools:
       ctf: "--delay 0"
       reel: "--delay 0.5"
 
+  - id: ab-compare
+    name: Comparateur deux comptes (A/B)
+    phase: enum
+    cmd: chocoscan ab --dir {ws_dir} {options} {mode} {header} -o {out}.json
+    parser: abcompare
+    help: "Rejoue les requêtes du compte A avec la session de B, puis sans session : signale ce que B ou un visiteur ne devrait pas voir (IDOR, contrôle d'accès). Sessions et requêtes se règlent dans le panneau « Comparateur deux comptes » de l'Énumération."
+    highlight:
+      - '^\[\d+/\d+\] !'
+    options:
+      - {id: unsafe, label: "Autoriser POST, PUT, PATCH, DELETE (peut modifier des données)", args: "--unsafe"}
+      - {id: insecure, label: "Ignorer les certificats invalides (-k)", args: "-k"}
+    modes:
+      ctf: "--delay 0"
+      reel: "--delay 1"
+
+  - id: lead-check
+    name: Vérifier les pistes
+    phase: enum
+    cmd: chocoscan leads --dir {ws_dir} {options} {mode} {header} -o {out}.json
+    parser: leadcheck
+    help: "Une ou deux requêtes GET par paramètre repéré dans les URLs : la redirection ouverte est-elle réelle ? la valeur revient-elle sans encodage (XSS à creuser) ? Aucune charge offensive, juste de quoi trier les pistes avant le test manuel."
+    highlight:
+      - '^\[\d+/\d+\] !!'
+    options:
+      - {id: insecure, label: "Ignorer les certificats invalides (-k)", args: "-k"}
+    modes:
+      ctf: "--delay 0 --max 300"
+      reel: "--delay 1 --max 100"
+
   # ── Énumération ────────────────────────────────────────────────────────────
   - id: smb-null
     name: SMB partages (anonyme)
