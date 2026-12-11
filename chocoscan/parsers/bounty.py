@@ -6,6 +6,9 @@ Parseurs des outils de bug bounty :
 - urls       : gau, katana (une URL par ligne) -> endpoints.txt + URLs intéressantes
 - nuclei     : nuclei -j (JSON Lines) -> résultats avec leur sévérité
 - arjun      : arjun -oJ (JSON) -> paramètres cachés
+- takeover   : dnsx -cname -j -> CNAME vers un service abandonné (prise de contrôle)
+- captures   : httpx -ss -j -> captures d'écran des sites vivants
+- jsscan     : chocoscan js -> routes, secrets et source maps des fichiers JavaScript
 
 Tout ce qui sort du scope (ou est exclu par le programme) est ignoré ici.
 """
@@ -193,5 +196,119 @@ def parse_arjun(base: Path, console: str, state) -> ParseResult:
     return res
 
 
+# ── dnsx : prises de contrôle de sous-domaines ────────────────────────────────
+
+# Services dont un CNAME orphelin se reprend souvent (d'après can-i-take-over-xyz).
+# « edge » : seulement dans certains cas, à confirmer avec nuclei -tags takeover.
+TAKEOVER_SERVICES = [
+    ("s3.amazonaws.com", "AWS S3", ""), ("s3-website", "AWS S3 (site)", ""),
+    ("elasticbeanstalk.com", "AWS Elastic Beanstalk", ""),
+    ("github.io", "GitHub Pages", ""), ("bitbucket.io", "Bitbucket", ""),
+    ("herokuapp.com", "Heroku", "edge"), ("herokudns.com", "Heroku", "edge"),
+    ("azurewebsites.net", "Azure App Service", ""), ("cloudapp.net", "Azure", ""),
+    ("cloudapp.azure.com", "Azure", ""), ("trafficmanager.net", "Azure Traffic Manager", ""),
+    ("blob.core.windows.net", "Azure Blob", ""), ("azureedge.net", "Azure CDN", ""),
+    ("azure-api.net", "Azure API", ""), ("azurefd.net", "Azure Front Door", "edge"),
+    ("ghost.io", "Ghost", ""), ("surge.sh", "Surge", ""), ("pantheonsite.io", "Pantheon", ""),
+    ("readme.io", "ReadMe", ""), ("helpscoutdocs.com", "Help Scout", ""), ("wordpress.com", "WordPress.com", ""),
+    ("webflow.io", "Webflow", "edge"), ("unbouncepages.com", "Unbounce", ""), ("netlify.app", "Netlify", "edge"),
+    ("netlify.com", "Netlify", "edge"), ("myshopify.com", "Shopify", "edge"), ("zendesk.com", "Zendesk", "edge"),
+    ("fastly.net", "Fastly", "edge"), ("ngrok.io", "ngrok", ""), ("agilecrm.com", "Agile CRM", ""),
+    ("tilda.ws", "Tilda", "edge"), ("smartjobboard.com", "SmartJobBoard", ""), ("cargocollective.com", "Cargo", ""),
+]
+
+
+def takeover_service(cname: str):
+    c = cname.lower().rstrip(".")
+    for suffix, name, edge in TAKEOVER_SERVICES:
+        if c == suffix or c.endswith("." + suffix) or (suffix == "s3-website" and suffix in c):
+            return name, edge
+    return None
+
+
+def parse_takeover(base: Path, console: str, state) -> ParseResult:
+    res = ParseResult()
+    for r in _jsonl(base, ".json"):
+        host = str(r.get("host") or "").lower().rstrip(".")
+        cnames = [str(c).lower().rstrip(".") for c in (r.get("cname") or [])]
+        if not host or not cnames or not _in_scope(host, state):
+            continue
+        status = str(r.get("status_code") or "").upper()
+        dead = status in ("NXDOMAIN", "SERVFAIL") or not (r.get("a") or r.get("aaaa"))
+        svc = next((s for s in map(takeover_service, cnames) if s), None)
+        chain = " → ".join([host, *cnames])
+        if svc and dead:
+            title, sev = f"Prise de contrôle probable : {host} ({svc[0]})", "high"
+        elif svc:
+            title, sev = f"CNAME vers {svc[0]} : {host}", "medium" if not svc[1] else "low"
+        elif dead:
+            title, sev = f"CNAME orphelin : {host}", "medium"
+        else:
+            continue
+        res.findings.append(Finding(source="takeover", title=title, url=f"http://{host}", host=host, severity=sev,
+                                    detail=f"{chain} · DNS {status or '?'}"
+                                    + (" · confirmer avec nuclei -tags takeover" if svc else "")))
+    return res
+
+
+# ── httpx -ss : captures d'écran ─────────────────────────────────────────────
+
+def parse_captures(base: Path, console: str, state) -> ParseResult:
+    res = parse_httpx(base, console, state)
+    ws_dir = Path(base).resolve().parent.parent
+    for r in _jsonl(base, ".json"):
+        url, shot = str(r.get("url") or ""), str(r.get("screenshot_path") or "")
+        if not url or not shot or not _in_scope(url, state):
+            continue
+        try:
+            rel = Path(shot).resolve().relative_to(ws_dir)
+        except ValueError:
+            continue                                   # hors du workspace : ignoré
+        if rel.suffix.lower() in (".png", ".jpg", ".jpeg"):
+            res.captures.append({"url": url, "file": str(rel), "status": r.get("status_code"),
+                                 "title": str(r.get("title") or "")[:120]})
+    return res
+
+
+# ── chocoscan js : analyse des fichiers JavaScript ───────────────────────────
+
+def _mask(value: str) -> str:
+    return value[:6] + "…" if len(value) > 10 else value[:2] + "…"
+
+
+def parse_jsscan(base: Path, console: str, state) -> ParseResult:
+    res = ParseResult()
+    api_seen = set()
+    secrets: dict[str, tuple] = {}
+    for r in _jsonl(base, ".json"):
+        kind, value, js = r.get("type"), str(r.get("value") or ""), str(r.get("js") or "")
+        name = js.rsplit("/", 1)[-1].split("?")[0] or js
+        if kind == "secret":
+            if value in secrets:                       # même clé dans plusieurs fichiers : une seule ligne
+                secrets[value][1].add(js)
+                continue
+            f = Finding(source="js", title=f"{r.get('kind', 'Secret')} possible dans {name} ({_mask(value)})",
+                        url=js, severity="high", detail=f"valeur : {value}")
+            secrets[value] = (f, set())
+            res.findings.append(f)
+        elif kind == "sourcemap":
+            res.findings.append(Finding(source="js", title=f"Source map exposée : {value.rsplit('/', 1)[-1]}",
+                                        url=value, severity="low", detail=f"code source d'origine de {name}"))
+        elif kind == "route" and value.startswith(("http://", "https://")) and _in_scope(value, state):
+            res.endpoints.append(value)
+            path = urlsplit(value).path
+            if r.get("api") and (urlsplit(value).hostname, path) not in api_seen and len(api_seen) < MAX_FINDINGS:
+                api_seen.add((urlsplit(value).hostname, path))
+                res.findings.append(Finding(source="js", title=f"Route d'API dans {name} : {path}", url=value,
+                                            detail="trouvée dans le JavaScript, peut-être pas liée depuis le site"))
+    for f, others in secrets.values():
+        others.discard(f.url)
+        if others:
+            f.detail += f" · aussi dans {len(others)} autre(s) fichier(s) : " + ", ".join(sorted(others)[:3])
+    res.endpoints = list(dict.fromkeys(res.endpoints))
+    return res
+
+
 PARSERS = {"subdomains": parse_subdomains, "httpx": parse_httpx, "urls": parse_urls,
-           "nuclei": parse_nuclei, "arjun": parse_arjun}
+           "nuclei": parse_nuclei, "arjun": parse_arjun, "takeover": parse_takeover,
+           "captures": parse_captures, "jsscan": parse_jsscan}

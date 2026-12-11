@@ -43,3 +43,4 @@ katana: {go: "github.com/projectdiscovery/katana/cmd/katana@latest", github: "ht
 nuclei: {go: "github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest", github: "https://github.com/projectdiscovery/nuclei"}
 gau: {apt: getallurls, go: "github.com/lc/gau/v2/cmd/gau@latest", github: "https://github.com/lc/gau"}
 arjun: {apt: arjun, pipx: arjun}
+dnsx: {go: "github.com/projectdiscovery/dnsx/cmd/dnsx@latest", github: "https://github.com/projectdiscovery/dnsx"}

@@ -27,9 +27,11 @@ from chocoscan.playbooks import PlaybookRunner
 import json
 import re
 
+import time
 import uuid
+from urllib.parse import urlsplit
 
-from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, toolinstall
+from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -41,7 +43,7 @@ from chocoscan.report import autopilot_report, bounty_report, to_markdown, write
 from chocoscan.revshells import build_shells, detect_lhost
 from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, apply_domain, check_scope,
                                  check_target_not_excluded, merge_users, validate_header, validate_host,
-                                 validate_scope_entry)
+                                 host_in_scope, validate_scope_entry)
 from dataclasses import asdict
 
 STATIC = Path(__file__).with_name("static")
@@ -65,6 +67,10 @@ class WorkspacePatch(BaseModel):
     mode: str | None = None
     exclude: list[str] | None = None
     header: str | None = None
+
+
+class ScopeText(BaseModel):
+    text: str
 
 
 class FindingRef(BaseModel):
@@ -334,6 +340,61 @@ def create_app(token: str | None = None) -> FastAPI:
             raise HTTPException(404, "Résultat introuvable")
         return bounty_report(st, f)
 
+    # ── Bug bounty : import du scope, nouveautés, captures, Burp ──────────────
+    @app.post("/api/scope/parse", dependencies=[api])
+    def parse_scope(body: ScopeText):
+        """Lit le scope copié depuis HackerOne / YesWeHack / Intigriti (texte ou CSV). N'applique rien."""
+        if len(body.text) > 500_000:
+            raise HTTPException(413, "Texte trop long (500 Ko max)")
+        return scopeimport.parse(body.text)
+
+    @app.get("/api/workspaces/{name}/nouveautes", dependencies=[api])
+    def get_news(name: str, limit: int = Query(200, ge=1, le=5000)):
+        """Sous-domaines, sites et URLs apparus depuis la dernière visite (toujours filtrés par le scope)."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        news = ws.news(st.seen_ts, limit=100_000)
+
+        def keep(e):
+            item = e["item"]
+            host = urlsplit(item).hostname if "://" in item else item
+            return bool(host) and host_in_scope(host, st.scope, st.exclude)
+        items = {k: [e for e in v if keep(e)] for k, v in news["items"].items()}
+        return {"since": st.seen_ts, "counts": {k: len(v) for k, v in items.items()},
+                "items": {k: v[:limit] for k, v in items.items()}}
+
+    @app.post("/api/workspaces/{name}/nouveautes/vu", dependencies=[api])
+    def mark_news_seen(name: str):
+        ws = ws_or_404(name)
+        now = time.time()
+
+        def apply(st):
+            st.seen_ts = now
+        ws.update(apply)
+        return {"seen_ts": now}
+
+    @app.get("/api/workspaces/{name}/captures", dependencies=[api])
+    def list_captures(name: str):
+        ws = ws_or_404(name)
+        st = ws.load()
+        caps = [c for c in st.captures if (ws.dir / c.get("file", "")).is_file()
+                and host_in_scope(urlsplit(c.get("url", "")).hostname or "", st.scope, st.exclude)]
+        return sorted(caps, key=lambda c: c.get("url", ""))
+
+    @app.get("/api/workspaces/{name}/captures/file", dependencies=[api])
+    def capture_file(name: str, path: str):
+        ws = ws_or_404(name)
+        base = ws.dir.resolve()
+        f = (base / path).resolve()
+        if not f.is_relative_to(base) or f.suffix.lower() not in (".png", ".jpg", ".jpeg") or not f.is_file():
+            raise HTTPException(404, "Capture introuvable")
+        return FileResponse(f, media_type="image/png" if f.suffix.lower() == ".png" else "image/jpeg")
+
+    @app.get("/api/workspaces/{name}/burp-scope.json", dependencies=[api])
+    def burp_scope(name: str):
+        """Scope à charger dans Burp : Settings > Project > Scope (ou Target > Scope) > Load."""
+        return webtools.burp_scope(ws_or_404(name).load())
+
     @app.get("/api/workspaces/{name}/hosts", dependencies=[api])
     def etc_hosts(name: str):
         """Noms trouvés (domaine, DC, vhosts) et ce qui manque dans /etc/hosts."""
@@ -375,7 +436,7 @@ def create_app(token: str | None = None) -> FastAPI:
     def resolve_values(ws: Workspace, req: RunRequest) -> dict[str, str]:
         st = ws.load()
         ctx = {**load_registry().defaults, "target": st.target, "domain": st.domain,
-               "subdomains_file": str(ws.subdomains_file), "urls_file": str(ws.urls_file),
+               "subdomains_file": str(ws.subdomains_file), "urls_file": str(ws.urls_file), "ws_dir": str(ws.dir),
                "lhost": st.lhost or detect_lhost(),
                "url": st.urls[0] if st.urls else f"http://{st.domain or st.target}"}
         # Liste d'utilisateurs : celle de la cible dès qu'elle existe (sauf pour kerbrute,
@@ -831,7 +892,10 @@ def create_app(token: str | None = None) -> FastAPI:
     @app.get("/api/workspaces/{name}/dashboard", dependencies=[api])
     def get_dashboard(name: str):
         ws = ws_or_404(name)
-        return dashboard.build(ws.load(), jobs.list_jobs(ws), runner.list(name), load_registry())
+        st = ws.load()
+        news = get_news(name, limit=1) if st.mode == "bounty" else None
+        js_count = len(webtools.js_targets(ws, st, 100_000)) if st.mode == "bounty" else 0
+        return dashboard.build(st, jobs.list_jobs(ws), runner.list(name), load_registry(), news, js_count)
 
     @app.get("/api/workspaces/{name}/jobs", dependencies=[api])
     def list_jobs(name: str):

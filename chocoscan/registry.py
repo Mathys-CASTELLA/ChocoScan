@@ -13,6 +13,7 @@ import os
 import re
 import shlex
 import shutil
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -35,10 +36,10 @@ SPECIAL = {"options", "mode", "header"}   # remplacés par plusieurs arguments (
 FLAG_RE = re.compile(r"^-{1,2}[A-Za-z][A-Za-z-]{0,30}$")
 OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
 PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat", "users",
-           "subdomains", "httpx", "urls", "nuclei", "arjun"}
+           "subdomains", "httpx", "urls", "nuclei", "arjun", "takeover", "captures", "jsscan"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
-AUTO_VARS = {"out", "subdomains_file", "urls_file"}
+AUTO_VARS = {"out", "subdomains_file", "urls_file", "ws_dir"}
 
 
 def quiet(mode: str) -> bool:
@@ -403,6 +404,10 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
     argv: list[str] = []
     for tok in shlex.split(tool.cmd):
         argv += special[tok] if tok in special else [fill(tok)]
+    # Outils intégrés (chocoscan js, chocoscan burp) : le ChocoScan en cours, même sans le binaire
+    # (même Python que le serveur : jamais un autre ChocoScan plus ancien trouvé dans le PATH)
+    if argv and argv[0] == "chocoscan":
+        argv[:1] = [sys.executable, "-m", "chocoscan"]
     # Alias ou homonyme plus tôt dans le PATH : on lance le bon binaire, par son chemin
     if tool.needs and argv and argv[0] == tool.needs and (
             tool.needs in BINARY_ALIASES or tool.needs in PYTHON_IMPOSTORS):

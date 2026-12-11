@@ -392,3 +392,21 @@ dialog label.accent-pick input[type=color], .theme-accent input[type=color] { wi
 .sev-medium { color: var(--warn); border-color: var(--warn); }
 .sev-low, .sev-info, .sev-unknown { color: var(--muted); }
 ul.endpoints { max-height: 22rem; overflow: auto; margin: .5rem 0 0; padding-left: 1.1rem; word-break: break-all; }
+
+/* Bug bounty : import du scope, nouveautés, captures */
+.autopilot.bounty { flex-wrap: wrap; }
+.autopilot.bounty > .grow { flex: 1 1 22rem; }
+.autopilot .bb-btns { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.row.top { align-items: flex-start; }
+.row label.grow textarea { margin-top: .25rem; }
+.warn-list { border-left: 3px solid var(--warn); padding: .3rem .4rem .3rem 1.4rem; background: var(--panel2); border-radius: 4px; }
+.news-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .8rem; margin-top: .6rem; }
+.news-grid ul.endpoints { max-height: 14rem; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .7rem; margin-top: .6rem; }
+.cap { margin: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: zoom-in; }
+.cap:hover { border-color: var(--accent); }
+.cap img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; background: var(--bg); }
+.cap .cap-missing { aspect-ratio: 16 / 10; display: grid; place-items: center; }
+.cap figcaption { padding: .35rem .5rem; word-break: break-all; }
+.cap-full { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+.src-takeover { color: var(--bad); border-color: var(--bad); } .src-js { color: var(--warn); }

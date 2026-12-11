@@ -23,6 +23,8 @@
 #   {peas_dir} dossier où tu ranges linpeas.sh / winPEAS.exe
 #   {subdomains_file} cible + sous-domaines trouvés (une ligne par hôte, dans le scope)
 #   {urls_file}       URLs web vivantes du workspace (une par ligne, dans le scope)
+#   {ws_dir}          dossier du workspace (outils intégrés : chocoscan js, chocoscan burp)
+#   {burp_proxy}      proxy Burp (http://127.0.0.1:8080 par défaut)
 #
 # Arguments spéciaux (chacun seul, entouré d'espaces) :
 #   {options}  cases cochées      {mode}  réglage de vitesse (ctf / reel / bounty)
@@ -44,6 +46,7 @@ defaults:
   user: ""
   password: ""
   community: public
+  burp_proxy: http://127.0.0.1:8080
 
 # ── Playbooks : une phase entière en un clic ─────────────────────────────────
 # Étapes enchaînées dans l'ordre. for_each: url | service, when: domain | user,
@@ -78,6 +81,14 @@ playbooks:
       - tool: katana
         for_each: url
         max: 15
+
+  - id: takeover-bugbounty
+    name: Prises de contrôle de sous-domaines
+    phase: exploits
+    help: Résout les CNAME de chaque sous-domaine (dnsx) et repère ceux qui pointent vers un service abandonné (S3, GitHub Pages, Azure…), puis confirme avec les modèles takeover de nuclei.
+    steps:
+      - tool: dnsx
+      - tool: nuclei-takeover
 
   - id: recon-approfondie
     name: Recon approfondie
@@ -420,6 +431,60 @@ tools:
       ctf: "-t 10"
       reel: "-t 2 --rate-limit 10 --stable"
 
+  - id: dnsx
+    name: Dnsx (CNAME)
+    phase: recon
+    needs: dnsx
+    cmd: dnsx -l {subdomains_file} -cname -a -resp -rcode noerror,nxdomain,servfail -silent -nc {options} {mode} -j -o {out}.json
+    parser: takeover
+    help: Résout chaque sous-domaine et ses CNAME. Signale les CNAME orphelins et ceux qui pointent vers un service où une prise de contrôle est connue.
+    options:
+      - {id: ipv6, label: "IPv6 aussi (-aaaa)", args: "-aaaa"}
+      - {id: retry, label: "3 essais par nom (-retry 3)", args: "-retry 3", default: true}
+    modes:
+      ctf: "-t 50"
+      reel: "-t 10 -rl 20"
+
+  - id: httpx-captures
+    name: Captures d'écran
+    phase: recon
+    needs: httpx
+    cmd: httpx -l {urls_file} -ss -esb -ehb -srd {out}-captures -silent -nc {options} {mode} {header} -j -o {out}.json
+    parser: captures
+    help: Photographie chaque site vivant (navigateur sans interface) pour trier d'un coup d'œil. La galerie est sur le tableau de bord.
+    options:
+      - {id: visible, label: "Seulement le haut de la page (plus léger)", args: "-no-screenshot-full-page", default: true}
+      - {id: chrome, label: "Utiliser le Chrome installé (-system-chrome)", args: "-system-chrome"}
+    modes:
+      ctf: "-t 10"
+      reel: "-t 3 -rl 5"
+
+  - id: js-analyse
+    name: Analyse JavaScript
+    phase: enum
+    cmd: chocoscan js --dir {ws_dir} {options} {mode} {header} -o {out}.json
+    parser: jsscan
+    help: Télécharge les fichiers .js collectés (dans le scope) et en extrait les routes d'API, les URLs, les secrets probables et les source maps exposées.
+    options:
+      - {id: insecure, label: "Ignorer les certificats invalides (-k)", args: "-k"}
+    modes:
+      ctf: "--delay 0 --max 300"
+      reel: "--delay 1 --max 100"
+
+  - id: burp-send
+    name: Envoyer vers Burp
+    phase: enum
+    cmd: chocoscan burp --dir {ws_dir} --proxy {burp_proxy} {options} {mode} {header}
+    help: Rejoue des URLs du workspace à travers le proxy de Burp pour remplir son site map. Lance Burp avant, avec le scope exporté depuis Workspace & rapport.
+    options:
+      - {id: leads, label: "Les pistes (paramètres, routes d'API, nuclei)", args: "--source leads", group: source, default: true}
+      - {id: sites, label: "Les sites vivants", args: "--source sites", group: source}
+      - {id: js, label: "Les fichiers JavaScript", args: "--source js", group: source}
+      - {id: endpoints, label: "Toutes les URLs collectées (500 max)", args: "--source endpoints", group: source}
+    modes:
+      ctf: "--delay 0"
+      reel: "--delay 0.5"
+
   # ── Énumération ────────────────────────────────────────────────────────────
   - id: smb-null
     name: SMB partages (anonyme)
@@ -674,6 +739,20 @@ tools:
       reel: "-c 5 -bs 5 -rl 10"
     highlight:
       - '"severity":\s*"(critical|high|medium)"'
+
+  - id: nuclei-takeover
+    name: Nuclei takeover
+    phase: exploits
+    needs: nuclei
+    cmd: nuclei -l {subdomains_file} -tags takeover -silent -nc {options} {mode} {header} -j -o {out}.json
+    parser: nuclei
+    help: "Modèles « takeover » de nuclei sur chaque sous-domaine : confirme qu'un service abandonné peut être repris (bucket inexistant, page GitHub absente…)."
+    options:
+      - {id: update, label: "Mettre à jour les modèles avant (-ut)", args: "-ut"}
+      - {id: stats, label: "Afficher la progression (-stats)", args: "-stats"}
+    modes:
+      ctf: "-c 25"
+      reel: "-c 5 -bs 5 -rl 10"
 
   # ── Accès initial ──────────────────────────────────────────────────────────
   - id: listener

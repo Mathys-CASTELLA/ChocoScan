@@ -357,6 +357,15 @@ def autopilot_report(state: State, run, jobs: list[dict], dash: dict, hosts: dic
 
 SEVERITY_FR = {"critical": "Critique", "high": "Haute", "medium": "Moyenne", "low": "Basse", "info": "Information"}
 IMPACT_HINTS = [
+    (("prise de contrôle", "cname orphelin", "cname vers"), "Prise de contrôle d'un sous-domaine : en réclamant la "
+     "ressource abandonnée chez le fournisseur, un attaquant sert le contenu de son choix sous le domaine de "
+     "l'entreprise (phishing crédible, vol de cookies posés sur le domaine parent, contournement de CSP/CORS)."),
+    (("route d'api",), "Route d'API trouvée dans le JavaScript et absente de l'interface : à tester sans "
+     "authentification ou avec un autre compte (contrôle d'accès manquant, IDOR, fonctions d'administration)."),
+    (("source map",), "Le code source d'origine du front (commentaires, routes internes, logique métier, parfois des "
+     "secrets) est récupérable : il facilite la recherche d'autres vulnérabilités."),
+    (("possible dans",), "Secret présent dans un fichier JavaScript public : selon ses droits, accès à un service tiers "
+     "(cloud, paiement, messagerie) au nom de l'entreprise. Vérifier sa validité sans l'utiliser au-delà du nécessaire."),
     (("redirection ouverte", "redirect"), "Un attaquant peut envoyer un lien légitime du site qui redirige la victime vers "
      "un site malveillant (phishing, vol de jeton OAuth si le paramètre est utilisé dans un flux de connexion)."),
     (("ssrf",), "Le serveur peut être forcé à faire des requêtes vers des adresses internes (métadonnées cloud, "

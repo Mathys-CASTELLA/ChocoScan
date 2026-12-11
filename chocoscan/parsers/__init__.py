@@ -25,6 +25,7 @@ class ParseResult:
     hostnames: list[HostName] = field(default_factory=list)  # domaine, DC, vhosts (pour /etc/hosts)
     subdomains: list[str] = field(default_factory=list)      # sous-domaines (subfinder)
     endpoints: list[str] = field(default_factory=list)       # URLs collectées (gau, katana) -> endpoints.txt
+    captures: list[dict] = field(default_factory=list)       # captures d'écran : url, file (relatif au workspace)
 
 
 def get_parser(name: str):

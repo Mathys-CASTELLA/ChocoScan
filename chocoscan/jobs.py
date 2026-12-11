@@ -128,13 +128,20 @@ class JobManager:
                 result = get_parser(tool.parser)(out_base, console, ws.load())
                 counts = {}
 
+                news = {}
+
                 def apply(st):
                     before = journal.snapshot(st)
+                    subs0, sites0 = set(st.subdomains), set(st.urls)
                     merge_results(st, result.services, result.urls, result.findings)
                     counts["creds"] = hashes.merge_creds(st, result.creds)
                     counts["users"] = merge_users(st, result.users)
                     counts["hosts"] = merge_hostnames(st, result.hostnames)
                     counts["subs"] = merge_subdomains(st, result.subdomains)
+                    for cap in result.captures:     # une capture par site : la plus récente
+                        st.captures = [c for c in st.captures if c["url"] != cap["url"]] + [{**cap, "ts": time.time()}]
+                    news["subdomain"] = [x for x in st.subdomains if x not in subs0]
+                    news["site"] = [x for x in st.urls if x not in sites0]
                     counts["cracked"] = hashes.apply_cracked(st, result.cracked)
                     counts["cve"] = cves.refresh(st)
                     for cve_id, host, port, vulnerable in result.verdicts:
@@ -143,6 +150,8 @@ class JobManager:
                         cves.apply_verdict(st, cve_id, host, port, vulnerable)
                     found[:] = journal.changes(before, st)
                 ws.update(apply)
+                for kind, items in news.items():
+                    ws.record_new(kind, items)
                 counts["endpoints"] = ws.add_endpoints(result.endpoints) if result.endpoints else 0
                 if result.verdicts:
                     job.parsed = "vulnérabilité CONFIRMÉE" if result.verdicts[0][3] else (
@@ -156,6 +165,17 @@ class JobManager:
                     sev = [f.severity for f in result.findings]
                     job.parsed = f"{len(sev)} résultat(s)" + "".join(
                         f", {sev.count(x)} {x}" for x in ("critical", "high", "medium", "low") if x in sev)
+                elif tool.parser == "takeover":
+                    sev = [f.severity for f in result.findings]
+                    job.parsed = (f"{sev.count('high')} prise(s) de contrôle probable(s), "
+                                  f"{len(sev) - sev.count('high')} CNAME à vérifier")
+                elif tool.parser == "captures":
+                    job.parsed = f"{len(result.captures)} capture(s) d'écran, {len(result.urls)} site(s)"
+                elif tool.parser == "jsscan":
+                    kinds = [f.title.split(" ")[0] for f in result.findings]
+                    n_sec = sum(1 for f in result.findings if f.severity == "high")
+                    job.parsed = (f"{len(result.endpoints)} URL(s), {counts['endpoints']} nouvelle(s), "
+                                  f"{n_sec} secret(s) possible(s), {len(kinds) - n_sec} autre(s) piste(s)")
                 elif tool.parser == "users":
                     job.parsed = f"{len(result.users)} utilisateur(s), {counts['users']} nouveau(x)"
                 elif result.creds or result.cracked or tool.parser in ("hashes", "secretsdump", "hashcat"):

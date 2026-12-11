@@ -245,8 +245,8 @@ function render() {
   if (S.phase === "recon" && nCve)
     $("#phase-actions").append(h("p", { class: "hint" }, `${nCve} CVE probable(s) ou confirmée(s) sur les versions détectées. `,
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); S.phase = "exploits"; render(); } }, "Voir dans Recherche d'exploits")));
-  if (S.phase === "recon") $("#extra").append(findingsBlock(["httpx", "urls", "ffuf", "nmap"]));
-  if (S.phase === "enum" && S.state.findings.some((f) => f.source === "arjun")) $("#extra").append(findingsBlock(["arjun"]));
+  if (S.phase === "recon") $("#extra").append(findingsBlock(["takeover", "httpx", "urls", "ffuf", "nmap"]));
+  if (S.phase === "enum" && S.state.findings.some((f) => f.source === "arjun" || f.source === "js")) $("#extra").append(findingsBlock(["js", "arjun"]));
   if (S.phase === "access") $("#extra").append(revshellBlock());
   if (S.phase === "workspace") $("#extra").append(workspaceBlock());
   if (S.phase === "dashboard") $("#extra").append(dashboardBlock());
@@ -549,8 +549,166 @@ function bountyBar(d) {
         `Scope : ${S.state.scope.join(", ")}` + (b.exclude.length ? ` · exclus : ${b.exclude.join(", ")}` : "") +
         (b.header ? ` · en-tête : ${b.header}` : " · aucun en-tête de programme")),
       h("div", { class: "muted small" }, "Relis les règles du programme : scanners automatiques autorisés ? débit maximum ? assets exclus ?")),
-    h("button", { class: "ghost small", onclick: () => { N.doc = "bug-bounty"; localStorage.setItem("chocodoc", N.doc); goTab("notes"); } }, "📋 Méthodo et checklist"),
-    pb ? h("button", { onclick: () => startPlaybook(pb), disabled: d.busy, title: pb.help }, "Recon bug bounty") : null);
+    h("div", { class: "bb-btns" },
+      h("button", { class: "ghost small", onclick: scopeImportDialog, title: "Coller le scope copié depuis HackerOne, YesWeHack ou Intigriti" }, "📥 Importer le scope"),
+      burpButton(),
+      h("button", { class: "ghost small", onclick: () => { N.doc = "bug-bounty"; localStorage.setItem("chocodoc", N.doc); goTab("notes"); } }, "📋 Méthodo et checklist")),
+    ...(pb ? [h("button", { onclick: () => startPlaybook(pb), disabled: d.busy, title: pb.help }, "Recon bug bounty")] : []));
+}
+
+const newsTotal = (b) => Object.values(b.news || {}).reduce((x, y) => x + y, 0);
+const fmtDate = (ts) => new Date(ts * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+
+function burpButton() {
+  return h("button", { class: "ghost small", title: "Fichier de scope pour Burp : Settings > Project > Scope > ⚙ > Load options (mode avancé)",
+    onclick: () => download(`/api/workspaces/${S.ws}/burp-scope.json`, `${S.ws}-burp-scope.json`) }, "⬇ Scope Burp");
+}
+
+// Surveillance : ce qui est apparu depuis la dernière visite
+function newsPanel(d) {
+  const b = d.bounty;
+  const total = newsTotal(b);
+  const box = h("div", { class: "panel", id: "bb-news" });
+  const pb = S.reg.playbooks.find((p) => p.id === "recon-bugbounty");
+  const since = b.seen_ts ? `depuis ta dernière visite (${fmtDate(b.seen_ts)})` : "depuis le début";
+  const last = b.last_recon ? ` · dernière recon : ${fmtDate(b.last_recon)}` : "";
+  const markSeen = async () => {
+    try { await api(`/api/workspaces/${S.ws}/nouveautes/vu`, { method: "POST" }); toast("Tout est marqué comme vu"); render(); }
+    catch (e) { toast(e.message, true); }
+  };
+  const buttons = h("div", { class: "row left" },
+    total ? h("button", { class: "small", onclick: markSeen }, "Tout marquer comme vu") : null,
+    pb ? h("button", { class: "ghost small", onclick: () => startPlaybook(pb), disabled: d.busy, title: "Relance subfinder, httpx, gau et katana : seules les nouveautés seront signalées" }, "Relancer la recon") : null);
+  box.append(h("h3", {}, total ? `🆕 ${total} nouveauté(s) ${since}` : "🆕 Nouveautés"),
+    h("p", { class: "muted small" }, total
+      ? (b.seen_ts ? "Nouveaux sous-domaines, sites et URLs : souvent les cibles les moins testées." + last
+        : "Première recon : tout est nouveau. Marque tout comme vu, puis relance la recon dans quelques jours pour ne voir que ce qui apparaît." + last)
+      : `Rien de nouveau ${since}${last}. Relance la recon régulièrement : un nouveau sous-domaine est souvent la meilleure piste.`),
+    buttons);
+  if (!total) return box;
+  const lists = h("div", { class: "news-grid" }, h("p", { class: "muted" }, "Chargement…"));
+  box.append(lists);
+  api(`/api/workspaces/${S.ws}/nouveautes?limit=50`).then((n) => {
+    const LABEL = { subdomain: "Sous-domaines", site: "Sites vivants", url: "URLs" };
+    lists.replaceChildren(...Object.entries(LABEL).filter(([k]) => n.counts[k]).map(([k, label]) =>
+      h("div", {}, h("strong", {}, `${label} (${n.counts[k]})`),
+        h("ul", { class: "endpoints mono small" }, n.items[k].map((e) => h("li", { title: fmtDate(e.ts) },
+          k === "subdomain" ? e.item : h("a", { href: e.item, target: "_blank", rel: "noreferrer" }, e.item))),
+          ...(n.counts[k] > n.items[k].length ? [h("li", { class: "muted" }, `… et ${n.counts[k] - n.items[k].length} autre(s)`)] : [])))));
+  }).catch((e) => lists.replaceChildren(h("p", { class: "error" }, e.message)));
+  return box;
+}
+
+// Captures d'écran des sites vivants (httpx -ss)
+const capCache = new Map();
+async function captureURL(file) {
+  if (!capCache.has(file)) {
+    const res = await fetch(`/api/workspaces/${S.ws}/captures/file?path=${encodeURIComponent(file)}`, { headers: { "X-Token": TOKEN } });
+    if (!res.ok) throw new Error("capture introuvable");
+    capCache.set(file, URL.createObjectURL(await res.blob()));
+  }
+  return capCache.get(file);
+}
+
+function capturesPanel(d) {
+  const box = h("div", { class: "panel" }, h("h3", {}, "Captures d'écran"));
+  const tool = S.reg.tools.find((t) => t.id === "httpx-captures");
+  const empty = () => box.append(h("p", { class: "muted small" }, d.bounty.live
+    ? "Aucune capture : lance « Captures d'écran » (httpx -ss) pour voir tous les sites d'un coup d'œil (logins, panneaux d'admin, pages par défaut, erreurs). "
+    : "Les captures arrivent après httpx (sites vivants). ",
+    ...(tool && d.bounty.live ? [h("button", { class: "small", onclick: () => tool.installed ? runDialog(tool) : toast(`${tool.needs} n'est pas installé`, true) }, "Lancer les captures")] : [])));
+  if (!d.bounty.captures) { empty(); return box; }
+  const q = h("input", { placeholder: "Filtrer (URL, titre, statut)…" });
+  const grid = h("div", { class: "gallery" });
+  box.append(h("div", { class: "row left" }, q, h("span", { class: "muted small" }, "Clique sur une image pour l'agrandir.")), grid);
+  api(`/api/workspaces/${S.ws}/captures`).then((caps) => {
+    if (!caps.length) { box.replaceChildren(box.firstChild); empty(); return; }
+    const draw = () => {
+      const f = q.value.toLowerCase();
+      grid.replaceChildren(...caps.filter((c) => !f || `${c.url} ${c.title} ${c.status}`.toLowerCase().includes(f)).slice(0, 120).map((c) => {
+        const img = h("img", { alt: c.url, loading: "lazy" });
+        captureURL(c.file).then((u) => { img.src = u; }).catch(() => img.replaceWith(h("div", { class: "muted small cap-missing" }, "image absente")));
+        return h("figure", { class: "cap", onclick: () => showCapture(c) }, img,
+          h("figcaption", { class: "small" },
+            h("span", { class: c.status ? `st-${String(c.status)[0]}` : "" }, c.status ? `${c.status} ` : ""),
+            h("a", { href: c.url, target: "_blank", rel: "noreferrer", onclick: (e) => e.stopPropagation() }, c.url),
+            c.title ? h("div", { class: "muted" }, c.title) : ""));
+      }));
+    };
+    q.oninput = draw;
+    draw();
+  }).catch((e) => box.append(h("p", { class: "error" }, e.message)));
+  return box;
+}
+
+async function showCapture(c) {
+  try {
+    $("#xpl-title").textContent = c.url;
+    $("#xpl-body").replaceChildren(
+      h("p", { class: "muted small" }, [c.status, c.title].filter(Boolean).join(" · ") || " ",
+        " ", h("a", { href: c.url, target: "_blank", rel: "noreferrer" }, "Ouvrir le site")),
+      h("img", { class: "cap-full", src: await captureURL(c.file), alt: c.url }));
+    if (!$("#dlg-exploit").open) $("#dlg-exploit").showModal();
+  } catch (e) { toast(e.message, true); }
+}
+
+// Import du scope d'un programme (HackerOne, YesWeHack, Intigriti)
+function scopeImportDialog() {
+  const text = h("textarea", { rows: 10, placeholder: "Colle ici la section « Scope » de la page du programme (in scope ET out of scope), ou le CSV exporté depuis HackerOne." });
+  const out = h("div");
+  const analyse = async () => {
+    if (!text.value.trim()) { toast("Colle d'abord le scope du programme", true); return; }
+    try { showScopeProposal(await api("/api/scope/parse", { method: "POST", body: { text: text.value } }), out); }
+    catch (e) { toast(e.message, true); }
+  };
+  const file = h("input", { type: "file", accept: ".csv,.txt,text/csv,text/plain", onchange: async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    text.value = await f.text(); analyse();
+  } });
+  $("#xpl-title").textContent = "Importer le scope d'un programme";
+  $("#xpl-body").replaceChildren(
+    h("p", { class: "muted small" }, "HackerOne : bouton « Download CSV » de l'onglet Scope, ou copier-coller. YesWeHack, Intigriti, Bugcrowd : copie le tableau des cibles, avec la partie « Out of scope ». Rien n'est appliqué avant ta relecture."),
+    text,
+    h("div", { class: "row left" }, h("button", { onclick: analyse }, "Analyser"), h("label", { class: "small" }, "ou un fichier CSV ", file)),
+    out);
+  if (!$("#dlg-exploit").open) $("#dlg-exploit").showModal();
+  text.focus();
+}
+
+function showScopeProposal(p, out) {
+  const target = S.state.target;
+  const covers = (host, list) => list.some((e) => host === e || host.endsWith("." + e));
+  const isIp = /^[\d.:/]+$/.test(target);
+  const notes = [...p.notes];
+  let scope = [...p.scope];
+  if (!isIp && scope.length && !covers(target, scope)) {
+    notes.unshift(`La cible du workspace (${target}) n'apparaît pas dans le scope importé : elle est ajoutée pour que les outils puissent encore la viser. Retire-la si elle n'est pas éligible.`);
+    scope = [target, ...scope];
+  }
+  const excluded = !isIp && covers(target, p.exclude);
+  const scopeIn = h("textarea", { rows: Math.min(8, Math.max(2, scope.length)) }); scopeIn.value = scope.join("\n");
+  const exclIn = h("textarea", { rows: Math.min(8, Math.max(2, p.exclude.length)) }); exclIn.value = p.exclude.join("\n");
+  const headerIn = h("input", { value: p.header || S.state.header || "", placeholder: "X-Bug-Bounty: ton_pseudo" });
+  const lines = (t) => t.value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+  const apply = async () => {
+    try {
+      await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { scope: lines(scopeIn), exclude: lines(exclIn), header: headerIn.value.trim() } });
+      toast("Scope du programme appliqué"); $("#dlg-exploit").close(); await refreshState();
+    } catch (e) { toast(e.message, true); }
+  };
+  out.replaceChildren(...[
+    h("h4", {}, `Proposition (lu comme : ${p.format})`),
+    !p.scope.length ? h("p", { class: "error" }, "Aucun domaine, URL ou IP reconnu dans le scope : vérifie ce que tu as collé.") : null,
+    excluded ? h("p", { class: "error" }, `La cible du workspace (${target}) est dans les exclusions du programme : l'import sera refusé. Crée un workspace sur un asset éligible.`) : null,
+    h("div", { class: "row left top" },
+      h("label", { class: "grow" }, `Dans le scope (${scope.length})`, scopeIn),
+      h("label", { class: "grow" }, `Exclus (${p.exclude.length})`, exclIn)),
+    h("label", {}, "En-tête demandé par le programme", headerIn),
+    notes.length ? h("ul", { class: "small warn-list" }, notes.map((n) => h("li", {}, n))) : null,
+    p.ignored.length ? h("details", {}, h("summary", { class: "small" }, `${p.ignored.length} élément(s) ignoré(s) (applis mobiles, code source, autres types)`),
+      h("ul", { class: "mono small" }, p.ignored.slice(0, 100).map((x) => h("li", {}, x)))) : null,
+    h("p", { class: "muted small" }, "Le scope actuel du workspace sera remplacé. Un domaine couvre ses sous-domaines ; les exclusions passent toujours avant."),
+    h("div", { class: "row left" }, h("button", { onclick: apply, disabled: excluded }, "Appliquer au workspace"))].filter(Boolean));
 }
 
 function bountyMap(d) {
@@ -580,7 +738,9 @@ function renderDashboard(d) {
     tile(S.state.endpoint_count || 0, "URLs collectées", "", () => goTab("workspace")),
     tile(b.leads, "pistes", b.leads ? "hot" : "", () => goTab("recon")),
     tile(b.nuclei_high, "nuclei high/critical", b.nuclei_high ? "hot" : "", () => goTab("exploits")),
-    tile(c.jobs, "jobs lancés")) : h("div", { class: "tiles" },
+    tile(b.takeover_high, "prises de contrôle probables", b.takeover_high ? "hot" : "", () => goTab("recon")),
+    tile(b.js_secrets, `secrets JS${b.js_files ? ` (${b.js_files} fichiers .js)` : ""}`, b.js_secrets ? "hot" : "", () => goTab("enum")),
+    tile(newsTotal(b), "nouveautés", newsTotal(b) && b.seen_ts ? "win" : "", () => document.getElementById("bb-news")?.scrollIntoView({ behavior: "smooth" }))) : h("div", { class: "tiles" },
     tile(c.hosts, c.hosts > 1 ? "hôtes" : "hôte"),
     tile(c.ports, "ports ouverts"),
     tile(c.urls, "URLs web", "", () => goTab("recon")),
@@ -625,8 +785,10 @@ function renderDashboard(d) {
     h("div", { class: "dash-row" },
       h("div", { class: "panel grow" }, h("h3", {}, "Avancement"), steps),
       h("div", { class: "panel next" }, h("h3", {}, "Prochaines actions"), actions)),
+    b ? newsPanel(d) : null,
     b && !d.hosts.length ? bountyMap(d) : h("div", { class: "panel" }, h("h3", {}, "Carte de la cible"), ...hosts),
-    b && d.hosts.length ? bountyMap(d) : null].filter(Boolean);
+    b && d.hosts.length ? bountyMap(d) : null,
+    b ? capturesPanel(d) : null].filter(Boolean);
 }
 
 // ── Playbooks ─────────────────────────────────────────────────────────────────
@@ -1129,7 +1291,7 @@ function cveStatusBar() {
 const EDB_RE = /exploit-db\.com\/(?:exploits|download)\/(\d{1,7})|\bEDB-(\d{1,7})\b/g;
 const edbIds = (f) => [...new Set([...`${f.exploit || ""} ${f.url || ""} ${f.detail || ""}`.matchAll(EDB_RE)].map((m) => m[1] || m[2]))];
 
-const BOUNTY_SOURCES = new Set(["nuclei", "urls", "arjun"]);
+const BOUNTY_SOURCES = new Set(["nuclei", "urls", "arjun", "takeover", "js"]);
 
 async function bountyReport(f) {
   try {
@@ -1332,7 +1494,9 @@ function workspaceBlock() {
         h("button", { onclick: save }, "Enregistrer")),
       h("div", { class: "row left" }, h("label", { class: "grow" }, "Exclus du scope (règles du programme)", exclude),
         h("label", { class: "grow" }, "En-tête ajouté aux requêtes web", header)),
-      h("p", { class: "muted small" }, "Un domaine du scope couvre ses sous-domaines (*.site.com s'écrit site.com). Les exclusions passent avant : un outil visant un hôte exclu est refusé, et ses résultats sont ignorés.")),
+      h("p", { class: "muted small" }, "Un domaine du scope couvre ses sous-domaines (*.site.com s'écrit site.com). Les exclusions passent avant : un outil visant un hôte exclu est refusé, et ses résultats sont ignorés."),
+      h("div", { class: "row left" },
+        h("button", { class: "ghost small", onclick: scopeImportDialog }, "📥 Importer le scope d'un programme"), burpButton())),
     bountyLists(st),
     h("div", { class: "panel" }, h("h3", {}, `Services (${st.services.length})`),
       st.services.length ? h("table", {}, h("tr", {}, ["Hôte", "Port", "Service", "Version"].map((c) => h("th", {}, c))),
@@ -1394,8 +1558,9 @@ async function saveCred(body) {
 
 async function download(path, filename) {
   try {
-    const txt = await api(path);
-    h("a", { href: URL.createObjectURL(new Blob([txt], { type: "text/plain" })), download: filename }).click();
+    const data = await api(path);
+    const txt = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+    h("a", { href: URL.createObjectURL(new Blob([txt], { type: typeof data === "string" ? "text/plain" : "application/json" })), download: filename }).click();
   } catch (e) { toast(e.message, true); }
 }
 
