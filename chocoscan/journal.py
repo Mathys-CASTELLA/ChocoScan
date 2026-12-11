@@ -36,6 +36,8 @@ def snapshot(state: State) -> dict:
         "users": {u.name.lower() for u in state.users},
         "vulns": {(f.cve, f.host, f.port) for f in state.findings
                   if f.source == "cve" and f.confidence == CONFIRMED},
+        "nuclei": {(f.title, f.url) for f in state.findings if f.source == "nuclei"},
+        "subs": len(state.subdomains),
     }
 
 
@@ -67,6 +69,12 @@ def changes(before: dict, state: State) -> list[tuple[str, str, str]]:
         if (f.source == "cve" and f.confidence == CONFIRMED
                 and (f.cve, f.host, f.port) not in before["vulns"]):
             out.append(("vuln", f"{f.cve} confirmée sur {f.host}:{f.port}", f.title))
+        elif (f.source == "nuclei" and f.severity in ("critical", "high", "medium")
+              and (f.title, f.url) not in before.get("nuclei", set())):
+            out.append(("vuln", f"nuclei [{f.severity}] {f.title} sur {f.url}", f.detail))
+    new_subs = len(state.subdomains) - before.get("subs", len(state.subdomains))
+    if new_subs > 0:
+        out.append(("note", f"{new_subs} sous-domaine(s) trouvé(s)", ", ".join(state.subdomains[:20])))
     return out
 
 

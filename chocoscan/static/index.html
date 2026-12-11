@@ -72,9 +72,12 @@
       <label>Scope additionnel (optionnel, séparé par des virgules)<input name="scope" placeholder="10.10.11.0/24"></label>
       <label>Mode<select name="mode">
         <option value="ctf">CTF : rapide, peu importe le bruit</option>
-        <option value="reel">Réel : lent et discret (mission, bug bounty)</option>
+        <option value="reel">Réel : lent et discret (mission)</option>
+        <option value="bounty">Bug bounty : lent, exclusions et en-tête du programme</option>
       </select></label>
-      <p class="muted small">Les outils refusent toute cible hors scope. N'utilise ChocoScan que sur des machines que tu as le droit de tester.</p>
+      <label>Exclus du scope (optionnel, séparés par des virgules)<input name="exclude" placeholder="admin.site.com, status.site.com"></label>
+      <label>En-tête du programme (optionnel)<input name="header" placeholder="X-Bug-Bounty: ton_pseudo"></label>
+      <p class="muted small">Les outils refusent toute cible hors scope ou exclue. N'utilise ChocoScan que sur des cibles que tu as le droit de tester (CTF, lab, programme de bug bounty dont tu as lu les règles).</p>
       <div class="row"><button value="cancel" class="ghost" formnovalidate>Annuler</button><button value="ok">Créer</button></div>
     </form>
   </dialog>

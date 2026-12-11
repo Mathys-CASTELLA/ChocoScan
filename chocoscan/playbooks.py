@@ -32,7 +32,7 @@ import time
 import uuid
 from dataclasses import asdict, dataclass, field
 
-from chocoscan.registry import ID_RE, Tool
+from chocoscan.registry import ID_RE, MODE_LABEL, Tool, quiet
 
 FOR_EACH = {None, "url", "service"}
 WHEN = {"domain", "user"}
@@ -206,8 +206,8 @@ class PlaybookRunner:
                 self._emit(run)
                 continue
             state = ws.load()
-            if tool.noisy and state.mode == "reel":
-                run.log.append(f"⏭ {tool.name} : bruyant, sauté en mode réel")
+            if tool.noisy and quiet(state.mode):
+                run.log.append(f"⏭ {tool.name} : bruyant, sauté en mode {MODE_LABEL[state.mode]}")
                 self._emit(run)
                 continue
             items, reason = expand_step(step, state)

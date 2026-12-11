@@ -382,3 +382,13 @@ dialog label.accent-pick input[type=color], .theme-accent input[type=color] { wi
 .autopilot .grow { min-width: 0; }
 .autopilot > button { flex-shrink: 0; }
 .report-md { white-space: pre-wrap; word-break: break-word; }
+
+/* ── Bug bounty ─────────────────────────────────────────────────────────────── */
+.seg-btn.active.bounty { background: var(--warn); color: var(--on-status); }
+.autopilot.bounty { border-color: var(--warn); }
+.src-nuclei { color: var(--bad); } .src-httpx { color: var(--ok); } .src-urls, .src-arjun { color: var(--run); }
+.badge.sev { margin-left: .4rem; text-transform: uppercase; font-size: .7rem; }
+.sev-critical, .sev-high { color: var(--bad); border-color: var(--bad); }
+.sev-medium { color: var(--warn); border-color: var(--warn); }
+.sev-low, .sev-info, .sev-unknown { color: var(--muted); }
+ul.endpoints { max-height: 22rem; overflow: auto; margin: .5rem 0 0; padding-left: 1.1rem; word-break: break-all; }

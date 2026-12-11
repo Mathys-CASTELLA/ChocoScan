@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from chocoscan.registry import MODE_LABEL
 from chocoscan.workspace import State
 
 
@@ -188,7 +190,7 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
         return rows + [""]
 
     span = f"{fmt_day(times[0])}, {fmt_t(times[0])} → {fmt_t(times[-1])} ({_duration(times[-1] - times[0])})"
-    mode = "CTF" if state.mode == "ctf" else "réel (discret)"
+    mode = {"ctf": "CTF", "reel": "réel (discret)", "bounty": "bug bounty"}.get(state.mode, state.mode)
 
     if style == "htb":
         lines = [f"# {state.name} : writeup", "",
@@ -284,7 +286,7 @@ def autopilot_report(state: State, run, jobs: list[dict], dash: dict, hosts: dic
     L = [f"# Pilote automatique : {state.name}", "",
          f"- **Cible** : `{state.target}`" + (f" · domaine `{state.domain}`" if state.domain else ""),
          f"- **Lancé le** : {started} · durée {_duration((run.ended or time.time()) - run.started)}",
-         f"- **Statut** : {AUTO_STATUS.get(run.status, run.status)} · mode {'CTF' if state.mode == 'ctf' else 'réel'}",
+         f"- **Statut** : {AUTO_STATUS.get(run.status, run.status)} · mode {MODE_LABEL.get(state.mode, state.mode)}",
          "", "## En bref", "",
          f"- **{c['ports']}** port(s) ouvert(s), **{c['urls']}** URL(s) web",
          f"- **{len(cves)}** CVE fiable(s)" + (f", dont **{c['confirmed']}** confirmée(s)" if c["confirmed"] else "")
@@ -349,3 +351,70 @@ def autopilot_report(state: State, run, jobs: list[dict], dash: dict, hosts: dic
             L.append(f"- [{j.get('status')}] `{cmd}`")
         L.append("")
     return "\n".join(L)
+
+
+# ── Rapport bug bounty d'un résultat ──────────────────────────────────────────
+
+SEVERITY_FR = {"critical": "Critique", "high": "Haute", "medium": "Moyenne", "low": "Basse", "info": "Information"}
+IMPACT_HINTS = [
+    (("redirection ouverte", "redirect"), "Un attaquant peut envoyer un lien légitime du site qui redirige la victime vers "
+     "un site malveillant (phishing, vol de jeton OAuth si le paramètre est utilisé dans un flux de connexion)."),
+    (("ssrf",), "Le serveur peut être forcé à faire des requêtes vers des adresses internes (métadonnées cloud, "
+     "services d'administration) inaccessibles depuis Internet."),
+    (("lfi", "traversal"), "Lecture de fichiers du serveur (configuration, secrets, code source), parfois exécution de code."),
+    (("idor",), "Accès ou modification des données d'autres utilisateurs en changeant un identifiant."),
+    (("xss",), "Exécution de JavaScript dans le navigateur d'une victime : vol de session, actions en son nom."),
+    (("injection de commande", "rce"), "Exécution de commandes sur le serveur : compromission complète."),
+    (("secret", "token", "api key", "exposure", "exposed", "fichier sensible"), "Fuite d'informations sensibles "
+     "(secrets, configuration, sauvegardes) réutilisables pour aller plus loin."),
+    (("takeover",), "Prise de contrôle d'un sous-domaine : contenu arbitraire servi sous le domaine de l'entreprise."),
+    (("cors",), "Un site tiers peut lire des réponses authentifiées de l'API au nom de la victime."),
+]
+
+
+def _impact_hint(text: str) -> str:
+    low = text.lower()
+    for keys, hint in IMPACT_HINTS:
+        if any(k in low for k in keys):
+            return hint
+    return "À décrire : ce qu'un attaquant obtient concrètement (données, comptes, actions), et pour qui."
+
+
+def _path(url: str) -> str:
+    if "://" not in url:
+        return "/"
+    p = urlsplit(url)
+    return (p.path or "/") + (f"?{p.query}" if p.query else "")
+
+
+def bounty_report(state: State, f) -> str:
+    """Brouillon de rapport au format attendu par HackerOne, YesWeHack ou Intigriti."""
+    asset = f.url or f.host or state.target
+    sev = (f"{SEVERITY_FR[f.severity]} d'après {f.source}, à recalculer avec CVSS 3.1 "
+           "(https://www.first.org/cvss/calculator/3.1)" if f.severity in SEVERITY_FR
+           else "À évaluer avec CVSS 3.1 (https://www.first.org/cvss/calculator/3.1)")
+    title = f.title
+    for prefix in ("[critical] ", "[high] ", "[medium] ", "[low] ", "[info] "):
+        title = title.replace(prefix, "")
+    L = [f"# {title} sur {asset}", "",
+         "> Brouillon généré par ChocoScan. Reproduis le problème à la main, retire ce qui n'est pas prouvé "
+         "et vérifie que l'asset est bien dans le scope du programme avant d'envoyer.", "",
+         "## Sévérité estimée", "", sev, "",
+         "## Asset", "", f"`{asset}`", "",
+         "## Résumé", "",
+         "À réécrire en deux ou trois phrases : quoi, où, et ce que ça permet.", "",
+         f"- Piste : {title}", f"- Trouvé par : {f.source}" + (f" ({f.detail})" if f.detail else ""), "",
+         "## Étapes pour reproduire", "",
+         f"1. Ouvrir `{asset}`" + (f" avec l'en-tête `{state.header}`" if state.header else "") + ".",
+         "2. …", "3. Constater que …", "",
+         "Requête HTTP complète (copiée depuis Burp) :", "", "```http", f"GET {_path(asset)} HTTP/1.1", f"Host: {urlsplit(asset).netloc if '://' in asset else asset}",
+         *( [state.header] if state.header else [] ), "```", "",
+         "## Preuve (PoC)", "", "Capture d'écran, réponse du serveur ou vidéo courte. Montre l'impact, pas seulement le symptôme.", "",
+         "## Impact", "", _impact_hint(f"{f.title} {f.detail}"), "",
+         "## Remédiation proposée", "", "…", "",
+         "## Références", ""]
+    refs = [r for r in (f.url, f.exploit) if r]
+    if f.cve:
+        refs.append(f"https://nvd.nist.gov/vuln/detail/{f.cve}")
+    L += [f"- {r}" for r in refs] or ["- …"]
+    return "\n".join(L) + "\n"

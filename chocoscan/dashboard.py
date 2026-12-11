@@ -99,7 +99,10 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
             actions.append({"label": f"Ajouter {etc['missing']} nom(s) à /etc/hosts",
                             "why": ", ".join(etc["lines"])[:90], "kind": "hosts", "target": ""})
 
-    if not state.services:
+    bounty = state.mode == "bounty"
+    if bounty:
+        actions += bounty_actions(state, ran)
+    elif not state.services:
         if "nmap-quick" not in ran and "nmap-full" not in ran:
             actions.append({"label": "Lancer la Recon complète", "why": "aucun service connu pour l'instant",
                             "kind": "playbook", "target": "recon-complete"})
@@ -158,8 +161,17 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
                         "kind": "playbook" if state.services else "tab",
                         "target": "reuse-creds" if state.services else "creds"})
 
+    nuclei = [f for f in state.findings if f.source == "nuclei"]
     return {
-        "target": state.target, "domain": state.domain,
+        "target": state.target, "domain": state.domain, "mode": state.mode,
+        "bounty": {
+            "subdomains": len(state.subdomains),
+            "live": len(state.urls),
+            "leads": len([f for f in state.findings if f.source in ("urls", "arjun")]),
+            "nuclei": len(nuclei),
+            "nuclei_high": len([f for f in nuclei if f.severity in ("critical", "high")]),
+            "exclude": state.exclude, "header": state.header,
+        } if bounty else None,
         "counts": {
             "hosts": len(hosts), "ports": len(state.services), "urls": len(state.urls),
             "cves": len(reliable), "confirmed": len(confirmed),
@@ -175,3 +187,32 @@ def build(state, jobs: list[dict], runs: list[dict], registry) -> dict:
         "actions": actions[:6],
         "busy": busy,
     }
+
+
+def bounty_actions(state, ran: set) -> list[dict]:
+    """Prochaines actions en bug bounty : subdomains -> hôtes vivants -> URLs -> tests."""
+    out = []
+    if not state.header:
+        out.append({"label": "Régler l'en-tête du programme", "why": "beaucoup de programmes demandent X-Bug-Bounty ou un User-Agent",
+                    "kind": "tab", "target": "workspace"})
+    if "subfinder" not in ran and not state.subdomains:
+        out.append({"label": "Lancer la Recon bug bounty", "why": "sous-domaines, hôtes vivants, URLs archivées, crawl",
+                    "kind": "playbook", "target": "recon-bugbounty"})
+        return out
+    if state.subdomains and "httpx" not in ran:
+        out.append({"label": f"Sonder {len(state.subdomains)} sous-domaine(s) avec httpx", "why": "garder ceux qui répondent en HTTP(S)",
+                    "kind": "tool", "target": "httpx"})
+    if state.urls and not ran & {"katana", "gau"}:
+        out.append({"label": "Collecter les URLs (gau, katana)", "why": f"{len(state.urls)} site(s) vivant(s) jamais parcouru(s)",
+                    "kind": "tool", "target": "katana"})
+    leads = [f for f in state.findings if f.source == "urls"]
+    if leads:
+        out.append({"label": f"Regarder {len(leads)} piste(s) dans les URLs", "why": "paramètres de redirection, fichiers, IDs…",
+                    "kind": "tab", "target": "recon"})
+    if state.urls and "nuclei" not in ran:
+        out.append({"label": "Lancer nuclei (lent, low et plus)", "why": "si le programme autorise les scanners automatiques",
+                    "kind": "tool", "target": "nuclei"})
+    if leads and "arjun" not in ran:
+        out.append({"label": "Chercher des paramètres cachés (Arjun)", "why": "sur une page précise, pas sur la racine",
+                    "kind": "tool", "target": "arjun"})
+    return out

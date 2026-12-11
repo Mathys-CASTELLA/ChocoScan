@@ -41,8 +41,9 @@ et les labs autorisés.*
 
 | | |
 |---|---|
-| 🖱️ **Un clic par outil** | 33 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
-| ▶️ **Des phases entières en un clic** | 6 playbooks enchaînent les outils : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit sur chaque version… |
+| 🖱️ **Un clic par outil** | 39 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM, subfinder, httpx, nuclei…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
+| ▶️ **Des phases entières en un clic** | 7 playbooks enchaînent les outils : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit sur chaque version… |
+| 🐞 **Un mode bug bounty** | Exclusions de scope et en-tête du programme respectés, recon subfinder → httpx → gau → katana, pistes repérées dans les URLs, nuclei et arjun, méthodo et checklist, et un brouillon de rapport par vulnérabilité. |
 | 🚀 **Un pilote automatique** | **Tout lancer** enchaîne recon, SMB/AD, Active Directory et réutilisation des identifiants selon les ports trouvés (mode CTF), puis écrit un **petit rapport Markdown** de ce qui a été trouvé. |
 | 🗺️ **Un tableau de bord par cible** | Ports regroupés par type, avancement de chaque phase et **prochaines actions conseillées**, lançables directement. |
 | 🎯 **Des CVE sans faux positifs** | Recherchées **en ligne sur le NVD** pour la version exacte de chaque service, triées par exploit public, exploitation connue (CISA KEV) et score CVSS, avec un bouton qui **vérifie** la vulnérabilité. |
@@ -206,6 +207,7 @@ les couleurs.
 |---|---|---|
 | **Recon complète** | Recon | nmap → WhatWeb et ffuf sur chaque URL → ffuf vhosts (si domaine) → searchsploit sur chaque version |
 | **Recon approfondie** | Recon | nmap tous les ports → nmap `--script vuln` |
+| **Recon bug bounty** | Recon | subfinder → httpx → gau → katana sur chaque site vivant (pas de scan de ports ni de vulnérabilités) |
 | **Énumération SMB / AD** | Énumération | smbclient, nxc, enum4linux-ng, LDAP, NFS, SNMP, chacun si son port est ouvert |
 | **Active Directory** | Énumération | Sans compte : rpcclient, kerbrute, AS-REP roasting. Avec un identifiant : BloodHound, Kerberoasting, Certipy, ldapdomaindump |
 | **Réutiliser les identifiants** | Accès initial | NetExec avec l'identifiant valide (sinon le premier non testé) sur chaque service ouvert |
@@ -237,7 +239,7 @@ identifiants (mots de passe masqués), prochaines actions, ce que le pilote a fa
 commandes lancées. **📄 Voir le rapport** l'ouvre dans l'interface, avec Télécharger et
 Copier ; **📄 Dernier rapport** retrouve le plus récent.
 
-### Mode CTF ou réel, et options
+### Mode CTF, réel ou bug bounty, et options
 
 Le mode se bascule en haut à droite, pour chaque cible :
 
@@ -245,6 +247,8 @@ Le mode se bascule en haut à droite, pour chaque cible :
 - **🛡️ Réel** : lent et discret (`nmap -T3 --max-rate 100`, `ffuf -t 5 -rate 20`,
   `hydra -t 1 -W 5`…). Les outils bruyants (nmap vuln, nikto, hydra) demandent une
   confirmation, et les playbooks les sautent.
+- **🐞 Bug bounty** : aussi lent que le mode réel, avec en plus les exclusions du programme
+  et l'en-tête imposé (voir [Bug bounty](#bug-bounty--recon-pistes-méthodo-et-rapports)).
 
 Le mode peut aussi être changé pour un seul lancement, dans la fenêtre de l'outil.
 
@@ -279,8 +283,51 @@ Le mode peut aussi être changé pour un seul lancement, dans la fenêtre de l'o
 | hashcat | `-O`, règles best64, `--force`, `-w 3` |
 | Evil-WinRM | `-S` (5986) |
 | secretsdump | `-just-dc-ntlm` ou `-just-dc` |
+| Subfinder | `-all`, `-recursive` |
+| Httpx | `-fr`, ports web courants, `-ip` |
+| Gau | `--subs`, liste noire images/polices/CSS, `--fp` |
+| Katana | `-jc`, `-kf robotstxt,sitemapxml`, `-d 5`, filtre images/polices/CSS |
+| Nuclei | sévérité low+ ou high+, sans DoS/fuzz/brute force, `-as`, `-ni` |
+| Arjun | `-m POST` ou `-m JSON`, `--passive` |
 
 </details>
+
+### Bug bounty : recon, pistes, méthodo et rapports
+
+À la création de la cible, choisis le mode **Bug bounty** et donne le domaine du programme
+(`*.site.com` s'écrit `site.com`), les **exclusions** (ex : `admin.site.com`) et l'**en-tête**
+demandé par le programme (ex : `X-Bug-Bounty: ton_pseudo`). Tout se modifie ensuite dans
+*Workspace & rapport*.
+
+- **Scope strict** : un outil qui vise un hôte exclu est refusé, et tout ce qui sort du scope
+  ou des exclusions est ignoré dans les résultats (sous-domaines, URLs, nuclei).
+- **En-tête imposé** ajouté par ChocoScan à httpx, katana, nuclei, arjun, ffuf, gobuster,
+  feroxbuster et WhatWeb. Dans tes outils perso, place `{header}` dans la commande
+  (`header_flag` si l'option n'est pas `-H`).
+- **Playbook « Recon bug bounty »** : subfinder → httpx → gau → katana sur chaque site
+  vivant. Pas de scan de ports, pas de scan de vulnérabilités : nuclei et arjun se lancent
+  à part, quand le programme les autorise.
+- **Pistes** : dans les URLs collectées, ChocoScan signale les paramètres à tester
+  (`next=` ou `url=` pour une redirection ouverte ou une SSRF, `file=` pour une LFI, `id=`
+  pour une IDOR, `q=` pour une XSS…), les fichiers sensibles (`.zip`, `.env`, `.bak`…) et les
+  chemins intéressants (`/api`, `/graphql`, `/swagger`, `/.git`…).
+- **Tableau de bord dédié** : sous-domaines, sites vivants, URLs collectées, pistes,
+  résultats nuclei high/critical, surface d'attaque et prochaines actions.
+- **Listes prêtes** (`subdomains.txt`, `urls.txt`, `endpoints.txt`) à télécharger pour tes
+  propres outils, et les URLs collectées filtrables (`?id=`, `.js`, `/api/`…).
+- **📝 Rapport** sur chaque résultat : brouillon au format HackerOne, YesWeHack ou
+  Intigriti (sévérité, asset, étapes, requête HTTP avec l'en-tête, impact, remédiation).
+- **Méthodo et checklist** dans le *Pense-bête* « Bug bounty : méthodo et checklist » :
+  règles du programme, recon passive, cartographie, tests automatiques, tests manuels
+  (IDOR, auth, injections, SSRF, logique métier…) et rapport. Les cases des outils lancés
+  par ChocoScan se cochent seules.
+
+Sur Kali, `/usr/bin/httpx` est le client HTTP de Python, pas l'outil de ProjectDiscovery :
+ChocoScan l'ignore et utilise `httpx-toolkit` (`sudo apt install httpx-toolkit`) ou le httpx
+installé avec Go. De même, gau s'appelle `getallurls` dans le paquet Kali.
+
+> Lis toujours les règles du programme avant de lancer quoi que ce soit : beaucoup
+> interdisent les scanners automatiques, limitent le débit ou excluent des assets.
 
 ### Domaine et /etc/hosts
 
@@ -536,6 +583,9 @@ Un paragraphe sous un titre s'affiche comme introduction.
 │   ├── users.txt       utilisateurs trouvés, toujours à jour
 │   ├── hashes/         fichiers préparés pour hashcat
 │   ├── rapports/       rapports du pilote automatique
+│   ├── subdomains.txt  cible + sous-domaines (bug bounty, dans le scope)
+│   ├── urls.txt        sites web vivants (nuclei -l)
+│   ├── endpoints.txt   URLs collectées par gau et katana
 │   └── jobs/           sortie brute de chaque outil + fichiers qu'il écrit (zip BloodHound…)
 ├── tools.d/            tes outils et playbooks
 ├── checks.d/           tes commandes de vérification de CVE
@@ -586,13 +636,14 @@ chocoscan/
 ├── journal.py      journal de bord automatique
 ├── report.py       exports Markdown (état, writeup HTB, rapport de pentest)
 ├── docs.py         pense-bêtes Markdown, progression par cible
-├── docs/           checklist-machine.md, guide-chocoscan.md
+├── docs/           checklist-machine.md, bug-bounty.md, guide-chocoscan.md
 ├── installer.py    analyse d'un dépôt GitHub et installation
 ├── toolinstall.py  bouton « Installer » des outils absents (install.yaml)
 ├── hostsfile.py    noms d'hôte trouvés et ce qui manque dans /etc/hosts
 ├── exploits.py     script de vérification d'une CVE, copie des exploits Exploit-DB
 ├── revshells.py    reverse shells + détection de l'IP tun0
-├── parsers/        nmap, ffuf, searchsploit, cvecheck, hashes, secretsdump, hashcat, users
+├── parsers/        nmap, ffuf, searchsploit, cvecheck, hashes, secretsdump, hashcat, users,
+│                   bounty (subfinder, httpx, gau/katana, nuclei, arjun)
 └── static/         index.html, app.js, theme.js, style.css (JavaScript natif, sans build)
 ```
 
@@ -602,7 +653,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # 165 tests
+pytest                    # 180 tests
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent
