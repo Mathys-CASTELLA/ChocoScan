@@ -56,3 +56,11 @@ def test_dashboard_endpoint(isolated_home):
         c.post("/api/workspaces", headers={"X-Token": "t"}, json={"name": "box", "target": "10.10.11.5"})
         r = c.get("/api/workspaces/box/dashboard", headers={"X-Token": "t"})
         assert r.status_code == 200 and r.json()["counts"]["ports"] == 0
+
+
+def test_full_scan_suggested_when_quick_scan_found_nothing():
+    st = State(name="b", target="10.10.11.5")
+    d = dashboard.build(st, [job("nmap-quick")], [], load_registry())
+    assert [a["target"] for a in d["actions"]] == ["nmap-full"]
+    d = dashboard.build(st, [job("nmap-quick"), job("nmap-full")], [], load_registry())
+    assert "nmap-full" not in [a["target"] for a in d["actions"]]

@@ -286,6 +286,17 @@ def merge_users(state: State, users: list[DomUser]) -> int:
     return added
 
 
+def apply_domain(state: State, domain: str) -> None:
+    """Définit le domaine : il entre dans le scope et les URLs web passent sur le nom."""
+    from chocoscan.parsers.nmap import is_http, service_url
+    state.domain = domain
+    if domain and domain not in state.scope:
+        state.scope.append(domain)
+    if domain:
+        state.urls = list(dict.fromkeys(
+            [service_url(s, domain) for s in state.services if is_http(s)] + state.urls))
+
+
 def _is_ip(value: str) -> bool:
     try:
         ipaddress.ip_address(value)

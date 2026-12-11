@@ -29,7 +29,7 @@ import re
 
 import uuid
 
-from chocoscan import dashboard, exploits, hostsfile, installer, toolinstall
+from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, toolinstall
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -37,9 +37,9 @@ from chocoscan import cves as cves_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_known
 from chocoscan.registry import (MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, save_user_tool, validate_tool)
-from chocoscan.report import to_markdown, writeup
+from chocoscan.report import autopilot_report, to_markdown, writeup
 from chocoscan.revshells import build_shells, detect_lhost
-from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, check_scope, merge_users,
+from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, apply_domain, check_scope, merge_users,
                                  validate_host)
 from dataclasses import asdict
 
@@ -315,13 +315,7 @@ def create_app(token: str | None = None) -> FastAPI:
             if scope is not None:
                 st.scope = scope or [st.target]
             if domain is not None:
-                st.domain = domain
-                if domain and domain not in st.scope:
-                    st.scope.append(domain)
-                # Les URLs suivent le domaine (http://box.htb plutôt que l'IP)
-                if domain:
-                    st.urls = list(dict.fromkeys(
-                        [service_url(s, domain) for s in st.services if is_http(s)] + st.urls))
+                apply_domain(st, domain)      # scope + URLs sur le nom (http://box.htb)
             if body.lhost is not None:
                 st.lhost = body.lhost
             if body.mode is not None:
@@ -398,6 +392,47 @@ def create_app(token: str | None = None) -> FastAPI:
             return runner.start(ws, reg.playbooks[pb_id], reg.tools).to_dict()
         except RuntimeError as e:
             raise HTTPException(409, str(e))
+
+    # ── Pilote automatique ───────────────────────────────────────────────────
+    async def wait_cves(ws: Workspace) -> None:
+        task = lookups.get(ws.name)
+        if task is not None and not task.done():
+            await asyncio.shield(task)      # un délai dépassé n'annule pas la recherche
+
+    def build_report(ws: Workspace, run_) -> str:
+        st = ws.load()
+        job_list = jobs.list_jobs(ws)
+        dash = dashboard.build(st, job_list, runner.list(ws.name), load_registry())
+        return autopilot_report(st, run_, job_list, dash, hostsfile.check(st) if st.hostnames else None,
+                                jobs_dir=ws.jobs_dir)
+
+    @app.post("/api/workspaces/{name}/autopilot", dependencies=[api])
+    async def start_autopilot(name: str):
+        ws = ws_or_404(name)
+        if ws.load().mode != "ctf":
+            raise HTTPException(400, "Le pilote automatique ne tourne qu'en mode CTF : en mode réel, "
+                                     "choisis toi-même ce que tu lances.")
+        reg = load_registry()
+        run_ = autopilot.new_run(ws)
+        try:
+            return runner.start_task(ws, run_, lambda r: autopilot.run(runner, ws, reg, r, wait_cves,
+                                                                       build_report)).to_dict()
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+
+    @app.get("/api/workspaces/{name}/rapports", dependencies=[api])
+    def list_reports(name: str):
+        d = autopilot.report_dir(ws_or_404(name))
+        return sorted((p.name for p in d.glob("pilote-*.md")), reverse=True) if d.is_dir() else []
+
+    @app.get("/api/workspaces/{name}/rapports/{filename}", dependencies=[api], response_class=PlainTextResponse)
+    def read_report(name: str, filename: str):
+        try:
+            return autopilot.read_report(ws_or_404(name), filename)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except FileNotFoundError:
+            raise HTTPException(404, "Rapport introuvable")
 
     @app.get("/api/workspaces/{name}/playbooks", dependencies=[api])
     def list_runs(name: str):
