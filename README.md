@@ -378,6 +378,52 @@ installé avec Go. De même, gau s'appelle `getallurls` dans le paquet Kali.
 > Lis toujours les règles du programme avant de lancer quoi que ce soit : beaucoup
 > interdisent les scanners automatiques, limitent le débit ou excluent des assets.
 
+### Mode IA : l'IA de ton choix (Claude, Gemini, DeepSeek ou modèle local)
+
+Le bouton **🤖 Mode IA** (en haut, à côté de CTF / Réel / Bug bounty) s'ajoute au mode
+choisi : une cible en bug bounty reste en bug bounty, avec l'IA en plus. Il s'active par cible.
+
+La première fois, choisis l'IA et colle ta clé API :
+
+| IA | Modèle par défaut | Autres modèles proposés | Clé |
+|---|---|---|---|
+| Claude (Anthropic) | `claude-opus-5-5` | `claude-sonnet-5-5`, `claude-haiku-5-5` | [platform.claude.com](https://platform.claude.com/settings/keys), `ANTHROPIC_API_KEY` ou `ant auth login` |
+| Gemini (Google) | `gemini-3.8-flash` | `gemini-4-argon`, `gemini-3.5-flash-lite` | [aistudio.google.com](https://aistudio.google.com/apikey) ou `GEMINI_API_KEY` |
+| DeepSeek | `deepseek-flash` | `deepseek-v4-pro` | [platform.deepseek.com](https://platform.deepseek.com/api_keys) ou `DEEPSEEK_API_KEY` |
+| Modèle local | celui que tu as téléchargé | Ollama, LM Studio, llama.cpp (format OpenAI) | aucune : rien ne sort de ta machine |
+
+Le champ « Modèle » accepte n'importe quel nom, pour suivre les nouvelles versions.
+« Tester la connexion » vérifie la clé tout de suite.
+
+Ce que fait l'IA, toujours à ta demande :
+
+- **Que faire ensuite ?** (tableau de bord) : 3 à 5 actions classées, appuyées sur les
+  services, résultats et notes de la cible. En bug bounty, elle privilégie les tests manuels
+  (IDOR, contrôle d'accès, logique métier) ;
+- **Poser une question** sur la cible, avec tout son contexte ;
+- **🤖 Analyser** sur chaque résultat : faux positif ou pas, vérification à la main étape par
+  étape, impact réel, et en bug bounty les chances qu'il soit accepté ;
+- **🤖 Expliquer** dans la console : ce que montre la sortie d'un job et la suite ;
+- **🤖 Améliorer avec l'IA** sur un brouillon de rapport bug bounty : résumé, impact, CVSS,
+  et `[À COMPLÉTER]` partout où une preuve manque (elle n'invente rien).
+
+Les réponses restent dans le panneau « Assistant IA » et s'ajoutent au journal de bord avec 📌.
+
+**Ce qui part, et ce qui ne part pas :**
+
+- avant chaque envoi, ChocoScan montre exactement le texte envoyé ;
+- les secrets sont masqués avant l'envoi : mots de passe et hashes de l'onglet
+  Identifiants, sessions du comparateur A/B, en-tête du programme, cookies, jetons,
+  JWT, clés AWS / Google / GitHub, clés privées ;
+- la clé API est gardée dans `~/.chocoscan/ai.json` (droits 600) et l'interface ne la
+  réaffiche jamais ;
+- avec Claude Opus 5.5 ou Sonnet 5.5, le repli automatique (`fallbacks`) est activé : si le
+  modèle refuse une demande jugée sensible, l'API la repasse à un autre modèle Claude.
+
+> ⚠️ Bug bounty : certains programmes interdisent d'envoyer leurs données à un service
+> tiers. Lis les règles, ou utilise un modèle local. Et ne soumets jamais un rapport écrit
+> par une IA sans avoir reproduit le bug toi-même : les programmes bannissent pour ça.
+
 ### Domaine et /etc/hosts
 
 Sur HTB, presque chaque box demande d'ajouter un nom dans `/etc/hosts`. ChocoScan repère
@@ -637,6 +683,7 @@ Un paragraphe sous un titre s'affiche comme introduction.
 │   ├── endpoints.txt   URLs collectées par gau, katana et l'analyse JavaScript
 │   ├── nouveautes.jsonl date d'apparition de chaque sous-domaine, site et URL
 │   └── jobs/           sortie brute de chaque outil + fichiers qu'il écrit (zip BloodHound…)
+├── ai.json             mode IA : fournisseur, modèle, clé API (droits 600)
 ├── tools.d/            tes outils et playbooks
 ├── checks.d/           tes commandes de vérification de CVE
 ├── cache/nvd/          réponses du NVD (gardées 24 h)
@@ -656,7 +703,8 @@ ChocoScan lance des commandes sur ta machine, donc :
 - chaque cible a un **scope** (IP, CIDR, domaine) : un outil qui vise autre chose est refusé ;
 - **aucune commande ne passe par un shell** : elle est découpée avant d'être remplie, donc une
   valeur saisie reste toujours un seul argument ;
-- la sortie des outils n'est jamais interprétée comme du HTML ;
+- la sortie des outils et les réponses de l'IA ne sont jamais interprétées comme du HTML ;
+- le mode IA n'envoie rien sans ton clic, montre d'abord ce qui part et masque les secrets ;
 - installer un outil depuis GitHub exécute le code de son auteur : seuls les liens
   `github.com` sont acceptés, la commande est affichée avant confirmation, et rien n'est
   lancé avec `sudo`.
