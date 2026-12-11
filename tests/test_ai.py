@@ -248,3 +248,72 @@ def test_context_puts_high_impact_findings_first():
     ctx = ai.context(st)
     assert "les 40 plus importants" in ctx
     assert ctx.index("IDOR GET /orders") < ctx.index("200 https://h0")
+
+
+# ── Objectif, pas à pas guidé, tri d'une sortie ───────────────────────────────
+
+LINPEAS = """\x1b[1;31m╔══════════╣ SUID - Check easy privesc\x1b[0m
+-rwsr-xr-x 1 root root 1.2M /usr/bin/find
+╔══════════╣ Sudo version
+Sudo version 1.8.31
+DB_PASSWORD=Sup3rS3cret!
+"""
+
+
+def test_objective_resets_steps_and_reaches_prompt():
+    make_ws(mode="ctf")
+    with TestClient(create_app("t")) as c:
+        assert c.patch("/api/workspaces/cible", headers=H, json={"ai_objective": "x" * 301}).status_code == 400
+        st = c.patch("/api/workspaces/cible", headers=H, json={"ai_objective": "  obtenir un shell  "}).json()
+        assert st["ai_objective"] == "obtenir un shell"
+        p = c.post("/api/workspaces/cible/ai", headers=H, json={"kind": "next"}).json()["prompt"]
+        assert "Objectif fixé : obtenir un shell" in p and "Objectif : obtenir un shell." in p
+    ws = Workspace("cible")
+    ws.update(lambda st: st.ai_steps.append({"n": 1, "id": "a", "ts": 1.0, "text": "## Étape 1 : nmap", "outcome": ""}))
+    with TestClient(create_app("t")) as c:
+        c.patch("/api/workspaces/cible", headers=H, json={"ai_objective": "obtenir un shell"})   # même objectif
+        assert len(Workspace("cible").load().ai_steps) == 1
+        c.patch("/api/workspaces/cible", headers=H, json={"ai_objective": "passer root"})
+        assert Workspace("cible").load().ai_steps == []
+
+
+def test_triage_pasted_linpeas_masks_secrets():
+    make_ws(mode="ctf")
+    with TestClient(create_app("t")) as c:
+        assert c.post("/api/workspaces/cible/ai", headers=H, json={"kind": "triage"}).status_code == 400
+        p = c.post("/api/workspaces/cible/ai", headers=H, json={"kind": "triage", "text": LINPEAS}).json()
+    assert "/usr/bin/find" in p["prompt"] and "GTFOBins" in p["prompt"] and "passer root" in p["prompt"]
+    assert "Sup3rS3cret" not in p["prompt"] and "\x1b" not in p["prompt"]
+    assert p["title"] == "Pistes : sortie collée"
+
+
+def test_guided_steps_loop(fake_server, monkeypatch):
+    monkeypatch.setattr(ai, "DEEPSEEK_URL", fake_server)
+    ai.save_config("deepseek", key="sk-deepseek-abcdefghijklmnopqrstuv")
+    ws = make_ws(mode="ctf")
+    (ws.jobs_dir / "20261211-100000-nmap-aaaa.job.json").write_text(json.dumps(
+        {"id": "20261211-100000-nmap-aaaa", "tool": "nmap", "tool_name": "nmap", "command": "nmap -sV t",
+         "status": "done", "started": 10.0}))
+    (ws.jobs_dir / "20261211-100000-nmap-aaaa.log").write_text("80/tcp open http Apache 2.4.49\n")
+    with TestClient(create_app("t")) as c:
+        c.patch("/api/workspaces/cible", headers=H, json={"ai_objective": "obtenir un shell"})
+        Fake.reply = {"choices": [{"message": {"content": "## Étape 1 : vérifier CVE-2021-41773"}, "finish_reason": "stop"}]}
+        r = c.post("/api/workspaces/cible/ai", headers=H, json={"kind": "step", "send": True})
+        assert r.status_code == 200, r.text
+        sent = Fake.seen[-1][2]["messages"][1]["content"]
+        assert "## Étape 1 :" in sent and "Apache 2.4.49" in sent and "Étapes déjà faites" not in sent
+        st = Workspace("cible").load()
+        assert [s["n"] for s in st.ai_steps] == [1] and st.ai_steps[0]["outcome"] == ""
+        # Résultat noté avec la demande suivante : il part dans le prompt et reste sur l'étape 1
+        Fake.reply = {"choices": [{"message": {"content": "## Étape 2 : reverse shell"}, "finish_reason": "stop"}]}
+        p = c.post("/api/workspaces/cible/ai", headers=H, json={"kind": "step", "outcome": "curl renvoie /etc/passwd"}).json()
+        assert "Résultat noté : curl renvoie /etc/passwd" in p["prompt"] and "## Étape 2 :" in p["prompt"]
+        assert "Apache 2.4.49" not in p["prompt"]           # job plus ancien que l'étape 1
+        assert Workspace("cible").load().ai_steps[0]["outcome"] == ""   # l'aperçu n'enregistre rien
+        c.post("/api/workspaces/cible/ai", headers=H, json={"kind": "step", "outcome": "curl renvoie /etc/passwd", "send": True})
+        st = Workspace("cible").load()
+        assert [s["n"] for s in st.ai_steps] == [1, 2] and st.ai_steps[0]["outcome"] == "curl renvoie /etc/passwd"
+        steps = c.patch("/api/workspaces/cible/ai/steps/last", headers=H, json={"outcome": "shell www-data"}).json()
+        assert steps[-1]["outcome"] == "shell www-data"
+        assert c.delete("/api/workspaces/cible/ai/steps", headers=H).json()["ok"]
+        assert c.patch("/api/workspaces/cible/ai/steps/last", headers=H, json={"outcome": "x"}).status_code == 404

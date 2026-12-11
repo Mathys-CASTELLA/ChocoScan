@@ -130,7 +130,7 @@ function renderAiToggle() {
   const b = $("#ai-toggle");
   b.classList.toggle("on", aiOn());
   b.textContent = aiOn() ? "🤖 Mode IA : activé" : "🤖 Mode IA";
-  $("#console-ai").hidden = !(aiOn() && S.job);
+  $("#console-ai").hidden = $("#console-triage").hidden = !(aiOn() && S.job);
 }
 
 async function loadAiCfg() { AI.cfg = await api("/api/ai"); return AI.cfg; }
@@ -208,7 +208,7 @@ function aiSettingsDialog(afterSave = null) {
 function inlineMd(line) {
   return line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).filter(Boolean).map((part) =>
     part.startsWith("`") && part.endsWith("`") && part.length > 2 ? h("code", {}, part.slice(1, -1))
-      : part.startsWith("**") && part.endsWith("**") && part.length > 4 ? h("strong", {}, part.slice(2, -2)) : part);
+      : part.startsWith("**") && part.endsWith("**") && part.length > 4 ? h("strong", {}, ...inlineMd(part.slice(2, -2))) : part);
 }
 function mdView(text) {
   const out = [];
@@ -217,7 +217,7 @@ function mdView(text) {
     for (const line of chunk.split("\n")) {
       const m = line.match(/^(#{1,6})\s+(.*)/);
       if (m) out.push(h("h4", {}, ...inlineMd(m[2])));
-      else if (line.trim()) out.push(h("p", { class: /^\s*([-*]|\d+[.)])\s/.test(line) ? "li" : "" }, ...inlineMd(line)));
+      else if (line.trim()) out.push(h("p", { class: /^\s*([-*]|\d+[.)])\s|^\s{2,}\S/.test(line) ? "li" : "" }, ...inlineMd(line.trim())));
     }
   });
   return h("div", { class: "ai-text" }, out);
@@ -262,7 +262,8 @@ async function aiAsk(body) {
         const note = await api(`/api/workspaces/${S.ws}/ai`, { method: "POST", body: { ...body, send: true } });
         S.state.ai_notes = [note, ...(S.state.ai_notes || [])].slice(0, 30);
         showAiNote(note);
-        if (S.phase === "dashboard") scheduleDash();
+        if (body.kind === "step") await refreshState();
+        else if (S.phase === "dashboard") scheduleDash();
       } catch (e) {
         $("#ai-body").replaceChildren(h("p", { class: "error" }, e.message),
           h("div", { class: "row left" }, h("button", { class: "small", onclick: send }, "Réessayer"),
@@ -285,6 +286,71 @@ async function aiAsk(body) {
   } catch (e) { toast(e.message, true); }
 }
 
+const AI_GOALS = {
+  ctf: ["obtenir un shell", "trouver user.txt", "passer root et lire root.txt", "compromettre le domaine Active Directory"],
+  reel: ["obtenir un premier accès", "élever ses privilèges", "trouver des identifiants réutilisables"],
+  bounty: ["trouver un IDOR ou un contrôle d'accès cassé", "trouver une prise de contrôle de sous-domaine", "trouver une fuite de données sensibles"],
+};
+
+async function setObjective(text) {
+  try {
+    await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { ai_objective: text } });
+    toast(text ? `Objectif : ${text}` : "Objectif retiré"); await refreshState();
+  } catch (e) { toast(e.message, true); }
+}
+
+function triageDialog() {
+  const ta = h("textarea", { rows: 14, class: "mono", placeholder: "Colle ici la sortie de linpeas, winPEAS, pspy, sudo -l, getcap, enum4linux…" });
+  $("#ai-title").textContent = "🔎 Trier une sortie";
+  $("#ai-body").replaceChildren(
+    h("p", { class: "muted small" }, "L'IA classe les pistes de la plus prometteuse à la moins prometteuse, avec la ligne qui la montre et la commande pour la vérifier. Les mots de passe et jetons sont masqués avant l'envoi. Pour un job lancé dans ChocoScan, utilise plutôt « 🔎 Pistes » dans la console."),
+    ta,
+    h("div", { class: "row left" }, h("button", { onclick: () => { if (ta.value.trim()) aiAsk({ kind: "triage", text: ta.value }); else toast("Colle d'abord une sortie", true); } }, "Trier les pistes")));
+  if (!$("#dlg-ai").open) $("#dlg-ai").showModal();
+}
+
+function guidedBlock() {
+  const st = S.state, steps = st.ai_steps || [];
+  const last = steps[steps.length - 1];
+  const head = h("div", { class: "ai-head" },
+    h("h4", {}, "🧭 Pas à pas guidé", steps.length ? h("span", { class: "muted small" }, ` · ${steps.length} étape(s)`) : null),
+    steps.length ? h("button", { class: "ghost small", title: "Effacer les étapes et repartir de zéro", onclick: async () => {
+      await api(`/api/workspaces/${S.ws}/ai/steps`, { method: "DELETE" }); await refreshState(); } }, "Recommencer") : null);
+  if (!last)
+    return h("div", { class: "ai-guided" }, head,
+      h("p", { class: "muted small" }, st.ai_objective
+        ? `L'IA te donne une étape à la fois vers « ${st.ai_objective} ». Tu la lances toi-même, tu notes ce que ça a donné, et elle propose la suivante en lisant le dernier job.`
+        : "Fixe d'abord un objectif juste au-dessus (ex : obtenir un shell), puis l'IA te guide une étape à la fois. Tu lances chaque étape toi-même."),
+      h("button", { class: "small", disabled: !st.ai_objective, onclick: () => aiAsk({ kind: "step" }) }, "▶ Commencer"));
+  const outcome = h("textarea", { rows: 3, maxlength: 5000, value: last.outcome || "",
+    placeholder: "Ce que ça a donné : sortie utile, erreur, ce que tu as vu… (le dernier job lancé est lu tout seul)" });
+  const older = steps.slice(0, -1).reverse();
+  return h("div", { class: "ai-guided" }, ...[head,
+    h("div", { class: "ai-step" }, mdView(last.text)),
+    h("label", {}, "Résultat de cette étape", outcome),
+    h("div", { class: "row left" },
+      h("button", { class: "small", onclick: () => aiAsk({ kind: "step", outcome: outcome.value }) }, "Étape suivante ▶"),
+      h("button", { class: "ghost small", title: "Garder ce résultat sans demander la suite", onclick: async () => {
+        try { await api(`/api/workspaces/${S.ws}/ai/steps/last`, { method: "PATCH", body: { outcome: outcome.value } }); toast("Résultat noté"); await refreshState(); }
+        catch (e) { toast(e.message, true); } } }, "Noter seulement"),
+      h("button", { class: "ghost small", title: "Ajouter cette étape et son résultat au journal de bord", onclick: () =>
+        pinAiNote({ title: `Étape ${last.n}`, text: last.text + (outcome.value.trim() ? `\n\nRésultat : ${outcome.value.trim()}` : "") }) }, "📌 Journal")),
+    older.length ? h("details", { class: "ai-older" }, h("summary", {}, `Étapes précédentes (${older.length})`),
+      older.map((x) => h("div", { class: "ai-old-step" },
+        h("strong", {}, (x.text.split("\n").find((l) => l.trim()) || "").replace(/^#+\s*/, "")),
+        h("p", { class: "muted small" }, x.outcome ? `Résultat : ${x.outcome}` : "Résultat non noté")))) : null,
+  ].filter(Boolean));
+}
+
+function objectiveRow() {
+  const cur = S.state.ai_objective || "";
+  const inp = h("input", { list: "ai-goals", value: cur, maxlength: 300, placeholder: "Objectif (ex : obtenir un shell, passer root…)" });
+  inp.onkeydown = (e) => { if (e.key === "Enter") setObjective(inp.value.trim()); };
+  return h("div", { class: "ai-ask ai-goal" }, h("span", { class: "muted small" }, "🎯 Objectif"), inp,
+    h("datalist", { id: "ai-goals" }, (AI_GOALS[S.state.mode] || AI_GOALS.ctf).map((g) => h("option", { value: g }))),
+    h("button", { class: "ghost small", title: "Changer d'objectif efface les étapes du pas à pas", onclick: () => setObjective(inp.value.trim()) }, cur ? "Changer" : "Fixer"));
+}
+
 function aiPanel() {
   const q = h("input", { placeholder: "Pose une question sur cette cible (ex : comment exploiter ce service ?)", maxlength: 2000 });
   const ask = () => { if (q.value.trim()) aiAsk({ kind: "question", question: q.value.trim() }); };
@@ -295,8 +361,11 @@ function aiPanel() {
       h("span", { class: "row left" },
         h("button", { class: "small", onclick: () => aiAsk({ kind: "next" }) }, "Que faire ensuite ?"),
         h("button", { class: "ghost small", onclick: async () => { await loadAiCfg(); aiSettingsDialog(); } }, "⚙ Réglages"))),
-    h("div", { class: "ai-ask" }, q, h("button", { class: "ghost small", onclick: ask }, "Demander")),
-    h("p", { class: "muted small" }, "Aussi : 🤖 Analyser sur chaque résultat, 🤖 Expliquer dans la console, 🤖 Améliorer sur un brouillon de rapport. Rien ne part sans ton clic, et les secrets sont masqués."),
+    objectiveRow(),
+    guidedBlock(),
+    h("div", { class: "ai-ask" }, q, h("button", { class: "ghost small", onclick: ask }, "Demander"),
+      h("button", { class: "ghost small", title: "Coller une sortie (linpeas, pspy, sudo -l…) et classer les pistes", onclick: triageDialog }, "🔎 Trier une sortie")),
+    h("p", { class: "muted small" }, "Aussi : 🤖 Analyser sur chaque résultat, 🤖 Expliquer et 🔎 Pistes dans la console, 🤖 Améliorer sur un brouillon de rapport. Rien ne part sans ton clic, et les secrets sont masqués."),
     notes.length ? h("div", { class: "ai-notes" }, notes.map((n) => h("div", { class: "ai-note" },
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); showAiNote(n); } }, n.title),
       h("span", { class: "muted small" }, ` ${fmtDate(n.ts)} · ${n.model}`),
@@ -1521,7 +1590,7 @@ async function selectJob(id) {
   $("#console-title").textContent = job ? job.command : id;
   const running = job && job.status === "running";
   $("#stdin-form").hidden = !running; $("#console-stop").hidden = !running;
-  $("#console-ai").hidden = !aiOn();
+  $("#console-ai").hidden = $("#console-triage").hidden = !aiOn();
   renderShellTools(job);
   C.imp = jobImportant(job);
   try { consoleReset(await api(`/api/workspaces/${S.ws}/jobs/${id}/log`)); }
@@ -2280,6 +2349,7 @@ async function init() {
   $("#theme-btn").onclick = themeDialog;
   $("#ai-toggle").onclick = toggleAi;
   $("#console-ai").onclick = () => S.job && aiAsk({ kind: "job", job: S.job });
+  $("#console-triage").onclick = () => S.job && aiAsk({ kind: "triage", job: S.job });
   $("#console-stop").onclick = () => api(`/api/workspaces/${S.ws}/jobs/${S.job}`, { method: "DELETE" });
   $("#flt").oninput = scheduleConsole;
   $("#flt-imp").onchange = $("#flt-inv").onchange = renderConsole;

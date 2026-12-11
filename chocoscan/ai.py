@@ -225,7 +225,7 @@ MODE_TXT = {"ctf": "CTF (box d'entraînement, on peut être rapide et bruyant)",
             "reel": "test réel autorisé (lent et discret, pas d'outil destructeur)",
             "bounty": "bug bounty (règles du programme, débit limité, pas de déni de service, "
                       "seules les failles prouvées et à impact réel sont payées)"}
-KINDS = ("finding", "report", "next", "question", "job")
+KINDS = ("finding", "report", "next", "question", "job", "step", "triage")
 
 
 def _cut(text: str, limit: int) -> str:
@@ -236,6 +236,7 @@ def context(st, dash: dict | None = None) -> str:
     """Résumé de la cible : mode, scope, services, résultats, outils déjà lancés."""
     L = [f"Cible : {st.target}" + (f" (domaine {st.domain})" if st.domain else ""),
          f"Mode : {MODE_TXT.get(st.mode, st.mode)}",
+         *([f"Objectif fixé : {st.ai_objective}"] if getattr(st, "ai_objective", "") else []),
          f"Scope : {', '.join(st.scope)}" + (f" ; exclus : {', '.join(st.exclude)}" if st.exclude else "")]
     if st.mode == "bounty" and st.rate_limit:
         L.append(f"Débit maximum du programme : {st.rate_limit} requêtes/s")
@@ -291,8 +292,21 @@ def finding_text(f) -> str:
     return "\n".join(f"{k} : {v}" for k, v in fields if v not in ("", None))
 
 
+def steps_text(steps: list[dict]) -> str:
+    """Étapes du pas à pas déjà proposées, avec ce que l'utilisateur en a dit."""
+    L = []
+    for s in steps[-8:]:
+        first = next((l.strip("# ").strip() for l in s.get("text", "").splitlines() if l.strip()), "")
+        L.append(f"{s.get('n', '?')}. {first[:160]}")
+        if s.get("outcome"):
+            L.append(f"   Résultat noté : {_cut(s['outcome'].strip(), 1500)}")
+        else:
+            L.append("   Résultat : pas encore noté")
+    return "\n".join(L)
+
+
 def build_prompt(kind: str, st, *, finding=None, draft: str = "", question: str = "", job: dict | None = None,
-                 log: str = "", dash: dict | None = None) -> str:
+                 log: str = "", dash: dict | None = None, text: str = "", steps: list[dict] | None = None) -> str:
     ctx = context(st, dash)
     bounty = st.mode == "bounty"
     if kind == "finding":
@@ -316,8 +330,39 @@ def build_prompt(kind: str, st, *, finding=None, draft: str = "", question: str 
                 f"Statut : {job.get('status', '')}\n\n## Sortie (fin du log)\n```\n{log}\n```")
     elif kind == "question":
         body = f"Question : {question.strip()}"
+    elif kind == "triage":
+        goal = st.ai_objective or ("trouver une piste exploitable" if bounty else "passer root / administrateur")
+        src = (f"Outil : {job.get('tool_name', job.get('tool', ''))}\nCommande : {job.get('command', '')}\n\n"
+               if job else "")
+        body = (f"Trie cette sortie (linpeas, winPEAS, pspy, sudo -l, enum4linux, scan…) pour l'objectif : {goal}.\n"
+                "Donne les pistes classées de la plus prometteuse à la moins prometteuse (5 au plus). Pour chacune : "
+                "la ligne exacte de la sortie qui la montre, pourquoi c'est intéressant, la commande pour la vérifier "
+                "ou l'exploiter (référence GTFOBins / LOLBAS si c'est le cas), et le niveau de confiance. "
+                "Termine par ce qui ressemble à une piste mais n'en est pas une (faux positifs classiques), en une ligne chacun.\n\n"
+                f"{src}## Sortie\n```\n{text or log}\n```")
+    elif kind == "step":
+        goal = st.ai_objective or "avancer sur la cible"
+        n = len(steps or []) + 1
+        done = steps_text(steps or [])
+        last = (f"\n\n## Dernier job lancé\nOutil : {job.get('tool_name', job.get('tool', ''))}\n"
+                f"Commande : {job.get('command', '')}\nStatut : {job.get('status', '')}\n```\n{log}\n```") if job else ""
+        body = (f"Mode pas à pas guidé. Objectif : {goal}.\n"
+                "L'utilisateur apprend : il lance lui-même chaque étape et te dit ce qu'il a obtenu. "
+                "Donne UNE seule prochaine étape, la plus prometteuse au vu des données, des étapes déjà faites et du dernier job. "
+                "Ne répète pas une étape déjà faite, sauf pour la corriger. Si un résultat noté montre un échec, explique "
+                "brièvement pourquoi et propose une autre voie.\n"
+                "Format exact :\n"
+                f"## Étape {n} : <titre court>\n"
+                "**Pourquoi** : une ou deux phrases, appuyées sur les données.\n"
+                "**À lancer** : la commande exacte dans un bloc de code, ou l'outil ChocoScan à utiliser et ses options.\n"
+                "**À regarder** : ce qui montre que ça a marché, et quoi noter comme résultat.\n"
+                "**Ce que tu apprends** : la notion à retenir, en une phrase.\n"
+                "Si l'objectif semble atteint, dis-le et donne seulement la vérification finale. "
+                "Reste dans le scope, et rien de destructeur."
+                + (f"\n\n## Étapes déjà faites\n{done}" if done else "") + last)
     else:
-        body = ("Que faire ensuite sur cette cible ? Donne 3 à 5 actions classées par priorité. Pour chacune : "
+        body = ((f"Objectif : {st.ai_objective}. " if getattr(st, "ai_objective", "") else "")
+                + "Que faire ensuite sur cette cible ? Donne 3 à 5 actions classées par priorité. Pour chacune : "
                 "pourquoi (en t'appuyant sur les données ci-dessus), la commande ou l'outil ChocoScan à lancer, "
                 "et ce qu'il faut regarder dans le résultat." + ("" if not bounty else
                 " Privilégie les tests manuels à forte valeur (IDOR, contrôle d'accès, logique métier) plutôt "

@@ -140,6 +140,8 @@ class State:
     submissions: list[dict] = field(default_factory=list)          # rapports envoyés : titre, statut, prime…
     ai_mode: bool = False                                          # mode IA activé pour cette cible
     ai_notes: list[dict] = field(default_factory=list)             # réponses de l'IA : kind, title, text, model…
+    ai_objective: str = ""                                         # objectif donné à l'IA (« obtenir un shell »…)
+    ai_steps: list[dict] = field(default_factory=list)             # pas à pas guidé : n, text, outcome, ts
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         d = dict(d)

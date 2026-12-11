@@ -409,6 +409,19 @@ Ce que fait l'IA, toujours à ta demande :
 
 Les réponses restent dans le panneau « Assistant IA » et s'ajoutent au journal de bord avec 📌.
 
+**Objectif et pas à pas guidé.** Fixe un objectif dans le panneau (🎯 *obtenir un shell*,
+*passer root et lire root.txt*, *trouver un IDOR*…) : toutes les réponses s'orientent vers lui.
+« ▶ Commencer » lance le **pas à pas guidé** : l'IA donne **une seule étape** (pourquoi, la
+commande ou l'outil ChocoScan à lancer, ce qu'il faut regarder, la notion à retenir). Tu la
+lances toi-même, tu notes ce que ça a donné, puis « Étape suivante » : l'IA relit ton résultat
+et le dernier job lancé, et propose la suite (ou une autre voie si ça a échoué). Rien n'est
+exécuté par l'IA : chaque étape passe par toi, c'est fait pour apprendre. Changer d'objectif
+repart de zéro.
+
+**Trier une sortie.** « 🔎 Trier une sortie » (panneau) ou « 🔎 Pistes » (console, sur un job) :
+colle un linpeas, winPEAS, pspy, `sudo -l`… et l'IA classe les pistes, avec la ligne qui
+les montre, la commande pour les vérifier (GTFOBins / LOLBAS) et les faux positifs classiques.
+
 **Ce qui part, et ce qui ne part pas :**
 
 - avant chaque envoi, ChocoScan montre exactement le texte envoyé ;

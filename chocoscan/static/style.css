@@ -444,3 +444,13 @@ select.sub-st.run { color: var(--run); } select.sub-st.muted { color: var(--mute
 .ai-note a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70%; }
 .ai-wait { color: var(--muted); animation: ai-pulse 1.4s ease-in-out infinite; }
 @keyframes ai-pulse { 50% { opacity: .45; } }
+.ai-goal input { min-width: 12rem; }
+.ai-guided { margin: .7rem 0; padding: .7rem .8rem; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
+.ai-guided h4 { margin: 0; }
+.ai-guided textarea { width: 100%; margin-top: .25rem; }
+.ai-step { margin: .5rem 0; padding: .5rem .7rem; border-left: 3px solid var(--accent); background: var(--panel); border-radius: 0 6px 6px 0; }
+.ai-step .ai-text { max-height: 45vh; }
+.ai-older { margin-top: .5rem; }
+.ai-old-step { padding: .3rem 0; border-top: 1px solid var(--line); }
+.ai-old-step p { margin: .15rem 0 0; }
+textarea.mono { width: 100%; font-family: var(--mono, monospace); font-size: .8rem; }
