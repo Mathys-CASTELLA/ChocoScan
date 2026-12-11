@@ -172,6 +172,27 @@ ta machine (la commande reste alors copiable).
 
 <div align="center"><img src="docs/img/options.png" width="520" alt="Fenêtre de lancement de Nmap avec ses options"></div>
 
+### Couleurs de l'interface
+
+Le bouton **🎨 Thème**, en haut à droite, change les couleurs. Cinq thèmes sont proposés :
+
+| Thème | Style |
+|---|---|
+| **Nuit** | le thème d'origine, bleu nuit |
+| **Chocolat** | brun et caramel |
+| **Terminal** | vert sur noir, police mono partout |
+| **Clair** | fond clair pour la journée |
+| **Contraste élevé** | noir, blanc et jaune, très lisible |
+
+Tu peux aussi choisir ta propre **couleur d'accent** (boutons, onglet actif, liens). Elle
+s'applique par-dessus le thème. Le choix est gardé dans le navigateur. La console reste sombre
+dans tous les thèmes, pour que les couleurs des outils restent lisibles.
+
+Pour créer un thème, copie un bloc `[data-theme="…"]` au début de
+[`style.css`](chocoscan/static/style.css) et ajoute-le dans la liste de
+[`theme.js`](chocoscan/static/theme.js). Les tests vérifient que chaque thème définit toutes
+les couleurs.
+
 ---
 
 ## Fonctionnalités en détail
@@ -532,7 +553,7 @@ chocoscan/
 ├── hostsfile.py    noms d'hôte trouvés et ce qui manque dans /etc/hosts
 ├── revshells.py    reverse shells + détection de l'IP tun0
 ├── parsers/        nmap, ffuf, searchsploit, cvecheck, hashes, secretsdump, hashcat, users
-└── static/         index.html, app.js, style.css (JavaScript natif, sans build)
+└── static/         index.html, app.js, theme.js, style.css (JavaScript natif, sans build)
 ```
 
 ---
@@ -541,7 +562,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # 146 tests
+pytest                    # 150 tests
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent
