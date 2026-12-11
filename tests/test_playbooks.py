@@ -68,7 +68,8 @@ def test_playbook_runs_steps_in_order_with_for_each(isolated_home):
             {"id": "demo", "name": "Démo", "phase": "recon",
              "steps": [{"tool": "say", "for_each": "url"},
                        {"tool": "say", "when": "domain"},
-                       {"tool": "nmap-quick", "when_port": [445]}]},
+                       # un outil fourni (nmap) serait sauté « non installé » sur une machine sans nmap
+                       {"tool": "say", "when_port": [445]}]},
             {"id": "long", "name": "Long", "phase": "recon", "steps": ["slow"]},
         ],
     }))
