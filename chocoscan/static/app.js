@@ -408,7 +408,7 @@ async function analyzeRepo(e) {
       h("input", { type: "radio", name: "method", value: m.kind, checked: i === first, disabled: !m.available }),
       h("div", { class: "grow" }, h("strong", {}, m.label), m.available ? null : h("span", { class: "muted small" }, `  (${m.argv[0]} non installé)`),
         h("pre", { class: "preview" }, m.command))));
-    box.replaceChildren(
+    box.replaceChildren(...[
       h("div", { class: "repo" }, h("strong", {}, p.repo), `  ★ ${p.stars}`,
         p.archived ? h("span", { class: "badge warn" }, " archivé") : null,
         h("div", { class: "muted small" }, p.description),
@@ -416,7 +416,8 @@ async function analyzeRepo(e) {
       p.definition ? h("p", { class: "hint" }, "Ce dépôt fournit sa propre définition ChocoScan. ",
         h("button", { class: "small", onclick: () => importProvided(p.definition) }, "L'importer")) : null,
       ...methods,
-      h("div", { class: "row" }, h("button", { onclick: runInstall, disabled: first < 0 }, "Installer")));
+      h("div", { class: "row" }, h("button", { onclick: runInstall, disabled: first < 0 }, "Installer")),
+    ].filter(Boolean));     // un null passé à replaceChildren s'afficherait « null »
   } catch (err) { box.replaceChildren(h("p", { class: "error" }, err.message)); }
 }
 
@@ -444,13 +445,14 @@ async function runInstall() {
 function installFinished(job) {
   const ok = job.status === "done";
   const m = T.plan.methods.find((x) => job.command === x.command) || {};
-  $("#gh-after").replaceChildren(
+  $("#gh-after").replaceChildren(...[
     h("p", { class: ok ? "" : "error" }, ok ? "Installation terminée." : `Échec (code ${job.returncode}). Regarde la sortie ci-dessus.`),
     ok && m.kind !== "clone" ? h("button", { onclick: () => toolDialog({
       name: T.plan.repo.split("/")[1], id: T.plan.suggested_id, needs: m.binary || T.plan.suggested_id,
       phase: S.phase in S.reg.phases ? S.phase : "recon", cmd: `${m.binary || T.plan.suggested_id} `,
       help: T.plan.description.slice(0, 140) }) }, "Créer le bouton pour cet outil") : null,
-    ok && m.kind === "clone" ? h("p", { class: "muted small" }, "Dépôt cloné. Crée un outil dont la commande pointe vers le script voulu (chemin complet).") : null);
+    ok && m.kind === "clone" ? h("p", { class: "muted small" }, "Dépôt cloné. Crée un outil dont la commande pointe vers le script voulu (chemin complet).") : null,
+  ].filter(Boolean));
   reloadTools();
 }
 
@@ -594,7 +596,7 @@ function renderRun() {
   const pb = S.reg.playbooks.find((p) => p.id === run.playbook);
   box.hidden = false;
   const label = { running: "en cours", done: "terminé", cancelled: "arrêté", failed: "échec" }[run.status] || run.status;
-  box.replaceChildren(
+  box.replaceChildren(...[
     h("h3", {}, h("span", {}, `Playbook : ${run.name} · ${label}`),
       run.status === "running"
         ? h("button", { class: "danger small", onclick: () => api(`/api/playbooks/runs/${run.id}`, { method: "DELETE" }) }, "Arrêter")
@@ -602,7 +604,8 @@ function renderRun() {
     pb ? h("div", { class: "steps" }, pb.steps.map((st, i) => h("span", { class: "step" +
       (i < run.current || run.status === "done" ? " ok" : i === run.current && run.status === "running" ? " cur" : "") +
       (st.installed ? "" : " off") }, st.name))) : null,
-    h("ul", {}, run.log.slice().reverse().map((l) => h("li", {}, l))));
+    h("ul", {}, run.log.slice().reverse().map((l) => h("li", {}, l))),
+  ].filter(Boolean));
 }
 
 // ── Lancement d'un outil ──────────────────────────────────────────────────────
