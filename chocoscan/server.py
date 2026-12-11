@@ -31,6 +31,7 @@ import time
 import uuid
 from urllib.parse import urlsplit
 
+from chocoscan import ai as ai_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
@@ -70,6 +71,35 @@ class WorkspacePatch(BaseModel):
     header: str | None = None
     rate_limit: float | None = None
     recon_every_days: int | None = None
+    ai_mode: bool | None = None
+    ai_objective: str | None = None
+
+
+class AiSettings(BaseModel):
+    provider: str
+    model: str = ""
+    base_url: str = ""
+    key: str | None = None          # None ou "" = garder la clé enregistrée
+    clear_key: bool = False
+    skip_preview: bool | None = None
+
+
+class AiAsk(BaseModel):
+    kind: str = "next"              # finding | report | next | question | job
+    source: str = ""
+    title: str = ""
+    url: str = ""
+    job: str = ""
+    question: str = ""
+    text: str = ""                  # sortie collée à trier (linpeas…)
+    outcome: str = ""               # pas à pas : ce qu'a donné l'étape précédente
+    send: bool = False              # False = montrer ce qui serait envoyé, sans rien envoyer
+
+
+AI_NOTES_MAX = 30
+AI_TITLES = {"finding": "Analyse", "report": "Rapport amélioré", "next": "Que faire ensuite ?",
+             "question": "Question", "job": "Explication", "step": "Pas à pas", "triage": "Pistes"}
+AI_STEPS_MAX = 40
 
 
 class ScopeText(BaseModel):
@@ -526,10 +556,17 @@ def create_app(token: str | None = None) -> FastAPI:
 
         if body.rate_limit is not None and not 0 <= body.rate_limit <= 1000:
             raise HTTPException(400, "Débit : entre 0 (aucune limite) et 1000 requêtes/s")
+        if body.ai_objective is not None and len(body.ai_objective) > 300:
+            raise HTTPException(400, "Objectif : 300 caractères au plus")
         if body.recon_every_days is not None and body.recon_every_days not in (0, 1, 3, 7, 14, 30):
             raise HTTPException(400, "Recon planifiée : 0, 1, 3, 7, 14 ou 30 jours")
 
         def apply(st):
+            if body.ai_mode is not None:
+                st.ai_mode = body.ai_mode
+            if body.ai_objective is not None and body.ai_objective.strip() != st.ai_objective:
+                st.ai_objective = body.ai_objective.strip()
+                st.ai_steps = []          # nouvel objectif : le pas à pas repart de zéro
             if body.rate_limit is not None:
                 st.rate_limit = round(body.rate_limit, 3)
             if body.recon_every_days is not None:
@@ -1067,6 +1104,148 @@ def create_app(token: str | None = None) -> FastAPI:
     @app.delete("/api/workspaces/{name}/jobs/{job_id}", dependencies=[api])
     async def cancel_job(name: str, job_id: str):
         await jobs.cancel(job_id)
+        return {"ok": True}
+
+    # ── Mode IA ───────────────────────────────────────────────────────────────
+    @app.get("/api/ai", dependencies=[api])
+    def ai_settings():
+        return ai_mod.public_config()
+
+    @app.put("/api/ai", dependencies=[api])
+    def ai_save(body: AiSettings):
+        try:
+            return ai_mod.save_config(body.provider, body.model, body.base_url, body.key or None,
+                                      body.clear_key, body.skip_preview)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/ai/test", dependencies=[api])
+    async def ai_test():
+        cfg = ai_mod.load_config()
+        try:
+            out = await asyncio.to_thread(ai_mod.ask, cfg, "Réponds seulement : OK, ChocoScan est connecté.",
+                                          "Tu réponds en une phrase courte.", 200)
+        except ai_mod.AIError as e:
+            raise HTTPException(502, str(e))
+        return out
+
+    def ai_prompt(ws: Workspace, body: AiAsk) -> tuple[str, str, int]:
+        """(demande masquée, titre) pour une demande du mode IA."""
+        st = ws.load()
+        title = AI_TITLES[body.kind]
+        kw = {}
+        if body.kind in ("finding", "report"):
+            f = next((f for f in st.findings if f.source == body.source and f.title == body.title
+                      and f.url == body.url), None)
+            if f is None:
+                raise HTTPException(404, "Résultat introuvable")
+            kw["finding"] = f
+            if body.kind == "report":
+                kw["draft"] = bounty_report(st, f)
+            title += f" : {f.title[:80]}"
+        elif body.kind == "job":
+            meta = next((j for j in jobs.list_jobs(ws) if j["id"] == body.job), None)
+            if meta is None:
+                raise HTTPException(404, "Job introuvable")
+            kw["job"], kw["log"] = meta, ai_mod.log_tail(jobs.read_log(ws, body.job))
+            title += f" : {meta.get('tool_name', meta.get('tool', ''))}"
+        elif body.kind == "triage":
+            if body.job:
+                meta = next((j for j in jobs.list_jobs(ws) if j["id"] == body.job), None)
+                if meta is None:
+                    raise HTTPException(404, "Job introuvable")
+                kw["job"], kw["log"] = meta, ai_mod.log_tail(jobs.read_log(ws, body.job), 15_000)
+                title += f" : {meta.get('tool_name', meta.get('tool', ''))}"
+            elif body.text.strip():
+                if len(body.text) > 200_000:
+                    raise HTTPException(400, "Sortie trop longue (200 000 caractères au plus)")
+                kw["text"] = ai_mod.log_tail(body.text, 15_000)
+                title += " : sortie collée"
+            else:
+                raise HTTPException(400, "Colle une sortie ou choisis un job")
+        elif body.kind == "step":
+            if len(body.outcome) > 5000:
+                raise HTTPException(400, "Résultat : 5000 caractères au plus")
+            steps = [dict(x) for x in st.ai_steps]
+            if body.outcome.strip() and steps:
+                steps[-1]["outcome"] = body.outcome.strip()
+            kw["steps"] = steps
+            since = steps[-1]["ts"] if steps else 0
+            last = next((j for j in jobs.list_jobs(ws) if j.get("status") != "running"
+                         and (j.get("started") or 0) >= since), None)
+            if last:
+                try:
+                    kw["job"], kw["log"] = last, ai_mod.log_tail(jobs.read_log(ws, last["id"]), 6000)
+                except KeyError:
+                    pass
+            title += f" : étape {len(steps) + 1}" + (f" ({st.ai_objective[:60]})" if st.ai_objective else "")
+        elif body.kind == "question":
+            if not body.question.strip() or len(body.question) > 2000:
+                raise HTTPException(400, "Question vide ou trop longue (2000 caractères au plus)")
+            kw["question"] = body.question
+            title += f" : {body.question.strip()[:80]}"
+        dash = dashboard.build(st, jobs.list_jobs(ws), runner.list(ws.name), load_registry()) \
+            if body.kind in ("next", "question", "step") else None
+        prompt = ai_mod.build_prompt(body.kind, st, dash=dash, **kw)
+        prompt, masked = ai_mod.redact(prompt, ai_mod.workspace_secrets(st))
+        return prompt, title, masked
+
+    @app.post("/api/workspaces/{name}/ai", dependencies=[api])
+    async def ai_ask(name: str, body: AiAsk):
+        ws = ws_or_404(name)
+        if body.kind not in ai_mod.KINDS:
+            raise HTTPException(400, "Demande : " + ", ".join(ai_mod.KINDS))
+        if not ws.load().ai_mode:
+            raise HTTPException(400, "Active d'abord le mode IA pour cette cible")
+        prompt, title, masked = ai_prompt(ws, body)
+        cfg = ai_mod.load_config()
+        pub = ai_mod.public_config(cfg)
+        if not body.send:
+            return {"prompt": prompt, "chars": len(prompt), "masked": masked, "title": title,
+                    "provider": cfg["provider"], "model": pub["model"], "ready": pub["ready"]}
+        if not pub["ready"]:
+            raise HTTPException(400, "Choisis une IA et sa clé API dans les réglages du mode IA")
+        try:
+            out = await asyncio.to_thread(ai_mod.ask, cfg, prompt)
+        except ai_mod.AIError as e:
+            raise HTTPException(502, str(e))
+        note = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "kind": body.kind, "title": title,
+                "text": out["text"], "provider": out["provider"], "model": out["model"], "note": out["note"],
+                "masked": masked, "ref": {"source": body.source, "title": body.title, "url": body.url, "job": body.job}}
+
+        def apply(st):
+            st.ai_notes = ([note] + st.ai_notes)[:AI_NOTES_MAX]
+            if body.kind == "step":
+                if body.outcome.strip() and st.ai_steps:
+                    st.ai_steps[-1]["outcome"] = body.outcome.strip()
+                st.ai_steps = (st.ai_steps + [{"n": len(st.ai_steps) + 1, "id": note["id"], "ts": note["ts"],
+                                               "text": note["text"], "outcome": ""}])[-AI_STEPS_MAX:]
+        ws.update(apply)
+        return note
+
+    @app.patch("/api/workspaces/{name}/ai/steps/last", dependencies=[api])
+    def ai_step_outcome(name: str, body: AiAsk):
+        """Noter ce qu'a donné la dernière étape, sans demander la suivante."""
+        ws = ws_or_404(name)
+        if len(body.outcome) > 5000:
+            raise HTTPException(400, "Résultat : 5000 caractères au plus")
+
+        def apply(st):
+            if not st.ai_steps:
+                raise HTTPException(404, "Aucune étape en cours")
+            st.ai_steps[-1]["outcome"] = body.outcome.strip()
+        return ws.update(apply).ai_steps
+
+    @app.delete("/api/workspaces/{name}/ai/steps", dependencies=[api])
+    def ai_steps_reset(name: str):
+        ws = ws_or_404(name)
+        ws.update(lambda st: setattr(st, "ai_steps", []))
+        return {"ok": True}
+
+    @app.delete("/api/workspaces/{name}/ai/notes/{note_id}", dependencies=[api])
+    def ai_delete_note(name: str, note_id: str):
+        ws = ws_or_404(name)
+        ws.update(lambda st: setattr(st, "ai_notes", [n for n in st.ai_notes if n.get("id") != note_id]))
         return {"ok": True}
 
     # ── Divers ────────────────────────────────────────────────────────────────

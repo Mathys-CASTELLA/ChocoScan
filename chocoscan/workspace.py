@@ -138,6 +138,10 @@ class State:
     accounts: dict = field(default_factory=dict)                   # comparateur A/B : a_headers, a_marker, b_headers, b_marker
     ab_requests: list[str] = field(default_factory=list)           # requêtes du compte A à rejouer (« GET url »)
     submissions: list[dict] = field(default_factory=list)          # rapports envoyés : titre, statut, prime…
+    ai_mode: bool = False                                          # mode IA activé pour cette cible
+    ai_notes: list[dict] = field(default_factory=list)             # réponses de l'IA : kind, title, text, model…
+    ai_objective: str = ""                                         # objectif donné à l'IA (« obtenir un shell »…)
+    ai_steps: list[dict] = field(default_factory=list)             # pas à pas guidé : n, text, outcome, ts
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         d = dict(d)

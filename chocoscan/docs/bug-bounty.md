@@ -112,6 +112,7 @@ Un bon rapport se lit en deux minutes et se reproduit en cinq. Le bouton « 📝
 - [ ] Sévérité calculée avec CVSS >> sans gonfler : le triage la corrige de toute façon
 - [ ] Arrêt dès la preuve obtenue >> pas de données réelles d'autres utilisateurs téléchargées, pas d'accès gardé
 - [ ] Rapport écrit et vérifié par toi >> jamais un rapport généré par une IA sans reproduction : les programmes bannissent pour ça, et certains ont fermé à cause de ce bruit
+- [ ] Mode IA : envoi de données à une IA autorisé par le programme ? >> sinon, modèle local (Ollama) uniquement. L'IA aide à trier et à rédiger, la preuve vient de toi
 - [ ] Rapport relu puis envoyé >> titre clair : type de bug, où, impact (ex : « IDOR sur /api/orders/{id} : lecture des commandes de tous les clients »)
 - [ ] Rapport suivi dans ChocoScan >> statut (trié, doublon, payé) et prime : ton taux de doublons dit si tu chasses là où tout le monde chasse :: bouton 📌 Suivre ce rapport
 

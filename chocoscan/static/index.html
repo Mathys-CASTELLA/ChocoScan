@@ -17,6 +17,7 @@
       <span id="ws-info" class="muted"></span>
       <button id="hosts-chip" class="ghost small chip-warn" hidden title="Noms d'hôte trouvés et /etc/hosts"></button>
       <div id="mode-switch" class="seg" title="Vitesse et discrétion des outils pour cette cible"></div>
+      <button id="ai-toggle" class="ghost small ai-toggle" title="Mode IA : l'IA de ton choix (Claude, Gemini, DeepSeek ou modèle local) analyse les résultats et propose la suite. S'ajoute au mode choisi.">🤖 Mode IA</button>
       <button id="theme-btn" class="ghost small" title="Couleurs de l'interface">🎨 Thème</button>
     </div>
   </header>
@@ -38,6 +39,8 @@
       <div class="panel console-panel">
         <div class="console-head">
           <span id="console-title" class="muted">Sélectionne un job</span>
+          <button id="console-ai" class="ghost small" hidden title="Mode IA : expliquer la sortie de ce job et proposer la suite">🤖 Expliquer</button>
+          <button id="console-triage" class="ghost small" hidden title="Mode IA : classer les pistes de cette sortie (linpeas, pspy, sudo -l…)">🔎 Pistes</button>
           <button id="console-stop" class="danger small" hidden>Arrêter</button>
         </div>
         <div class="console-tools">
@@ -105,6 +108,12 @@
     <div class="dlg-head"><h3>Couleurs de l'interface</h3>
       <button class="ghost small" onclick="document.getElementById('dlg-theme').close()">Fermer</button></div>
     <div id="theme-body"></div>
+  </dialog>
+
+  <dialog id="dlg-ai" class="wide">
+    <div class="dlg-head"><h3 id="ai-title">Mode IA</h3>
+      <button class="ghost small" onclick="document.getElementById('dlg-ai').close()">Fermer</button></div>
+    <div id="ai-body"></div>
   </dialog>
 
   <dialog id="dlg-exploit" class="wide">
