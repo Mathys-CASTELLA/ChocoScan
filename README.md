@@ -328,6 +328,18 @@ hors ligne) et permet de la relancer.
 Chaque CVE renvoie vers sa fiche NVD, et chaque `EDB-xxxxx` vers Exploit-DB, y compris dans la
 console.
 
+Deux boutons apparaissent sous une CVE (et sous un résultat searchsploit) :
+
+- **⬇ Vérification .sh** : la commande de preuve dans un script bash autonome, avec la cible
+  déjà remplie. Il affiche `[+] VULNÉRABLE` ou `[-] Preuve non trouvée`. Pratique pour la
+  relancer hors de ChocoScan ou la garder pour le rapport. Il ne fait que tester.
+- **⬇ Exploit EDB-xxxxx** : copie l'exploit public depuis la copie locale d'Exploit-DB (comme
+  `searchsploit -m`, paquet `exploitdb` de Kali) dans `~/.chocoscan/workspaces/<cible>/exploits/`.
+  Le code s'affiche pour être lu, et peut être téléchargé. Le fichier est copié **sans droit
+  d'exécution** et ChocoScan ne le lance jamais : à toi de le lire, de l'adapter, puis de le
+  lancer sur une cible autorisée. Les exploits copiés sont listés dans l'onglet Recherche
+  d'exploits, et la copie est notée dans le journal.
+
 ### Identifiants, hashes et utilisateurs
 
 - **Bloc-notes des identifiants** : utilisateur, secret, type, service, où il a été trouvé,
@@ -551,6 +563,7 @@ chocoscan/
 ├── installer.py    analyse d'un dépôt GitHub et installation
 ├── toolinstall.py  bouton « Installer » des outils absents (install.yaml)
 ├── hostsfile.py    noms d'hôte trouvés et ce qui manque dans /etc/hosts
+├── exploits.py     script de vérification d'une CVE, copie des exploits Exploit-DB
 ├── revshells.py    reverse shells + détection de l'IP tun0
 ├── parsers/        nmap, ffuf, searchsploit, cvecheck, hashes, secretsdump, hashcat, users
 └── static/         index.html, app.js, theme.js, style.css (JavaScript natif, sans build)
@@ -562,7 +575,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # 150 tests
+pytest                    # 156 tests
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil ; les tests du serveur lancent

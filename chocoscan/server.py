@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import subprocess
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -28,7 +29,7 @@ import re
 
 import uuid
 
-from chocoscan import dashboard, hostsfile, installer, toolinstall
+from chocoscan import dashboard, exploits, hostsfile, installer, toolinstall
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -73,6 +74,10 @@ class InstallRequest(BaseModel):
 
 class ToolInstallRequest(BaseModel):
     kind: str
+
+
+class ExploitRequest(BaseModel):
+    edb: str
 
 
 class VerifyRequest(BaseModel):
@@ -492,6 +497,57 @@ def create_app(token: str | None = None) -> FastAPI:
         if not started:
             raise HTTPException(400, " ; ".join(errors))
         return {"jobs": started, "errors": errors}
+
+    @app.get("/api/workspaces/{name}/cves/check.sh", dependencies=[api], response_class=PlainTextResponse)
+    def check_script(name: str, cve: str, host: str, port: int):
+        """La vérification d'une CVE en script bash, pour la relancer hors de ChocoScan."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        f = next((f for f in st.findings if f.source == "cve" and f.cve == cve and f.host == host
+                  and f.port == port), None)
+        vuln = load_known().get(cve)
+        if f is None or vuln is None or vuln.check is None:
+            raise HTTPException(404, "Pas de vérification connue pour cette CVE")
+        svc = next((s for s in st.services if s.host == host and s.port == port), None)
+        if svc is None:
+            raise HTTPException(404, "Service introuvable")
+        tool = Tool(id=f"check-{cve.lower()}", name=f"Vérif {cve}", phase="exploits", cmd=vuln.check.cmd)
+        tool.variables = list(dict.fromkeys(PLACEHOLDER.findall(vuln.check.cmd)))
+        values = {"host": host, "port": str(port), "url": service_url(svc, host), "out": f"chocoscan-{cve}"}
+        try:
+            check_scope({"target": host, "url": values["url"] if "url" in tool.variables else ""}, st.scope)
+            argv = build_argv(tool, values)
+        except (ValueError, PermissionError) as e:
+            raise HTTPException(400, str(e))
+        return exploits.check_script(cve, vuln.title or f.title, argv, vuln.check.confirm, host, port)
+
+    # ── Exploits publics (copie locale d'Exploit-DB) ─────────────────────────
+    @app.get("/api/workspaces/{name}/exploits", dependencies=[api])
+    def list_exploits(name: str):
+        return exploits.list_files(ws_or_404(name))
+
+    @app.post("/api/workspaces/{name}/exploits", dependencies=[api])
+    def fetch_exploit(name: str, body: ExploitRequest):
+        ws = ws_or_404(name)
+        try:
+            info = exploits.fetch(ws, body.edb.strip().upper().removeprefix("EDB-"))
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+        except (ValueError, OSError, subprocess.SubprocessError) as e:
+            raise HTTPException(400, str(e))
+        ws.update(lambda st: journal_mod.add_entry(
+            st, "note", f"Exploit EDB-{info['edb']} copié : {info['name']}", detail=info["path"], phase="exploits"))
+        jobs.publish({"type": "state", "workspace": ws.name})
+        return info
+
+    @app.get("/api/workspaces/{name}/exploits/{filename}", dependencies=[api], response_class=PlainTextResponse)
+    def read_exploit(name: str, filename: str):
+        try:
+            return exploits.read(ws_or_404(name), filename)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except FileNotFoundError:
+            raise HTTPException(404, "Fichier introuvable")
 
     # ── Identifiants ─────────────────────────────────────────────────────────
     @app.post("/api/workspaces/{name}/creds", dependencies=[api])

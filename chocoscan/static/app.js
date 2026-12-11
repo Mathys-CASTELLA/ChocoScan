@@ -233,7 +233,7 @@ function render() {
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
   if (pbs.length && S.state.mode === "reel")
     $("#phase-actions").append(h("p", { class: "muted small" }, "🛡 Mode réel : les playbooks tournent lentement et sautent les outils bruyants (nmap vuln, nikto, hydra…)."));
-  if (S.phase === "exploits") $("#extra").append(findingsBlock(["cve", "searchsploit", "nmap"]));
+  if (S.phase === "exploits") $("#extra").append(findingsBlock(["cve", "searchsploit", "nmap"]), exploitsPanel());
   const nCve = S.state.findings.filter((f) => f.source === "cve" && (f.confidence === "probable" || f.confidence === "confirmé")).length;
   if (S.phase === "recon" && nCve)
     $("#phase-actions").append(h("p", { class: "hint" }, `${nCve} CVE probable(s) ou confirmée(s) sur les versions détectées. `,
@@ -1037,6 +1037,63 @@ function cveStatusBar() {
       onclick: () => lookupCves(true) }, l.status ? "Rechercher à nouveau" : "Rechercher les CVE"));
 }
 
+// ── Scripts d'une CVE : vérification (.sh) et exploit public (Exploit-DB) ─────
+const EDB_RE = /exploit-db\.com\/(?:exploits|download)\/(\d{1,7})|\bEDB-(\d{1,7})\b/g;
+const edbIds = (f) => [...new Set([...`${f.exploit || ""} ${f.url || ""} ${f.detail || ""}`.matchAll(EDB_RE)].map((m) => m[1] || m[2]))];
+
+function scriptButtons(f) {
+  const ids = f.source === "cve" || f.source === "searchsploit" ? edbIds(f).slice(0, 3) : [];
+  const check = f.source === "cve" && f.checkable;
+  if (!check && !ids.length) return null;
+  return h("span", { class: "script-btns" },
+    check ? h("button", { class: "ghost small", title: "Script bash qui lance la vérification (ne fait que tester)",
+      onclick: () => download(`/api/workspaces/${S.ws}/cves/check.sh?cve=${encodeURIComponent(f.cve)}&host=${encodeURIComponent(f.host)}&port=${f.port}`,
+        `verif-${f.cve}-${f.host}-${f.port}.sh`) }, "⬇ Vérification .sh") : null,
+    ids.map((id) => h("button", { class: "ghost small", title: "Copier l'exploit depuis Exploit-DB (copie locale de searchsploit) dans le workspace",
+      onclick: () => fetchExploit(id) }, `⬇ Exploit EDB-${id}`)));
+}
+
+async function fetchExploit(id) {
+  try {
+    const info = await api(`/api/workspaces/${S.ws}/exploits`, { method: "POST", body: { edb: id } });
+    toast(`EDB-${id} copié dans le workspace`);
+    await showExploit(info);
+    if (S.phase === "exploits") render();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function showExploit(info) {
+  const dlg = $("#dlg-exploit");
+  $("#xpl-title").textContent = `Exploit EDB-${info.edb} : ${info.name}`;
+  let code = "";
+  try { code = await api(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(info.name)}`); }
+  catch (e) { code = e.message; }
+  $("#xpl-body").replaceChildren(
+    h("p", { class: "small" }, "Copié dans ", h("code", {}, info.shown || info.path),
+      ". ChocoScan ne le lance jamais : lis le code, adapte l'IP, le port et la charge, puis lance-le toi-même sur une cible autorisée."),
+    h("div", { class: "row left" },
+      h("button", { class: "small", onclick: () => download(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(info.name)}`, info.name) }, "Télécharger"),
+      h("button", { class: "ghost small", onclick: () => copy(info.path) }, "Copier le chemin"),
+      info.url ? h("a", { href: info.url, target: "_blank", rel: "noreferrer", class: "small" }, "Page Exploit-DB") : null),
+    h("pre", { class: "xpl-code" }, code));
+  if (!dlg.open) dlg.showModal();
+}
+
+function exploitsPanel() {
+  const box = h("div", { class: "panel" });
+  api(`/api/workspaces/${S.ws}/exploits`).then((files) => {
+    if (!files.length) return box.remove();
+    box.replaceChildren(h("h3", {}, `Exploits copiés (${files.length})`),
+      h("ul", { class: "xpl-list" }, files.map((x) => h("li", {},
+        h("button", { class: "ghost small", onclick: () => showExploit(x) }, "Voir"),
+        h("code", {}, x.name), h("span", { class: "muted small" }, ` ${(x.size / 1024).toFixed(1)} Ko`),
+        x.url ? h("a", { href: x.url, target: "_blank", rel: "noreferrer", class: "small" }, ` EDB-${x.edb}`) : null))));
+  }).catch(() => box.remove());
+  return box;
+}
+
 function findingsBlock(sources) {
   const bar = sources.includes("cve") ? cveStatusBar() : null;
   const everything = S.state.findings.filter((f) => sources.includes(f.source));
@@ -1080,7 +1137,8 @@ function findingsBlock(sources) {
       if (k === "score") return h("td", {}, f.score != null ? h("span", { class: `cvss ${f.score >= 9 ? "crit" : f.score >= 7 ? "high" : f.score >= 4 ? "med" : "low"}` }, f.score.toFixed(1)) : "");
       if (k === "title") return h("td", {}, f.url ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, linkify(f.title)),
         f.kev ? h("span", { class: "badge kev", title: "Catalogue CISA des vulnérabilités exploitées (KEV)" }, "🔥 exploitée") : null,
-        f.exploit ? h("a", { class: "badge xpl", href: f.exploit, target: "_blank", rel: "noreferrer", title: f.exploit }, "exploit public") : null);
+        f.exploit ? h("a", { class: "badge xpl", href: f.exploit, target: "_blank", rel: "noreferrer", title: f.exploit }, "exploit public") : null,
+        scriptButtons(f));
       if (k === "detail") return h("td", { class: "detail" }, linkify(f.detail));
       return h("td", {}, f[k] ?? "");
     })));
