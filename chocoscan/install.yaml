@@ -44,3 +44,9 @@ nuclei: {go: "github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest", github: 
 gau: {apt: getallurls, go: "github.com/lc/gau/v2/cmd/gau@latest", github: "https://github.com/lc/gau"}
 arjun: {apt: arjun, pipx: arjun}
 dnsx: {go: "github.com/projectdiscovery/dnsx/cmd/dnsx@latest", github: "https://github.com/projectdiscovery/dnsx"}
+# Pivot. Pour ligolo-ng, seul apt fournit le binaire du proxy sous le nom « ligolo-proxy » :
+# les releases GitHub et « go install » produisent un binaire nommé « proxy » (depuis cmd/proxy).
+chisel: {go: "github.com/jpillora/chisel@latest", github: "https://github.com/jpillora/chisel"}
+ligolo-proxy: {apt: ligolo-ng}
+sshuttle: {apt: sshuttle, pipx: sshuttle}
+ssh: {apt: openssh-client}

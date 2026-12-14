@@ -8,7 +8,7 @@
 
 **Ta boîte à outils de pentest dans le navigateur : un bouton par outil, pour chaque phase.**
 
-Recon, énumération, recherche d'exploits, accès initial, post-exploitation : les outils se
+Recon, énumération, recherche d'exploits, accès initial, pivot, post-exploitation : les outils se
 lancent depuis l'interface, leur sortie s'affiche en direct, et ce qu'ils trouvent remplit
 la fiche de la cible.
 
@@ -41,7 +41,7 @@ et les labs autorisés.*
 
 | | |
 |---|---|
-| 🖱️ **Un clic par outil** | 46 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM, subfinder, httpx, nuclei, dnsx…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
+| 🖱️ **Un clic par outil** | 50 outils prêts à l'emploi (nmap, ffuf, nxc, kerbrute, BloodHound, hashcat, Evil-WinRM, subfinder, httpx, nuclei, dnsx, chisel, ligolo-ng…), avec leurs options en cases à cocher et l'aperçu de la commande exacte. |
 | ▶️ **Des phases entières en un clic** | 7 playbooks enchaînent les outils : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit sur chaque version… |
 | 🐞 **Un mode bug bounty** | Centré sur le test manuel (comparateur deux comptes pour les IDOR, tri des pistes, suivi de tes rapports). Scope et débit importés depuis HackerOne, YesWeHack ou Intigriti, exclusions et en-tête du programme respectés, recon planifiée, recon subfinder → httpx → gau → katana, nouveautés depuis ta dernière visite, prises de contrôle de sous-domaines, analyse du JavaScript, captures d'écran, scope et pistes envoyés vers Burp, nuclei et arjun, méthodo et checklist, et un brouillon de rapport par vulnérabilité. |
 | 🚀 **Un pilote automatique** | **Tout lancer** enchaîne recon, SMB/AD, Active Directory et réutilisation des identifiants selon les ports trouvés (mode CTF), puis écrit un **petit rapport Markdown** de ce qui a été trouvé. |
@@ -165,6 +165,7 @@ sélectionné.
 | **Énumération** | smbclient, nxc, enum4linux-ng, ldapsearch, showmount, snmpwalk, rpcclient, kerbrute, AS-REP roasting, Kerberoasting, BloodHound CE, Certipy, ldapdomaindump |
 | **Recherche d'exploits** | searchsploit sur chaque version, nmap `--script vuln`, CVE détectées |
 | **Accès initial** | Reverse shells, listener nc, hydra SSH, NetExec (SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP), Evil-WinRM, hashcat |
+| **Pivot** | chisel (serveur), ligolo-ng (proxy), sshuttle, proxy SOCKS SSH (`ssh -D`) — tunnels vers les réseaux internes |
 | **Post-exploitation** | Serveur HTTP pour linpeas/winPEAS, ChocoPrivesc, secretsdump |
 | **Identifiants** | Identifiants et hashes, utilisateurs récoltés, commandes de réutilisation |
 | **Pense-bête** | Checklist de machine et guide d'utilisation |
@@ -597,7 +598,7 @@ Un outil est un fichier `~/.chocoscan/tools.d/<id>.yaml` :
 ```yaml
 id: nuclei
 name: Nuclei
-phase: recon                     # recon | enum | exploits | access | post
+phase: recon                     # recon | enum | exploits | access | pivot | post
 needs: nuclei                    # binaire requis
 cmd: nuclei -u {url} {options} {mode}
 help: Scan de vulnérabilités par templates.
