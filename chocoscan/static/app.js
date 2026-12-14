@@ -88,7 +88,7 @@ async function refreshRuns() {
 async function refreshState() {
   S.state = await api(`/api/workspaces/${S.ws}`);
   const st = S.state;
-  renderModeSwitch();
+  renderModeSwitch(); renderAiToggle();
   $("#ws-info").textContent = `${st.target}${st.domain ? " · " + st.domain : ""} · ${st.services.length} services · ${st.findings.length} résultats`;
   const chip = $("#hosts-chip");
   chip.hidden = !(st.domain_hint && !st.domain) && !st.hosts_missing;
@@ -119,6 +119,259 @@ function themeDialog() {
       cur.accent ? h("button", { class: "ghost small", onclick: () => pick(cur.theme, "") }, "Couleur du thème") : null),
     h("p", { class: "muted small" }, "Le choix est gardé dans ce navigateur. La console reste sombre pour que les couleurs des outils restent lisibles."));
   if (!$("#dlg-theme").open) $("#dlg-theme").showModal();
+}
+
+// ── Mode IA : l'IA de son choix, en plus du mode CTF / Réel / Bug bounty ─────
+const AI = { cfg: null };
+const aiOn = () => !!(S.state && S.state.ai_mode);
+const aiWho = (cfg, model) => `${cfg.providers[cfg.provider]?.label || cfg.provider} (${model || cfg.model})`;
+
+function renderAiToggle() {
+  const b = $("#ai-toggle");
+  b.classList.toggle("on", aiOn());
+  b.textContent = aiOn() ? "🤖 Mode IA : activé" : "🤖 Mode IA";
+  $("#console-ai").hidden = $("#console-triage").hidden = !(aiOn() && S.job);
+}
+
+async function loadAiCfg() { AI.cfg = await api("/api/ai"); return AI.cfg; }
+
+async function setAiMode(on) {
+  try {
+    await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { ai_mode: on } });
+    toast(on ? `Mode IA activé (${aiWho(AI.cfg)}). Les boutons 🤖 apparaissent sur le tableau de bord, les résultats et la console.`
+      : "Mode IA désactivé : plus rien n'est envoyé à l'IA pour cette cible.");
+    await refreshState();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function toggleAi() {
+  if (aiOn()) return setAiMode(false);
+  const cfg = await loadAiCfg();
+  if (!cfg.ready) return aiSettingsDialog(() => setAiMode(true));
+  setAiMode(true);
+}
+
+function aiSettingsDialog(afterSave = null) {
+  const cfg = AI.cfg;
+  let provider = cfg.provider || "claude";
+  const draw = () => {
+    const p = cfg.providers[provider];
+    const model = h("input", { name: "model", list: "ai-models", placeholder: p.default,
+      value: provider === cfg.provider ? cfg.model : p.default });
+    const key = h("input", { name: "key", type: "password", autocomplete: "off",
+      placeholder: p.key_set ? `Clé enregistrée (${p.key_hint})${p.key_from_env ? ` lue dans ${p.env.join(" ou ")}` : ""} : laisse vide pour la garder`
+        : provider === "local" ? "Facultative pour Ollama" : "Colle ta clé API" });
+    const base = provider === "local" ? h("label", {}, "Adresse du serveur (format OpenAI)",
+      h("input", { name: "base_url", value: cfg.base_url || "http://127.0.0.1:11434/v1" })) : null;
+    const skip = h("input", { type: "checkbox", checked: cfg.skip_preview });
+    const status = h("p", { class: "muted small" });
+    const body = () => ({ provider, model: model.value.trim(), key: key.value.trim() || null,
+      base_url: base ? base.querySelector("input").value.trim() : "", skip_preview: skip.checked });
+    const save = async () => {
+      AI.cfg = await api("/api/ai", { method: "PUT", body: body() });
+      Object.assign(cfg, AI.cfg); key.value = "";
+      return AI.cfg;
+    };
+    $("#ai-title").textContent = "Réglages du mode IA";
+    $("#ai-body").replaceChildren(...[
+      h("p", { class: "muted small" }, "Choisis l'IA qui analyse tes résultats. La clé reste sur ta machine (~/.chocoscan/ai.json, lisible par toi seul) et l'interface ne la réaffiche jamais."),
+      h("div", { class: "ai-providers" }, Object.entries(cfg.providers).map(([id, x]) =>
+        h("button", { class: "ai-prov" + (id === provider ? " active" : ""), onclick: () => { provider = id; draw(); } },
+          h("strong", {}, x.label), h("span", { class: "muted small" }, x.key_set ? `clé ${x.key_hint}` : id === "local" ? "rien ne sort de ta machine" : "pas de clé"),
+          id === cfg.provider ? h("span", { class: "tc-check" }, "✓") : null))),
+      h("label", {}, "Modèle", model, h("datalist", { id: "ai-models" }, p.models.map((m) => h("option", { value: m })))),
+      base,
+      h("label", {}, "Clé API", key),
+      p.key_url ? h("p", { class: "muted small" }, "Obtenir une clé : ", h("a", { href: p.key_url, target: "_blank", rel: "noreferrer" }, p.key_url),
+        provider === "claude" ? " (ou connecte-toi une fois avec « ant auth login »)" : "") : null,
+      h("label", { class: "chk opt" }, skip, "Envoyer directement, sans montrer d'abord ce qui part"),
+      h("p", { class: "hint small" }, "⚠ Bug bounty : certains programmes interdisent de partager leurs données avec un tiers. Les secrets sont masqués avant l'envoi, mais les URLs et les résultats partent. Le modèle local (Ollama) n'envoie rien dehors."),
+      h("div", { class: "row left" },
+        h("button", { onclick: async () => {
+          try { await save(); toast("Réglages enregistrés"); $("#dlg-ai").close(); if (afterSave && AI.cfg.ready) afterSave(); else if (aiOn()) render(); }
+          catch (e) { toast(e.message, true); } } }, afterSave ? "Enregistrer et activer" : "Enregistrer"),
+        h("button", { class: "ghost", onclick: async () => {
+          status.textContent = "Test en cours…";
+          try { await save(); const r = await api("/api/ai/test", { method: "POST" }); status.textContent = `✓ ${aiWho(AI.cfg, r.model)} répond : ${r.text}`; }
+          catch (e) { status.textContent = "✗ " + e.message; } } }, "Tester la connexion"),
+        p.key_set && !p.key_from_env ? h("button", { class: "ghost danger", onclick: async () => {
+          try { AI.cfg = await api("/api/ai", { method: "PUT", body: { provider, model: model.value.trim(), clear_key: true } }); Object.assign(cfg, AI.cfg); draw(); toast("Clé supprimée"); }
+          catch (e) { toast(e.message, true); } } }, "Supprimer la clé") : null),
+      status,
+    ].filter(Boolean));
+  };
+  draw();
+  if (!$("#dlg-ai").open) $("#dlg-ai").showModal();
+}
+
+// Rendu Markdown minimal, construit nœud par nœud (jamais d'innerHTML avec la réponse de l'IA)
+function inlineMd(line) {
+  return line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).filter(Boolean).map((part) =>
+    part.startsWith("`") && part.endsWith("`") && part.length > 2 ? h("code", {}, part.slice(1, -1))
+      : part.startsWith("**") && part.endsWith("**") && part.length > 4 ? h("strong", {}, ...inlineMd(part.slice(2, -2))) : part);
+}
+function mdView(text) {
+  const out = [];
+  text.split(/^```[^\n]*\n?/m).forEach((chunk, i) => {
+    if (i % 2) { out.push(h("pre", { class: "xpl-code" }, chunk.replace(/\n$/, ""))); return; }
+    for (const line of chunk.split("\n")) {
+      const m = line.match(/^(#{1,6})\s+(.*)/);
+      if (m) out.push(h("h4", {}, ...inlineMd(m[2])));
+      else if (line.trim()) out.push(h("p", { class: /^\s*([-*]|\d+[.)])\s|^\s{2,}\S/.test(line) ? "li" : "" }, ...inlineMd(line.trim())));
+    }
+  });
+  return h("div", { class: "ai-text" }, out);
+}
+
+async function pinAiNote(n) {
+  try {
+    await api(`/api/workspaces/${S.ws}/journal`, { method: "POST", body: { kind: "note", text: `🤖 ${n.title}`.slice(0, 500), detail: n.text } });
+    toast("Ajouté au journal de bord");
+  } catch (e) { toast(e.message, true); }
+}
+
+function aiNoteActions(n) {
+  return h("div", { class: "row left" },
+    h("button", { class: "ghost small", onclick: () => copy(n.text) }, "Copier"),
+    h("button", { class: "ghost small", title: "Garder cette réponse dans le journal de bord (et donc le writeup)", onclick: () => pinAiNote(n) }, "📌 Journal"),
+    n.kind === "report" ? h("button", { class: "ghost small", onclick: () =>
+      h("a", { href: URL.createObjectURL(new Blob([n.text], { type: "text/markdown" })), download: "rapport-ia.md" }).click() }, "Télécharger (.md)") : null);
+}
+
+function showAiNote(n) {
+  $("#ai-title").textContent = `🤖 ${n.title}`;
+  $("#ai-body").replaceChildren(...[
+    h("p", { class: "muted small" }, `${AI.cfg?.providers?.[n.provider]?.label || n.provider} (${n.model}) · ${fmtDate(n.ts)}`,
+      n.masked ? ` · ${n.masked} secret(s) masqué(s) avant l'envoi` : "", n.note ? ` · ${n.note}` : ""),
+    h("p", { class: "hint small" }, "L'IA se trompe parfois : vérifie à la main avant d'agir, et surtout avant d'envoyer un rapport."),
+    mdView(n.text), aiNoteActions(n)].filter(Boolean));
+  if (!$("#dlg-ai").open) $("#dlg-ai").showModal();
+}
+
+// Demande à l'IA : on montre d'abord ce qui part (secrets masqués), puis on envoie
+async function aiAsk(body) {
+  try {
+    const cfg = AI.cfg || await loadAiCfg();
+    if (!cfg.ready) return aiSettingsDialog(() => aiAsk(body));
+    const pre = await api(`/api/workspaces/${S.ws}/ai`, { method: "POST", body: { ...body, send: false } });
+    const send = async () => {
+      $("#ai-title").textContent = `🤖 ${pre.title}`;
+      $("#ai-body").replaceChildren(h("p", { class: "ai-wait" }, `${aiWho(cfg, pre.model)} réfléchit… (de quelques secondes à quelques minutes)`));
+      if (!$("#dlg-ai").open) $("#dlg-ai").showModal();
+      try {
+        const note = await api(`/api/workspaces/${S.ws}/ai`, { method: "POST", body: { ...body, send: true } });
+        S.state.ai_notes = [note, ...(S.state.ai_notes || [])].slice(0, 30);
+        showAiNote(note);
+        if (body.kind === "step") await refreshState();
+        else if (S.phase === "dashboard") scheduleDash();
+      } catch (e) {
+        $("#ai-body").replaceChildren(h("p", { class: "error" }, e.message),
+          h("div", { class: "row left" }, h("button", { class: "small", onclick: send }, "Réessayer"),
+            h("button", { class: "ghost small", onclick: () => aiSettingsDialog() }, "⚙ Réglages")));
+      }
+    };
+    if (cfg.skip_preview) return send();
+    $("#ai-title").textContent = `🤖 ${pre.title}`;
+    $("#ai-body").replaceChildren(...[
+      h("p", {}, `Envoyer à ${aiWho(cfg, pre.model)} : ${pre.chars.toLocaleString("fr-FR")} caractères`,
+        pre.masked ? `, ${pre.masked} secret(s) masqué(s)` : "", "."),
+      S.state.mode === "bounty" && cfg.provider !== "local" ? h("p", { class: "hint small" },
+        "⚠ Bug bounty : vérifie que les règles du programme autorisent l'envoi de ces données à un service tiers.") : null,
+      h("details", {}, h("summary", {}, "Voir exactement ce qui sera envoyé"), h("pre", { class: "xpl-code report-md" }, pre.prompt)),
+      h("div", { class: "row left" }, h("button", { onclick: send }, "Envoyer"),
+        h("button", { class: "ghost", onclick: () => $("#dlg-ai").close() }, "Annuler"),
+        h("button", { class: "ghost", onclick: () => aiSettingsDialog() }, "⚙ Réglages")),
+    ].filter(Boolean));
+    if (!$("#dlg-ai").open) $("#dlg-ai").showModal();
+  } catch (e) { toast(e.message, true); }
+}
+
+const AI_GOALS = {
+  ctf: ["obtenir un shell", "trouver user.txt", "passer root et lire root.txt", "compromettre le domaine Active Directory"],
+  reel: ["obtenir un premier accès", "élever ses privilèges", "trouver des identifiants réutilisables"],
+  bounty: ["trouver un IDOR ou un contrôle d'accès cassé", "trouver une prise de contrôle de sous-domaine", "trouver une fuite de données sensibles"],
+};
+
+async function setObjective(text) {
+  try {
+    await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { ai_objective: text } });
+    toast(text ? `Objectif : ${text}` : "Objectif retiré"); await refreshState();
+  } catch (e) { toast(e.message, true); }
+}
+
+function triageDialog() {
+  const ta = h("textarea", { rows: 14, class: "mono", placeholder: "Colle ici la sortie de linpeas, winPEAS, pspy, sudo -l, getcap, enum4linux…" });
+  $("#ai-title").textContent = "🔎 Trier une sortie";
+  $("#ai-body").replaceChildren(
+    h("p", { class: "muted small" }, "L'IA classe les pistes de la plus prometteuse à la moins prometteuse, avec la ligne qui la montre et la commande pour la vérifier. Les mots de passe et jetons sont masqués avant l'envoi. Pour un job lancé dans ChocoScan, utilise plutôt « 🔎 Pistes » dans la console."),
+    ta,
+    h("div", { class: "row left" }, h("button", { onclick: () => { if (ta.value.trim()) aiAsk({ kind: "triage", text: ta.value }); else toast("Colle d'abord une sortie", true); } }, "Trier les pistes")));
+  if (!$("#dlg-ai").open) $("#dlg-ai").showModal();
+}
+
+function guidedBlock() {
+  const st = S.state, steps = st.ai_steps || [];
+  const last = steps[steps.length - 1];
+  const head = h("div", { class: "ai-head" },
+    h("h4", {}, "🧭 Pas à pas guidé", steps.length ? h("span", { class: "muted small" }, ` · ${steps.length} étape(s)`) : null),
+    steps.length ? h("button", { class: "ghost small", title: "Effacer les étapes et repartir de zéro", onclick: async () => {
+      await api(`/api/workspaces/${S.ws}/ai/steps`, { method: "DELETE" }); await refreshState(); } }, "Recommencer") : null);
+  if (!last)
+    return h("div", { class: "ai-guided" }, head,
+      h("p", { class: "muted small" }, st.ai_objective
+        ? `L'IA te donne une étape à la fois vers « ${st.ai_objective} ». Tu la lances toi-même, tu notes ce que ça a donné, et elle propose la suivante en lisant le dernier job.`
+        : "Fixe d'abord un objectif juste au-dessus (ex : obtenir un shell), puis l'IA te guide une étape à la fois. Tu lances chaque étape toi-même."),
+      h("button", { class: "small", disabled: !st.ai_objective, onclick: () => aiAsk({ kind: "step" }) }, "▶ Commencer"));
+  const outcome = h("textarea", { rows: 3, maxlength: 5000, value: last.outcome || "",
+    placeholder: "Ce que ça a donné : sortie utile, erreur, ce que tu as vu… (le dernier job lancé est lu tout seul)" });
+  const older = steps.slice(0, -1).reverse();
+  return h("div", { class: "ai-guided" }, ...[head,
+    h("div", { class: "ai-step" }, mdView(last.text)),
+    h("label", {}, "Résultat de cette étape", outcome),
+    h("div", { class: "row left" },
+      h("button", { class: "small", onclick: () => aiAsk({ kind: "step", outcome: outcome.value }) }, "Étape suivante ▶"),
+      h("button", { class: "ghost small", title: "Garder ce résultat sans demander la suite", onclick: async () => {
+        try { await api(`/api/workspaces/${S.ws}/ai/steps/last`, { method: "PATCH", body: { outcome: outcome.value } }); toast("Résultat noté"); await refreshState(); }
+        catch (e) { toast(e.message, true); } } }, "Noter seulement"),
+      h("button", { class: "ghost small", title: "Ajouter cette étape et son résultat au journal de bord", onclick: () =>
+        pinAiNote({ title: `Étape ${last.n}`, text: last.text + (outcome.value.trim() ? `\n\nRésultat : ${outcome.value.trim()}` : "") }) }, "📌 Journal")),
+    older.length ? h("details", { class: "ai-older" }, h("summary", {}, `Étapes précédentes (${older.length})`),
+      older.map((x) => h("div", { class: "ai-old-step" },
+        h("strong", {}, (x.text.split("\n").find((l) => l.trim()) || "").replace(/^#+\s*/, "")),
+        h("p", { class: "muted small" }, x.outcome ? `Résultat : ${x.outcome}` : "Résultat non noté")))) : null,
+  ].filter(Boolean));
+}
+
+function objectiveRow() {
+  const cur = S.state.ai_objective || "";
+  const inp = h("input", { list: "ai-goals", value: cur, maxlength: 300, placeholder: "Objectif (ex : obtenir un shell, passer root…)" });
+  inp.onkeydown = (e) => { if (e.key === "Enter") setObjective(inp.value.trim()); };
+  return h("div", { class: "ai-ask ai-goal" }, h("span", { class: "muted small" }, "🎯 Objectif"), inp,
+    h("datalist", { id: "ai-goals" }, (AI_GOALS[S.state.mode] || AI_GOALS.ctf).map((g) => h("option", { value: g }))),
+    h("button", { class: "ghost small", title: "Changer d'objectif efface les étapes du pas à pas", onclick: () => setObjective(inp.value.trim()) }, cur ? "Changer" : "Fixer"));
+}
+
+function aiPanel() {
+  const q = h("input", { placeholder: "Pose une question sur cette cible (ex : comment exploiter ce service ?)", maxlength: 2000 });
+  const ask = () => { if (q.value.trim()) aiAsk({ kind: "question", question: q.value.trim() }); };
+  q.onkeydown = (e) => { if (e.key === "Enter") ask(); };
+  const notes = (S.state.ai_notes || []).slice(0, 6);
+  return h("div", { class: "panel ai-panel" }, ...[
+    h("div", { class: "ai-head" }, h("h3", {}, "🤖 Assistant IA"),
+      h("span", { class: "row left" },
+        h("button", { class: "small", onclick: () => aiAsk({ kind: "next" }) }, "Que faire ensuite ?"),
+        h("button", { class: "ghost small", onclick: async () => { await loadAiCfg(); aiSettingsDialog(); } }, "⚙ Réglages"))),
+    objectiveRow(),
+    guidedBlock(),
+    h("div", { class: "ai-ask" }, q, h("button", { class: "ghost small", onclick: ask }, "Demander"),
+      h("button", { class: "ghost small", title: "Coller une sortie (linpeas, pspy, sudo -l…) et classer les pistes", onclick: triageDialog }, "🔎 Trier une sortie")),
+    h("p", { class: "muted small" }, "Aussi : 🤖 Analyser sur chaque résultat, 🤖 Expliquer et 🔎 Pistes dans la console, 🤖 Améliorer sur un brouillon de rapport. Rien ne part sans ton clic, et les secrets sont masqués."),
+    notes.length ? h("div", { class: "ai-notes" }, notes.map((n) => h("div", { class: "ai-note" },
+      h("a", { href: "#", onclick: (e) => { e.preventDefault(); showAiNote(n); } }, n.title),
+      h("span", { class: "muted small" }, ` ${fmtDate(n.ts)} · ${n.model}`),
+      h("button", { class: "ghost small", title: "Supprimer", onclick: async () => {
+        await api(`/api/workspaces/${S.ws}/ai/notes/${n.id}`, { method: "DELETE" }); await refreshState(); } }, "✕")))) : null,
+  ].filter(Boolean));
 }
 
 // ── Noms d'hôte trouvés et /etc/hosts ─────────────────────────────────────────
@@ -471,7 +724,7 @@ const STATUS_CLASS = { "fait": "ok", "en cours": "run", "à faire": "todo", "rie
 
 function dashboardBlock() {
   const box = h("div", { class: "dash" }, h("p", { class: "muted" }, "Chargement…"));
-  api(`/api/workspaces/${S.ws}/dashboard`).then((d) => box.replaceChildren(...renderDashboard(d)))
+  api(`/api/workspaces/${S.ws}/dashboard`).then((d) => box.replaceChildren(...(aiOn() ? [aiPanel()] : []), ...renderDashboard(d)))
     .catch((e) => box.replaceChildren(h("p", { class: "error" }, e.message)));
   return box;
 }
@@ -1337,6 +1590,7 @@ async function selectJob(id) {
   $("#console-title").textContent = job ? job.command : id;
   const running = job && job.status === "running";
   $("#stdin-form").hidden = !running; $("#console-stop").hidden = !running;
+  $("#console-ai").hidden = $("#console-triage").hidden = !aiOn();
   renderShellTools(job);
   C.imp = jobImportant(job);
   try { consoleReset(await api(`/api/workspaces/${S.ws}/jobs/${id}/log`)); }
@@ -1438,7 +1692,9 @@ async function bountyReport(f) {
         h("button", { class: "small", onclick: () => h("a", { href: URL.createObjectURL(new Blob([text], { type: "text/markdown" })), download: name }).click() }, "Télécharger (.md)"),
         h("button", { class: "ghost small", onclick: () => copy(text) }, "Copier"),
         h("button", { class: "ghost small", title: "L'ajouter à « Mes rapports » pour suivre son statut et sa prime",
-          onclick: () => submissionDialog({ title: f.title, severity: f.severity || "", finding: `${f.source}:${f.title}`, status: "brouillon" }) }, "📌 Suivre ce rapport")),
+          onclick: () => submissionDialog({ title: f.title, severity: f.severity || "", finding: `${f.source}:${f.title}`, status: "brouillon" }) }, "📌 Suivre ce rapport"),
+        aiOn() ? h("button", { class: "ghost small", title: "Mode IA : réécrire le résumé et l'impact, marquer ce qui manque (sans rien inventer)",
+          onclick: () => { $("#dlg-exploit").close(); aiAsk({ kind: "report", source: f.source, title: f.title, url: f.url || "" }); } }, "🤖 Améliorer avec l'IA") : null),
       h("pre", { class: "xpl-code report-md" }, text));
     if (!$("#dlg-exploit").open) $("#dlg-exploit").showModal();
   } catch (e) { toast(e.message, true); }
@@ -1448,8 +1704,10 @@ function scriptButtons(f) {
   const ids = f.source === "cve" || f.source === "searchsploit" ? edbIds(f).slice(0, 3) : [];
   const check = f.source === "cve" && f.checkable;
   const report = BOUNTY_SOURCES.has(f.source) || (S.state.mode === "bounty" && f.source !== "searchsploit");
-  if (!check && !ids.length && !report) return null;
+  if (!check && !ids.length && !report && !aiOn()) return null;
   return h("span", { class: "script-btns" },
+    aiOn() ? h("button", { class: "ghost small", title: "Mode IA : faux positif ? comment le vérifier à la main ? impact ?",
+      onclick: () => aiAsk({ kind: "finding", source: f.source, title: f.title, url: f.url || "" }) }, "🤖 Analyser") : null,
     report ? h("button", { class: "ghost small", title: "Brouillon de rapport (HackerOne, YesWeHack, Intigriti)",
       onclick: () => bountyReport(f) }, "📝 Rapport") : null,
     check ? h("button", { class: "ghost small", title: "Script bash qui lance la vérification (ne fait que tester)",
@@ -2089,6 +2347,9 @@ async function init() {
   $("#ws-new").onclick = $("#ws-new-2").onclick = newWorkspaceDialog;
   $("#hosts-chip").onclick = hostsDialog;
   $("#theme-btn").onclick = themeDialog;
+  $("#ai-toggle").onclick = toggleAi;
+  $("#console-ai").onclick = () => S.job && aiAsk({ kind: "job", job: S.job });
+  $("#console-triage").onclick = () => S.job && aiAsk({ kind: "triage", job: S.job });
   $("#console-stop").onclick = () => api(`/api/workspaces/${S.ws}/jobs/${S.job}`, { method: "DELETE" });
   $("#flt").oninput = scheduleConsole;
   $("#flt-imp").onchange = $("#flt-inv").onchange = renderConsole;
