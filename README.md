@@ -438,6 +438,23 @@ les montre, la commande pour les vérifier (GTFOBins / LOLBAS) et les faux posit
 > tiers. Lis les règles, ou utilise un modèle local. Et ne soumets jamais un rapport écrit
 > par une IA sans avoir reproduit le bug toi-même : les programmes bannissent pour ça.
 
+### Vue d'ensemble : toutes tes cibles sur une carte
+
+Le bouton **🗺 Vue d'ensemble** (en haut) montre toutes les cibles de la session :
+
+- en haut, le total : cibles, jobs en cours, boxes avec user / root, résultats critiques, et
+  en bug bounty les rapports en attente et les primes reçues ;
+- une barre d'avancement de la session : combien de cibles sont *nouvelles*, en
+  *énumération*, avec un *accès* (user.txt, accès noté, identifiant valide) ou *root* ;
+- les cibles rangées par mode, puis **par réseau** : les box HTB d'un même /24 ensemble, les
+  machines internes atteintes par pivot dans leur propre réseau, les programmes de bug bounty
+  par domaine ;
+- sur chaque carte : l'avancement des phases, ports, résultats, identifiants, flags 🏁, IDOR
+  et rapports, jobs en cours, objectif du mode IA, prochaine action conseillée et dernière
+  activité. Un clic ouvre la cible.
+
+Filtre par mode ou cherche une cible, une IP ou un domaine.
+
 ### Domaine et /etc/hosts
 
 Sur HTB, presque chaque box demande d'ajouter un nom dans `/etc/hosts`. ChocoScan repère

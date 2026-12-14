@@ -32,6 +32,7 @@ import uuid
 from urllib.parse import urlsplit
 
 from chocoscan import ai as ai_mod
+from chocoscan import overview as overview_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
@@ -345,6 +346,21 @@ def create_app(token: str | None = None) -> FastAPI:
     @app.get("/api/workspaces", dependencies=[api])
     def list_ws():
         return Workspace.list_all()
+
+    @app.get("/api/overview", dependencies=[api])
+    def get_overview():
+        """Toutes les cibles sur une carte : avancement, flags, résultats, rapports, jobs en cours."""
+        reg, items = load_registry(), []
+        for name in Workspace.list_all():
+            ws = Workspace(name)
+            try:
+                st = ws.load()
+                wjobs = jobs.list_jobs(ws)
+                dash = dashboard.build(st, wjobs, runner.list(name), reg)
+                items.append(overview_mod.summary(name, st, wjobs, dash))
+            except Exception as e:          # un workspace abîmé ne doit pas cacher les autres
+                items.append({"name": name, "error": f"Illisible : {type(e).__name__}"})
+        return {"items": items, "totals": overview_mod.totals(items)}
 
     @app.post("/api/workspaces", dependencies=[api], status_code=201)
     def create_ws(body: NewWorkspace):

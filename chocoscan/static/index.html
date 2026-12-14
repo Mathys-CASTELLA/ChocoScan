@@ -14,6 +14,7 @@
     <div class="ws-bar">
       <select id="ws-select" title="Workspace"></select>
       <button id="ws-new" class="ghost">+ Nouvelle cible</button>
+      <button id="overview-btn" class="ghost" title="Toutes tes cibles sur une carte : avancement, flags, résultats, rapports">🗺 Vue d'ensemble</button>
       <span id="ws-info" class="muted"></span>
       <button id="hosts-chip" class="ghost small chip-warn" hidden title="Noms d'hôte trouvés et /etc/hosts"></button>
       <div id="mode-switch" class="seg" title="Vitesse et discrétion des outils pour cette cible"></div>
@@ -108,6 +109,12 @@
     <div class="dlg-head"><h3>Couleurs de l'interface</h3>
       <button class="ghost small" onclick="document.getElementById('dlg-theme').close()">Fermer</button></div>
     <div id="theme-body"></div>
+  </dialog>
+
+  <dialog id="dlg-overview" class="full">
+    <div class="dlg-head"><h3>🗺 Vue d'ensemble de la session</h3>
+      <button class="ghost small" onclick="document.getElementById('dlg-overview').close()">Fermer</button></div>
+    <div id="ov-body"></div>
   </dialog>
 
   <dialog id="dlg-ai" class="wide">
