@@ -317,3 +317,58 @@ def test_guided_steps_loop(fake_server, monkeypatch):
         assert steps[-1]["outcome"] == "shell www-data"
         assert c.delete("/api/workspaces/cible/ai/steps", headers=H).json()["ok"]
         assert c.patch("/api/workspaces/cible/ai/steps/last", headers=H, json={"outcome": "x"}).status_code == 404
+
+
+# ── Capture d'écran (mode vision) ─────────────────────────────────────────────
+
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+def test_image_preview_sends_no_image_and_validates(monkeypatch):
+    make_ws(mode="ctf")
+    ai.save_config("gemini", key="AIzaTESTkey-1234567890abcdefghijklmnop")
+    with TestClient(create_app("t")) as c:
+        p = c.post("/api/workspaces/cible/ai", headers=H, json={"kind": "image", "question": "Quels tests ?"}).json()
+        assert p["title"] == "Capture : Quels tests ?" and "capture d'écran" in p["prompt"] and "image" not in p
+        post = lambda **kw: c.post("/api/workspaces/cible/ai", headers=H, json={"kind": "image", "send": True, **kw})
+        assert post(image=PNG, media_type="image/bmp").status_code == 400          # type refusé
+        assert post(media_type="image/png").status_code == 400                     # pas d'image
+        assert post(image="pas du base64 !!", media_type="image/png").status_code == 400
+        monkeypatch.setattr(ai, "MAX_IMAGE_BYTES", 10)
+        r = post(image=PNG, media_type="image/png")
+        assert r.status_code == 400 and "lourde" in r.json()["detail"]
+
+
+def test_image_reaches_gemini_and_openai_format(fake_server, monkeypatch):
+    monkeypatch.setattr(ai, "GEMINI_URL", fake_server + "/v1beta")
+    monkeypatch.setattr(ai, "DEEPSEEK_URL", fake_server)
+    Fake.reply = {"candidates": [{"content": {"parts": [{"text": "Formulaire de connexion : tester une injection SQL"}]}}]}
+    ai.save_config("gemini", key="AIzaTESTkey-1234567890abcdefghijklmnop")
+    make_ws(mode="ctf")
+    with TestClient(create_app("t")) as c:
+        r = c.post("/api/workspaces/cible/ai", headers=H, json={"kind": "image", "send": True, "image": PNG,
+                                                             "media_type": "image/png", "question": "login"})
+        assert r.status_code == 200, r.text
+        parts = Fake.seen[-1][2]["contents"][0]["parts"]
+        assert parts[0] == {"inline_data": {"mime_type": "image/png", "data": PNG}} and "text" in parts[1]
+        note = r.json()
+        assert note["kind"] == "image" and "image" not in json.dumps(Workspace("cible").load().ai_notes[0]["ref"])
+    # Format OpenAI (DeepSeek, Ollama…) : image_url avec une URL data:
+    Fake.reply = {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]}
+    ai.save_config("deepseek", key="sk-deepseek-abcdefghijklmnopqrstuv")
+    ai.ask(ai.load_config(), "x", image=("image/png", PNG))
+    content = Fake.seen[-1][2]["messages"][1]["content"]
+    assert content[0]["type"] == "text" and content[1]["image_url"]["url"] == f"data:image/png;base64,{PNG}"
+
+
+def test_image_reaches_claude_before_text(monkeypatch):
+    import anthropic
+    monkeypatch.setattr(anthropic, "Anthropic", FakeAnthropic)
+    FakeAnthropic.calls, FakeAnthropic.stop = [], "end_turn"
+    ai.save_config("claude", key="sk-ant-api03-test-abcdefghijklmnop")
+    ai.ask(ai.load_config(), "x", image=("image/jpeg", PNG))
+    content = FakeAnthropic.calls[-1][1]["messages"][0]["content"]
+    assert content[0] == {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": PNG}}
+    assert content[1] == {"type": "text", "text": "x"}
+    ai.ask(ai.load_config(), "y")                       # sans image : un seul bloc texte
+    assert FakeAnthropic.calls[-1][1]["messages"][0]["content"] == [{"type": "text", "text": "y"}]
