@@ -94,7 +94,8 @@ def test_api_mode_and_noisy_guard(client):
 def test_every_tool_with_flags_has_options():
     reg = load_registry()
     without = {t.id for t in reg.tools.values() if not t.options}
-    assert without == {"listener", "serve-peas", "chocoprivesc"}
+    # ligolo-proxy et ssh-socks n'ont que des arguments fixes (pas de case à cocher utile)
+    assert without == {"listener", "serve-peas", "chocoprivesc", "ligolo-proxy", "ssh-socks"}
     for t in reg.tools.values():                 # chaque option se construit seule
         vals = {v: "x" for v in t.variables}
         for o in t.options:

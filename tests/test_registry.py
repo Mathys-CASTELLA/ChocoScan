@@ -31,6 +31,24 @@ def test_missing_variable_is_reported():
         build_argv(reg.get("nmap-quick"), {"out": "/x"})
 
 
+def test_pivot_phase_and_tools():
+    reg = load_registry()
+    assert reg.phases.get("pivot") == "Pivot"
+    pivot = {t.id for t in reg.tools.values() if t.phase == "pivot"}
+    assert {"chisel-server", "ligolo-proxy", "sshuttle", "ssh-socks"} <= pivot
+    # Le proxy ligolo tourne côté attaquant et crée une interface TUN : root requis.
+    assert reg.get("ligolo-proxy").root
+
+
+def test_pivot_values_stay_single_arguments():
+    reg = load_registry()
+    # Un sous-réseau piégé reste un seul argument : pas de shell, pas d'injection.
+    argv = build_argv(reg.get("sshuttle"),
+                      {"user": "bob", "target": "10.10.10.5", "pivot_subnet": "172.16.0.0/24; id"})
+    assert argv[:3] == ["sshuttle", "-r", "bob@10.10.10.5"]
+    assert "172.16.0.0/24; id" in argv
+
+
 def test_tilde_is_expanded(monkeypatch):
     monkeypatch.setenv("HOME", "/home/choco")
     reg = load_registry()

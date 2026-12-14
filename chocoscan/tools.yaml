@@ -5,7 +5,7 @@
 #
 #   id          identifiant unique
 #   name        nom affiché sur le bouton
-#   phase       recon | enum | exploits | access | post
+#   phase       recon | enum | exploits | access | pivot | post
 #   needs       binaire requis (vérifié avec `which`)
 #   cmd         commande, découpée comme un shell (shlex) PUIS remplie :
 #               chaque {variable} reste UN SEUL argument, pas d'injection possible.
@@ -25,6 +25,8 @@
 #   {urls_file}       URLs web vivantes du workspace (une par ligne, dans le scope)
 #   {ws_dir}          dossier du workspace (outils intégrés : chocoscan js, chocoscan burp)
 #   {burp_proxy}      proxy Burp (http://127.0.0.1:8080 par défaut)
+#   {chisel_port} {ligolo_port} {socks_port}  ports d'écoute côté attaquant (pivot)
+#   {pivot_subnet}    réseau interne à router à travers la cible (ex : 172.16.0.0/24)
 #
 # Arguments spéciaux (chacun seul, entouré d'espaces) :
 #   {options}  cases cochées      {mode}  réglage de vitesse (ctf / reel / bounty)
@@ -47,6 +49,11 @@ defaults:
   password: ""
   community: public
   burp_proxy: http://127.0.0.1:8080
+  # Pivot : ports d'écoute côté attaquant et réseau interne à atteindre
+  chisel_port: "8080"
+  ligolo_port: "11601"
+  socks_port: "1080"
+  pivot_subnet: 172.16.0.0/24
 
 # ── Playbooks : une phase entière en un clic ─────────────────────────────────
 # Étapes enchaînées dans l'ordre. for_each: url | service, when: domain | user,
@@ -177,6 +184,7 @@ phases:
   enum: Énumération
   exploits: Recherche d'exploits
   access: Accès initial
+  pivot: Pivot
   post: Post-exploitation
 
 tools:
@@ -859,6 +867,68 @@ tools:
     highlight:
       - 'Evil-WinRM shell'
       - 'PS .*>'
+
+  # ── Pivot / Mouvement latéral ────────────────────────────────────────────────
+  # Ces outils tournent côté attaquant ; la partie à poser sur la cible (client
+  # chisel, agent ligolo) est donnée dans l'aide, à copier une fois ton shell obtenu.
+  - id: chisel-server
+    name: Chisel (serveur)
+    phase: pivot
+    needs: chisel
+    cmd: chisel server -p {chisel_port} {options}
+    help: >-
+      Serveur chisel côté attaquant (tunnel TCP/UDP sur HTTP/WebSockets). Sur la cible :
+      « chisel client LHOST:{chisel_port} R:{socks_port}:socks » ouvre un proxy SOCKS5 sur
+      127.0.0.1:{socks_port} à mettre dans proxychains. Un port précis : « R:8001:10.10.10.5:80 ».
+    options:
+      - {id: reverse, label: "Autoriser les tunnels inverses (--reverse) — requis pour R:socks", args: "--reverse", default: true}
+      - {id: socks5, label: "Proxy SOCKS5 intégré côté serveur (--socks5)", args: "--socks5"}
+      - {id: verbose, label: "Verbeux (-v)", args: "-v"}
+    highlight:
+      - 'server: Reverse tunnelling enabled'
+      - 'tun: proxy'
+      - 'session'
+
+  - id: ligolo-proxy
+    name: Ligolo-ng (proxy)
+    phase: pivot
+    needs: ligolo-proxy
+    root: true
+    cmd: ligolo-proxy -selfcert -laddr 0.0.0.0:{ligolo_port}
+    help: >-
+      Console proxy ligolo-ng côté attaquant (tunnel via interface TUN, nmap sans proxychains).
+      Prépare l'interface une fois : « sudo ip tuntap add user $USER mode tun ligolo && sudo ip link set ligolo up ».
+      Sur la cible : « agent -connect LHOST:{ligolo_port} -ignore-cert ». Puis dans la console :
+      session, puis « sudo ip route add {pivot_subnet} dev ligolo », puis « start ». Tape tes commandes dans la console du job.
+    highlight:
+      - 'Agent joined'
+      - 'ligolo-ng'
+      - 'Listening on'
+
+  - id: sshuttle
+    name: sshuttle
+    phase: pivot
+    needs: sshuttle
+    cmd: sshuttle -r {user}@{target} {pivot_subnet} {options}
+    help: >-
+      Route un sous-réseau interne à travers un pivot SSH, comme un VPN, sans rien poser sur
+      la cible (Python requis sur le pivot). Le mot de passe SSH se tape dans la console du job.
+    options:
+      - {id: dns, label: "Router aussi le DNS (--dns)", args: "--dns"}
+      - {id: autonets, label: "Déduire les sous-réseaux du pivot (-N)", args: "-N"}
+      - {id: verbose, label: "Verbeux (-v)", args: "-v"}
+    highlight:
+      - 'Connected to server'
+      - 'c : Connected'
+
+  - id: ssh-socks
+    name: SSH proxy SOCKS (-D)
+    phase: pivot
+    needs: ssh
+    cmd: ssh -D {socks_port} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null {user}@{target}
+    help: >-
+      Proxy SOCKS dynamique via un accès SSH à la cible : un SOCKS écoute sur 127.0.0.1:{socks_port},
+      à mettre dans proxychains (socks5 127.0.0.1 {socks_port}). Le mot de passe se tape dans la console du job.
 
   # ── Post-exploitation ──────────────────────────────────────────────────────
   - id: serve-peas

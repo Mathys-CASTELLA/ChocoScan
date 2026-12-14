@@ -64,7 +64,8 @@ KIND_LABEL = {"start": "Début", "job": "Commande", "port": "Ports", "cred": "Id
               "pin": "Extrait", "note": "Note", "foothold": "Accès obtenu", "privesc": "Élévation",
               "flag": "Flag"}
 WRITEUP_PHASES = {"recon": "Reconnaissance", "enum": "Énumération", "exploits": "Recherche d'exploits",
-                  "access": "Accès initial", "post": "Élévation de privilèges"}
+                  "access": "Accès initial", "pivot": "Pivot / Mouvement latéral",
+                  "post": "Élévation de privilèges"}
 
 
 def _duration(seconds: float) -> str:

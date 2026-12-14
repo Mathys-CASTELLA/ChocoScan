@@ -65,19 +65,27 @@ L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réut
 - [ ] Taper des commandes >> Le champ sous la console envoie une ligne dans le shell. Les boutons « Qui suis-je », « linpeas » et « winPEAS » envoient les commandes classiques.
 - [ ] Servir linpeas / winPEAS >> Mets linpeas.sh et winPEASx64.exe dans ~/tools/peas, lance « Servir linpeas/winpeas », puis le bouton « linpeas » dans le shell. {auto: serve-peas}
 
-## 8. Pense-bête et notes
+## 8. Pivoter vers le réseau interne
+
+- [ ] Repérer les réseaux accessibles depuis la cible >> Dans ton shell : ip a, arp -a, route print (Windows). Un sous-réseau non routable depuis ton Kali = une cible de pivot.
+- [ ] Monter un proxy SOCKS avec chisel >> Onglet Pivot, « Chisel (serveur) » (écoute sur 8080, --reverse). Sur la cible : chisel client TON_IP:8080 R:1080:socks. Un SOCKS5 apparaît sur 127.0.0.1:1080, à utiliser avec proxychains. {auto: chisel-server}
+- [ ] Ou monter une interface TUN avec ligolo-ng >> « Ligolo-ng (proxy) » (root, interface « ligolo »). Pose l'agent sur la cible (agent -connect TON_IP:11601 -ignore-cert), ajoute la route du sous-réseau via ligolo, puis « start » dans la console du job. Avantage : nmap direct, sans proxychains. {auto: ligolo-proxy}
+- [ ] Ou router tout un sous-réseau par SSH >> Si tu as un accès SSH à la cible : « sshuttle » (comme un VPN, rien à poser) ou « SSH proxy SOCKS (-D) ». Le mot de passe se tape dans la console du job. {auto: sshuttle,ssh-socks}
+- [ ] Rescanner à travers le tunnel >> Crée une nouvelle cible pour chaque machine interne et reprends la recon (proxychains nmap -sT -Pn, ou nmap direct via ligolo).
+
+## 9. Pense-bête et notes
 
 - [ ] Suivre la checklist de la box >> Ce même onglet, document « Pense-bête : checklist complète ». Les sections des services fermés sont masquées, les commandes ont $IP, $DOMAIN et $URL remplis, et les cases se cochent quand ChocoScan a lancé l'outil.
 - [ ] Ajouter tes propres pense-bêtes >> Un fichier Markdown par document, même format que celui-ci. Un fichier du même nom qu'un document fourni le remplace. :: mkdir -p ~/.chocoscan/docs && cp mon-pense-bete.md ~/.chocoscan/docs/
 - [ ] Prendre des notes >> Onglet Workspace & rapport : notes libres, enregistrées automatiquement.
 
-## 9. Ajouter des outils
+## 10. Ajouter des outils
 
 - [ ] Créer un outil >> « + Ajouter un outil » dans une phase : nom, binaire, commande avec {target}, {url}, {domain}… Chaque {variable} reste un seul argument : pas d'injection possible.
 - [ ] Importer un YAML >> Pour les options cochables ({options}), les vitesses CTF/réel ({mode}), un parseur ou des playbooks. Exemple complet dans le README. :: ls ~/.chocoscan/tools.d/
 - [ ] Installer depuis GitHub >> Colle le lien du dépôt : ChocoScan propose release, pipx, go install ou cargo, affiche la commande, puis l'installe dans ~/.chocoscan/bin. Si GitHub limite les requêtes, exporte un jeton. :: export GITHUB_TOKEN=ghp_...
 
-## 10. Finir la box
+## 11. Finir la box
 
 - [ ] Exporter le rapport >> Onglet Workspace & rapport : services, résultats, CVE vérifiées, identifiants et notes en Markdown, prêt pour un writeup ou un rapport.
 - [ ] Sauvegarder le workspace >> Tout est dans un dossier : copie-le pour l'archiver. :: tar czf box.tgz -C ~/.chocoscan/workspaces NOM
