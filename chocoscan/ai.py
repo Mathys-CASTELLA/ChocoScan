@@ -16,6 +16,7 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -123,6 +124,16 @@ def ready(cfg: dict) -> bool:
     return p == "local" or p == "claude" or bool(api_key(cfg))
 
 
+def _url_ok(url: str) -> bool:
+    """urllib doit pouvoir la lire : « http://[::1 » ou un port non numérique passent la regex mais pas urllib."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        u.port                   # lève ValueError si le port est faux
+    except ValueError:
+        return False
+    return bool(u.hostname)
+
+
 def save_config(provider: str, model: str = "", base_url: str = "", key: str | None = None,
                 clear_key: bool = False, skip_preview: bool | None = None) -> dict:
     if provider not in PROVIDERS:
@@ -131,7 +142,7 @@ def save_config(provider: str, model: str = "", base_url: str = "", key: str | N
     if model and not MODEL_RE.match(model):
         raise ValueError("Nom de modèle invalide")
     base_url = base_url.strip().rstrip("/")
-    if base_url and not re.match(r"^https?://[\w.\-\[\]:]+(/[\w.\-/]*)?$", base_url):
+    if base_url and not (re.match(r"^https?://[\w.\-\[\]:]+(/[\w.\-/]*)?$", base_url) and _url_ok(base_url)):
         raise ValueError("Adresse invalide (ex : http://127.0.0.1:11434/v1)")
     cfg = load_config()
     cfg.update(provider=provider, model=model, base_url=base_url if provider == "local" else "")
@@ -396,7 +407,11 @@ def ask(cfg: dict, prompt: str, system: str = SYSTEM, max_tokens: int = 16000,
         raise AIError("Choisis d'abord une IA dans les réglages du mode IA")
     model = cfg["model"] or PROVIDERS[provider]["default"]
     fn = {"claude": _claude, "gemini": _gemini, "deepseek": _openai_like, "local": _openai_like}[provider]
-    text, note = fn(cfg, model, system, prompt, max_tokens, image)
+    try:
+        text, note = fn(cfg, model, system, prompt, max_tokens, image)
+        text = str(text or "")
+    except (AttributeError, TypeError, KeyError, IndexError):   # JSON valide mais pas au format attendu
+        raise AIError(f"Réponse de {PROVIDERS[provider]['label']} illisible : vérifie le modèle et l'adresse")
     if not text.strip():
         raise AIError("Réponse vide : réessaie, ou choisis un autre modèle")
     return {"text": text.strip(), "provider": provider, "model": model, "note": note}
@@ -456,16 +471,19 @@ def _api_msg(e) -> str:
 
 
 def _post(url: str, headers: dict, body: dict, who: str) -> dict:
+    if not _url_ok(url):
+        raise AIError(f"{who} : adresse invalide, corrige-la dans les réglages du mode IA")
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json", **headers})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-            return json.loads(r.read().decode("utf-8", "replace"))
+            data = json.loads(r.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:
         raw = e.read().decode("utf-8", "replace")[:2000]
         try:
             j = json.loads(raw)
-            msg = (j.get("error") or {}).get("message") if isinstance(j.get("error"), dict) else j.get("error")
+            err = j.get("error") if isinstance(j, dict) else None
+            msg = err.get("message") if isinstance(err, dict) else err
         except ValueError:
             msg = raw
         msg = str(msg or raw or e.reason)[:200]
@@ -482,6 +500,9 @@ def _post(url: str, headers: dict, body: dict, who: str) -> dict:
         raise AIError(f"Impossible de joindre {who} ({getattr(e, 'reason', e)})")
     except ValueError:
         raise AIError(f"{who} : réponse illisible")
+    if not isinstance(data, dict):       # un serveur local mal configuré peut renvoyer une liste ou une chaîne
+        raise AIError(f"{who} : réponse illisible")
+    return data
 
 
 def _gemini(cfg, model, system, prompt, max_tokens, image=None):
@@ -528,6 +549,8 @@ def _openai_like(cfg, model, system, prompt, max_tokens, image=None):
         raise AIError(f"{who} n'a renvoyé aucune réponse")
     msg = choices[0].get("message") or {}
     text = msg.get("content") or ""
+    if isinstance(text, list):           # certains serveurs renvoient des « parts » comme en entrée
+        text = "".join(p.get("text") or "" for p in text if isinstance(p, dict))
     if choices[0].get("finish_reason") == "length":
         text += "\n\n[Réponse coupée : trop longue]"
     if choices[0].get("finish_reason") == "content_filter" and not text:

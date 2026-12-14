@@ -70,7 +70,10 @@ def _add(out: list, notes: list, value: str, original: str) -> None:
 
 
 def parse_h1_csv(text: str) -> dict | None:
-    rows = list(csv.DictReader(io.StringIO(text)))
+    try:
+        rows = list(csv.DictReader(io.StringIO(text)))
+    except csv.Error:            # champ géant ou guillemets cassés : ce n'est pas un export HackerOne
+        return None
     if not rows or "identifier" not in rows[0] or "asset_type" not in rows[0]:
         return None
     res = {"scope": [], "exclude": [], "header": "", "ignored": [], "notes": [], "format": "CSV HackerOne"}
