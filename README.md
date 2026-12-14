@@ -177,26 +177,24 @@ ta machine (la commande reste alors copiable).
 
 <div align="center"><img src="docs/img/options.png" width="520" alt="Fenêtre de lancement de Nmap avec ses options"></div>
 
-### Couleurs de l'interface
+### Personnalisation de l'interface
 
-Le bouton **🎨 Thème**, en haut à droite, change les couleurs. Cinq thèmes sont proposés :
+Le bouton **🎨 Apparence**, en haut à droite, ouvre le panneau de personnalisation libre de
+l'interface :
 
-| Thème | Style |
-|---|---|
-| **Nuit** | le thème d'origine, bleu nuit |
-| **Chocolat** | brun et caramel |
-| **Terminal** | vert sur noir, police mono partout |
-| **Clair** | fond clair pour la journée |
-| **Contraste élevé** | noir, blanc et jaune, très lisible |
+- **Couleur d'accent (RGB 0–255)** : trois curseurs + champs numériques synchronisés pour R, G et B,
+  une pipette couleur native et un champ texte libre acceptant `255 255 0`, `255, 255, 0`,
+  `rgb(255, 255, 0)`, `#ffff00` ou `#ff0`. Les variantes (`--accent-soft`, `--accent-border`,
+  `--accent-glow`) et le contraste du texte (`--accent-contrast`) sont calculés automatiquement.
+- **Police d'écriture** : Système, Inter, Space Grotesk, JetBrains Mono ou Fira Code (chargées via
+  Google Fonts si connecté, avec polices de secours locales).
+- **Taille du texte** (`12px` à `20px`) et **arrondi des bordures** (`0px` à `18px`), appliqués en
+  temps réel à toute l'interface.
 
-Tu peux aussi choisir ta propre **couleur d'accent** (boutons, onglet actif, liens). Elle
-s'applique par-dessus le thème. Le choix est gardé dans le navigateur. La console reste sombre
-dans tous les thèmes, pour que les couleurs des outils restent lisibles.
-
-Pour créer un thème, copie un bloc `[data-theme="…"]` au début de
-[`style.css`](chocoscan/static/style.css) et ajoute-le dans la liste de
-[`theme.js`](chocoscan/static/theme.js). Les tests vérifient que chaque thème définit toutes
-les couleurs.
+Tes préférences sont sauvegardées automatiquement dans le navigateur (`chocoscan_ui_prefs`) et
+appliquées dès le chargement de la page pour éviter tout flash visuel. Un bouton **Réinitialiser**
+restaure les valeurs par défaut de ChocoScan. La console reste sombre afin que les couleurs ANSI des
+outils restent lisibles.
 
 ---
 
