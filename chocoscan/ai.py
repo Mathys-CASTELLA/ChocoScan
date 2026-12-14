@@ -225,7 +225,10 @@ MODE_TXT = {"ctf": "CTF (box d'entraînement, on peut être rapide et bruyant)",
             "reel": "test réel autorisé (lent et discret, pas d'outil destructeur)",
             "bounty": "bug bounty (règles du programme, débit limité, pas de déni de service, "
                       "seules les failles prouvées et à impact réel sont payées)"}
-KINDS = ("finding", "report", "next", "question", "job", "step", "triage")
+KINDS = ("finding", "report", "next", "question", "job", "step", "triage", "image")
+# Capture d'écran (mode vision) : types acceptés par Claude, Gemini et le format OpenAI
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 
 def _cut(text: str, limit: int) -> str:
@@ -340,6 +343,14 @@ def build_prompt(kind: str, st, *, finding=None, draft: str = "", question: str 
                 "ou l'exploiter (référence GTFOBins / LOLBAS si c'est le cas), et le niveau de confiance. "
                 "Termine par ce qui ressemble à une piste mais n'en est pas une (faux positifs classiques), en une ligne chacun.\n\n"
                 f"{src}## Sortie\n```\n{text or log}\n```")
+    elif kind == "image":
+        q = question.strip() or "Que vois-tu d'intéressant pour la sécurité sur cette capture ?"
+        body = (f"{q}\n\nTu reçois une capture d'écran prise pendant le test (page web, formulaire, appli, "
+                "message d'erreur, configuration, sortie d'outil…). Dis ce qu'elle révèle d'utile pour la sécurité "
+                "(technologies et versions, paramètres, fonctions sensibles, messages d'erreur bavards), puis les tests "
+                "à tenter, classés, avec les requêtes ou commandes exactes. Distingue ce que l'image montre vraiment de "
+                "ce que tu supposes. Si un secret (jeton, mot de passe, cookie) apparaît en clair sur l'image, signale-le "
+                "sans le recopier.")
     elif kind == "step":
         goal = st.ai_objective or "avancer sur la cible"
         n = len(steps or []) + 1
@@ -377,20 +388,21 @@ def log_tail(text: str, limit: int = 12_000) -> str:
 
 # ── Appels aux fournisseurs ───────────────────────────────────────────────────
 
-def ask(cfg: dict, prompt: str, system: str = SYSTEM, max_tokens: int = 16000) -> dict:
+def ask(cfg: dict, prompt: str, system: str = SYSTEM, max_tokens: int = 16000,
+        image: tuple[str, str] | None = None) -> dict:
     """Envoie la demande au fournisseur choisi. Renvoie {text, provider, model, note}."""
     provider = cfg["provider"]
     if provider not in PROVIDERS:
         raise AIError("Choisis d'abord une IA dans les réglages du mode IA")
     model = cfg["model"] or PROVIDERS[provider]["default"]
     fn = {"claude": _claude, "gemini": _gemini, "deepseek": _openai_like, "local": _openai_like}[provider]
-    text, note = fn(cfg, model, system, prompt, max_tokens)
+    text, note = fn(cfg, model, system, prompt, max_tokens, image)
     if not text.strip():
         raise AIError("Réponse vide : réessaie, ou choisis un autre modèle")
     return {"text": text.strip(), "provider": provider, "model": model, "note": note}
 
 
-def _claude(cfg, model, system, prompt, max_tokens):
+def _claude(cfg, model, system, prompt, max_tokens, image=None):
     try:
         import anthropic
     except ImportError:
@@ -399,8 +411,11 @@ def _claude(cfg, model, system, prompt, max_tokens):
     try:
         client = anthropic.Anthropic(api_key=key, timeout=TIMEOUT, max_retries=2) if key else \
             anthropic.Anthropic(timeout=TIMEOUT, max_retries=2)
+        content = [{"type": "text", "text": prompt}]
+        if image:      # l'image avant le texte, comme le recommande la doc Claude
+            content.insert(0, {"type": "image", "source": {"type": "base64", "media_type": image[0], "data": image[1]}})
         params = dict(model=model, max_tokens=max_tokens, system=system,
-                      messages=[{"role": "user", "content": prompt}])
+                      messages=[{"role": "user", "content": content}])
         if model in CLAUDE_FALLBACK:
             # Si Claude refuse (sujet sécurité jugé sensible), l'API repasse la demande à un autre
             # modèle Claude dans le même appel.
@@ -469,13 +484,14 @@ def _post(url: str, headers: dict, body: dict, who: str) -> dict:
         raise AIError(f"{who} : réponse illisible")
 
 
-def _gemini(cfg, model, system, prompt, max_tokens):
+def _gemini(cfg, model, system, prompt, max_tokens, image=None):
     key = api_key(cfg, "gemini")
     if not key:
         raise AIError("Aucune clé Gemini : ajoute-la dans les réglages du mode IA")
     data = _post(f"{GEMINI_URL}/models/{model}:generateContent", {"x-goog-api-key": key}, {
         "systemInstruction": {"parts": [{"text": system}]},
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "contents": [{"role": "user", "parts": ([{"inline_data": {"mime_type": image[0], "data": image[1]}}]
+                                                 if image else []) + [{"text": prompt}]}],
         "generationConfig": {"maxOutputTokens": max_tokens},
     }, "Gemini")
     block = (data.get("promptFeedback") or {}).get("blockReason")
@@ -493,7 +509,7 @@ def _gemini(cfg, model, system, prompt, max_tokens):
     return text, ""
 
 
-def _openai_like(cfg, model, system, prompt, max_tokens):
+def _openai_like(cfg, model, system, prompt, max_tokens, image=None):
     local = cfg["provider"] == "local"
     who = "le modèle local" if local else "DeepSeek"
     base = (cfg["base_url"] or LOCAL_URL) if local else DEEPSEEK_URL
@@ -502,7 +518,10 @@ def _openai_like(cfg, model, system, prompt, max_tokens):
         raise AIError("Aucune clé DeepSeek : ajoute-la dans les réglages du mode IA")
     data = _post(f"{base}/chat/completions", {"Authorization": f"Bearer {key}"} if key else {}, {
         "model": model, "max_tokens": min(max_tokens, 8192), "stream": False,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": (
+            [{"type": "text", "text": prompt},
+             {"type": "image_url", "image_url": {"url": f"data:{image[0]};base64,{image[1]}"}}]
+            if image else prompt)}],
     }, who)
     choices = data.get("choices") or []
     if not choices:
