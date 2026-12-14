@@ -480,3 +480,6 @@ dialog.full { width: min(1280px, 96vw); max-height: 92vh; }
 .ov-badges { display: flex; flex-wrap: wrap; gap: .25rem; }
 .badge.ok { color: var(--ok); border-color: var(--ok); } .badge.run { color: var(--run); border-color: var(--run); }
 .ov-next { color: var(--accent2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-thumb { display: block; max-width: 100%; max-height: 40vh; margin: .5rem 0; border: 1px solid var(--line); border-radius: 6px; }
+.ai-drop { margin: .5rem 0; padding: .8rem; border: 1px dashed var(--line); border-radius: 8px; text-align: center; }
+.ai-drop .ai-thumb { margin: 0 auto; }

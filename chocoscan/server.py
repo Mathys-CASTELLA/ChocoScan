@@ -94,12 +94,15 @@ class AiAsk(BaseModel):
     question: str = ""
     text: str = ""                  # sortie collée à trier (linpeas…)
     outcome: str = ""               # pas à pas : ce qu'a donné l'étape précédente
+    image: str = ""                 # capture d'écran en base64 (sans le préfixe data:), envoyée telle quelle
+    media_type: str = ""            # image/png, image/jpeg…
     send: bool = False              # False = montrer ce qui serait envoyé, sans rien envoyer
 
 
 AI_NOTES_MAX = 30
 AI_TITLES = {"finding": "Analyse", "report": "Rapport amélioré", "next": "Que faire ensuite ?",
-             "question": "Question", "job": "Explication", "step": "Pas à pas", "triage": "Pistes"}
+             "question": "Question", "job": "Explication", "step": "Pas à pas", "triage": "Pistes",
+             "image": "Capture"}
 AI_STEPS_MAX = 40
 
 
@@ -1145,6 +1148,22 @@ def create_app(token: str | None = None) -> FastAPI:
             raise HTTPException(502, str(e))
         return out
 
+    def check_image(data: str, media_type: str) -> tuple[str, str]:
+        """Capture d'écran valide : type accepté, base64 correct, 5 Mo au plus."""
+        import base64
+        import binascii
+        if media_type not in ai_mod.IMAGE_TYPES:
+            raise HTTPException(400, "Image : PNG, JPEG, WebP ou GIF")
+        if not data:
+            raise HTTPException(400, "Choisis une capture d'écran")
+        try:
+            raw = base64.b64decode(data, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(400, "Image illisible")
+        if len(raw) > ai_mod.MAX_IMAGE_BYTES:
+            raise HTTPException(400, "Image trop lourde (5 Mo au plus)")
+        return media_type, data
+
     def ai_prompt(ws: Workspace, body: AiAsk) -> tuple[str, str, int]:
         """(demande masquée, titre) pour une demande du mode IA."""
         st = ws.load()
@@ -1195,13 +1214,18 @@ def create_app(token: str | None = None) -> FastAPI:
                 except KeyError:
                     pass
             title += f" : étape {len(steps) + 1}" + (f" ({st.ai_objective[:60]})" if st.ai_objective else "")
+        elif body.kind == "image":
+            if len(body.question) > 2000:
+                raise HTTPException(400, "Question trop longue (2000 caractères au plus)")
+            kw["question"] = body.question
+            title += f" : {body.question.strip()[:80]}" if body.question.strip() else ""
         elif body.kind == "question":
             if not body.question.strip() or len(body.question) > 2000:
                 raise HTTPException(400, "Question vide ou trop longue (2000 caractères au plus)")
             kw["question"] = body.question
             title += f" : {body.question.strip()[:80]}"
         dash = dashboard.build(st, jobs.list_jobs(ws), runner.list(ws.name), load_registry()) \
-            if body.kind in ("next", "question", "step") else None
+            if body.kind in ("next", "question", "step", "image") else None
         prompt = ai_mod.build_prompt(body.kind, st, dash=dash, **kw)
         prompt, masked = ai_mod.redact(prompt, ai_mod.workspace_secrets(st))
         return prompt, title, masked
@@ -1221,8 +1245,11 @@ def create_app(token: str | None = None) -> FastAPI:
                     "provider": cfg["provider"], "model": pub["model"], "ready": pub["ready"]}
         if not pub["ready"]:
             raise HTTPException(400, "Choisis une IA et sa clé API dans les réglages du mode IA")
+        image = None
+        if body.kind == "image":
+            image = check_image(body.image, body.media_type)
         try:
-            out = await asyncio.to_thread(ai_mod.ask, cfg, prompt)
+            out = await asyncio.to_thread(ai_mod.ask, cfg, prompt, image=image)
         except ai_mod.AIError as e:
             raise HTTPException(502, str(e))
         note = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "kind": body.kind, "title": title,
