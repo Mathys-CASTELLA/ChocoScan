@@ -216,8 +216,10 @@ function mdView(text) {
     if (i % 2) { out.push(h("pre", { class: "xpl-code" }, chunk.replace(/\n$/, ""))); return; }
     for (const line of chunk.split("\n")) {
       const m = line.match(/^(#{1,6})\s+(.*)/);
+      const it = line.trim().match(/^[_*]([^_*].*[^_*])[_*]$/);     // ligne entière en italique : _remarque_
       if (m) out.push(h("h4", {}, ...inlineMd(m[2])));
-      else if (line.trim()) out.push(h("p", { class: /^\s*([-*]|\d+[.)])\s|^\s{2,}\S/.test(line) ? "li" : "" }, ...inlineMd(line.trim())));
+      else if (it) out.push(h("p", {}, h("em", {}, ...inlineMd(it[1]))));
+      else if (line.trim() && !it) out.push(h("p", { class: /^\s*([-*]|\d+[.)])\s|^\s{2,}\S/.test(line) ? "li" : "" }, ...inlineMd(line.trim())));
     }
   });
   return h("div", { class: "ai-text" }, out);
@@ -253,7 +255,9 @@ async function aiAsk(body) {
   try {
     const cfg = AI.cfg || await loadAiCfg();
     if (!cfg.ready) return aiSettingsDialog(() => aiAsk(body));
-    const pre = await api(`/api/workspaces/${S.ws}/ai`, { method: "POST", body: { ...body, send: false } });
+    // L'aperçu part sans l'image (lourde) : elle n'est jointe qu'au vrai envoi
+    const { image, media_type, ...meta } = body;
+    const pre = await api(`/api/workspaces/${S.ws}/ai`, { method: "POST", body: { ...meta, send: false } });
     const send = async () => {
       $("#ai-title").textContent = `🤖 ${pre.title}`;
       $("#ai-body").replaceChildren(h("p", { class: "ai-wait" }, `${aiWho(cfg, pre.model)} réfléchit… (de quelques secondes à quelques minutes)`));
@@ -270,11 +274,14 @@ async function aiAsk(body) {
             h("button", { class: "ghost small", onclick: () => aiSettingsDialog() }, "⚙ Réglages")));
       }
     };
-    if (cfg.skip_preview) return send();
+    if (cfg.skip_preview && !image) return send();      // une image n'est jamais masquée : aperçu toujours montré
     $("#ai-title").textContent = `🤖 ${pre.title}`;
     $("#ai-body").replaceChildren(...[
       h("p", {}, `Envoyer à ${aiWho(cfg, pre.model)} : ${pre.chars.toLocaleString("fr-FR")} caractères`,
-        pre.masked ? `, ${pre.masked} secret(s) masqué(s)` : "", "."),
+        pre.masked ? `, ${pre.masked} secret(s) masqué(s)` : "", image ? " et cette capture" : "", "."),
+      image ? h("img", { class: "ai-thumb", src: `data:${media_type};base64,${image}`, alt: "Capture envoyée" }) : null,
+      image ? h("p", { class: "hint small" }, "⚠ La capture part telle quelle : ChocoScan ne peut pas y masquer les secrets. "
+        + "Floute avant tout cookie, jeton ou mot de passe visible.") : null,
       S.state.mode === "bounty" && cfg.provider !== "local" ? h("p", { class: "hint small" },
         "⚠ Bug bounty : vérifie que les règles du programme autorisent l'envoi de ces données à un service tiers.") : null,
       h("details", {}, h("summary", {}, "Voir exactement ce qui sera envoyé"), h("pre", { class: "xpl-code report-md" }, pre.prompt)),
@@ -297,6 +304,54 @@ async function setObjective(text) {
     await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { ai_objective: text } });
     toast(text ? `Objectif : ${text}` : "Objectif retiré"); await refreshState();
   } catch (e) { toast(e.message, true); }
+}
+
+// Réduit la capture (côté navigateur) : moins de jetons, envoi plus rapide, texte toujours lisible
+const IMG_MAX = 1568;
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, IMG_MAX / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      let type = "image/png", data = c.toDataURL(type);
+      if (data.length > 4 * 1024 * 1024) { type = "image/jpeg"; data = c.toDataURL(type, 0.85); }   // PNG trop lourd
+      resolve({ media_type: type, image: data.split(",")[1] });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Image illisible")); };
+    img.src = url;
+  });
+}
+
+function imageDialog() {
+  let picked = null;
+  const thumb = h("div", { class: "ai-drop muted small" }, "Choisis ou colle (Ctrl+V) une capture : page web, formulaire, erreur, config…");
+  const q = h("input", { maxlength: 2000, placeholder: "Question (facultatif) : ex. quels tests sur ce formulaire ?" });
+  const take = async (file) => {
+    if (!file || !file.type.startsWith("image/")) return toast("Choisis une image", true);
+    try {
+      picked = await shrinkImage(file);
+      thumb.replaceChildren(h("img", { class: "ai-thumb", src: `data:${picked.media_type};base64,${picked.image}`, alt: "Capture" }));
+    } catch (e) { toast(e.message, true); }
+  };
+  const input = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", onchange: (e) => take(e.target.files[0]) });
+  const dlg = $("#dlg-ai");
+  dlg.onpaste = (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/")); if (f) take(f); };
+  $("#ai-title").textContent = "🖼 Analyser une capture";
+  $("#ai-body").replaceChildren(
+    h("p", { class: "muted small" }, "L'IA décrit ce que la capture révèle pour la sécurité et propose les tests à tenter. Marche avec Claude, Gemini et les modèles locaux qui voient les images (llava, llama3.2-vision…)."),
+    input, thumb, q,
+    h("p", { class: "hint small" }, "⚠ La capture part telle quelle, sans masquage : floute d'abord tout secret visible."),
+    h("div", { class: "row left" }, h("button", { onclick: () => {
+      if (!picked) return toast("Choisis d'abord une capture", true);
+      dlg.onpaste = null;
+      aiAsk({ kind: "image", question: q.value.trim(), ...picked });
+    } }, "Analyser")));
+  if (!dlg.open) dlg.showModal();
 }
 
 function triageDialog() {
@@ -364,7 +419,8 @@ function aiPanel() {
     objectiveRow(),
     guidedBlock(),
     h("div", { class: "ai-ask" }, q, h("button", { class: "ghost small", onclick: ask }, "Demander"),
-      h("button", { class: "ghost small", title: "Coller une sortie (linpeas, pspy, sudo -l…) et classer les pistes", onclick: triageDialog }, "🔎 Trier une sortie")),
+      h("button", { class: "ghost small", title: "Coller une sortie (linpeas, pspy, sudo -l…) et classer les pistes", onclick: triageDialog }, "🔎 Trier une sortie"),
+      h("button", { class: "ghost small", title: "Envoyer une capture d'écran (page, erreur, config) et demander les tests à tenter", onclick: imageDialog }, "🖼 Analyser une capture")),
     h("p", { class: "muted small" }, "Aussi : 🤖 Analyser sur chaque résultat, 🤖 Expliquer et 🔎 Pistes dans la console, 🤖 Améliorer sur un brouillon de rapport. Rien ne part sans ton clic, et les secrets sont masqués."),
     notes.length ? h("div", { class: "ai-notes" }, notes.map((n) => h("div", { class: "ai-note" },
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); showAiNote(n); } }, n.title),

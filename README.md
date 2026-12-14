@@ -419,6 +419,13 @@ et le dernier job lancé, et propose la suite (ou une autre voie si ça a échou
 exécuté par l'IA : chaque étape passe par toi, c'est fait pour apprendre. Changer d'objectif
 repart de zéro.
 
+**Analyser une capture d'écran.** « 🖼 Analyser une capture » : choisis ou colle (Ctrl+V) une
+capture (page web, formulaire, message d'erreur, configuration) avec une question facultative.
+L'IA dit ce que l'image révèle (technologies, versions, fonctions sensibles) et les tests à tenter.
+La capture est réduite dans le navigateur avant l'envoi (moins de jetons). Marche avec Claude,
+Gemini et les modèles locaux qui voient les images (llava, llama3.2-vision…). **Une image ne peut
+pas être masquée** : l'aperçu est donc toujours montré, floute avant tout secret visible.
+
 **Trier une sortie.** « 🔎 Trier une sortie » (panneau) ou « 🔎 Pistes » (console, sur un job) :
 colle un linpeas, winPEAS, pspy, `sudo -l`… et l'IA classe les pistes, avec la ligne qui
 les montre, la commande pour les vérifier (GTFOBins / LOLBAS) et les faux positifs classiques.
