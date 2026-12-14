@@ -19,7 +19,7 @@
       <button id="hosts-chip" class="ghost small chip-warn" hidden title="Noms d'hôte trouvés et /etc/hosts"></button>
       <div id="mode-switch" class="seg" title="Vitesse et discrétion des outils pour cette cible"></div>
       <button id="ai-toggle" class="ghost small ai-toggle" title="Mode IA : l'IA de ton choix (Claude, Gemini, DeepSeek ou modèle local) analyse les résultats et propose la suite. S'ajoute au mode choisi.">🤖 Mode IA</button>
-      <button id="theme-btn" class="ghost small" title="Couleurs de l'interface">🎨 Thème</button>
+      <button id="prefs-btn" class="ghost small" title="Personnaliser la couleur d'accent, la police, la taille du texte et les bordures">🎨 Apparence</button>
     </div>
   </header>
 
@@ -105,10 +105,10 @@
       <button class="ghost" onclick="document.getElementById('dlg-install').close()">Fermer</button></div>
   </dialog>
 
-  <dialog id="dlg-theme" class="wide">
-    <div class="dlg-head"><h3>Couleurs de l'interface</h3>
-      <button class="ghost small" onclick="document.getElementById('dlg-theme').close()">Fermer</button></div>
-    <div id="theme-body"></div>
+  <dialog id="dlg-prefs" class="wide">
+    <div class="dlg-head"><h3>Personnalisation de l'interface</h3>
+      <button class="ghost small" onclick="document.getElementById('dlg-prefs').close()">Fermer</button></div>
+    <div id="prefs-body"></div>
   </dialog>
 
   <dialog id="dlg-overview" class="full">
