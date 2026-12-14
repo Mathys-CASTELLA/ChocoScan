@@ -1,7 +1,6 @@
 """CVE recherchées en ligne sur le NVD (réseau simulé avec des réponses au format de l'API 2.0)."""
 import time
 from pathlib import Path
-from urllib.parse import parse_qs
 
 import pytest
 import yaml

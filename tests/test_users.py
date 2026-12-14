@@ -1,5 +1,4 @@
 """Utilisateurs récoltés automatiquement -> users.txt de la cible."""
-from pathlib import Path
 
 from fastapi.testclient import TestClient
 

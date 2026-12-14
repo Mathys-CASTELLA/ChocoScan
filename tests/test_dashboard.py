@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from chocoscan import cves, dashboard, nvd
 from chocoscan.registry import load_registry
 from chocoscan.server import create_app
-from chocoscan.workspace import Finding, HostName, Service, State, Workspace
+from chocoscan.workspace import HostName, Service, State
 
 
 def offline_nvd(vendor, product):

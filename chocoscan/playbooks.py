@@ -27,7 +27,6 @@ Les outils absents de la machine sont sautés (et signalés), jamais bloquants.
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 import uuid
 from dataclasses import asdict, dataclass, field

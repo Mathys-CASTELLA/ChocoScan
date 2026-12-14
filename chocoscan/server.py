@@ -22,7 +22,7 @@ from pydantic import BaseModel
 
 from chocoscan import __version__
 from chocoscan.jobs import JobManager
-from chocoscan.parsers.nmap import service_url, is_http
+from chocoscan.parsers.nmap import service_url
 from chocoscan.playbooks import PlaybookRunner
 import json
 import re
@@ -38,7 +38,7 @@ from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
 from chocoscan import cves as cves_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_known
-from chocoscan.registry import (AUTO_VARS, MODE_LABEL, MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
+from chocoscan.registry import (AUTO_VARS, MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, quiet, save_user_tool, validate_tool)
 from chocoscan.report import autopilot_report, bounty_report, to_markdown, writeup
 from chocoscan.revshells import build_shells, detect_lhost

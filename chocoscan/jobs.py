@@ -22,6 +22,7 @@ from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import Workspace, merge_hostnames, merge_results, merge_subdomains, merge_users
 
+JOB_ID_RE = re.compile(r"^[\w.-]{1,120}$")      # « 20261214-0758-nmap-quick-ab12 » : jamais de « / »
 # Les outils gardent leurs couleurs (la console de l'interface les affiche),
 # mais les parseurs reçoivent toujours du texte brut.
 COLOR_ENV = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "CLICOLOR_FORCE": "1", "PY_COLORS": "1"}
@@ -263,9 +264,10 @@ class JobManager:
 
     @staticmethod
     def read_log(ws: Workspace, job_id: str) -> str:
-        if "/" in job_id or ".." in job_id:
+        if not JOB_ID_RE.match(job_id):
             raise KeyError(job_id)
         path = ws.jobs_dir / f"{job_id}.log"
-        if not path.exists():
+        try:
+            return path.read_bytes().decode("utf-8", errors="replace")   # garde les \r (barres de progression)
+        except OSError:
             raise KeyError(job_id)
-        return path.read_bytes().decode("utf-8", errors="replace")   # garde les \r (barres de progression)

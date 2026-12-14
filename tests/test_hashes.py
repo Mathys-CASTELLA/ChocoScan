@@ -80,7 +80,7 @@ def test_hashfile_endpoint_and_real_job(isolated_home, monkeypatch):
         r = c.post(f"/api/workspaces/box/creds/{a['id']}/hashfile", headers=H, json={}).json()
         assert Path(r["path"]).read_text().strip() == ASREP
 
-        job = c.post("/api/workspaces/box/jobs", headers=H, json={
+        c.post("/api/workspaces/box/jobs", headers=H, json={
             "tool": "hashcat", "values": {"hash_mode": r["mode"], "hashfile": r["path"], "wordlist_passwords": "/dev/null"}}).json()
         import time
         for _ in range(100):

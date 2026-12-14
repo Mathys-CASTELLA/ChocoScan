@@ -197,9 +197,9 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
         lines = [f"# {state.name} : writeup", "",
                  f"> Cible `{state.target}`" + (f" · domaine `{state.domain}`" if state.domain else "")
                  + f" · {span}", "", "## Résumé", ""]
-        lines += [f"- **Accès initial** : " + ("; ".join(e.text for e in footholds) or "_à compléter_"),
-                  f"- **Élévation de privilèges** : " + ("; ".join(e.text for e in privescs) or "_à compléter_"),
-                  f"- **Flags** : " + (", ".join(e.text for e in flags) or "aucun"), ""]
+        lines += ["- **Accès initial** : " + ("; ".join(e.text for e in footholds) or "_à compléter_"),
+                  "- **Élévation de privilèges** : " + ("; ".join(e.text for e in privescs) or "_à compléter_"),
+                  "- **Flags** : " + (", ".join(e.text for e in flags) or "aucun"), ""]
         if state.notes.strip():
             lines += ["## Notes", "", state.notes.strip(), ""]
         lines += phase_sections("##")
@@ -232,7 +232,7 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
     lines = [f"# Rapport de test d'intrusion : {state.name}", "",
              "## 1. Informations générales", "",
              f"- **Cible** : `{state.target}`" + (f" (domaine `{state.domain}`)" if state.domain else ""),
-             f"- **Périmètre** : " + ", ".join(f"`{s}`" for s in state.scope),
+             "- **Périmètre** : " + ", ".join(f"`{s}`" for s in state.scope),
              f"- **Période** : {span}", f"- **Mode** : {mode}",
              "- **Outils** : " + (", ".join(sorted({e.text for e in entries if e.kind == 'job'})) or "-"), "",
              "## 2. Synthèse", "",
