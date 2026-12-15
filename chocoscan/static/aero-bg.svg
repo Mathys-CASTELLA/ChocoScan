@@ -1,0 +1,255 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <!-- Ciel azur lumineux -> horizon aqua -->
+    <linearGradient id="sky" x1="0" y1="0" x2="0.15" y2="1">
+      <stop offset="0%" stop-color="#0277c7"/>
+      <stop offset="28%" stop-color="#19aee8"/>
+      <stop offset="56%" stop-color="#76e3ff"/>
+      <stop offset="78%" stop-color="#c9f7ff"/>
+      <stop offset="100%" stop-color="#6ce8b2"/>
+    </linearGradient>
+
+    <!-- Éclat solaire principal -->
+    <radialGradient id="sun" cx="0.18" cy="0.12" r="0.52">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="18%" stop-color="#ecfeff" stop-opacity="0.68"/>
+      <stop offset="48%" stop-color="#7dd3fc" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Halo turquoise haut-droite -->
+    <radialGradient id="aquaGlow" cx="0.86" cy="0.16" r="0.45">
+      <stop offset="0%" stop-color="#67f4ff" stop-opacity="0.62"/>
+      <stop offset="55%" stop-color="#22d3ee" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Rayons solaires diagonaux -->
+    <linearGradient id="ray" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="55%" stop-color="#e0f9ff" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Rubans aurore Aero translucides -->
+    <linearGradient id="aurora1" x1="0" y1="0.5" x2="1" y2="0.2">
+      <stop offset="0%" stop-color="#00f0ff" stop-opacity="0.06"/>
+      <stop offset="28%" stop-color="#38f9d7" stop-opacity="0.42"/>
+      <stop offset="62%" stop-color="#7ceeff" stop-opacity="0.50"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="aurora2" x1="0" y1="0.8" x2="1" y2="0.1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="35%" stop-color="#a3f752" stop-opacity="0.34"/>
+      <stop offset="70%" stop-color="#22e1ff" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="auroraRim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.85"/>
+      <stop offset="70%" stop-color="#d8ffff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Collines vert émeraude / prairie lumineuse -->
+    <linearGradient id="hillBack" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#5cf29c" stop-opacity="0.88"/>
+      <stop offset="45%" stop-color="#20cc74" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0c965c" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="hillFront" x1="0.1" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#a6fa4b" stop-opacity="0.82"/>
+      <stop offset="40%" stop-color="#2ee06e" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#08a37c" stop-opacity="0.94"/>
+    </linearGradient>
+    <linearGradient id="waterWave" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.58"/>
+      <stop offset="42%" stop-color="#38e8ff" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.22"/>
+    </linearGradient>
+
+    <!-- Feuilles stylisées glossy -->
+    <linearGradient id="leafGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#d9ff70" stop-opacity="0.92"/>
+      <stop offset="45%" stop-color="#34e06c" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0.85"/>
+    </linearGradient>
+
+    <!-- Dégradés des bulles de savon irisées -->
+    <radialGradient id="bubbleBody" cx="38%" cy="34%" r="64%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="52%" stop-color="#a8f5ff" stop-opacity="0.10"/>
+      <stop offset="76%" stop-color="#38e4ff" stop-opacity="0.28"/>
+      <stop offset="89%" stop-color="#a78bfa" stop-opacity="0.34"/>
+      <stop offset="96%" stop-color="#6efacc" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.88"/>
+    </radialGradient>
+
+    <radialGradient id="bubbleIridescent" cx="72%" cy="74%" r="58%">
+      <stop offset="0%" stop-color="#6effc8" stop-opacity="0.55"/>
+      <stop offset="35%" stop-color="#38e4ff" stop-opacity="0.25"/>
+      <stop offset="68%" stop-color="#f472b6" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="bubbleRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="32%" stop-color="#7ef9ff" stop-opacity="0.86"/>
+      <stop offset="66%" stop-color="#e879f9" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#86efac" stop-opacity="0.92"/>
+    </linearGradient>
+
+    <radialGradient id="bubbleSpec" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="bokehOrb" cx="40%" cy="40%" r="55%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.65"/>
+      <stop offset="65%" stop-color="#b8f8ff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Symbole réutilisable : bulle de savon irisée haute définition (rayon 100) -->
+    <g id="bubble">
+      <circle cx="0" cy="0" r="100" fill="url(#bubbleBody)" stroke="url(#bubbleRim)" stroke-width="2.6"/>
+      <circle cx="0" cy="0" r="97" fill="url(#bubbleIridescent)"/>
+      <!-- Reflet spéculaire supérieur incurvé -->
+      <path d="M -68 -36 A 78 78 0 0 1 28 -74 C 12 -52 -32 -40 -62 -16 Z" fill="#ffffff" fill-opacity="0.62"/>
+      <ellipse cx="-38" cy="-46" rx="28" ry="14" transform="rotate(-32 -38 -46)" fill="url(#bubbleSpec)"/>
+      <circle cx="-58" cy="-18" r="8" fill="#ffffff" fill-opacity="0.88"/>
+      <!-- Caustique lumineuse inférieure -->
+      <path d="M 62 36 A 76 76 0 0 1 -16 74 C 10 66 42 54 58 28 Z" fill="#a8ffea" fill-opacity="0.52"/>
+      <ellipse cx="44" cy="50" rx="18" ry="8" transform="rotate(-36 44 50)" fill="#ffffff" fill-opacity="0.52"/>
+    </g>
+
+    <!-- Symbole : étincelle lumineuse 4 branches -->
+    <g id="sparkle">
+      <path d="M 0 -22 Q 2 -2 22 0 Q 2 2 0 22 Q -2 2 -22 0 Q -2 -2 0 -22 Z" fill="#ffffff" fill-opacity="0.92"/>
+      <circle cx="0" cy="0" r="4" fill="#ffffff"/>
+    </g>
+  </defs>
+
+  <!-- 1. Fond ciel azur & halos -->
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  <rect width="1600" height="1000" fill="url(#sun)"/>
+  <rect width="1600" height="1000" fill="url(#aquaGlow)"/>
+
+  <!-- 2. Rayons de soleil diagonaux -->
+  <g opacity="0.72">
+    <polygon points="-40,-20 340,-20 980,1000 560,1000" fill="url(#ray)"/>
+    <polygon points="180,-20 420,-20 1320,1000 1040,1000" fill="url(#ray)" opacity="0.68"/>
+    <polygon points="520,-20 690,-20 1640,860 1440,1000" fill="url(#ray)" opacity="0.52"/>
+  </g>
+
+  <!-- 3. Rubans aurore Vista / Aero -->
+  <g>
+    <path d="M -80 560 C 260 360, 620 660, 1040 430 C 1280 300, 1460 220, 1680 260 L 1680 520 C 1420 470, 1200 580, 920 670 C 560 780, 220 580, -80 710 Z" fill="url(#aurora1)"/>
+    <path d="M -80 560 C 260 360, 620 660, 1040 430 C 1280 300, 1460 220, 1680 260" fill="none" stroke="url(#auroraRim)" stroke-width="3.5"/>
+
+    <path d="M -60 710 C 340 520, 740 760, 1180 540 C 1380 440, 1520 420, 1680 460 L 1680 700 C 1420 650, 1180 770, 860 820 C 480 880, 180 760, -60 850 Z" fill="url(#aurora2)"/>
+    <path d="M -60 710 C 340 520, 740 760, 1180 540 C 1380 440, 1520 420, 1680 460" fill="none" stroke="url(#auroraRim)" stroke-width="2.5" opacity="0.8"/>
+  </g>
+
+  <!-- 4. Bokeh lumineux d'arrière-plan -->
+  <g>
+    <circle cx="290" cy="180" r="88" fill="url(#bokehOrb)" opacity="0.58"/>
+    <circle cx="540" cy="110" r="52" fill="url(#bokehOrb)" opacity="0.48"/>
+    <circle cx="960" cy="190" r="108" fill="url(#bokehOrb)" opacity="0.46"/>
+    <circle cx="1320" cy="140" r="76" fill="url(#bokehOrb)" opacity="0.56"/>
+    <circle cx="840" cy="480" r="95" fill="url(#bokehOrb)" opacity="0.42"/>
+    <circle cx="1460" cy="540" r="110" fill="url(#bokehOrb)" opacity="0.45"/>
+    <circle cx="180" cy="610" r="78" fill="url(#bokehOrb)" opacity="0.48"/>
+  </g>
+
+  <!-- 5. Collines vert émeraude & vague d'eau cristalline en bas -->
+  <g>
+    <path d="M -40 830 C 260 725, 580 745, 920 825 C 1220 895, 1440 760, 1660 715 L 1660 1040 L -40 1040 Z" fill="url(#hillBack)"/>
+    <path d="M -40 830 C 260 725, 580 745, 920 825 C 1220 895, 1440 760, 1660 715" fill="none" stroke="#d8ffbf" stroke-width="3" stroke-opacity="0.72"/>
+
+    <path d="M -40 905 C 240 825, 510 920, 860 855 C 1180 795, 1410 865, 1660 815 L 1660 1040 L -40 1040 Z" fill="url(#hillFront)"/>
+    <path d="M -40 905 C 240 825, 510 920, 860 855 C 1180 795, 1410 865, 1660 815" fill="none" stroke="#eaffcc" stroke-width="2.5" stroke-opacity="0.78"/>
+
+    <!-- Vague d'eau vitreuse transparente -->
+    <path d="M -40 950 C 310 870, 660 975, 1020 905 C 1290 852, 1480 910, 1660 875 L 1660 1040 L -40 1040 Z" fill="url(#waterWave)"/>
+  </g>
+
+  <!-- 6. Feuilles vertes translucides aux coins inférieurs -->
+  <g opacity="0.72">
+    <path d="M -15 995 C 25 895, 115 845, 195 835 C 165 920, 95 980, -15 995 Z" fill="url(#leafGrad)"/>
+    <path d="M -15 995 C 55 935, 125 885, 188 840" fill="none" stroke="#ecfccb" stroke-width="2.2" stroke-opacity="0.78"/>
+    <path d="M 40 1015 C 85 935, 165 905, 255 910 C 205 975, 130 1015, 40 1015 Z" fill="url(#leafGrad)" opacity="0.76"/>
+
+    <path d="M 1615 985 C 1565 875, 1475 815, 1385 805 C 1425 898, 1500 965, 1615 985 Z" fill="url(#leafGrad)"/>
+    <path d="M 1615 985 C 1540 915, 1465 860, 1392 810" fill="none" stroke="#ecfccb" stroke-width="2.2" stroke-opacity="0.78"/>
+  </g>
+
+  <!-- 7. Grappes de bulles de savon irisées (grandes, moyennes, micro-bulles) -->
+  <g>
+    <!-- Haut-gauche & zone header -->
+    <use href="#bubble" transform="translate(105, 112) scale(0.76)"/>
+    <use href="#bubble" transform="translate(210, 74) scale(0.32)"/>
+    <use href="#bubble" transform="translate(185, 188) scale(0.22)"/>
+    <use href="#bubble" transform="translate(46, 226) scale(0.42)"/>
+
+    <!-- Centre-haut / entre colonne gauche et droite -->
+    <use href="#bubble" transform="translate(650, 88) scale(0.54)"/>
+    <use href="#bubble" transform="translate(730, 138) scale(0.26)"/>
+    <use href="#bubble" transform="translate(920, 108) scale(0.68)"/>
+    <use href="#bubble" transform="translate(1015, 68) scale(0.24)"/>
+    <use href="#bubble" transform="translate(868, 222) scale(0.34)"/>
+
+    <!-- Haut-droite -->
+    <use href="#bubble" transform="translate(1485, 132) scale(0.96)"/>
+    <use href="#bubble" transform="translate(1365, 92) scale(0.38)"/>
+    <use href="#bubble" transform="translate(1542, 265) scale(0.34)"/>
+    <use href="#bubble" transform="translate(1418, 232) scale(0.20)"/>
+
+    <!-- Bande médiane (visible entre les cartes et derrière le verre) -->
+    <use href="#bubble" transform="translate(88, 470) scale(0.62)"/>
+    <use href="#bubble" transform="translate(168, 535) scale(0.26)"/>
+    <use href="#bubble" transform="translate(465, 365) scale(0.48)"/>
+    <use href="#bubble" transform="translate(528, 412) scale(0.20)"/>
+    <use href="#bubble" transform="translate(902, 435) scale(0.78)"/>
+    <use href="#bubble" transform="translate(982, 515) scale(0.30)"/>
+    <use href="#bubble" transform="translate(845, 545) scale(0.18)"/>
+    <use href="#bubble" transform="translate(1520, 510) scale(0.64)"/>
+
+    <!-- Bas-gauche (collines vertes + vague aqua) -->
+    <use href="#bubble" transform="translate(135, 815) scale(0.86)"/>
+    <use href="#bubble" transform="translate(248, 868) scale(0.42)"/>
+    <use href="#bubble" transform="translate(75, 912) scale(0.28)"/>
+    <use href="#bubble" transform="translate(325, 770) scale(0.24)"/>
+    <use href="#bubble" transform="translate(595, 845) scale(0.56)"/>
+    <use href="#bubble" transform="translate(668, 895) scale(0.22)"/>
+
+    <!-- Bas-centre & bas-droite -->
+    <use href="#bubble" transform="translate(918, 792) scale(0.62)"/>
+    <use href="#bubble" transform="translate(858, 875) scale(0.30)"/>
+    <use href="#bubble" transform="translate(1225, 865) scale(0.48)"/>
+    <use href="#bubble" transform="translate(1475, 815) scale(0.92)"/>
+    <use href="#bubble" transform="translate(1360, 872) scale(0.36)"/>
+    <use href="#bubble" transform="translate(1548, 720) scale(0.24)"/>
+
+    <!-- Micro-bulles pétillantes -->
+    <use href="#bubble" transform="translate(310, 260) scale(0.14)"/>
+    <use href="#bubble" transform="translate(348, 228) scale(0.10)"/>
+    <use href="#bubble" transform="translate(762, 318) scale(0.15)"/>
+    <use href="#bubble" transform="translate(792, 286) scale(0.11)"/>
+    <use href="#bubble" transform="translate(410, 690) scale(0.16)"/>
+    <use href="#bubble" transform="translate(442, 650) scale(0.11)"/>
+    <use href="#bubble" transform="translate(1150, 310) scale(0.15)"/>
+    <use href="#bubble" transform="translate(1280, 680) scale(0.18)"/>
+  </g>
+
+  <!-- 8. Étincelles lumineuses (reflets eau / soleil) -->
+  <g>
+    <use href="#sparkle" transform="translate(246, 130) scale(1.0)"/>
+    <use href="#sparkle" transform="translate(888, 92) scale(0.75)"/>
+    <use href="#sparkle" transform="translate(1432, 96) scale(1.15)"/>
+    <use href="#sparkle" transform="translate(106, 756) scale(0.85)"/>
+    <use href="#sparkle" transform="translate(932, 398) scale(0.9)"/>
+    <use href="#sparkle" transform="translate(1498, 768) scale(0.95)"/>
+  </g>
+</svg>
