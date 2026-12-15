@@ -15,7 +15,7 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -41,6 +41,7 @@ from chocoscan import cves as cves_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_known
 from chocoscan.registry import (AUTO_VARS, MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, quiet, save_user_tool, validate_tool)
+from chocoscan.remote import RemoteFollower
 from chocoscan.report import autopilot_report, bounty_report, to_markdown, writeup
 from chocoscan.revshells import build_shells, detect_lhost
 from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, apply_domain, check_scope,
@@ -209,9 +210,15 @@ class RunRequest(BaseModel):
     force: bool = False                 # lancer un outil bruyant en mode réel
 
 
-def create_app(token: str | None = None) -> FastAPI:
+class RemoteStartBody(BaseModel):
+    read_only: bool = False
+    port: int | None = None
+
+
+def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int = 8000) -> FastAPI:
     token = token or secrets.token_urlsafe(24)
     jobs = JobManager()
+    remote = RemoteFollower(main_host=host, main_port=port, main_token=token)
     load_registry()  # échoue au démarrage si tools.yaml est cassé
 
     @asynccontextmanager
@@ -219,6 +226,7 @@ def create_app(token: str | None = None) -> FastAPI:
         sched = asyncio.create_task(recon_scheduler())
         yield
         sched.cancel()
+        await remote.stop()
         for run in list(app.state.runner.runs.values()):
             await app.state.runner.cancel(run.id)
         await jobs.shutdown()
@@ -227,9 +235,24 @@ def create_app(token: str | None = None) -> FastAPI:
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.state.token = token
     app.state.jobs = jobs
+    app.state.remote = remote
 
-    def auth(x_token: str = Header(default="")):
+    def auth(request: Request, x_token: str = Header(default="")):
+        if secrets.compare_digest(x_token, token):
+            return
+        if remote.is_remote_token(x_token):
+            if remote.read_only and request.method not in ("GET", "HEAD", "OPTIONS"):
+                raise HTTPException(
+                    403,
+                    "Accès distant en lecture seule : active le contrôle complet sur le PC pour lancer des actions.",
+                )
+            return
+        raise HTTPException(401, "Jeton invalide : ouvre l'URL affichée au lancement")
+
+    def local_only(x_token: str = Header(default="")):
         if not secrets.compare_digest(x_token, token):
+            if remote.is_remote_token(x_token):
+                raise HTTPException(403, "Le partage réseau ne peut être piloté que depuis la machine hôte.")
             raise HTTPException(401, "Jeton invalide : ouvre l'URL affichée au lancement")
 
     def ws_or_404(name: str) -> Workspace:
@@ -242,6 +265,25 @@ def create_app(token: str | None = None) -> FastAPI:
         return ws
 
     api = Depends(auth)
+
+    # ── Suivi depuis un autre appareil (réseau local) ─────────────────────────
+    @app.get("/api/remote", dependencies=[api])
+    def remote_status(x_token: str = Header(default="")):
+        return {**remote.status(), "is_remote_client": remote.is_remote_token(x_token)}
+
+    @app.post("/api/remote/start", dependencies=[Depends(local_only)])
+    async def remote_start(body: RemoteStartBody):
+        if body.port is not None and not (1024 <= body.port <= 65535):
+            raise HTTPException(400, "Port invalide (choisis entre 1024 et 65535)")
+        try:
+            st = await remote.start(app, port=body.port, read_only=body.read_only)
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        return {**st, "is_remote_client": False}
+
+    @app.post("/api/remote/stop", dependencies=[Depends(local_only)])
+    async def remote_stop():
+        return {**await remote.stop(), "is_remote_client": False}
 
     # ── Outils ────────────────────────────────────────────────────────────────
     @app.get("/api/tools", dependencies=[api])
@@ -1312,7 +1354,9 @@ def create_app(token: str | None = None) -> FastAPI:
     # ── Temps réel ────────────────────────────────────────────────────────────
     @app.websocket("/ws")
     async def stream(websocket: WebSocket, t: str = Query(default="")):
-        if not secrets.compare_digest(t, token):
+        is_local = secrets.compare_digest(t, token)
+        is_remote = not is_local and remote.is_remote_token(t)
+        if not (is_local or is_remote):
             await websocket.close(code=4401)
             return
         await websocket.accept()
@@ -1327,6 +1371,8 @@ def create_app(token: str | None = None) -> FastAPI:
             while True:
                 msg = await websocket.receive_json()
                 if msg.get("type") == "stdin":
+                    if is_remote and remote.read_only:
+                        continue
                     try:
                         await jobs.write(msg["job"], msg.get("data", ""))
                     except (KeyError, BrokenPipeError, ConnectionResetError):

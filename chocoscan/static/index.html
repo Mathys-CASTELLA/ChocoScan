@@ -19,6 +19,7 @@
       <button id="hosts-chip" class="ghost small chip-warn" hidden title="Noms d'hôte trouvés et /etc/hosts"></button>
       <div id="mode-switch" class="seg" title="Vitesse et discrétion des outils pour cette cible"></div>
       <button id="ai-toggle" class="ghost small ai-toggle" title="Mode IA : l'IA de ton choix (Claude, Gemini, DeepSeek ou modèle local) analyse les résultats et propose la suite. S'ajoute au mode choisi.">🤖 Mode IA</button>
+      <button id="remote-btn" class="ghost small" title="Ouvrir un accès réseau temporaire pour suivre le scan depuis un téléphone ou un autre appareil">📱 Suivre ailleurs</button>
       <button id="prefs-btn" class="ghost small" title="Personnaliser la couleur d'accent, la police, la taille du texte et les bordures">🎨 Apparence</button>
     </div>
   </header>
@@ -117,6 +118,12 @@
     <div class="dlg-head"><h3>Noctali shiny — Poses par onglet</h3>
       <button class="ghost small" onclick="document.getElementById('dlg-noctali').close()">Fermer</button></div>
     <div id="noctali-body"></div>
+  </dialog>
+
+  <dialog id="dlg-remote" class="wide">
+    <div class="dlg-head"><h3>📱 Suivre le scan depuis un autre appareil</h3>
+      <button class="ghost small" onclick="document.getElementById('dlg-remote').close()">Fermer</button></div>
+    <div id="remote-body"></div>
   </dialog>
 
   <dialog id="dlg-overview" class="full">

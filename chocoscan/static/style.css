@@ -598,6 +598,35 @@ button.ghost.chip-warn { border: 1px solid var(--warn); color: var(--warn); }
   .prefs-grid { grid-template-columns: 1fr; }
 }
 
+/* Suivi depuis un autre appareil */
+button.ghost.remote-on { border-color: var(--ok); color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.remote-wrap { display: flex; flex-direction: column; gap: .8rem; }
+.remote-status {
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap;
+  padding: .6rem .8rem; border-radius: var(--radius); background: var(--panel2); border: 1px solid var(--line);
+}
+.remote-status.on { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); }
+.remote-pill { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; font-size: .88rem; }
+.remote-pill .dot { flex-shrink: 0; }
+.remote-status.on .remote-pill .dot { background: var(--ok); animation: pulse 1.2s infinite alternate; }
+.remote-main { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+.remote-qr-box {
+  flex: none; padding: .5rem; border-radius: var(--radius); background: var(--panel2);
+  border: 1px solid var(--accent-border); box-shadow: 0 0 18px -6px var(--accent-glow);
+}
+.remote-qr { display: block; width: 10.5rem; height: 10.5rem; border-radius: var(--radius-sm); }
+.remote-info { flex: 1 1 18rem; min-width: 0; display: flex; flex-direction: column; gap: .55rem; }
+.remote-url-row { display: flex; gap: .45rem; align-items: stretch; }
+.remote-url-row input { flex: 1; min-width: 0; font-family: var(--mono); font-size: .82rem; }
+.remote-ifaces { display: flex; flex-wrap: wrap; gap: .35rem; }
+.remote-cmd { display: flex; align-items: center; gap: .5rem; padding: .45rem .65rem; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.remote-cmd code { flex: 1; overflow-x: auto; white-space: nowrap; color: var(--accent-text); background: transparent; padding: 0; }
+.remote-actions { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .remote-qr-box { margin: 0 auto; }
+  .remote-url-row { flex-direction: column; }
+}
+
 /* Scripts d'une CVE et exploits copiés */
 .script-btns { display: inline-flex; flex-wrap: wrap; gap: .3rem; margin-left: .4rem; vertical-align: middle; }
 .script-btns button { padding: .1rem .45rem; font-size: .74rem; }
