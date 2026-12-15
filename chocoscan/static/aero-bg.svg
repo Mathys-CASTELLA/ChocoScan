@@ -1,0 +1,451 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <!-- Ciel azur lumineux -> horizon aqua -->
+    <linearGradient id="sky" x1="0" y1="0" x2="0.12" y2="1">
+      <stop offset="0%" stop-color="#0272c4"/>
+      <stop offset="28%" stop-color="#19aee8"/>
+      <stop offset="56%" stop-color="#7ce4ff"/>
+      <stop offset="76%" stop-color="#d4f9ff"/>
+      <stop offset="100%" stop-color="#6ce8b2"/>
+    </linearGradient>
+
+    <!-- Éclat solaire principal -->
+    <radialGradient id="sun" cx="0.20" cy="0.12" r="0.54">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="18%" stop-color="#ecfeff" stop-opacity="0.72"/>
+      <stop offset="48%" stop-color="#7dd3fc" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Halo turquoise haut-droite -->
+    <radialGradient id="aquaGlow" cx="0.86" cy="0.16" r="0.46">
+      <stop offset="0%" stop-color="#67f4ff" stop-opacity="0.58"/>
+      <stop offset="55%" stop-color="#22d3ee" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Nuages lumineux -->
+    <linearGradient id="cloudGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="68%" stop-color="#e4f8ff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#9ee8ff" stop-opacity="0.18"/>
+    </linearGradient>
+
+    <!-- Rayons solaires diagonaux -->
+    <linearGradient id="ray" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.38"/>
+      <stop offset="55%" stop-color="#e0f9ff" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Gradients des bâtiments éco-futuristes en verre Aero -->
+    <linearGradient id="glassTowerA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="28%" stop-color="#c4f1ff" stop-opacity="0.88"/>
+      <stop offset="68%" stop-color="#5ec8f2" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#1992d4" stop-opacity="0.78"/>
+    </linearGradient>
+    <linearGradient id="glassTowerB" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#f5fdff" stop-opacity="0.90"/>
+      <stop offset="35%" stop-color="#9fe6ff" stop-opacity="0.84"/>
+      <stop offset="78%" stop-color="#38b6ea" stop-opacity="0.76"/>
+      <stop offset="100%" stop-color="#1280c4" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="glassTowerFar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#eafaff" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#8bdcff" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#48bde8" stop-opacity="0.36"/>
+    </linearGradient>
+    <linearGradient id="glassSheen" x1="0" y1="0" x2="1" y2="0.6">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78"/>
+      <stop offset="48%" stop-color="#ffffff" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="domeGrad" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="45%" stop-color="#a5f3fc" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.65"/>
+    </linearGradient>
+
+    <!-- Rubans aurore Aero translucides -->
+    <linearGradient id="aurora1" x1="0" y1="0.5" x2="1" y2="0.2">
+      <stop offset="0%" stop-color="#00f0ff" stop-opacity="0.06"/>
+      <stop offset="28%" stop-color="#38f9d7" stop-opacity="0.34"/>
+      <stop offset="62%" stop-color="#7ceeff" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="auroraRim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.85"/>
+      <stop offset="70%" stop-color="#d8ffff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Collines vert émeraude / prairie lumineuse -->
+    <linearGradient id="hillFar" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#9cf790" stop-opacity="0.82"/>
+      <stop offset="55%" stop-color="#4ade80" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#16a34a" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="hillBack" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#7ef772" stop-opacity="0.92"/>
+      <stop offset="45%" stop-color="#22cf68" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#0c965c" stop-opacity="0.98"/>
+    </linearGradient>
+    <linearGradient id="hillFront" x1="0.1" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#b4ff4d" stop-opacity="0.88"/>
+      <stop offset="42%" stop-color="#2ee06e" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#089c78" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="waterWave" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.58"/>
+      <stop offset="42%" stop-color="#38e8ff" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.24"/>
+    </linearGradient>
+
+    <!-- Arbres lumineux & feuillage glossy -->
+    <radialGradient id="canopyLight" cx="35%" cy="28%" r="68%">
+      <stop offset="0%" stop-color="#dcff6b"/>
+      <stop offset="42%" stop-color="#4be35d"/>
+      <stop offset="82%" stop-color="#15a84f"/>
+      <stop offset="100%" stop-color="#0c7a43"/>
+    </radialGradient>
+    <radialGradient id="canopyDeep" cx="38%" cy="30%" r="68%">
+      <stop offset="0%" stop-color="#86f76d"/>
+      <stop offset="50%" stop-color="#22c55e"/>
+      <stop offset="100%" stop-color="#0b7a4b"/>
+    </radialGradient>
+    <linearGradient id="trunkGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#a8764c"/>
+      <stop offset="55%" stop-color="#785032"/>
+      <stop offset="100%" stop-color="#573822"/>
+    </linearGradient>
+
+    <!-- Feuilles stylisées glossy -->
+    <linearGradient id="leafGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#d9ff70" stop-opacity="0.92"/>
+      <stop offset="45%" stop-color="#34e06c" stop-opacity="0.84"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0.88"/>
+    </linearGradient>
+
+    <!-- Dégradés des bulles de savon irisées -->
+    <radialGradient id="bubbleBody" cx="38%" cy="34%" r="64%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="52%" stop-color="#a8f5ff" stop-opacity="0.10"/>
+      <stop offset="76%" stop-color="#38e4ff" stop-opacity="0.28"/>
+      <stop offset="89%" stop-color="#a78bfa" stop-opacity="0.34"/>
+      <stop offset="96%" stop-color="#6efacc" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.88"/>
+    </radialGradient>
+    <radialGradient id="bubbleIridescent" cx="72%" cy="74%" r="58%">
+      <stop offset="0%" stop-color="#6effc8" stop-opacity="0.55"/>
+      <stop offset="35%" stop-color="#38e4ff" stop-opacity="0.25"/>
+      <stop offset="68%" stop-color="#f472b6" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bubbleRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="32%" stop-color="#7ef9ff" stop-opacity="0.86"/>
+      <stop offset="66%" stop-color="#e879f9" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#86efac" stop-opacity="0.92"/>
+    </linearGradient>
+    <radialGradient id="bubbleSpec" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bokehOrb" cx="40%" cy="40%" r="55%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.62"/>
+      <stop offset="65%" stop-color="#b8f8ff" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Symbole : arbre feuillu ensoleillé style Frutiger Aero -->
+    <g id="tree">
+      <ellipse cx="0" cy="4" rx="28" ry="6" fill="#0a6b3d" fill-opacity="0.28"/>
+      <path d="M -5 4 L -3 -44 L 3 -44 L 5 4 Z" fill="url(#trunkGrad)"/>
+      <path d="M -1 -28 L -14 -40 M 1 -32 L 13 -42" stroke="#6d472c" stroke-width="2.6" stroke-linecap="round"/>
+      <circle cx="-22" cy="-54" r="24" fill="url(#canopyDeep)"/>
+      <circle cx="22" cy="-52" r="22" fill="url(#canopyDeep)"/>
+      <circle cx="0" cy="-70" r="29" fill="url(#canopyLight)"/>
+      <circle cx="-11" cy="-62" r="22" fill="url(#canopyLight)"/>
+      <circle cx="14" cy="-60" r="20" fill="url(#canopyLight)"/>
+      <!-- Reflet soleil sur la cime -->
+      <ellipse cx="-10" cy="-84" rx="14" ry="7" transform="rotate(-18 -10 -84)" fill="#f2ff9e" fill-opacity="0.55"/>
+    </g>
+
+    <!-- Symbole : éolienne blanche éco-futuriste -->
+    <g id="turbine">
+      <path d="M -3.5 0 L -1.4 -115 L 1.4 -115 L 3.5 0 Z" fill="#ffffff" fill-opacity="0.92"/>
+      <path d="M 0 -115 L 1.4 -115 L 3.5 0 L 0.6 0 Z" fill="#bae6fd" fill-opacity="0.65"/>
+      <g transform="translate(0, -115)">
+        <path d="M 0 0 C -3 -18 -2 -38 1 -52 C 4 -36 3 -16 0 0 Z" fill="#ffffff" fill-opacity="0.95" transform="rotate(-18)"/>
+        <path d="M 0 0 C -3 -18 -2 -38 1 -52 C 4 -36 3 -16 0 0 Z" fill="#ffffff" fill-opacity="0.92" transform="rotate(102)"/>
+        <path d="M 0 0 C -3 -18 -2 -38 1 -52 C 4 -36 3 -16 0 0 Z" fill="#e0f7ff" fill-opacity="0.90" transform="rotate(222)"/>
+        <circle cx="0" cy="0" r="4.2" fill="#ffffff" stroke="#7dd3fc" stroke-width="1"/>
+      </g>
+    </g>
+
+    <!-- Symbole : nuage cumulus lumineux -->
+    <g id="cloud">
+      <path d="M -95 20 C -115 20 -122 -2 -100 -12 C -94 -38 -62 -46 -38 -32 C -20 -56 26 -58 46 -30 C 74 -36 102 -18 96 6 C 114 10 112 24 90 24 L -95 24 Z" fill="url(#cloudGrad)"/>
+    </g>
+
+    <!-- Symbole : bulle de savon irisée haute définition (rayon 100) -->
+    <g id="bubble">
+      <circle cx="0" cy="0" r="100" fill="url(#bubbleBody)" stroke="url(#bubbleRim)" stroke-width="2.6"/>
+      <circle cx="0" cy="0" r="97" fill="url(#bubbleIridescent)"/>
+      <path d="M -68 -36 A 78 78 0 0 1 28 -74 C 12 -52 -32 -40 -62 -16 Z" fill="#ffffff" fill-opacity="0.62"/>
+      <ellipse cx="-38" cy="-46" rx="28" ry="14" transform="rotate(-32 -38 -46)" fill="url(#bubbleSpec)"/>
+      <circle cx="-58" cy="-18" r="8" fill="#ffffff" fill-opacity="0.88"/>
+      <path d="M 62 36 A 76 76 0 0 1 -16 74 C 10 66 42 54 58 28 Z" fill="#a8ffea" fill-opacity="0.52"/>
+      <ellipse cx="44" cy="50" rx="18" ry="8" transform="rotate(-36 44 50)" fill="#ffffff" fill-opacity="0.52"/>
+    </g>
+
+    <!-- Symbole : étincelle lumineuse 4 branches -->
+    <g id="sparkle">
+      <path d="M 0 -22 Q 2 -2 22 0 Q 2 2 0 22 Q -2 2 -22 0 Q -2 -2 0 -22 Z" fill="#ffffff" fill-opacity="0.92"/>
+      <circle cx="0" cy="0" r="4" fill="#ffffff"/>
+    </g>
+  </defs>
+
+  <!-- 1. Ciel azur, soleil & halos -->
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  <rect width="1600" height="1000" fill="url(#sun)"/>
+  <rect width="1600" height="1000" fill="url(#aquaGlow)"/>
+
+  <!-- 2. Nuages doux & oiseaux dans le ciel -->
+  <g>
+    <use href="#cloud" transform="translate(260, 175) scale(1.45)" opacity="0.72"/>
+    <use href="#cloud" transform="translate(720, 145) scale(1.15)" opacity="0.58"/>
+    <use href="#cloud" transform="translate(1240, 190) scale(1.55)" opacity="0.76"/>
+    <use href="#cloud" transform="translate(1480, 315) scale(0.95)" opacity="0.52"/>
+    <use href="#cloud" transform="translate(110, 345) scale(0.9)" opacity="0.48"/>
+    <!-- Silhouettes d'oiseaux blancs lumineux -->
+    <g fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.78">
+      <path d="M 520 230 Q 528 222 536 230 Q 544 222 552 230"/>
+      <path d="M 568 214 Q 574 208 580 214 Q 586 208 592 214"/>
+      <path d="M 594 246 Q 599 241 604 246 Q 609 241 614 246"/>
+      <path d="M 1030 226 Q 1037 219 1044 226 Q 1051 219 1058 226"/>
+      <path d="M 1072 244 Q 1077 239 1082 244 Q 1087 239 1092 244"/>
+    </g>
+  </g>
+
+  <!-- 3. Rayons de soleil diagonaux -->
+  <g opacity="0.65">
+    <polygon points="-40,-20 340,-20 980,1000 560,1000" fill="url(#ray)"/>
+    <polygon points="180,-20 420,-20 1320,1000 1040,1000" fill="url(#ray)" opacity="0.65"/>
+    <polygon points="520,-20 690,-20 1640,860 1440,1000" fill="url(#ray)" opacity="0.48"/>
+  </g>
+
+  <!-- 4. Ligne d'horizon : bâtiments éco-futuristes en verre et tours blanches -->
+  <!-- 4a. Tours lointaines en perspective atmosphérique -->
+  <g opacity="0.72">
+    <path d="M 195 790 L 195 575 C 195 552 248 538 258 560 L 258 790 Z" fill="url(#glassTowerFar)"/>
+    <rect x="274" y="610" width="52" height="180" rx="8" fill="url(#glassTowerFar)"/>
+    <path d="M 425 790 L 425 600 Q 455 568 485 600 L 485 790 Z" fill="url(#glassTowerFar)"/>
+    <rect x="1030" y="595" width="54" height="195" rx="8" fill="url(#glassTowerFar)"/>
+    <path d="M 1105 790 L 1105 550 C 1105 524 1168 518 1176 544 L 1176 790 Z" fill="url(#glassTowerFar)"/>
+    <rect x="1420" y="585" width="58" height="205" rx="8" fill="url(#glassTowerFar)"/>
+  </g>
+
+  <!-- 4b. Quartier éco-verre gauche (visible côté gauche & écran d'accueil) -->
+  <g>
+    <!-- Tour voile courbée -->
+    <path d="M 65 810 L 65 495 C 65 450 136 420 154 452 L 166 810 Z" fill="url(#glassTowerA)" stroke="#ffffff" stroke-width="1.6" stroke-opacity="0.88"/>
+    <path d="M 72 505 C 72 470 116 446 132 458 L 112 790 L 72 790 Z" fill="url(#glassSheen)"/>
+    <g stroke="#ffffff" stroke-opacity="0.52" stroke-width="1.2">
+      <line x1="74" y1="530" x2="150" y2="530"/><line x1="74" y1="560" x2="152" y2="560"/>
+      <line x1="74" y1="590" x2="154" y2="590"/><line x1="74" y1="620" x2="156" y2="620"/>
+      <line x1="74" y1="650" x2="158" y2="650"/><line x1="74" y1="680" x2="160" y2="680"/>
+      <line x1="74" y1="710" x2="162" y2="710"/><line x1="108" y1="452" x2="112" y2="780"/>
+    </g>
+
+    <!-- Tour verre élancée avec flèche -->
+    <line x1="210" y1="428" x2="210" y2="482" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M 168 805 L 174 495 C 174 480 246 480 246 495 L 252 805 Z" fill="url(#glassTowerB)" stroke="#ffffff" stroke-width="1.5" stroke-opacity="0.86"/>
+    <rect x="178" y="498" width="26" height="285" fill="url(#glassSheen)"/>
+    <g stroke="#ffffff" stroke-opacity="0.48" stroke-width="1.1">
+      <line x1="176" y1="528" x2="244" y2="528"/><line x1="175" y1="556" x2="245" y2="556"/>
+      <line x1="174" y1="584" x2="246" y2="584"/><line x1="173" y1="612" x2="247" y2="612"/>
+      <line x1="172" y1="640" x2="248" y2="640"/><line x1="171" y1="668" x2="249" y2="668"/>
+      <line x1="170" y1="696" x2="250" y2="696"/>
+    </g>
+
+    <!-- Immeuble terrasse organique blanc & verre + végétation sur le toit -->
+    <rect x="262" y="576" width="84" height="225" rx="14" fill="url(#glassTowerA)" stroke="#ffffff" stroke-width="1.5" stroke-opacity="0.9"/>
+    <ellipse cx="304" cy="576" rx="34" ry="12" fill="url(#canopyLight)"/>
+    <g stroke="#ffffff" stroke-opacity="0.56" stroke-width="1.2">
+      <line x1="268" y1="608" x2="340" y2="608"/><line x1="268" y1="636" x2="340" y2="636"/>
+      <line x1="268" y1="664" x2="340" y2="664"/><line x1="268" y1="692" x2="340" y2="692"/>
+      <line x1="304" y1="588" x2="304" y2="760"/>
+    </g>
+
+    <!-- Dôme bioclimatique en verre -->
+    <path d="M 342 780 A 56 56 0 0 1 454 780 Z" fill="url(#domeGrad)" stroke="#ffffff" stroke-width="1.6" stroke-opacity="0.9"/>
+    <path d="M 398 724 Q 374 750 370 780 M 398 724 Q 422 750 426 780 M 354 756 Q 398 746 442 756" fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.2"/>
+  </g>
+
+  <!-- 4c. Quartier éco-verre droite (gratte-ciel courbes + passerelle aérienne) -->
+  <g>
+    <!-- Tour jumelle gauche -->
+    <path d="M 1146 790 L 1152 465 C 1158 432 1226 420 1236 456 L 1242 790 Z" fill="url(#glassTowerA)" stroke="#ffffff" stroke-width="1.6" stroke-opacity="0.88"/>
+    <path d="M 1156 472 C 1160 448 1192 438 1204 446 L 1192 775 L 1154 775 Z" fill="url(#glassSheen)"/>
+    <g stroke="#ffffff" stroke-opacity="0.52" stroke-width="1.2">
+      <line x1="1156" y1="498" x2="1232" y2="498"/><line x1="1155" y1="528" x2="1233" y2="528"/>
+      <line x1="1154" y1="558" x2="1234" y2="558"/><line x1="1153" y1="588" x2="1235" y2="588"/>
+      <line x1="1152" y1="618" x2="1236" y2="618"/><line x1="1151" y1="648" x2="1237" y2="648"/>
+      <line x1="1150" y1="678" x2="1238" y2="678"/>
+    </g>
+
+    <!-- Passerelle vitrée entre deux tours -->
+    <rect x="1228" y="558" width="58" height="22" rx="8" fill="#ffffff" fill-opacity="0.72" stroke="#ffffff" stroke-width="1.3"/>
+
+    <!-- Grande tour emblématique avec flèche -->
+    <line x1="1325" y1="348" x2="1325" y2="412" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M 1272 790 L 1278 430 C 1284 398 1366 392 1374 432 L 1384 790 Z" fill="url(#glassTowerB)" stroke="#ffffff" stroke-width="1.8" stroke-opacity="0.92"/>
+    <path d="M 1282 436 C 1288 410 1326 404 1334 416 L 1320 778 L 1278 778 Z" fill="url(#glassSheen)"/>
+    <g stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.2">
+      <line x1="1280" y1="464" x2="1370" y2="464"/><line x1="1279" y1="494" x2="1371" y2="494"/>
+      <line x1="1278" y1="524" x2="1372" y2="524"/><line x1="1277" y1="554" x2="1373" y2="554"/>
+      <line x1="1276" y1="584" x2="1374" y2="584"/><line x1="1275" y1="614" x2="1375" y2="614"/>
+      <line x1="1274" y1="644" x2="1376" y2="644"/><line x1="1273" y1="674" x2="1377" y2="674"/>
+      <line x1="1326" y1="412" x2="1326" y2="770"/>
+    </g>
+
+    <!-- Tour arrondie droite avec jardin suspendu -->
+    <rect x="1402" y="512" width="98" height="278" rx="22" fill="url(#glassTowerA)" stroke="#ffffff" stroke-width="1.6" stroke-opacity="0.9"/>
+    <ellipse cx="1451" cy="514" rx="40" ry="14" fill="url(#canopyLight)"/>
+    <rect x="1410" y="528" width="32" height="240" rx="10" fill="url(#glassSheen)"/>
+    <g stroke="#ffffff" stroke-opacity="0.52" stroke-width="1.2">
+      <line x1="1408" y1="556" x2="1494" y2="556"/><line x1="1408" y1="586" x2="1494" y2="586"/>
+      <line x1="1408" y1="616" x2="1494" y2="616"/><line x1="1408" y1="646" x2="1494" y2="646"/>
+      <line x1="1408" y1="676" x2="1494" y2="676"/>
+    </g>
+  </g>
+
+  <!-- 5. Ruban aurore translucide Vista / Aero -->
+  <g>
+    <path d="M -80 565 C 260 390, 620 650, 1040 445 C 1280 325, 1460 250, 1680 285 L 1680 515 C 1420 465, 1200 570, 920 655 C 560 760, 220 580, -80 700 Z" fill="url(#aurora1)"/>
+    <path d="M -80 565 C 260 390, 620 650, 1040 445 C 1280 325, 1460 250, 1680 285" fill="none" stroke="url(#auroraRim)" stroke-width="3.2"/>
+  </g>
+
+  <!-- 6. Colline lointaine + éoliennes éco-futuristes -->
+  <g>
+    <path d="M -40 778 C 280 688, 620 715, 960 765 C 1260 808, 1460 708, 1660 685 L 1660 1040 L -40 1040 Z" fill="url(#hillFar)"/>
+    <path d="M -40 778 C 280 688, 620 715, 960 765 C 1260 808, 1460 708, 1660 685" fill="none" stroke="#eaffcc" stroke-width="2.5" stroke-opacity="0.72"/>
+    <!-- Éoliennes sur la crête lointaine -->
+    <use href="#turbine" transform="translate(545, 738) scale(1.05)"/>
+    <use href="#turbine" transform="translate(612, 746) scale(0.76)"/>
+    <use href="#turbine" transform="translate(1058, 768) scale(0.92)"/>
+  </g>
+
+  <!-- 7. Arbres sur la colline intermédiaire -->
+  <g>
+    <use href="#tree" transform="translate(110, 770) scale(0.78)"/>
+    <use href="#tree" transform="translate(172, 756) scale(0.92)"/>
+    <use href="#tree" transform="translate(472, 748) scale(0.68)"/>
+    <use href="#tree" transform="translate(972, 774) scale(0.74)"/>
+    <use href="#tree" transform="translate(1124, 770) scale(0.86)"/>
+    <use href="#tree" transform="translate(1528, 718) scale(0.88)"/>
+  </g>
+
+  <!-- 8. Collines vert émeraude principales + arbres au premier plan -->
+  <g>
+    <path d="M -40 832 C 260 735, 580 755, 920 828 C 1220 892, 1440 768, 1660 726 L 1660 1040 L -40 1040 Z" fill="url(#hillBack)"/>
+    <path d="M -40 832 C 260 735, 580 755, 920 828 C 1220 892, 1440 768, 1660 726" fill="none" stroke="#e4ffbe" stroke-width="3" stroke-opacity="0.78"/>
+
+    <!-- Bosquets d'arbres lumineux posés sur les collines -->
+    <use href="#tree" transform="translate(68, 845) scale(1.25)"/>
+    <use href="#tree" transform="translate(268, 808) scale(1.12)"/>
+    <use href="#tree" transform="translate(344, 814) scale(0.88)"/>
+    <use href="#tree" transform="translate(755, 838) scale(0.96)"/>
+    <use href="#tree" transform="translate(822, 852) scale(0.76)"/>
+    <use href="#tree" transform="translate(1285, 842) scale(1.06)"/>
+    <use href="#tree" transform="translate(1366, 822) scale(1.22)"/>
+    <use href="#tree" transform="translate(1455, 795) scale(1.02)"/>
+
+    <path d="M -40 912 C 240 835, 510 924, 860 864 C 1180 808, 1410 872, 1660 824 L 1660 1040 L -40 1040 Z" fill="url(#hillFront)"/>
+    <path d="M -40 912 C 240 835, 510 924, 860 864 C 1180 808, 1410 872, 1660 824" fill="none" stroke="#f0ffd4" stroke-width="2.5" stroke-opacity="0.80"/>
+
+    <!-- Vague d'eau vitreuse transparente -->
+    <path d="M -40 956 C 310 878, 660 978, 1020 912 C 1290 860, 1480 916, 1660 882 L 1660 1040 L -40 1040 Z" fill="url(#waterWave)"/>
+  </g>
+
+  <!-- 9. Feuilles vertes translucides aux coins inférieurs -->
+  <g opacity="0.78">
+    <path d="M -15 995 C 25 895, 115 845, 195 835 C 165 920, 95 980, -15 995 Z" fill="url(#leafGrad)"/>
+    <path d="M -15 995 C 55 935, 125 885, 188 840" fill="none" stroke="#ecfccb" stroke-width="2.2" stroke-opacity="0.78"/>
+    <path d="M 40 1015 C 85 935, 165 905, 255 910 C 205 975, 130 1015, 40 1015 Z" fill="url(#leafGrad)" opacity="0.78"/>
+
+    <path d="M 1615 985 C 1565 875, 1475 815, 1385 805 C 1425 898, 1500 965, 1615 985 Z" fill="url(#leafGrad)"/>
+    <path d="M 1615 985 C 1540 915, 1465 860, 1392 810" fill="none" stroke="#ecfccb" stroke-width="2.2" stroke-opacity="0.78"/>
+  </g>
+
+  <!-- 10. Bokeh lumineux d'arrière-plan -->
+  <g>
+    <circle cx="310" cy="185" r="82" fill="url(#bokehOrb)" opacity="0.52"/>
+    <circle cx="940" cy="185" r="96" fill="url(#bokehOrb)" opacity="0.44"/>
+    <circle cx="1320" cy="140" r="72" fill="url(#bokehOrb)" opacity="0.52"/>
+    <circle cx="840" cy="480" r="92" fill="url(#bokehOrb)" opacity="0.38"/>
+  </g>
+
+  <!-- 11. Grappes de bulles de savon irisées -->
+  <g>
+    <!-- Haut-gauche & zone header -->
+    <use href="#bubble" transform="translate(105, 112) scale(0.76)"/>
+    <use href="#bubble" transform="translate(210, 74) scale(0.32)"/>
+    <use href="#bubble" transform="translate(185, 188) scale(0.22)"/>
+    <use href="#bubble" transform="translate(46, 226) scale(0.42)"/>
+
+    <!-- Centre-haut / entre colonne gauche et droite -->
+    <use href="#bubble" transform="translate(650, 88) scale(0.54)"/>
+    <use href="#bubble" transform="translate(730, 138) scale(0.26)"/>
+    <use href="#bubble" transform="translate(920, 108) scale(0.68)"/>
+    <use href="#bubble" transform="translate(1015, 68) scale(0.24)"/>
+    <use href="#bubble" transform="translate(868, 222) scale(0.34)"/>
+
+    <!-- Haut-droite -->
+    <use href="#bubble" transform="translate(1485, 132) scale(0.94)"/>
+    <use href="#bubble" transform="translate(1365, 92) scale(0.38)"/>
+    <use href="#bubble" transform="translate(1542, 265) scale(0.34)"/>
+    <use href="#bubble" transform="translate(1418, 232) scale(0.20)"/>
+
+    <!-- Bande médiane -->
+    <use href="#bubble" transform="translate(88, 465) scale(0.58)"/>
+    <use href="#bubble" transform="translate(465, 365) scale(0.46)"/>
+    <use href="#bubble" transform="translate(528, 412) scale(0.20)"/>
+    <use href="#bubble" transform="translate(902, 435) scale(0.76)"/>
+    <use href="#bubble" transform="translate(982, 515) scale(0.30)"/>
+    <use href="#bubble" transform="translate(1520, 500) scale(0.62)"/>
+
+    <!-- Bas-gauche & bas-droite -->
+    <use href="#bubble" transform="translate(142, 822) scale(0.82)"/>
+    <use href="#bubble" transform="translate(254, 874) scale(0.40)"/>
+    <use href="#bubble" transform="translate(595, 850) scale(0.54)"/>
+    <use href="#bubble" transform="translate(918, 792) scale(0.60)"/>
+    <use href="#bubble" transform="translate(1225, 868) scale(0.46)"/>
+    <use href="#bubble" transform="translate(1475, 820) scale(0.90)"/>
+    <use href="#bubble" transform="translate(1360, 876) scale(0.34)"/>
+
+    <!-- Micro-bulles pétillantes -->
+    <use href="#bubble" transform="translate(310, 260) scale(0.14)"/>
+    <use href="#bubble" transform="translate(348, 228) scale(0.10)"/>
+    <use href="#bubble" transform="translate(762, 318) scale(0.15)"/>
+    <use href="#bubble" transform="translate(792, 286) scale(0.11)"/>
+    <use href="#bubble" transform="translate(410, 690) scale(0.15)"/>
+    <use href="#bubble" transform="translate(1150, 310) scale(0.15)"/>
+    <use href="#bubble" transform="translate(1280, 680) scale(0.17)"/>
+  </g>
+
+  <!-- 12. Étincelles lumineuses (reflets eau / verre / soleil) -->
+  <g>
+    <use href="#sparkle" transform="translate(246, 130) scale(1.0)"/>
+    <use href="#sparkle" transform="translate(888, 92) scale(0.75)"/>
+    <use href="#sparkle" transform="translate(1432, 96) scale(1.15)"/>
+    <use href="#sparkle" transform="translate(1325, 348) scale(0.85)"/>
+    <use href="#sparkle" transform="translate(210, 428) scale(0.75)"/>
+    <use href="#sparkle" transform="translate(932, 398) scale(0.88)"/>
+    <use href="#sparkle" transform="translate(1498, 768) scale(0.95)"/>
+  </g>
+</svg>
