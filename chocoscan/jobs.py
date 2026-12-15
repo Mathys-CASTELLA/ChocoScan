@@ -13,6 +13,7 @@ import json
 import os
 import re
 import signal
+import subprocess
 import time
 import uuid
 from dataclasses import asdict, dataclass
@@ -27,6 +28,22 @@ JOB_ID_RE = re.compile(r"^[\w.-]{1,120}$")      # « 20261214-0758-nmap-quick-ab
 # Les outils gardent leurs couleurs (la console de l'interface les affiche),
 # mais les parseurs reçoivent toujours du texte brut.
 COLOR_ENV = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "CLICOLOR_FORCE": "1", "PY_COLORS": "1"}
+WINDOWS = os.name == "nt"
+# Groupe de processus à part : « Arrêter » coupe l'outil et tout ce qu'il a lancé
+GROUP = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True})
+
+
+async def kill_tree(pid: int, force: bool) -> None:
+    """Arrête un outil et ses enfants. Windows n'a ni killpg ni SIGKILL : taskkill /T."""
+    if WINDOWS:
+        argv = ["taskkill", "/PID", str(pid), "/T", *(["/F"] if force else [])]
+        p = await asyncio.create_subprocess_exec(*argv, stdout=asyncio.subprocess.DEVNULL,
+                                                 stderr=asyncio.subprocess.DEVNULL)
+        await p.wait()
+    else:
+        os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
+
+
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>]")
 
 
@@ -93,7 +110,7 @@ class JobManager:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
-                start_new_session=True,   # groupe de processus -> arrêt propre
+                **GROUP,                  # groupe de processus -> arrêt propre
                 cwd=ws.jobs_dir,          # fichiers écrits par l'outil (zip BloodHound…) rangés avec le job
                 env={**os.environ, "PATH": extra_path(), "PYTHONUNBUFFERED": "1", **COLOR_ENV},
             )
@@ -327,11 +344,11 @@ class JobManager:
             return
         self.jobs[job_id].status = "cancelled"
         try:
-            os.killpg(proc.pid, signal.SIGTERM)
+            await kill_tree(proc.pid, force=False)
             await asyncio.wait_for(proc.wait(), timeout=3)
         except (ProcessLookupError, asyncio.TimeoutError):
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                await kill_tree(proc.pid, force=True)
             except ProcessLookupError:
                 pass
 

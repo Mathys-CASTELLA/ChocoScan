@@ -26,3 +26,16 @@ jobs:
         run: pip install ".[dev]"
       - name: Lancer les tests
         run: pytest -q
+
+  # Windows : ChocoScan lui-même (serveur, jobs, parseurs) doit tourner aussi
+  pytest-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Installer ChocoScan
+        run: pip install ".[dev]"
+      - name: Lancer les tests
+        run: pytest -q
