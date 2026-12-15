@@ -49,7 +49,8 @@ def quiet(mode: str) -> bool:
 
 
 # Même outil, autre nom selon la distribution (Kali : httpx-toolkit, getallurls)
-BINARY_ALIASES = {"httpx": ("httpx", "httpx-toolkit"), "gau": ("gau", "getallurls")}
+BINARY_ALIASES = {"httpx": ("httpx", "httpx-toolkit"), "gau": ("gau", "getallurls"),
+                  "bloodyAD": ("bloodyAD", "bloodyad")}   # Kali : paquet bloodyad
 # Homonymes à ignorer : /usr/bin/httpx de Kali est le client HTTP Python (python3-httpx),
 # pas le httpx de ProjectDiscovery.
 PYTHON_IMPOSTORS = {"httpx"}

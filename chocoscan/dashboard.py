@@ -36,6 +36,9 @@ def category(svc) -> str:
             return cid
     return "other"
 
+# Kerberos, LDAP, LDAPS, catalogue global : signes d'un contrôleur de domaine
+AD_PORTS = {88, 389, 636, 3268, 3269}
+
 
 def job_phase(job: dict, registry) -> str | None:
     tool = registry.tools.get(job.get("tool", ""))
@@ -70,6 +73,8 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
     phases = []
     for pid, label in registry.phases.items():
         pj = [j for j in jobs if job_phase(j, registry) == pid]
+        if pid == "ad" and state.mode == "bounty" and not pj:
+            continue                       # pas d'Active Directory en bug bounty
         running = [j for j in pj if j["status"] == "running"]
         done = [j for j in pj if j["status"] == "done"]
         if running:
@@ -78,6 +83,8 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
             status = "fait"
         elif pid == "enum" and state.services and not ({s.port for s in state.services} & ENUM_PORTS):
             status = "rien à énumérer"
+        elif pid == "ad" and state.services and not ({s.port for s in state.services} & AD_PORTS):
+            status = "pas de domaine"
         else:
             status = "à faire"
         names = sorted({"Vérification de CVE" if str(j["tool"]).startswith("check-") else j["tool_name"]

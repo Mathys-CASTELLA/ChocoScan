@@ -63,7 +63,8 @@ KIND_LABEL = {"start": "Début", "job": "Commande", "port": "Ports", "cred": "Id
               "cracked": "Mot de passe cassé", "user": "Utilisateur", "vuln": "Vulnérabilité",
               "pin": "Extrait", "note": "Note", "foothold": "Accès obtenu", "privesc": "Élévation",
               "flag": "Flag"}
-WRITEUP_PHASES = {"recon": "Reconnaissance", "enum": "Énumération", "exploits": "Recherche d'exploits",
+WRITEUP_PHASES = {"recon": "Reconnaissance", "enum": "Énumération",
+                  "ad": "Active Directory", "exploits": "Recherche d'exploits",
                   "access": "Accès initial", "pivot": "Pivot / Mouvement latéral",
                   "post": "Élévation de privilèges"}
 
