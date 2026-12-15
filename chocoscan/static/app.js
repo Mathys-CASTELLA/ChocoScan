@@ -153,9 +153,49 @@ function prefsDialog() {
     "aria-label": "Arrondi des bordures",
   });
 
+  const styleCards = ChocoUI.STYLES.map((st) => {
+    const p = st.preset;
+    const ci = ChocoUI.contrastInfo(p.r, p.g, p.b);
+    const check = h("span", { class: "style-check", hidden: true }, "✓");
+    const btn = h("button", {
+      type: "button",
+      class: "style-card",
+      "data-style": st.id,
+      "data-style-pick": st.id,
+      title: st.desc,
+      onclick: () => {
+        state = ChocoUI.presetFor(st.id, state.fontSize);
+        commit("style");
+      },
+    },
+      h("div", { class: "style-dots", "aria-hidden": "true" },
+        h("span", { class: "style-dot style-dot-accent" }),
+        h("span", { class: "style-dot style-dot-ok" }),
+        h("span", { class: "style-dot style-dot-warn" }),
+        h("span", { class: "style-dot style-dot-run" })),
+      h("div", { class: "style-card-box" },
+        h("strong", {}, st.label),
+        h("span", {}, st.desc)),
+      h("div", { class: "style-card-bar", "aria-hidden": "true" },
+        h("span", { class: "style-card-btn" }, "Lancer"),
+        h("code", { class: "style-card-term" }, "80/tcp")),
+      check);
+    btn.style.setProperty("--accent-r", String(p.r));
+    btn.style.setProperty("--accent-g", String(p.g));
+    btn.style.setProperty("--accent-b", String(p.b));
+    btn.style.setProperty("--accent-contrast", ci.color);
+    btn.style.setProperty("--radius", `${p.radius}px`);
+    return { id: st.id, btn, check };
+  });
+
   function sync(source) {
     const hex = ChocoUI.rgbToHex(state.r, state.g, state.b);
     const ci = ChocoUI.contrastInfo(state.r, state.g, state.b);
+    for (const sc of styleCards) {
+      const on = sc.id === state.style;
+      sc.btn.classList.toggle("active", on);
+      sc.check.hidden = !on;
+    }
     codes.textContent = `rgb(${state.r}, ${state.g}, ${state.b}) · ${hex}`;
     contrastEl.textContent = `Contraste auto : ${ci.color} (${ci.ratio.toFixed(1)}:1)`;
     if (source !== "picker") picker.value = hex;
@@ -284,6 +324,12 @@ function prefsDialog() {
 
   $("#prefs-body").replaceChildren(
     h("div", { class: "prefs-wrap" },
+      h("section", { class: "prefs-sec" },
+        h("div", { class: "prefs-sec-head" },
+          h("h4", {}, "Thème de l'interface"),
+          h("span", { class: "muted small" }, "Ambiance visuelle (personnalisable librement ci-dessous)")),
+        h("div", { class: "style-grid" }, styleCards.map((sc) => sc.btn))),
+
       h("div", { class: "prefs-preview" },
         h("div", { class: "prefs-swatch-wrap" },
           swatch,

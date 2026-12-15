@@ -182,6 +182,9 @@ ta machine (la commande reste alors copiable).
 Le bouton **🎨 Apparence**, en haut à droite, ouvre le panneau de personnalisation libre de
 l'interface :
 
+- **Thèmes visuels** : **Classique** (bleu nuit ChocoScan), **Cyberpunk** (néon noir, grille cyber
+  et contrastes électriques) et **Frutiger Aero** (verre translucide brillant et ciel aqua), chacun
+  entièrement personnalisable ensuite.
 - **Couleur d'accent (RGB 0–255)** : trois curseurs + champs numériques synchronisés pour R, G et B,
   une pipette couleur native et un champ texte libre acceptant `255 255 0`, `255, 255, 0`,
   `rgb(255, 255, 0)`, `#ffff00` ou `#ff0`. Les variantes (`--accent-soft`, `--accent-border`,

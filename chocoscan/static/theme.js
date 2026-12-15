@@ -1,4 +1,5 @@
-// Personnalisation de l'interface ChocoScan (accent RGB, police, taille, arrondis).
+// Personnalisation de l'interface ChocoScan (thèmes Classique / Cyberpunk / Frutiger Aero,
+// accent RGB 0-255, police, taille, arrondis).
 // Chargé de façon synchrone dans <head> pour appliquer les préférences sauvegardées
 // avant le premier rendu (anti-flash).
 (function () {
@@ -7,7 +8,31 @@
   const STORAGE_KEY = "chocoscan_ui_prefs";
   const LEGACY_KEYS = ["chocotheme", "chocoaccent"];
 
+  const STYLES = Object.freeze([
+    Object.freeze({
+      id: "classique",
+      label: "Classique",
+      desc: "Bleu nuit ChocoScan d'origine",
+      preset: Object.freeze({ r: 91, g: 139, b: 214, font: "system", radius: 8 }),
+    }),
+    Object.freeze({
+      id: "cyberpunk",
+      label: "Cyberpunk",
+      desc: "Néon noir, grille cyber et contrastes électriques",
+      preset: Object.freeze({ r: 255, g: 42, b: 133, font: "jetbrains-mono", radius: 3 }),
+    }),
+    Object.freeze({
+      id: "frutiger-aero",
+      label: "Frutiger Aero",
+      desc: "Verre translucide, reflets brillants et ciel aqua",
+      preset: Object.freeze({ r: 0, g: 168, b: 232, font: "inter", radius: 14 }),
+    }),
+  ]);
+
+  const STYLE_MAP = Object.fromEntries(STYLES.map((s) => [s.id, s]));
+
   const DEFAULTS = Object.freeze({
+    style: "classique",
     r: 91,
     g: 139,
     b: 214,
@@ -138,6 +163,7 @@
   function sanitize(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
     return {
+      style: Object.prototype.hasOwnProperty.call(STYLE_MAP, src.style) ? src.style : DEFAULTS.style,
       r: clamp(src.r, LIMITS.rgb[0], LIMITS.rgb[1], DEFAULTS.r),
       g: clamp(src.g, LIMITS.rgb[0], LIMITS.rgb[1], DEFAULTS.g),
       b: clamp(src.b, LIMITS.rgb[0], LIMITS.rgb[1], DEFAULTS.b),
@@ -145,6 +171,15 @@
       fontSize: clamp(src.fontSize, LIMITS.fontSize[0], LIMITS.fontSize[1], DEFAULTS.fontSize),
       radius: clamp(src.radius, LIMITS.radius[0], LIMITS.radius[1], DEFAULTS.radius),
     };
+  }
+
+  function presetFor(styleId, currentFontSize) {
+    const st = STYLE_MAP[styleId] || STYLE_MAP[DEFAULTS.style];
+    return sanitize({
+      style: st.id,
+      ...st.preset,
+      fontSize: currentFontSize != null ? currentFontSize : DEFAULTS.fontSize,
+    });
   }
 
   function ensureFont(fontObj) {
@@ -164,6 +199,7 @@
 
     if (typeof document !== "undefined" && document.documentElement) {
       const root = document.documentElement;
+      if (root.dataset) root.dataset.style = p.style;
       root.style.setProperty("--accent-r", String(p.r));
       root.style.setProperty("--accent-g", String(p.g));
       root.style.setProperty("--accent-b", String(p.b));
@@ -203,6 +239,7 @@
 
   const api = {
     STORAGE_KEY,
+    STYLES,
     DEFAULTS,
     LIMITS,
     FONTS,
@@ -212,6 +249,7 @@
     relativeLuminance,
     contrastInfo,
     sanitize,
+    presetFor,
     apply,
     load,
     save,
