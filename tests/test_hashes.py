@@ -1,4 +1,5 @@
 """Hashes : détection du mode hashcat, import automatique, cassage."""
+import os
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,7 @@ def test_hashcat_result_adds_password(tmp_path):
     assert all("cassé" in c.note for c in st.creds if "hash" in c.kind)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="faux binaire écrit en script #! : Linux seulement")
 def test_hashfile_endpoint_and_real_job(isolated_home, monkeypatch):
     # faux hashcat : écrit « hash:motdepasse » dans le fichier -o, comme le vrai
     bindir = isolated_home / "bin"

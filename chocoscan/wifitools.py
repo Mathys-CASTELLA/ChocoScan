@@ -43,10 +43,10 @@ def cmd_pmkid(args) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         bpf = Path(tmp) / "scope.bpf"
         # hcxdumptool compile lui-même le filtre : un seul AP (adresse 3 = BSSID)
-        comp = subprocess.run([hcx, f"--bpfc=wlan addr3 {mac}"], capture_output=True, text=True)
+        comp = subprocess.run([hcx, f"--bpfc=wlan addr3 {mac}"], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if comp.returncode != 0 or not comp.stdout.strip():
             sys.exit(f"Filtre BPF refusé : {comp.stderr.strip() or comp.stdout.strip()}")
-        bpf.write_text(comp.stdout)
+        bpf.write_text(comp.stdout, encoding="utf-8")
         argv = [hcx, "-i", args.iface, "-w", f"{args.out}.pcapng", "-c", band(args.channel),
                 f"--bpf={bpf}", "--rds=1"]
         if args.passive:

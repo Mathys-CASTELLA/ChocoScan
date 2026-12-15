@@ -5,13 +5,18 @@
 #   pipx    paquet Python                  -> installé depuis l'interface, sans sudo
 #   go      module Go (avec @version)      -> installé depuis l'interface, sans sudo
 #   github  dépôt avec un binaire Linux dans ses releases -> ~/.chocoscan/bin
+#   winget  paquet Windows (ignoré sous Linux)
+#
+# Sous Windows : pipx, go et github marchent pareil (github prend le .exe de la release),
+# et « apt » devient la commande pour installer le paquet dans Kali (WSL2). Un outil
+# sans version Windows est alors lancé dans Kali par ChocoScan (wsl -d kali-linux --exec).
 #
 # Une méthode n'est listée que si elle fournit bien ce binaire sous ce nom, ou sous un
 # alias connu de ChocoScan (registry.BINARY_ALIASES : httpx-toolkit, getallurls).
 # Un outil perso peut avoir son propre champ « install » (même format).
 # ─────────────────────────────────────────────────────────────────────────────
 
-nmap: {apt: nmap}
+nmap: {apt: nmap, winget: Insecure.Nmap}
 whatweb: {apt: whatweb}
 ffuf: {apt: ffuf, go: "github.com/ffuf/ffuf/v2@latest", github: "https://github.com/ffuf/ffuf"}
 gobuster: {apt: gobuster, go: "github.com/OJ/gobuster/v3@latest"}
@@ -38,7 +43,7 @@ searchsploit: {apt: exploitdb}
 hydra: {apt: hydra}
 hashcat: {apt: hashcat}
 evil-winrm: {apt: evil-winrm}
-nc: {apt: netcat-openbsd}
+nc: {apt: netcat-openbsd, winget: Insecure.Nmap}     # Windows : ncat, fourni avec nmap
 python3: {apt: python3}
 subfinder: {go: "github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest", github: "https://github.com/projectdiscovery/subfinder"}
 httpx: {apt: httpx-toolkit, go: "github.com/projectdiscovery/httpx/cmd/httpx@latest", github: "https://github.com/projectdiscovery/httpx"}
@@ -66,8 +71,8 @@ hcxpcapngtool: {apt: hcxtools}
 nmcli: {apt: network-manager}
 
 # Cloud
-aws: {apt: awscli, pipx: awscli}
-az: {apt: azure-cli}
+aws: {apt: awscli, pipx: awscli, winget: Amazon.AWSCLI}
+az: {apt: azure-cli, winget: Microsoft.AzureCLI}
 cloud_enum: {apt: cloud-enum}
 prowler: {pipx: prowler}
 pacu: {apt: pacu, pipx: pacu}
@@ -75,8 +80,8 @@ azurehound: {apt: azurehound}
 roadrecon: {pipx: roadrecon}
 
 # Conteneurs (API exposées)
-docker: {apt: docker.io}
-kubectl: {apt: kubernetes-client}
+docker: {apt: docker.io, winget: Docker.DockerDesktop}
+kubectl: {apt: kubernetes-client, winget: Kubernetes.kubectl}
 kubeletctl: {github: "https://github.com/cyberark/kubeletctl"}
 etcdctl: {apt: etcd-client}
 
@@ -85,6 +90,6 @@ theHarvester: {apt: theharvester}
 dig: {apt: bind9-dnsutils}
 trufflehog: {apt: trufflehog, github: "https://github.com/trufflesecurity/trufflehog"}
 holehe: {pipx: holehe}
-exiftool: {apt: libimage-exiftool-perl}
+exiftool: {apt: libimage-exiftool-perl, winget: OliverBetz.ExifTool}
 crosslinked: {pipx: crosslinked}
 spiderfoot: {apt: spiderfoot}

@@ -12,7 +12,7 @@ def parse(base: Path, console: str, state) -> ParseResult:
     out = Path(f"{base}.cracked")
     if not out.exists():
         return ParseResult()
-    lines = [l for l in out.read_text(errors="replace").splitlines() if l]
+    lines = [l for l in out.read_text(errors="replace", encoding="utf-8").splitlines() if l]
     cracked = []
     # Le hash peut contenir des « : » : on cherche les hashes connus en préfixe de la ligne.
     known = {normalize(c.secret, c.kind).lower() for c in state.creds if "hash" in c.kind}

@@ -28,6 +28,7 @@ import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from chocoscan import winsupport
 from chocoscan.registry import bin_dir, extra_path
 from chocoscan.workspace import home_dir
 
@@ -36,7 +37,9 @@ ASSET_HOSTS = ("https://github.com/", "https://objects.githubusercontent.com/")
 API = "https://api.github.com"
 MAX_DEF_SIZE = 100_000
 SKIP_EXT = (".deb", ".rpm", ".apk", ".sha256", ".sha512", ".md5", ".sig", ".asc", ".pem",
-            ".txt", ".json", ".sbom", ".msi", ".exe", ".dmg", ".pkg", ".7z")
+            ".txt", ".json", ".sbom", ".msi", ".dmg", ".pkg", ".7z")
+OS_WORDS = ("windows", "win64", "win32", "_win_", "-win-") if winsupport.WINDOWS else ("linux",)
+SYSTEM = "Windows" if winsupport.WINDOWS else "Linux"
 
 
 @dataclass
@@ -84,16 +87,18 @@ def _arch_words() -> tuple[str, ...]:
     m = platform.machine().lower()
     if m in ("aarch64", "arm64"):
         return ("arm64", "aarch64")
-    return ("amd64", "x86_64", "x64", "64bit", "linux64")
+    return ("amd64", "x86_64", "x64", "64bit", "linux64", "win64")
 
 
 def pick_asset(assets: list[dict]) -> dict | None:
-    """Choisit l'archive Linux qui correspond au processeur."""
+    """Choisit l'archive du système (Linux ou Windows) qui correspond au processeur."""
     arch = _arch_words()
     best = None
     for a in assets:
         name = a.get("name", "").lower()
-        if name.endswith(SKIP_EXT) or "linux" not in name:
+        if name.endswith(SKIP_EXT) or not any(w in name for w in OS_WORDS):
+            continue
+        if name.endswith(".exe") and not winsupport.WINDOWS:
             continue
         if not any(w in name for w in arch):
             continue
@@ -190,7 +195,9 @@ def fetch_definition(url: str) -> str:
 # ── Installation d'une release (exécuté comme un job) ──────────────────────────
 
 def _is_executable_candidate(member_name: str, data_head: bytes) -> bool:
-    """Garde les binaires ELF et les scripts (#!), ignore README, LICENSE, etc."""
+    """Garde les binaires ELF et les scripts (#!), ou les .exe sous Windows ; ignore README, LICENSE…"""
+    if winsupport.WINDOWS:
+        return data_head.startswith(b"MZ") and member_name.lower().endswith(".exe")
     return data_head.startswith(b"\x7fELF") or data_head.startswith(b"#!")
 
 
@@ -223,7 +230,7 @@ def install_release(asset_url: str, name: str) -> list[Path]:
         import gzip
         found[name] = gzip.decompress(payload)
     else:
-        found[name] = payload
+        found[name + (".exe" if winsupport.WINDOWS else "")] = payload
 
     if not found:
         raise SystemExit("Aucun exécutable trouvé dans l'archive")
@@ -234,8 +241,10 @@ def install_release(asset_url: str, name: str) -> list[Path]:
         # Nom sûr : pas de chemin, pas de fichier caché
         safe = re.sub(r"[^A-Za-z0-9_.+-]", "_", fname).lstrip(".") or name
         # Archive à un seul binaire nommé "outil_linux_amd64" -> on l'appelle "outil"
-        if len(found) == 1 and re.search(r"linux|amd64|x86_64|arm64|\d+\.\d+", safe.lower()):
+        if len(found) == 1 and re.search(r"linux|windows|amd64|x86_64|arm64|\d+\.\d+", safe.lower()):
             safe = name
+        if winsupport.WINDOWS and not safe.lower().endswith(".exe"):
+            safe += ".exe"                       # Windows ne lance que ce qu'il reconnaît
         dest = target_dir / safe
         with tempfile.NamedTemporaryFile(dir=target_dir, delete=False) as tmp:
             tmp.write(data)
@@ -248,7 +257,7 @@ def install_release(asset_url: str, name: str) -> list[Path]:
 
 
 def install_latest(repo_url: str, name: str) -> list[Path]:
-    """Binaire Linux de la dernière release d'un dépôt GitHub -> ~/.chocoscan/bin/<nom>."""
+    """Binaire Linux (ou Windows) de la dernière release d'un dépôt GitHub -> ~/.chocoscan/bin/<nom>."""
     owner, repo = parse_repo(repo_url)
     print(f"Recherche de la dernière release de {owner}/{repo}", flush=True)
     try:
@@ -257,7 +266,7 @@ def install_latest(repo_url: str, name: str) -> list[Path]:
         raise SystemExit(str(e))
     asset = pick_asset(rel.get("assets", []))
     if asset is None:
-        raise SystemExit(f"Pas de binaire Linux ({platform.machine()}) dans la release {rel.get('tag_name', '')}")
+        raise SystemExit(f"Pas de binaire {SYSTEM} ({platform.machine()}) dans la release {rel.get('tag_name', '')}")
     print(f"Release {rel.get('tag_name', '')} : {asset['name']}", flush=True)
     return install_release(asset["browser_download_url"], name)
 

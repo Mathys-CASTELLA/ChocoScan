@@ -39,3 +39,11 @@ jobs:
         run: pip install ".[dev]"
       - name: Lancer les tests
         run: pytest -q
+      - name: Vérifier le script d'installation Windows
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\install-windows.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors; exit 1 }
+      - name: chocoscan tools (sans Kali)
+        run: chocoscan tools

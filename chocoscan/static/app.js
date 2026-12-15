@@ -1225,7 +1225,8 @@ function toolCard(t) {
       ...(t.hardware || []).map((hw) => h("span", { class: `badge hw hw-${hw.id}`, title: HW_HELP[hw.id] || "" }, hw.label)),
       t.access ? h("span", { class: `badge access access-${t.access.id}`, title: ACCESS_HELP[t.access.id] || "" }, t.access.label) : null,
       t.options.length ? h("span", { class: "badge", title: t.options.map((o) => o.label).join("\n") }, `${t.options.length} options`) : null,
-      t.installed ? null : h("span", { class: "badge" }, `${t.needs} absent`)),
+      t.installed ? null : h("span", { class: "badge" }, `${t.needs} absent`),
+      t.via_wsl ? h("span", { class: "badge", title: "Pas de version Windows : ChocoScan le lance dans Kali (WSL2)" }, "via Kali") : null),
     h("p", { class: "muted small" }, t.help),
     h("div", { class: "row left" },
       t.installed || !(t.install_methods || []).length
@@ -1250,12 +1251,15 @@ function installDialog(tools) {
   }
   const all = [...bins.values()];
   const aptPkgs = [...new Set(all.map((b) => (b.tool.install_methods.find((m) => m.kind === "apt") || {}).package).filter(Boolean))];
-  const aptCmd = aptPkgs.length ? `sudo apt install -y ${aptPkgs.join(" ")}` : "";
+  const win = S.reg.platform?.os === "windows", wsl = S.reg.platform?.wsl || {};
+  const aptCmd = !aptPkgs.length ? ""
+    : win ? `wsl -d ${wsl.distro} -u root -- sh -c "apt update && apt install -y ${aptPkgs.join(" ")}"`
+    : `sudo apt install -y ${aptPkgs.join(" ")}`;
   $("#inst-log").hidden = true; $("#inst-log").textContent = ""; $("#inst-status").textContent = "";
 
   const methodRow = (b, m) => h("div", { class: "method" + (m.available ? "" : " off") },
     h("div", { class: "grow" }, h("strong", {}, m.label),
-      m.sudo ? h("span", { class: "muted small" }, "  · à coller dans ton terminal (sudo)") : null,
+      m.sudo ? h("span", { class: "muted small" }, win ? "  · à coller dans PowerShell" : "  · à coller dans ton terminal (sudo)") : null,
       !m.available ? h("span", { class: "muted small" }, `  · ${m.missing} n'est pas installé`) : null,
       h("pre", { class: "preview" }, m.command)),
     m.sudo ? h("button", { class: "ghost small", onclick: () => copy(m.command) }, "Copier")
@@ -1267,9 +1271,15 @@ function installDialog(tools) {
 
   $("#inst-body").replaceChildren(...[
     h("h3", {}, all.length === 1 ? `Installer ${all[0].needs}` : `Installer les ${all.length} outils absents`),
-    h("p", { class: "muted small" }, "pipx, go et les releases GitHub s'installent ici, sans sudo, dans ton dossier personnel. ",
+    win ? h("p", { class: "muted small" }, "winget, pipx, go et les releases GitHub s'installent ici sous Windows. ",
+      "Les outils sans version Windows s'installent dans Kali (WSL2) : ChocoScan les y lance ensuite tout seul.")
+      : h("p", { class: "muted small" }, "pipx, go et les releases GitHub s'installent ici, sans sudo, dans ton dossier personnel. ",
       "Les paquets apt demandent sudo : ChocoScan ne le lance jamais, copie la commande dans ton terminal."),
-    all.length > 1 && aptCmd ? h("div", { class: "panel inst-apt" }, h("strong", {}, `Tout en une commande (${S.reg.apt ? "Kali / Debian" : "nom des paquets Debian"})`),
+    win && !wsl.installed && aptPkgs.length ? h("div", { class: "panel inst-apt" },
+      h("strong", {}, "D'abord, installer Kali dans WSL2 (une seule fois)"),
+      h("p", { class: "muted small" }, "Dans PowerShell en administrateur, puis redémarre Windows et ouvre Kali une fois pour créer ton utilisateur :"),
+      h("div", { class: "n-body" }, h("code", {}, wsl.install_cmd), h("button", { class: "ghost small", onclick: () => copy(wsl.install_cmd) }, "Copier"))) : null,
+    all.length > 1 && aptCmd ? h("div", { class: "panel inst-apt" }, h("strong", {}, `Tout en une commande (${win ? "Kali dans WSL2, PowerShell" : S.reg.apt ? "Kali / Debian" : "nom des paquets Debian"})`),
       h("div", { class: "n-body" }, h("code", {}, aptCmd), h("button", { class: "ghost small", onclick: () => copy(aptCmd) }, "Copier"))) : null,
     ...(all.length > 1 ? [h("p", { class: "muted small" }, "Ou un par un, sans sudo quand c'est possible :")] : []),
     ...blocks,
@@ -1280,7 +1290,7 @@ function installDialog(tools) {
 
 async function recheckTools() {
   const before = new Set(S.reg.tools.filter((t) => t.installed).map((t) => t.id));
-  await reloadTools();
+  S.reg = await api("/api/tools?fresh=1"); render();
   const now = S.reg.tools.filter((t) => t.installed && !before.has(t.id)).map((t) => t.needs);
   const left = missingTools();
   $("#inst-status").textContent = now.length ? `✓ Installé : ${[...new Set(now)].join(", ")}` : "Rien de nouveau : vérifie que le binaire est dans ton PATH.";

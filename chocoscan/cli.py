@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import secrets
 import socket
 import sys
@@ -25,11 +26,16 @@ def port_free(host: str, port: int) -> str:
         return f"adresse {host} inconnue ({e.strerror})"
     family, _, _, _, addr = infos[0]
     with socket.socket(family, socket.SOCK_STREAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # comme uvicorn
+        if os.name != "nt":   # sous Windows, SO_REUSEADDR laisse se lier à un port déjà pris
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # comme uvicorn
         try:
             s.bind(addr)
         except OSError as e:
-            return "déjà utilisé" if e.errno in (48, 98, 10048) else (e.strerror or str(e))
+            if e.errno in (48, 98, 10048) or getattr(e, "winerror", 0) == 10048:
+                return "déjà utilisé"
+            if getattr(e, "winerror", 0) == 10013:   # plage de ports réservée (Hyper-V, WSL, Docker)
+                return "réservé par Windows (netsh interface ipv4 show excludedportrange protocol=tcp)"
+            return e.strerror or str(e)
     return ""
 
 
@@ -66,20 +72,27 @@ def cmd_gui(args) -> None:
 
 
 def cmd_tools(args) -> None:
+    from chocoscan import winsupport
     reg = load_registry()
+    winsupport.prefetch(t.needs for t in reg.tools.values())   # Windows : un seul appel à Kali
     table = Table(title="Outils disponibles")
     for col in ("Phase", "Outil", "Binaire", "Installé"):
         table.add_column(col)
     for t in reg.tools.values():
         table.add_row(reg.phases[t.phase], t.name, t.needs,
-                      "[green]oui[/]" if t.installed else "[red]non[/]")
+                      ("[green]oui (Kali)[/]" if t.via_wsl else "[green]oui[/]") if t.installed else "[red]non[/]")
     console.print(table)
 
     from chocoscan import toolinstall
     specs = toolinstall.load_specs()
     missing = {t.needs: t for t in reg.tools.values() if not t.installed}
     apt = sorted({toolinstall.spec_for(t, specs).get("apt") for t in missing.values()} - {None})
-    if apt:
+    if apt and winsupport.WINDOWS:
+        console.print("\n[bold]Outils sans version Windows[/] : dans Kali (WSL2), depuis PowerShell :")
+        if not winsupport.distro_installed():
+            console.print(f"  {winsupport.INSTALL_CMD}   [dim](administrateur, une seule fois)[/]", highlight=False)
+        console.print(f"  {winsupport.apt_command(apt)}", soft_wrap=True, highlight=False)
+    elif apt:
         console.print("\n[bold]Installer ce qui manque[/] (Kali / Debian) :")
         console.print(f"  sudo apt install -y {' '.join(apt)}", soft_wrap=True, highlight=False)
     other = [(n, toolinstall.methods_for(t, specs)) for n, t in missing.items() if not toolinstall.spec_for(t, specs).get("apt")]
@@ -90,6 +103,10 @@ def cmd_tools(args) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    if os.name == "nt":   # Windows : sortie redirigée en cp1252, les accents et les tableaux y plantent
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(prog="chocoscan", description="Boîte à outils de pentest avec interface web.")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd")

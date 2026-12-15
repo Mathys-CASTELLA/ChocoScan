@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from chocoscan.registry import build_argv, load_registry
@@ -51,6 +53,7 @@ def test_pivot_values_stay_single_arguments():
 
 def test_tilde_is_expanded(monkeypatch):
     monkeypatch.setenv("HOME", "/home/choco")
+    monkeypatch.setenv("USERPROFILE", "C:\\Users\\choco")      # Windows lit USERPROFILE
     reg = load_registry()
     argv = build_argv(reg.get("serve-peas"), {"http_port": "8000", "peas_dir": "~/tools"})
-    assert argv[-1] == "/home/choco/tools"
+    assert argv[-1] == ("C:\\Users\\choco\\tools" if os.name == "nt" else "/home/choco/tools")

@@ -23,7 +23,6 @@ import ipaddress
 import json
 import os
 import re
-import shutil
 import socket
 import subprocess
 import sys
@@ -33,6 +32,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from chocoscan import winsupport
 from chocoscan.osint import DOMAIN_RE, mail_security, parse_exif, split_hosts
 
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) ChocoScan"
@@ -60,8 +60,8 @@ def _txt(line: str) -> str:
 
 
 def dig(name: str, rtype: str, run=subprocess.run) -> list[str]:
-    exe = shutil.which("dig") or "dig"
-    p = run([exe, "+short", "+time=5", "+tries=2", rtype, name], capture_output=True, text=True, timeout=30)
+    argv = ["dig", "+short", "+time=5", "+tries=2", rtype, name]
+    p = run(winsupport.command(argv) or argv, capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace")
     lines = [ln for ln in p.stdout.splitlines() if ln.strip() and not ln.startswith(";")]
     if rtype == "TXT":
         return [_txt(ln) for ln in lines]
@@ -74,7 +74,7 @@ def cmd_mail(args) -> None:
     domain = args.domain.strip().lower().rstrip(".")
     if not DOMAIN_RE.match(domain):
         sys.exit("Domaine invalide")
-    if not shutil.which("dig"):
+    if not winsupport.command(["dig"]):
         sys.exit("dig n'est pas installé (paquet dnsutils / bind9-dnsutils)")
     print(f"Messagerie de {domain} (requêtes DNS publiques)", flush=True)
     try:
@@ -93,7 +93,7 @@ def cmd_mail(args) -> None:
     else:
         print(f"[+] SPF {r['spf_all']} et DMARC p={r['policy']} : l'usurpation directe du domaine devrait être bloquée")
     r["ts"] = time.time()
-    Path(f"{args.out}.json").write_text(json.dumps(r, indent=2))
+    Path(f"{args.out}.json").write_text(json.dumps(r, indent=2), encoding="utf-8")
 
 
 # ── osint-ip ──────────────────────────────────────────────────────────────────
@@ -194,7 +194,7 @@ def cmd_ip(args, get=get_json) -> None:
         if r["ports"]:
             print(f"    Shodan : ports {', '.join(map(str, r['ports']))}" + (f" ; {len(r['vulns'])} CVE" if r["vulns"] else ""))
         time.sleep(0.3)                      # politesse envers les API gratuites
-    Path(f"{args.out}.json").write_text(json.dumps({"hosts": out, "ts": time.time()}, indent=2))
+    Path(f"{args.out}.json").write_text(json.dumps({"hosts": out, "ts": time.time()}, indent=2), encoding="utf-8")
 
 
 # ── osint-meta ────────────────────────────────────────────────────────────────
@@ -204,11 +204,11 @@ def cmd_meta(args, run=subprocess.run) -> None:
     if not d.is_dir():
         sys.exit(f"Dossier introuvable : {d}. Télécharge d'abord les documents publics du client dedans "
                  "(recherche « Documents publiés » de l'onglet OSINT).")
-    exe = shutil.which("exiftool")
-    if not exe:
+    argv = winsupport.command(["exiftool", "-j", "-r", "-q", "-q", "-n", "-charset", "utf8", str(d)])
+    if not argv:
         sys.exit("exiftool n'est pas installé (paquet libimage-exiftool-perl)")
     print(f"Métadonnées des documents de {d}", flush=True)
-    p = run([exe, "-j", "-r", "-q", "-q", "-n", "-charset", "utf8", str(d)], capture_output=True, text=True, timeout=600)
+    p = run(argv, capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace")
     try:
         items = json.loads(p.stdout or "[]")
     except ValueError:
@@ -222,4 +222,4 @@ def cmd_meta(args, run=subprocess.run) -> None:
         print(f"[!] {len(r['gps'])} fichier(s) avec des coordonnées GPS")
     r["dir"] = str(d)
     r["ts"] = time.time()
-    Path(f"{args.out}.json").write_text(json.dumps(r, indent=2))
+    Path(f"{args.out}.json").write_text(json.dumps(r, indent=2), encoding="utf-8")

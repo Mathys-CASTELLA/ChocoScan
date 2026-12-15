@@ -42,7 +42,7 @@ def detect_lan_ips() -> list[dict[str, str]]:
     try:
         out = subprocess.run(
             ["ip", "-o", "-4", "addr", "show"],
-            capture_output=True, text=True, timeout=2,
+            capture_output=True, text=True, timeout=2, encoding="utf-8", errors="replace",
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
         out = ""

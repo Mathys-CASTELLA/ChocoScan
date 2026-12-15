@@ -47,8 +47,9 @@ def test_key_saved_private_and_never_returned():
     assert pub["ready"] and pub["provider"] == "gemini" and pub["model"] == "gemini-3.8-flash"
     assert pub["providers"]["gemini"]["key_hint"] == "…mnop"
     assert "AIzaTEST" not in json.dumps(pub)
-    mode = stat.S_IMODE(os.stat(ai.config_file()).st_mode)
-    assert mode == 0o600
+    if os.name != "nt":   # Windows : pas de droits POSIX, le dossier perso n'est lisible que par toi
+        mode = stat.S_IMODE(os.stat(ai.config_file()).st_mode)
+        assert mode == 0o600
     # Changer de modèle sans renvoyer la clé la garde
     ai.save_config("gemini", model="gemini-4-argon")
     assert ai.load_config()["keys"]["gemini"].startswith("AIzaTEST")

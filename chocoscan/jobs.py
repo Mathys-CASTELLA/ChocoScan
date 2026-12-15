@@ -112,7 +112,8 @@ class JobManager:
                 stderr=asyncio.subprocess.STDOUT,
                 **GROUP,                  # groupe de processus -> arrêt propre
                 cwd=ws.jobs_dir,          # fichiers écrits par l'outil (zip BloodHound…) rangés avec le job
-                env={**os.environ, "PATH": extra_path(), "PYTHONUNBUFFERED": "1", **COLOR_ENV},
+                env={**os.environ, "PATH": extra_path(), "PYTHONUNBUFFERED": "1",
+                     "PYTHONIOENCODING": "utf-8", **COLOR_ENV},   # Windows : sinon cp1252 quand la sortie est un tube,
             )
         except FileNotFoundError:
             raise RuntimeError(f"{argv[0]} n'est pas installé")
@@ -367,7 +368,7 @@ class JobManager:
         # Écriture atomique : un arrêt brutal ne laisse jamais un .job.json à moitié écrit
         path = ws.jobs_dir / f"{job.id}.job.json"
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(job.to_dict(), indent=2))
+        tmp.write_text(json.dumps(job.to_dict(), indent=2), encoding="utf-8")
         tmp.replace(path)
 
     def list_jobs(self, ws: Workspace) -> list[dict]:
