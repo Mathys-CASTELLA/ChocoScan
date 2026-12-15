@@ -1374,6 +1374,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
 
     @app.delete("/api/workspaces/{name}/jobs/{job_id}", dependencies=[api])
     async def cancel_job(name: str, job_id: str):
+        ws_or_404(name)
+        job = jobs.jobs.get(job_id)
+        if job is not None and job.workspace != name:
+            raise HTTPException(404, "Job introuvable dans ce workspace")
         await jobs.cancel(job_id)
         return {"ok": True}
 
@@ -1575,14 +1579,18 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         send_task = asyncio.create_task(sender())
         try:
             while True:
-                msg = await websocket.receive_json()
-                if msg.get("type") == "stdin":
-                    if is_remote and remote.read_only:
-                        continue
-                    try:
-                        await jobs.write(msg["job"], msg.get("data", ""))
-                    except (KeyError, BrokenPipeError, ConnectionResetError):
-                        pass
+                try:
+                    msg = await websocket.receive_json()
+                except ValueError:          # message illisible : on l'ignore sans couper la connexion
+                    continue
+                if not isinstance(msg, dict) or msg.get("type") != "stdin":
+                    continue
+                if is_remote and remote.read_only:
+                    continue
+                try:
+                    await jobs.write(str(msg["job"]), str(msg.get("data", "")))
+                except (KeyError, BrokenPipeError, ConnectionResetError):
+                    pass
         except WebSocketDisconnect:
             pass
         finally:

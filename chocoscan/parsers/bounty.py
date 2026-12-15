@@ -188,9 +188,14 @@ def parse_arjun(base: Path, console: str, state) -> ParseResult:
     f = Path(f"{base}.json")
     if not f.exists() or f.stat().st_size == 0:
         return res
-    data = json.loads(f.read_text(encoding="utf-8", errors="replace"))
+    try:
+        data = json.loads(f.read_text(encoding="utf-8", errors="replace"))
+    except ValueError:
+        return res                         # arjun arrêté pendant l'écriture : JSON incomplet
     for url, r in (data.items() if isinstance(data, dict) else []):
-        params = [str(p) for p in (r or {}).get("params", [])]
+        if not isinstance(r, dict):
+            continue
+        params = [str(p) for p in r.get("params") or []]
         if not params or not _in_scope(url, state):
             continue
         res.findings.append(Finding(source="arjun", title=f"Paramètres cachés : {', '.join(params[:12])}",

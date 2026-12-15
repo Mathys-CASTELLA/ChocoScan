@@ -1,0 +1,113 @@
+"""Bugs trouvés lors de l'audit de décembre 2026 (un test par bug corrigé)."""
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+
+from chocoscan.jobs import JobManager
+from chocoscan.parsers import bounty, ffuf, nmap
+from chocoscan.registry import Tool
+from chocoscan.server import create_app
+from chocoscan.workspace import Workspace
+
+H = {"X-Token": "t"}
+FIXTURE = Path(__file__).parent / "fixtures" / "nmap_sample.xml"
+
+
+def _run_job(argv, tool=None):
+    async def go():
+        ws = Workspace("box")
+        ws.create("10.10.10.10")
+        jm = JobManager()
+        q = jm.subscribe()
+        t = tool or Tool(id="x", name="x", phase="post", cmd="python3")
+        job = await asyncio.wait_for(jm.start(ws, t, argv, jm.new_out_base(ws, t)), 10)
+        job = await asyncio.wait_for(jm.wait(job.id), 20)
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        return ws, jm, job, events
+    return asyncio.run(go())
+
+
+def test_live_output_keeps_accents_split_between_chunks():
+    # 1 octet + 5000 « é » (2 octets) : la coupure à 4096 octets tombe au milieu d'un caractère
+    _, _, job, events = _run_job([sys.executable, "-c", "import sys; sys.stdout.write('x' + 'é' * 5000)"])
+    live = "".join(e["data"] for e in events if e["type"] == "output")
+    assert "�" not in live
+    assert live == "x" + "é" * 5000
+
+
+def test_job_done_event_set_even_if_pump_crashes(monkeypatch):
+    # Un plantage pendant la fin du job (ici : métadonnées impossibles à écrire)
+    # ne doit pas bloquer à vie les playbooks qui attendent ce job.
+    calls = {"n": 0}
+    orig = JobManager._save_meta
+
+    def flaky(ws, job):
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise OSError("disque plein")
+        orig(ws, job)
+    monkeypatch.setattr(JobManager, "_save_meta", staticmethod(flaky))
+    _, jm, job, _ = _run_job([sys.executable, "-c", "print('ok')"])
+    assert job.id not in jm._done and job.id not in jm._procs
+
+
+def test_corrupt_job_meta_does_not_break_job_list():
+    ws, jm, job, _ = _run_job([sys.executable, "-c", "print('ok')"])
+    (ws.jobs_dir / "20200101-000000-broken-ab12.job.json").write_text('{"id": "20200101-0')
+    ids = [j["id"] for j in JobManager().list_jobs(ws)]
+    assert ids == [job.id]
+
+
+def test_nmap_cancelled_scan_keeps_finished_hosts(tmp_path):
+    full = FIXTURE.read_text()
+    cut = full.index("</host>") + len("</host>")
+    base = tmp_path / "scan"
+    Path(f"{base}.xml").write_text(full[:cut] + "\n<host starttime=\"1\"><status state=\"up\"/>")
+    state = SimpleNamespace(domain="")
+    res = nmap.parse(base, "", state)
+    assert res.services                                   # les hôtes complets sont gardés
+    Path(f"{base}.xml").write_text("")                    # arrêté avant d'avoir écrit quoi que ce soit
+    assert nmap.parse(base, "", state).services == []
+    Path(f"{base}.xml").write_text('<?xml version="1.0"?>\n<nmaprun scanner="nmap" args="nmap -p-">\n<scaninfo/>')
+    assert nmap.parse(base, "", state).services == []
+
+
+def test_ffuf_and_arjun_truncated_or_odd_json(tmp_path):
+    base = tmp_path / "job"
+    state = SimpleNamespace(domain="", target="10.10.10.10", scope=["10.10.10.10"], exclude=[], services=[], hostnames=[])
+    for text in ('{"results": [', "[]", "null", '{"http://10.10.10.10/": ["a"]}'):
+        Path(f"{base}.json").write_text(text)
+        assert ffuf.parse(base, "", state).findings == []
+        assert bounty.parse_arjun(base, "", state).findings == []
+
+
+def test_cancel_job_of_another_workspace_is_refused():
+    app = create_app("t")
+    with TestClient(app) as c:
+        for n in ("a", "b"):
+            c.post("/api/workspaces", headers=H, json={"name": n, "target": "10.10.10.10"})
+        r = c.post("/api/workspaces/a/jobs", headers=H,
+                   json={"tool": "serve-peas", "values": {"http_port": "--help", "peas_dir": "/tmp"}})
+        job_id = r.json()["id"]
+        assert c.delete(f"/api/workspaces/b/jobs/{job_id}", headers=H).status_code == 404
+        assert c.delete(f"/api/workspaces/zz/jobs/{job_id}", headers=H).status_code == 404
+        assert c.delete(f"/api/workspaces/a/jobs/{job_id}", headers=H).status_code == 200
+
+
+def test_websocket_ignores_malformed_messages():
+    with TestClient(create_app("t")) as c:
+        with c.websocket_connect("/ws?t=t") as ws:
+            ws.send_text("pas du json")
+            ws.send_text(json.dumps([1, 2]))
+            ws.send_text(json.dumps({"type": "stdin", "job": "inconnu", "data": "id\n"}))
+            ws.send_text(json.dumps({"type": "stdin"}))
+            # la connexion est toujours vivante : un nouvel événement arrive bien
+            c.app.state.jobs.publish({"type": "ping"})
+            assert ws.receive_json() == {"type": "ping"}

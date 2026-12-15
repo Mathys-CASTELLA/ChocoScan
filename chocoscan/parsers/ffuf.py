@@ -63,4 +63,8 @@ def parse(base: Path, console: str, state) -> ParseResult:
     f = Path(f"{base}.json")
     if not f.exists() or f.stat().st_size == 0:
         return ParseResult()
-    return parse_json(json.loads(f.read_text(encoding="utf-8", errors="replace")), state)
+    try:
+        data = json.loads(f.read_text(encoding="utf-8", errors="replace"))
+    except ValueError:
+        return ParseResult()               # ffuf arrêté pendant l'écriture : JSON incomplet
+    return parse_json(data, state) if isinstance(data, dict) else ParseResult()
