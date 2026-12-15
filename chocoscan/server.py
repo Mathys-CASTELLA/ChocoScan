@@ -34,6 +34,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi
+from chocoscan import cloud
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -77,6 +78,7 @@ class WorkspacePatch(BaseModel):
     ai_objective: str | None = None
     wifi_scope: list[str] | None = None
     wifi_target: dict | None = None
+    cloud_scope: list[str] | None = None
 
 
 class AiSettings(BaseModel):
@@ -625,6 +627,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(400, "Recon planifiée : 0, 1, 3, 7, 14 ou 30 jours")
         try:
             wifi_scope = wifi.validate_scope(body.wifi_scope) if body.wifi_scope is not None else None
+            cloud_scope = cloud.validate_scope(body.cloud_scope) if body.cloud_scope is not None else None
         except ValueError as e:
             raise HTTPException(400, str(e))
         wifi_target = None
@@ -663,6 +666,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 st.wifi_scope = wifi_scope
             if wifi_target is not None:
                 st.wifi_target = wifi_target
+            if cloud_scope is not None:
+                st.cloud_scope = cloud_scope
         if body.mode is not None and body.mode not in MODES:
             raise HTTPException(400, "Mode : ctf, reel ou bounty")
         return ws.update(apply)
@@ -683,6 +688,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         ctx.update({"bssid": tgt.get("bssid", ""), "channel": tgt.get("channel", ""), "essid": tgt.get("essid", "")})
         if st.wifi_captures:
             ctx["capture"] = st.wifi_captures[-1]
+        ctx.update(cloud_defaults(ws, st))
         ctx.update({k: v for k, v in req.values.items() if v is not None and k not in AUTO_VARS})
         # Un spray sur la wordlist géante par défaut verrouillerait des comptes au hasard
         if req.tool == "nxc-spray" and ctx.get("wordlist_users") == load_registry().defaults.get("wordlist_users"):
@@ -691,6 +697,26 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if not ws.subdomains_file.exists():
             ws.update(lambda _st: None)          # workspace d'avant le mode bug bounty : crée les listes
         return ctx
+
+    def cloud_defaults(ws: Workspace, st) -> dict[str, str]:
+        """Valeurs par défaut de l'onglet Cloud : tirées du scope et de ce qui a déjà été trouvé."""
+        kinds = {e: cloud.kind_of(e) for e in st.cloud_scope}
+        domains = [e for e, k in kinds.items() if k == "domain"]
+        tenants = [t for t in st.cloud_tenants if t.get("tenant_id") and cloud.tenant_allowed(st, t["tenant_id"])]
+        buckets = [a["name"] for a in st.cloud_assets
+                   if a.get("platform") == "aws" and a.get("name") and cloud.bucket_allowed(st, a["name"])]
+        return {"cloud_domain": domains[0] if domains else st.domain,
+                "cloud_keyword": sorted(cloud.keywords(st))[0] if cloud.keywords(st) else "",
+                "cloud_tenant": tenants[0]["tenant_id"] if tenants else next(
+                    (e for e, k in kinds.items() if k in ("tenant", "domain")), ""),
+                "bucket": buckets[0] if buckets else "",
+                "pacu_session": re.sub(r"[^A-Za-z0-9_.-]", "-", f"chocoscan-{ws.name}")[:40]}
+
+    def set_out(values: dict, out_base: Path, preview: bool = False) -> None:
+        """{out} et, pour les outils qui veulent un dossier + un nom (Prowler), {out_dir} / {out_name}."""
+        values["out"] = "<job>" if preview else str(out_base)
+        values["out_dir"] = "<dossier du job>" if preview else str(out_base.parent)
+        values["out_name"] = "<job>" if preview else out_base.name
 
     @app.post("/api/workspaces/{name}/jobs", dependencies=[api])
     async def run(name: str, req: RunRequest):
@@ -701,7 +727,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(404, str(e))
         values = resolve_values(ws, req)
         out_base = jobs.new_out_base(ws, tool)
-        values["out"] = "<job>" if req.preview else str(out_base)
+        set_out(values, out_base, req.preview)
         st = ws.load()
         mode = req.mode or st.mode
         if tool.noisy and quiet(mode) and not (req.force or req.preview):
@@ -710,6 +736,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             check_scope({k: values.get(k, "") for k in tool.variables}, st.scope, st.exclude)
             if tool.phase == "wifi":
                 wifi.check_values(set(tool.variables), values, st)
+            if tool.phase == "cloud" or tool.access:
+                cloud.check_values(tool, values, st, mode)
             argv = build_argv(tool, values, req.options, mode, st.header, st.rate_limit)
         except PermissionError as e:
             raise HTTPException(403, str(e))
@@ -767,14 +795,56 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             net = ipaddress.ip_interface(f"{m.group(1).split('/')[0]}/24").network
         return {"iface": iface, "address": m.group(1), "subnet": str(net)}
 
+    # ── Cloud ─────────────────────────────────────────────────────────────────
+    @app.get("/api/workspaces/{name}/cloud", dependencies=[api])
+    def cloud_view(name: str):
+        """Scope, identités vérifiées, tenants, buckets et rapports de l'onglet Cloud."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        now = time.time()
+        idents = []
+        for profile, ident in (st.cloud_identity.get("aws") or {}).items():
+            ok, why = cloud.identity_status(st, "aws", profile, now)
+            idents.append({"provider": "aws", "profile": profile, **ident, "ok": ok, "why": why})
+        if st.cloud_identity.get("azure"):
+            ok, why = cloud.identity_status(st, "azure", now=now)
+            idents.append({"provider": "azure", **st.cloud_identity["azure"], "ok": ok, "why": why})
+        tenants = [{**t, "in_scope": cloud.tenant_allowed(st, t.get("tenant_id") or t.get("domain", ""))}
+                   for t in st.cloud_tenants]
+        assets = [{**a, "in_scope": cloud.bucket_allowed(st, a.get("name", ""))} for a in st.cloud_assets]
+        sev = [f.severity for f in st.findings if f.source == "prowler"]
+        reports = [{"file": p.name, "ts": p.stat().st_mtime} for p in cloud.latest(ws.jobs_dir, "*-prowler-*.html")[:10]]
+        exports = [{"file": p.name, "ts": p.stat().st_mtime} for p in cloud.latest(ws.jobs_dir, "*-azurehound-*.json")[:10]]
+        return {"scope": st.cloud_scope, "kinds": {e: cloud.kind_of(e) for e in st.cloud_scope},
+                "keywords": sorted(cloud.keywords(st)), "identities": idents, "tenants": tenants, "assets": assets,
+                "prowler": {s: sev.count(s) for s in cloud.SEVERITIES if s in sev}, "reports": reports,
+                "exports": exports, "roadrecon_db": (ws.jobs_dir / "roadrecon.db").exists(),
+                "roadrecon_token": (ws.jobs_dir / ".roadtools_auth").exists()}
+
+    @app.get("/api/workspaces/{name}/cloud/file", dependencies=[api])
+    def cloud_file(name: str, file: str):
+        """Télécharge un rapport Prowler (HTML) ou un export AzureHound (JSON) du workspace."""
+        ws = ws_or_404(name)
+        if not re.match(r"^[A-Za-z0-9_.-]{1,200}\.(html|json)$", file) or not (
+                "-prowler-" in file or "-azurehound-" in file):
+            raise HTTPException(400, "Fichier invalide")
+        f = ws.jobs_dir / file
+        if not f.is_file():
+            raise HTTPException(404, "Fichier introuvable")
+        # Téléchargé (jamais affiché ici) : le rapport contient des noms de ressources du client
+        return FileResponse(f, filename=file, media_type="application/octet-stream",
+                            headers={"Content-Security-Policy": "sandbox"})
+
     # ── Playbooks ─────────────────────────────────────────────────────────────
     async def launch(ws: Workspace, tool, overrides: dict[str, str], options: list[str] | None = None):
         """Lance un outil pour un playbook (mêmes contrôles de scope qu'un clic)."""
         values = resolve_values(ws, RunRequest(tool=tool.id, values=overrides))
         out_base = jobs.new_out_base(ws, tool)
-        values["out"] = str(out_base)
+        set_out(values, out_base)
         st = ws.load()
         check_scope({k: values.get(k, "") for k in tool.variables}, st.scope, st.exclude)
+        if tool.phase == "cloud" or tool.access:
+            cloud.check_values(tool, values, st, st.mode)
         return await jobs.start(ws, tool, build_argv(tool, values, options, st.mode, st.header, st.rate_limit),
                                 out_base)
 

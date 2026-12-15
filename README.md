@@ -496,6 +496,36 @@ vise toujours une adresse MAC précise (jamais `FF:FF:FF:FF:FF:FF`), entre 1 et 
 conseillé » donne les chipsets reconnus par Kali (Atheros AR9271, MediaTek MT7612U, Realtek
 RTL8812AU). Un outil perso peut déclarer `hardware: [monitor, laptop]`.
 
+### Cloud : AWS, Azure et Microsoft 365
+
+L'onglet **Cloud** suit l'ordre d'un test d'intrusion cloud :
+
+1. **Recon externe, sans compte** (🌐, aussi en bug bounty) : `chocoscan cloud-recon` dit si
+   le domaine est sur Microsoft 365 / Entra ID, donne l'ID et la région du tenant, et si
+   l'authentification est gérée ou fédérée (ADFS). `cloud_enum` cherche les buckets S3,
+   stockages Azure et buckets GCP d'un mot-clé ; « Lister » lance `aws s3 ls --no-sign-request`
+   sur un bucket ouvert.
+2. **Identité** : une clé AWS (`AKIA…`) trouvée dans un JavaScript arrive dans Identifiants.
+   « Qui suis-je (AWS) » (`sts get-caller-identity`) et « Qui suis-je (Azure) »
+   (`az account show`) enregistrent le compte ou le tenant de la session.
+3. **Audit de configuration** : Prowler pour AWS, Azure et Microsoft 365. Les échecs
+   critiques, hauts et moyens vont dans les résultats, le rapport HTML se télécharge dans l'onglet.
+4. **Escalade AWS** : Pacu (`chocoscan cloud-pacu`, sans interaction) pour les permissions IAM
+   et le scan des chemins d'escalade. Scan seulement : ChocoScan ne lance jamais l'exploitation.
+5. **Entra ID** : AzureHound (export pour BloodHound CE, comme l'onglet AD) et ROADrecon
+   (connexion par mot de passe ou par code d'appareil si MFA, collecte, accès conditionnels,
+   interface web).
+
+**Garde-fous** : un *scope cloud* dans l'onglet (ID de compte AWS, ID de tenant, domaine,
+mot-clé). Les outils sans compte ne visent qu'un mot-clé, un domaine ou un bucket du scope. Les
+outils 🔑 Profil AWS et 🔑 Session az login refusent de partir tant que « Qui suis-je » n'a pas
+confirmé, il y a moins de 12 h, que le profil ou la session pointe vers un compte du scope :
+impossible d'auditer le mauvais compte avec un profil oublié. En bug bounty, seuls les outils 🌐
+restent.
+
+**Badges d'accès** sur chaque outil : 🌐 sans identifiants, 🔑 profil AWS, 🔑 compte Entra ID,
+🔑 session az login, 🔑 jeton ROADrecon. Un outil perso peut déclarer `access: aws`.
+
 ### Domaine et /etc/hosts
 
 Sur HTB, presque chaque box demande d'ajouter un nom dans `/etc/hosts`. ChocoScan repère
@@ -775,6 +805,8 @@ ChocoScan lance des commandes sur ta machine, donc :
 - chaque cible a un **scope** (IP, CIDR, domaine) : un outil qui vise autre chose est refusé ;
 - en Wi-Fi, un **scope de réseaux** (BSSID / ESSID) : pas de capture, de WPS ni de désauthentification
   hors scope, et jamais de désauthentification en broadcast ;
+- dans le cloud, un **scope de comptes** (compte AWS, tenant, domaine, mot-clé) : Prowler, Pacu
+  et les autres outils authentifiés ne partent qu'après un « Qui suis-je » qui confirme un compte du scope ;
 - **aucune commande ne passe par un shell** : elle est découpée avant d'être remplie, donc une
   valeur saisie reste toujours un seul argument ;
 - la sortie des outils et les réponses de l'IA ne sont jamais interprétées comme du HTML ;

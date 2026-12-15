@@ -28,10 +28,14 @@ class ParseResult:
     captures: list[dict] = field(default_factory=list)       # captures d'écran : url, file (relatif au workspace)
     wifi_networks: list[dict] = field(default_factory=list)  # réseaux Wi-Fi (airodump-ng)
     wifi_captures: list[str] = field(default_factory=list)   # captures Wi-Fi (.cap, .pcapng)
+    cloud_tenants: list[dict] = field(default_factory=list)  # tenants Microsoft 365 / Entra ID (cloud-recon)
+    cloud_assets: list[dict] = field(default_factory=list)   # buckets / stockages (cloud_enum)
+    cloud_identity: dict = field(default_factory=dict)       # compte AWS / tenant Azure vérifié (cloud-whoami)
 
 
 def get_parser(name: str):
-    from chocoscan.parsers import bounty, cvecheck, ffuf, hashcat, hashes, nmap, searchsploit, secretsdump, users, wifi
-    return {**bounty.PARSERS, **wifi.PARSERS,"nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
+    from chocoscan.parsers import (bounty, cloud, cvecheck, ffuf, hashcat, hashes, nmap, searchsploit, secretsdump, users,
+                                   wifi)
+    return {**bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
             "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
             "hashcat": hashcat.parse, "users": users.parse}[name]

@@ -77,6 +77,8 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
             continue                       # pas d'Active Directory en bug bounty
         if pid == "wifi" and not pj and (state.mode == "bounty" or not state.wifi_scope):
             continue                       # le Wi-Fi n'apparaît qu'une fois utilisé
+        if pid == "cloud" and not pj and not state.cloud_scope:
+            continue                       # le cloud aussi
         running = [j for j in pj if j["status"] == "running"]
         done = [j for j in pj if j["status"] == "done"]
         if running:

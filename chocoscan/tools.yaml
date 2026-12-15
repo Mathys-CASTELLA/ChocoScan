@@ -5,7 +5,7 @@
 #
 #   id          identifiant unique
 #   name        nom affiché sur le bouton
-#   phase       recon | enum | ad | exploits | access | pivot | post | wifi
+#   phase       recon | enum | ad | exploits | access | pivot | post | wifi | cloud
 #   needs       binaire requis (vérifié avec `which`)
 #   cmd         commande, découpée comme un shell (shlex) PUIS remplie :
 #               chaque {variable} reste UN SEUL argument, pas d'injection possible.
@@ -32,7 +32,15 @@
 #   {client}  MAC d'un appareil connecté (jamais broadcast)   {capture}  dernière capture .cap / .pcapng
 #   {deauth_count} paquets de désauthentification (1 à 20)
 #
+#   {aws_profile}   profil AWS (aws configure --profile …)   {pacu_session} session Pacu du workspace
+#   {cloud_domain}  domaine du client (contoso.com)          {cloud_keyword} mot-clé des buckets (contoso)
+#   {cloud_tenant}  tenant Entra ID (GUID ou contoso.onmicrosoft.com)   {bucket} nom d'un bucket S3
+#   {out_dir} {out_name}  dossier et nom de base du job (outils qui les veulent séparés, ex : Prowler)
+#
 #   hardware  (optionnel) matériel conseillé : monitor | injection | laptop | gpu | none
+#   access    (onglet Cloud) identifiants nécessaires : anon | aws | azure | azcli | token
+#             -> badge 🌐 / 🔑 ; un outil aws / azcli ne part que si « Qui suis-je » a confirmé
+#                que le compte est dans le scope cloud
 #
 # Arguments spéciaux (chacun seul, entouré d'espaces) :
 #   {options}  cases cochées      {mode}  réglage de vitesse (ctf / reel / bounty)
@@ -66,6 +74,8 @@ defaults:
   deauth_count: "5"
   client: ""
   capture: ""
+  # Cloud : profil AWS utilisé par défaut (aws configure --profile <nom>)
+  aws_profile: default
 
 # ── Playbooks : une phase entière en un clic ─────────────────────────────────
 # Étapes enchaînées dans l'ordre. for_each: url | service, when: domain | user,
@@ -203,6 +213,7 @@ phases:
   pivot: Pivot
   post: Post-exploitation
   wifi: Wi-Fi
+  cloud: Cloud
 
 tools:
   # ── Recon ──────────────────────────────────────────────────────────────────
@@ -1231,3 +1242,189 @@ tools:
     help: Une fois la clé trouvée, connexion au réseau du scope. Si airmon-ng a arrêté NetworkManager - sudo systemctl start NetworkManager. Puis « Nouvelle cible pour ce réseau » dans l'onglet.
     highlight:
       - 'successfully activated'
+
+  # ── Cloud : recon externe, sans identifiants (aussi en bug bounty) ─────────
+  - id: cloud-recon
+    name: Tenant Microsoft 365 (cloud-recon)
+    phase: cloud
+    cmd: chocoscan cloud-recon --domain {cloud_domain} -o {out}
+    parser: cloudrecon
+    access: anon
+    help: Le domaine est-il sur Microsoft 365 / Entra ID ? Donne l'ID du tenant et dit si l'authentification est gérée par Microsoft ou fédérée (ADFS du client). Deux requêtes publiques, sans compte.
+    highlight:
+      - '^\[\+\]'
+      - 'FÉDÉRÉE'
+
+  - id: cloud-enum
+    name: Buckets et stockages publics (cloud_enum)
+    phase: cloud
+    needs: cloud_enum
+    cmd: cloud_enum -k {cloud_keyword} -l {out}.json -f json {mode} {options}
+    parser: cloudenum
+    access: anon
+    help: Cherche les buckets S3, stockages Azure (blobs, sites, bases) et buckets GCP dont le nom contient le mot-clé. Un nom proche peut appartenir à quelqu'un d'autre - vérifie avant de fouiller.
+    modes:
+      ctf: "-t 10"
+      reel: "-t 3"
+    options:
+      - {id: quick, label: "Rapide : sans variantes du mot-clé (-qs)", args: "-qs"}
+      - {id: noaws, label: "Sans AWS (--disable-aws)", args: "--disable-aws"}
+      - {id: noazure, label: "Sans Azure (--disable-azure)", args: "--disable-azure"}
+      - {id: nogcp, label: "Sans GCP (--disable-gcp)", args: "--disable-gcp"}
+    highlight:
+      - 'OPEN'
+
+  - id: s3-anon
+    name: Lister un bucket sans compte (aws s3 ls)
+    phase: cloud
+    needs: aws
+    cmd: aws s3 ls s3://{bucket} --no-sign-request {options}
+    access: anon
+    help: Liste le contenu d'un bucket S3 ouvert, sans identifiants. Le bucket doit contenir un mot-clé du scope. Bouton « Lister » dans le tableau des stockages.
+    options:
+      - {id: recursive, label: "Tout le contenu, sous-dossiers compris (--recursive)", args: "--recursive"}
+      - {id: human, label: "Tailles lisibles (--human-readable)", args: "--human-readable"}
+    highlight:
+      - '\.(env|sql|bak|zip|tar|gz|pem|key|config|json|ya?ml)$'
+
+  # ── Cloud : identité (garde-fou des outils authentifiés) ───────────────────
+  - id: aws-whoami
+    name: Qui suis-je (AWS)
+    phase: cloud
+    needs: aws
+    cmd: chocoscan cloud-whoami --provider aws --profile {aws_profile} -o {out}
+    parser: cloudident
+    access: aws
+    help: Compte AWS derrière le profil (sts get-caller-identity, aucun droit nécessaire). Obligatoire avant Prowler et Pacu - ils refusent un compte hors scope. Clés trouvées ? aws configure --profile client.
+    highlight:
+      - ':root'
+
+  - id: az-whoami
+    name: Qui suis-je (Azure)
+    phase: cloud
+    needs: az
+    cmd: chocoscan cloud-whoami --provider azure -o {out}
+    parser: cloudident
+    access: azcli
+    help: Tenant et compte de ta session « az login ». Obligatoire avant Prowler Azure / M365. Connecte-toi d'abord - az login --tenant <tenant du client>.
+
+  # ── Cloud : audit de configuration (Prowler) ───────────────────────────────
+  - id: prowler-aws
+    name: Audit AWS (Prowler)
+    phase: cloud
+    needs: prowler
+    cmd: prowler aws --profile {aws_profile} -M csv html -o {out_dir} -F {out_name} -b --ignore-exit-code-3 {options}
+    parser: prowler
+    access: aws
+    help: Plusieurs centaines de contrôles en lecture seule (IAM, S3, EC2, CloudTrail…). Peut durer longtemps sur un gros compte. Les échecs critiques, hauts et moyens arrivent dans les résultats, le rapport HTML dans l'onglet.
+    options:
+      - {id: fail, label: "Seulement les échecs (--status FAIL)", args: "--status FAIL", default: true}
+      - {id: severe, label: "Seulement critique et haut (--severity critical high)", args: "--severity critical high"}
+      - {id: iam, label: "Services sensibles seulement : IAM, S3, EC2, Lambda (--services)", args: "--services iam s3 ec2 awslambda"}
+    highlight:
+      - 'critical'
+
+  - id: prowler-azure
+    name: Audit Azure (Prowler)
+    phase: cloud
+    needs: prowler
+    cmd: prowler azure --az-cli-auth -M csv html -o {out_dir} -F {out_name} -b --ignore-exit-code-3 {options}
+    parser: prowler
+    access: azcli
+    help: Contrôles de configuration des abonnements Azure (stockage, réseau, Key Vault, Defender, rôles…) avec ta session az login.
+    options:
+      - {id: fail, label: "Seulement les échecs (--status FAIL)", args: "--status FAIL", default: true}
+      - {id: severe, label: "Seulement critique et haut (--severity critical high)", args: "--severity critical high"}
+
+  - id: prowler-m365
+    name: Audit Microsoft 365 (Prowler)
+    phase: cloud
+    needs: prowler
+    cmd: prowler m365 --az-cli-auth -M csv html -o {out_dir} -F {out_name} -b --ignore-exit-code-3 {options}
+    parser: prowler
+    access: azcli
+    help: Entra ID, Exchange, Teams, SharePoint - MFA, accès conditionnels, partage externe, comptes admin. Certains contrôles demandent PowerShell (pwsh) et des droits de lecture globale.
+    options:
+      - {id: fail, label: "Seulement les échecs (--status FAIL)", args: "--status FAIL", default: true}
+      - {id: severe, label: "Seulement critique et haut (--severity critical high)", args: "--severity critical high"}
+
+  # ── Cloud : escalade AWS (Pacu, scan seulement) ────────────────────────────
+  - id: pacu-enum
+    name: Permissions IAM (Pacu)
+    phase: cloud
+    needs: pacu
+    cmd: chocoscan cloud-pacu --profile {aws_profile} --session {pacu_session} {options}
+    access: aws
+    help: Ce que les clés ont le droit de faire. Pacu crée sa session au premier lancement et importe les clés du profil. Si Pacu pose une question, réponds dans la console du job.
+    options:
+      - {id: perms, label: "Permissions de ces clés (iam__enum_permissions)", args: "--module iam__enum_permissions", group: module, default: true}
+      - {id: iam, label: "Utilisateurs, rôles, groupes, politiques (iam__enum_users_roles_policies_groups)", args: "--module iam__enum_users_roles_policies_groups", group: module}
+      - {id: brute, label: "Sans droit IAM : essayer les appels un par un (iam__bruteforce_permissions, bruyant)", args: "--module iam__bruteforce_permissions", group: module}
+
+  - id: pacu-privesc
+    name: Chemins d'escalade IAM (Pacu)
+    phase: cloud
+    needs: pacu
+    cmd: chocoscan cloud-pacu --profile {aws_profile} --session {pacu_session} --module iam__privesc_scan --scan-only
+    access: aws
+    help: Cherche les 20+ méthodes d'escalade IAM connues (PassRole, CreatePolicyVersion, AttachUserPolicy…) à partir des permissions trouvées. Scan seulement - ChocoScan ne lance jamais l'exploitation.
+    highlight:
+      - 'CONFIRMED'
+      - 'POTENTIAL'
+
+  # ── Cloud : Entra ID (AzureHound, ROADrecon) ───────────────────────────────
+  - id: azurehound
+    name: Graphe Entra ID (AzureHound)
+    phase: cloud
+    needs: azurehound
+    cmd: azurehound list {options} -u {user} -p {password} -t {cloud_tenant} -o {out}.json
+    access: azure
+    help: Collecte Entra ID et Azure pour BloodHound CE (le même que l'onglet AD). Télécharge l'export dans l'onglet et importe-le dans BloodHound. Compte avec MFA - passe par ROADrecon (code d'appareil).
+    options:
+      - {id: azad, label: "Entra ID seulement, sans les ressources Azure (list az-ad)", args: "az-ad"}
+
+  - id: roadrecon-auth
+    name: "ROADrecon : connexion"
+    phase: cloud
+    needs: roadrecon
+    cmd: roadrecon auth -u {user} -p {password} -t {cloud_tenant}
+    access: azure
+    help: "Obtient un jeton Entra ID avec le compte (sans MFA). Il est rangé dans le workspace pour « ROADrecon : collecte »."
+
+  - id: roadrecon-device
+    name: "ROADrecon : connexion par code (MFA)"
+    phase: cloud
+    needs: roadrecon
+    cmd: roadrecon auth --device-code -t {cloud_tenant}
+    access: azure
+    help: Pour un compte avec MFA - ouvre https://microsoft.com/devicelogin, entre le code affiché dans la console et connecte-toi avec le compte de test fourni par le client.
+    highlight:
+      - 'code'
+
+  - id: roadrecon-gather
+    name: "ROADrecon : collecte"
+    phase: cloud
+    needs: roadrecon
+    cmd: roadrecon gather {options}
+    access: token
+    help: Aspire l'annuaire Entra ID (utilisateurs, groupes, rôles, applications, appareils, politiques) dans roadrecon.db avec le jeton obtenu.
+    options:
+      - {id: mfa, label: "Détails MFA des comptes (--mfa, compte privilégié)", args: "--mfa"}
+
+  - id: roadrecon-policies
+    name: "ROADrecon : accès conditionnels"
+    phase: cloud
+    needs: roadrecon
+    cmd: roadrecon plugin policies -f {out}.html {options}
+    access: token
+    help: Analyse les politiques d'accès conditionnel (qui échappe à la MFA, quelles applis, quels pays). Rapport HTML téléchargeable dans l'onglet.
+    options:
+      - {id: print, label: "Aussi dans la console (-p)", args: "-p"}
+
+  - id: roadrecon-gui
+    name: "ROADrecon : interface web"
+    phase: cloud
+    needs: roadrecon
+    cmd: roadrecon gui
+    access: token
+    help: Explore roadrecon.db dans le navigateur - http://127.0.0.1:5000. Arrête le job pour fermer l'interface.

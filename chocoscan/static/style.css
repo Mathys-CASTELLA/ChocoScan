@@ -761,3 +761,5 @@ dialog.full { width: min(86rem, 96vw); max-height: 92vh; }
 .badge.hw { color: var(--accent-text); border-color: var(--line); cursor: help; }
 .badge.hw-none { color: var(--ok); }
 tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
+.badge.access { color: var(--accent-text); border-color: var(--line); cursor: help; }
+.badge.access-anon { color: var(--ok); }
