@@ -28,7 +28,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 def _json(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text(errors="replace"))
+        data = json.loads(path.read_text(errors="replace", encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -73,7 +73,7 @@ def parse_holehe(base: Path, console: str, state) -> ParseResult:
 def parse_trufflehog(base: Path, console: str, state) -> ParseResult:
     res = ParseResult()
     try:
-        text = Path(f"{base}.jsonl").read_text(errors="replace")
+        text = Path(f"{base}.jsonl").read_text(errors="replace", encoding="utf-8")
     except OSError:
         text = console
     seen = set()
@@ -154,7 +154,7 @@ def parse_crosslinked(base: Path, console: str, state) -> ParseResult:
     """names.csv de CrossLinked (-o {out} -> {out}.csv) : nom, poste, URL."""
     res = ParseResult()
     try:
-        text = Path(f"{base}.csv").read_text(errors="replace")
+        text = Path(f"{base}.csv").read_text(errors="replace", encoding="utf-8")
     except OSError:
         return res
     for row in csv.reader(io.StringIO(text)):

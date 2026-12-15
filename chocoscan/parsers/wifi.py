@@ -28,7 +28,7 @@ def _capture(path: Path) -> list[str]:
 
 def parse_airodump(base: Path, console: str, state) -> ParseResult:
     csv_file = Path(f"{base}-01.csv")
-    networks = wifi.parse_airodump_csv(csv_file.read_text(errors="replace")) if csv_file.exists() else []
+    networks = wifi.parse_airodump_csv(csv_file.read_text(errors="replace", encoding="utf-8")) if csv_file.exists() else []
     return ParseResult(wifi_networks=networks, wifi_captures=_capture(Path(f"{base}-01.cap")))
 
 
@@ -39,7 +39,7 @@ def parse_hcxcapture(base: Path, console: str, state) -> ParseResult:
 def parse_wpahash(base: Path, console: str, state) -> ParseResult:
     out = Path(f"{base}.22000")
     creds = []
-    for line in dict.fromkeys(out.read_text(errors="replace").splitlines() if out.exists() else []):
+    for line in dict.fromkeys(out.read_text(errors="replace", encoding="utf-8").splitlines() if out.exists() else []):
         bssid, essid = wifi.wpa_essid(line)
         if bssid:
             kind = "PMKID" if line.startswith("WPA*01*") else "handshake"

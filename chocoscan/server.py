@@ -34,7 +34,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi
-from chocoscan import cloud, osint
+from chocoscan import cloud, osint, winsupport
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -298,14 +298,19 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
 
     # ── Outils ────────────────────────────────────────────────────────────────
     @app.get("/api/tools", dependencies=[api])
-    def tools():
+    def tools(fresh: bool = False):
         reg = load_registry()
+        if winsupport.WINDOWS:
+            if fresh:
+                winsupport.forget()      # « J'ai installé, revérifier » : on redemande à Kali
+            winsupport.prefetch(t.needs for t in reg.tools.values())
         data = reg.to_dict()
         specs = toolinstall.load_specs()
         for t in data["tools"]:
             if not t["installed"]:
                 t["install_methods"] = toolinstall.methods_for(reg.tools[t["id"]], specs)
-        return {**data, "lhost": detect_lhost(), "apt": shutil.which("apt-get") is not None}
+        return {**data, "lhost": detect_lhost(), "apt": shutil.which("apt-get") is not None,
+                "platform": winsupport.info()}
 
     @app.post("/api/tools/{tool_id}/install", dependencies=[api])
     async def install_tool(tool_id: str, body: ToolInstallRequest):
@@ -793,7 +798,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         csv_file = wifi.latest_csv(ws.jobs_dir) if ws.jobs_dir.exists() else None
         if csv_file is not None:
             try:
-                live = wifi.parse_airodump_csv(csv_file.read_text(errors="replace"))
+                live = wifi.parse_airodump_csv(csv_file.read_text(errors="replace", encoding="utf-8"))
             except OSError:
                 live = []
         if live:                       # scan en cours : le tableau (et le scope par ESSID) suit en direct
@@ -813,7 +818,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         import subprocess
         try:
             out = subprocess.run(["ip", "-o", "-4", "addr", "show", "dev", iface],
-                                 capture_output=True, text=True, timeout=5).stdout
+                                 capture_output=True, text=True, timeout=5, encoding="utf-8", errors="replace").stdout
         except (OSError, subprocess.TimeoutExpired):
             out = ""
         m = re.search(r"inet (\d+\.\d+\.\d+\.\d+/\d+)", out)
@@ -1084,7 +1089,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         argv = build_argv(tool, values)
         Path(f"{out_base}.check.json").parent.mkdir(parents=True, exist_ok=True)
         Path(f"{out_base}.check.json").write_text(json.dumps(
-            {"cve": vuln.id, "host": f.host, "port": f.port, "confirm": check.confirm}))
+            {"cve": vuln.id, "host": f.host, "port": f.port, "confirm": check.confirm}), encoding="utf-8")
         return await jobs.start(ws, tool, argv, out_base)
 
     @app.post("/api/workspaces/{name}/cves/verify", dependencies=[api])

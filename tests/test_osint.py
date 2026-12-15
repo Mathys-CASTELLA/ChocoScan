@@ -262,7 +262,7 @@ def test_osint_meta(tmp_path, monkeypatch):
     assert r["paths"] == ["C:\\Users\\jdupont\\Documents\\offre.docx"] and r["emails"] == ["jean.dupont@contoso.com"]
     with pytest.raises(SystemExit):
         osinttools.cmd_meta(SimpleNamespace(dir=str(tmp_path / "absent"), out="/tmp/x"))
-    monkeypatch.setattr(osinttools.shutil, "which", lambda x: "/usr/bin/exiftool")
+    monkeypatch.setattr(osinttools.winsupport, "command", lambda argv: argv)
     osinttools.cmd_meta(SimpleNamespace(dir=str(tmp_path), out=str(tmp_path / "m")),
                         lambda argv, **kw: SimpleNamespace(stdout=json.dumps(EXIF)))
     res = osint_parsers.parse_osintmeta(tmp_path / "m", "", state(osint_scope=["contoso.com"]))

@@ -19,6 +19,7 @@ from pathlib import Path
 
 import yaml
 
+from chocoscan import winsupport
 from chocoscan.cloud import ACCESS    # badges 🌐 / 🔑 de l'onglet Cloud
 from chocoscan.workspace import home_dir
 
@@ -62,6 +63,14 @@ def quiet(mode: str) -> bool:
 # Même outil, autre nom selon la distribution (Kali : httpx-toolkit, getallurls)
 BINARY_ALIASES = {"httpx": ("httpx", "httpx-toolkit"), "gau": ("gau", "getallurls"),
                   "bloodyAD": ("bloodyAD", "bloodyad")}   # Kali : paquet bloodyad
+# Windows : nmap fournit ncat, pas nc
+if winsupport.WINDOWS:
+    BINARY_ALIASES = {**BINARY_ALIASES, "nc": ("nc", "ncat")}
+# Windows : on ne lance que des .exe (un .bat / .cmd repasse les arguments à cmd.exe,
+# qui interprète & | > : une valeur pourrait y glisser une autre commande)
+WIN_EXT = (".exe", ".com")
+# Windows : où mettre les listes de mots quand l'outil tourne en natif (Kali garde les siennes)
+WIN_PATHS = {"/usr/share/seclists": "~/tools/SecLists", "/usr/share/wordlists": "~/tools/wordlists"}
 # Homonymes à ignorer : /usr/bin/httpx de Kali est le client HTTP Python (python3-httpx),
 # pas le httpx de ProjectDiscovery.
 PYTHON_IMPOSTORS = {"httpx"}
@@ -83,10 +92,14 @@ def resolve_binary(name: str) -> str | None:
     """
     if not name:
         return None
+    if winsupport.WINDOWS and name in ("python3", "python"):
+        return sys.executable          # pas l'alias du Microsoft Store (python3.exe qui ouvre le Store)
     dirs = extra_path().split(os.pathsep)
     for candidate in BINARY_ALIASES.get(name, (name,)):
         for d in dirs:
             path = shutil.which(candidate, path=d) if d else None
+            if path and winsupport.WINDOWS and not path.lower().endswith(WIN_EXT):
+                continue
             if path and not (name in PYTHON_IMPOSTORS and candidate == name and _is_python_script(path)):
                 return path
     return None
@@ -131,7 +144,13 @@ class Tool:
 
     @property
     def installed(self) -> bool:
-        return not self.needs or resolve_binary(self.needs) is not None
+        return not self.needs or resolve_binary(self.needs) is not None or self.via_wsl
+
+    @property
+    def via_wsl(self) -> bool:
+        """Windows : binaire absent en natif mais présent dans Kali (WSL2)."""
+        return (winsupport.WINDOWS and bool(self.needs) and resolve_binary(self.needs) is None
+                and winsupport.has(self.needs))
 
     def definition(self) -> dict:
         d = {"id": self.id, "name": self.name, "phase": self.phase, "needs": self.needs,
@@ -162,7 +181,7 @@ class Tool:
 
     def to_dict(self) -> dict:
         return {**self.definition(), "parser": self.parser, "root": self.root,
-                "custom": self.custom, "installed": self.installed,
+                "custom": self.custom, "installed": self.installed, "via_wsl": self.via_wsl,
                 "options": self.options, "modes": self.modes, "noisy": self.noisy,
                 "hardware": [{"id": h, "label": HARDWARE[h]} for h in self.hardware],
                 "access": {"id": self.access, "label": ACCESS[self.access]} if self.access else None,
@@ -479,7 +498,10 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
     def fill(token: str) -> str:
         def sub(m: re.Match) -> str:
             val = str(values[m.group(1)])
-            return os.path.expanduser(val) if val.startswith("~") else val
+            if not val.startswith("~"):
+                return val
+            val = os.path.expanduser(val)
+            return os.path.normpath(val) if winsupport.WINDOWS else val   # Windows : séparateurs homogènes
         return PLACEHOLDER.sub(sub, token)
 
     argv: list[str] = []
@@ -491,8 +513,20 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
         argv[:1] = [sys.executable, "-m", "chocoscan"]
     # Alias ou homonyme plus tôt dans le PATH : on lance le bon binaire, par son chemin
     if tool.needs and argv and argv[0] == tool.needs and (
-            tool.needs in BINARY_ALIASES or tool.needs in PYTHON_IMPOSTORS):
+            tool.needs in BINARY_ALIASES or tool.needs in PYTHON_IMPOSTORS or winsupport.WINDOWS):
         path = resolve_binary(tool.needs)
         if path and path != shutil.which(tool.needs, path=extra_path()):
             argv[0] = path
+    if winsupport.WINDOWS:
+        if tool.via_wsl:
+            return winsupport.wrap(argv)                    # Kali : chemins Linux d'origine
+        argv = [windows_path(a) for a in argv]
     return argv
+
+
+def windows_path(arg: str) -> str:
+    """Outil natif sous Windows : /usr/share/seclists/… -> ~/tools/SecLists/… (dossier perso)."""
+    for linux, win in WIN_PATHS.items():
+        if arg == linux or arg.startswith(linux + "/"):
+            return os.path.normpath(os.path.expanduser(win + arg[len(linux):]))
+    return arg

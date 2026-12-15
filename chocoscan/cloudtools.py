@@ -114,14 +114,14 @@ def cmd_recon(args) -> None:
             print("    Le spraying passe alors par l'IdP du client (ADFS), pas par Microsoft.")
         elif info["namespace"] == "Managed":
             print("[+] Authentification gérée par Entra ID (comptes cloud ou synchronisés)")
-    Path(f"{args.out}.json").write_text(json.dumps(info, indent=2))
+    Path(f"{args.out}.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
 
 
 # ── cloud-whoami ──────────────────────────────────────────────────────────────
 
 def _run_json(argv: list[str]) -> dict:
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
     except FileNotFoundError:
         sys.exit(f"{argv[0]} n'est pas installé")
     except subprocess.TimeoutExpired:
@@ -159,7 +159,7 @@ def cmd_whoami(args) -> None:
         print(f"[+] Session az : tenant {ident['tenant']}")
         print(f"    utilisateur {ident['user'] or '?'}, abonnement {ident['subscription_name'] or ident['subscription']}")
     print("ChocoScan compare maintenant ce compte au scope cloud avant chaque outil authentifié.")
-    Path(f"{args.out}.json").write_text(json.dumps(ident, indent=2))
+    Path(f"{args.out}.json").write_text(json.dumps(ident, indent=2), encoding="utf-8")
 
 
 # ── cloud-pacu ────────────────────────────────────────────────────────────────

@@ -1,4 +1,7 @@
 """Journal de bord horodaté et export writeup / rapport."""
+import os
+import shlex
+import sys
 import time
 
 import pytest
@@ -103,7 +106,8 @@ def test_journal_api_and_writeups(client):
     assert md.startswith("# box : writeup")
     assert "**Accès initial** : Shell www-data via upload PHP" in md
     assert "## Élévation de privilèges" in md and "sudo vim -c" in md
-    assert "```bash\npython3 -m http.server --help -d /tmp\n```" in md     # commande exacte
+    py = "python3" if os.name != "nt" else shlex.quote(sys.executable)      # Windows : le Python de ChocoScan
+    assert f"```bash\n{py} -m http.server --help -d /tmp\n```" in md     # commande exacte
     assert "0123456789abcdef0123456789abcdef" not in md and "0123…" in md   # flag masqué
     assert "| bob | `hunter2` |" in md and "## Chronologie" in md
     shown = client.get("/api/workspaces/box/writeup.md?style=htb&flags=true", headers=H).text

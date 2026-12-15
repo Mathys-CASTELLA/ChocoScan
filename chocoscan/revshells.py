@@ -13,7 +13,7 @@ def detect_lhost() -> str:
     """IP de tun0 (VPN HTB/THM) en priorité, sinon la première IP non locale."""
     try:
         out = subprocess.run(["ip", "-o", "-4", "addr", "show"], capture_output=True,
-                             text=True, timeout=2).stdout
+                             text=True, timeout=2, encoding="utf-8", errors="replace").stdout
     except (OSError, subprocess.TimeoutExpired):
         out = ""
     addrs = re.findall(r"^\d+:\s+(\S+)\s+inet\s+([\d.]+)", out, re.M)

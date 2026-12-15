@@ -74,7 +74,10 @@ def test_check_hosts_file(tmp_path):
     assert status == {"box.htb": "ok", "dev.box.htb": "manquant", "old.htb": "autre-ip"}
     assert r["missing"] == 2
     assert r["lines"] == ["10.10.11.5 old.htb dev.box.htb"]
-    assert r["command"] == f'echo "10.10.11.5 old.htb dev.box.htb" | sudo tee -a {hostsfile.HOSTS_PATH}'
+    if hostsfile.WINDOWS:
+        assert r["command"] == f'Add-Content -Path "{hostsfile.HOSTS_PATH}" -Value "10.10.11.5 old.htb dev.box.htb"'
+    else:
+        assert r["command"] == f'echo "10.10.11.5 old.htb dev.box.htb" | sudo tee -a {hostsfile.HOSTS_PATH}'
     assert r["stale"] == ["old.htb pointe vers 10.10.11.9 au lieu de 10.10.11.5"]
 
 

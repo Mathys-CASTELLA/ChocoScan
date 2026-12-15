@@ -272,7 +272,7 @@ def parse_captures(base: Path, console: str, state) -> ParseResult:
         except ValueError:
             continue                                   # hors du workspace : ignoré
         if rel.suffix.lower() in (".png", ".jpg", ".jpeg"):
-            res.captures.append({"url": url, "file": str(rel), "status": r.get("status_code"),
+            res.captures.append({"url": url, "file": rel.as_posix(), "status": r.get("status_code"),
                                  "title": str(r.get("title") or "")[:120]})
     return res
 

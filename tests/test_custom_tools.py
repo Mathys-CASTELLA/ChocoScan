@@ -114,7 +114,7 @@ def test_parse_repo(url, ok):
             installer.parse_repo(url)
 
 
-def test_pick_asset(monkeypatch):
+def test_pick_asset(monkeypatch, linux_mode):
     monkeypatch.setattr(installer.platform, "machine", lambda: "x86_64")
     assets = [{"name": n} for n in (
         "ffuf_2.1.0_checksums.txt", "ffuf_2.1.0_linux_arm64.tar.gz", "ffuf_2.1.0_windows_amd64.zip",
@@ -123,7 +123,7 @@ def test_pick_asset(monkeypatch):
     assert installer.pick_asset([{"name": "tool.exe"}]) is None
 
 
-def test_plan_offers_release_go_and_clone(monkeypatch):
+def test_plan_offers_release_go_and_clone(monkeypatch, linux_mode):
     def fake_get(url, raw=False, limit=0):
         if url.endswith("/repos/acme/scanr"):
             return {"html_url": "https://github.com/acme/scanr", "default_branch": "main",
@@ -150,7 +150,7 @@ def test_plan_offers_release_go_and_clone(monkeypatch):
     assert "nuclei" in p["definition"]
 
 
-def test_install_release_extracts_only_executables(monkeypatch, isolated_home):
+def test_install_release_extracts_only_executables(monkeypatch, isolated_home, linux_mode):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for name, data in (("scanr_1.2.0_linux_amd64/scanr", b"\x7fELF fake"),

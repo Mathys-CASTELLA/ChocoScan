@@ -16,7 +16,7 @@ NO_PREAUTH = re.compile(r"User (\S+) doesn't have UF_DONT_REQUIRE_PREAUTH set") 
 
 def parse(base: Path, console: str, state) -> ParseResult:
     out = Path(f"{base}.hashes")
-    text = out.read_text(errors="replace") if out.exists() else ""
+    text = out.read_text(errors="replace", encoding="utf-8") if out.exists() else ""
     lines = {l.strip() for l in (text + "\n" + console).splitlines() if l.strip().startswith("$krb5")}
     creds = []
     for line in sorted(lines)[:500]:

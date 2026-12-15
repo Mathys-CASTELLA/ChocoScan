@@ -1,6 +1,7 @@
 """Mode bug bounty : exclusions de scope, en-tête imposé, outils, parseurs, rapport, méthodo."""
 
 import json
+import os
 import time
 
 import pytest
@@ -273,6 +274,7 @@ def _script(path, first_line):
     path.chmod(0o755)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="faux binaire écrit en script #! : Linux seulement")
 def test_python_httpx_is_not_projectdiscovery_httpx(tmp_path, monkeypatch):
     """Kali : /usr/bin/httpx est le client HTTP Python ; le bon outil s'appelle httpx-toolkit."""
     from chocoscan import registry

@@ -24,7 +24,7 @@ les labs, le bug bounty et les missions autorisées.*
 ## Sommaire
 
 - [En bref](#en-bref)
-- [Installation](#installation)
+- [Installation](#installation) · [Sous Windows](#sous-windows)
 - [Prise en main](#prise-en-main)
 - [L'interface](#linterface)
 - [Les phases, onglet par onglet](#les-phases-onglet-par-onglet)
@@ -58,6 +58,7 @@ les labs, le bug bounty et les missions autorisées.*
 | 🤖 **Mode IA** | Claude, Gemini, DeepSeek ou un modèle local : prochaines actions, analyse d'un résultat, tri d'un linpeas, et un **pas à pas guidé** pour apprendre. Rien ne part sans ton clic. |
 | 🛡️ **Des garde-fous partout** | Un scope par cible, et un scope Wi-Fi, cloud et OSINT. Aucune commande ne passe par un shell. |
 | 📝 **Journal et writeup** | Chaque commande horodatée ; export d'un **writeup HTB** ou d'une **trame de rapport de pentest** en Markdown. |
+| 🪟 **Linux et Windows** | Sur Kali comme sous Windows : les outils qui existent pour Windows tournent en natif, les autres sont lancés dans **Kali (WSL2)**, sans rien changer dans l'interface. |
 | 🧩 **Extensible** | Ajoute un outil depuis l'interface, un fichier YAML ou un simple lien GitHub. |
 
 > La v1 de ChocoScan affichait surtout des commandes à copier-coller. La v2 les **lance pour
@@ -68,7 +69,7 @@ les labs, le bug bounty et les missions autorisées.*
 ## Installation
 
 **Prérequis :** Python 3.10 ou plus récent, et les outils de pentest habituels. Sur Kali
-Linux, la plupart sont déjà là.
+Linux, la plupart sont déjà là. Sous Windows, voir [Sous Windows](#sous-windows).
 
 ```bash
 git clone https://github.com/Mathys-CASTELLA/ChocoScan && cd ChocoScan
@@ -91,6 +92,7 @@ Variables d'environnement utiles (toutes facultatives) :
 | Variable | À quoi elle sert |
 |---|---|
 | `CHOCOSCAN_HOME=/chemin` | Dossier des données (par défaut `~/.chocoscan`) |
+| `CHOCOSCAN_WSL_DISTRO=…` | Windows : distribution WSL où lancer les outils sans version Windows (par défaut `kali-linux`) |
 | `NVD_API_KEY=…` | Clé gratuite du NVD ([demande ici](https://nvd.nist.gov/developers/request-an-api-key)) : recherche de CVE environ 10 fois plus rapide |
 | `GITHUB_TOKEN=ghp_…` | Lève la limite de l'API GitHub (installation d'outils, trufflehog) |
 | `IPINFO_TOKEN=…` | Plus de requêtes pour la géolocalisation de l'infrastructure (OSINT) |
@@ -113,6 +115,54 @@ utilisent les noms des paquets Kali (`impacket-GetNPUsers`, `bloodhound-ce-pytho
 `certipy-ad`…) ; sur une autre distribution, voir [Personnaliser ChocoScan](#personnaliser-chocoscan).
 Sur Kali, `/usr/bin/httpx` est le client HTTP de Python : ChocoScan utilise `httpx-toolkit` ou le
 httpx installé avec Go. De même, gau s'appelle `getallurls` dans le paquet Kali.
+
+### Sous Windows
+
+ChocoScan tourne en natif sous Windows 10 et 11. Dans PowerShell :
+
+```powershell
+# Python, pipx, ChocoScan et nmap
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
+# Plus Kali Linux dans WSL2, pour les outils sans version Windows (PowerShell en administrateur)
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Kali
+```
+
+Le script est à la racine du dépôt ([`install-windows.ps1`](install-windows.ps1)). Sans lui :
+installe Python (python.org ou `winget install Python.Python.3.12`), puis
+`py -m pip install --user pipx`, `py -m pipx ensurepath` et
+`pipx install https://github.com/Mathys-CASTELLA/ChocoScan/archive/refs/heads/main.zip`.
+
+**Deux façons de lancer un outil.** Pour chaque outil, ChocoScan cherche d'abord un `.exe` Windows.
+S'il n'y en a pas mais que Kali (WSL2) l'a, il le lance dans Kali
+(`wsl -d kali-linux --exec outil …`, sans shell) : la carte de l'outil affiche **via Kali**, et
+les chemins Windows deviennent `/mnt/c/…` pour que les résultats arrivent dans le même dossier.
+
+| Où | Outils |
+|---|---|
+| **Windows (natif)** | nmap (et ncat), ffuf, gobuster, feroxbuster, kerbrute, subfinder, httpx, katana, nuclei, gau, dnsx, chisel, trufflehog, kubeletctl (releases GitHub ou `go install`) ; NetExec, BloodHound.py, bloodyAD, ldapdomaindump, adidnsdump, arjun, holehe, CrossLinked, Prowler, Pacu, ROADrecon, AWS CLI (pipx) ; Azure CLI, kubectl, Docker, ExifTool (winget) ; ssh (intégré à Windows) |
+| **Kali (WSL2)** | smbclient, rpcclient, enum4linux-ng, ldapsearch, snmpwalk, showmount, impacket, Certipy, evil-winrm, hydra, hashcat, searchsploit, nikto, whatweb, sshuttle, ligolo-ng, theHarvester, SpiderFoot, cloud_enum, dig, etcdctl |
+| **Pas sous Windows** | Wi-Fi (aircrack-ng, hcxdumptool, reaver…) : WSL2 ne voit pas la carte Wi-Fi en mode moniteur. Utilise Kali en clé USB live ou en dual boot. |
+
+Le bouton **Installer** s'adapte : `winget`, `pipx`, `go` et les `.exe` des releases GitHub
+s'installent depuis l'interface. Pour un outil Kali, ChocoScan donne la commande à coller dans
+PowerShell (`wsl -d kali-linux -u root -- sh -c "apt update && apt install -y …"`), et propose
+d'installer Kali si elle manque.
+
+À savoir sous Windows :
+
+- **Antivirus.** Windows Defender met en quarantaine une partie des outils (chisel, NetExec,
+  les PEAS, mimikatz…). Crée une exclusion pour un dossier de travail dédié
+  (`%USERPROFILE%\.chocoscan` et `%USERPROFILE%\tools`) plutôt que de désactiver la protection.
+- **Listes de mots.** Pour les outils natifs, `/usr/share/seclists` devient
+  `%USERPROFILE%\tools\SecLists` et `/usr/share/wordlists` devient `%USERPROFILE%\tools\wordlists`
+  (clone [SecLists](https://github.com/danielmiessler/SecLists) et place `rockyou.txt` à cet endroit).
+  Les outils lancés dans Kali gardent les listes de Kali.
+- **Fichier hosts.** C'est `C:\Windows\System32\drivers\etc\hosts` : ChocoScan donne la commande
+  `Add-Content` à lancer dans un PowerShell administrateur.
+- **Shells inversés et VPN.** Avec le VPN HTB/THM lancé sous Windows, les outils natifs passent par
+  le VPN. Pour qu'un outil lancé dans Kali (listener, Responder) soit joignable, active le réseau
+  en miroir de WSL2 (`networkingMode=mirrored` dans `%USERPROFILE%\.wslconfig`).
+- **Autre distribution.** `CHOCOSCAN_WSL_DISTRO=Ubuntu` utilise une autre distribution WSL que Kali.
 
 ---
 
@@ -697,8 +747,9 @@ chocoscan/
 ├── cli.py          chocoscan gui | tools, et les outils intégrés lancés comme des jobs
 ├── server.py       API FastAPI + WebSocket + page unique
 ├── tools.yaml      registre des 95 outils : phases, options, modes, playbooks
-├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub)
+├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
+├── winsupport.py   Windows : outils sans version Windows lancés dans Kali (WSL2)
 ├── jobs.py         lancement, sortie en direct, stdin, arrêt, parseurs, fusion des résultats
 ├── playbooks.py    enchaînement d'outils (for_each, conditions, identifiants)
 ├── autopilot.py    pilote automatique et rapport final
@@ -734,7 +785,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # environ 290 tests
+pytest                    # environ 300 tests (aussi lancés sous Windows par GitHub Actions)
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil, les garde-fous (scopes, bug

@@ -174,7 +174,7 @@ def test_cmd_leads_end_to_end(isolated_home, shop, tmp_path):
         Finding(source="urls", title="Hors scope", url="http://10.9.9.9/?next=x")]))
     out = tmp_path / "l.json"
     manualtests.cmd_leads(argparse.Namespace(dir=str(ws.dir), out=str(out), header="", delay=0, max=50, insecure=False))
-    rows = [json.loads(x) for x in out.read_text().splitlines()]
+    rows = [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines()]
     redirect = next(x for x in rows if x["test"] == "redirect")
     assert redirect["result"] == "confirmée" and "example.com" in redirect["location"]
     refl = {(urlsplit(x["url"]).path, x["param"]): x for x in rows if x["test"] == "reflet"}

@@ -21,7 +21,7 @@ KIND_LABEL = {"aws": "Bucket S3", "azure": "Stockage Azure", "gcp": "Bucket GCP"
 
 def _read_json(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text(errors="replace"))
+        data = json.loads(path.read_text(errors="replace", encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -45,7 +45,7 @@ def parse_cloudrecon(base: Path, console: str, state) -> ParseResult:
 def parse_cloudenum(base: Path, console: str, state) -> ParseResult:
     res = ParseResult()
     try:
-        text = Path(f"{base}.json").read_text(errors="replace")
+        text = Path(f"{base}.json").read_text(errors="replace", encoding="utf-8")
     except OSError:
         text = ""
     for a in cloud.parse_cloud_enum(text):
@@ -80,7 +80,7 @@ def parse_prowler(base: Path, console: str, state) -> ParseResult:
     if f is None:
         return res
     try:
-        rows = cloud.parse_prowler_csv(f.read_text(errors="replace"))
+        rows = cloud.parse_prowler_csv(f.read_text(errors="replace", encoding="utf-8"))
     except (OSError, ValueError):
         return res
     rank = {s: i for i, s in enumerate(cloud.SEVERITIES)}
