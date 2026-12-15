@@ -17,7 +17,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from chocoscan import cves, hashes, journal
+from chocoscan import cves, hashes, journal, wifi
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import Workspace, merge_hostnames, merge_results, merge_subdomains, merge_users
@@ -141,6 +141,10 @@ class JobManager:
                     counts["subs"] = merge_subdomains(st, result.subdomains)
                     for cap in result.captures:     # une capture par site : la plus récente
                         st.captures = [c for c in st.captures if c["url"] != cap["url"]] + [{**cap, "ts": time.time()}]
+                    if result.wifi_networks:
+                        counts["wifi"] = wifi.merge_networks(st, result.wifi_networks)
+                    for cap in result.wifi_captures:
+                        st.wifi_captures = [c for c in st.wifi_captures if c != cap][-9:] + [cap]
                     news["subdomain"] = [x for x in st.subdomains if x not in subs0]
                     news["site"] = [x for x in st.urls if x not in sites0]
                     counts["cracked"] = hashes.apply_cracked(st, result.cracked)
@@ -184,6 +188,14 @@ class JobManager:
                         else "rien de suspect"
                 elif tool.parser == "users":
                     job.parsed = f"{len(result.users)} utilisateur(s), {counts['users']} nouveau(x)"
+                elif tool.parser == "airodump":
+                    job.parsed = f"{len(result.wifi_networks)} réseau(x), {counts.get('wifi', 0)} nouveau(x)"
+                elif tool.parser in ("hcxcapture", "wpahash") and not result.creds:
+                    job.parsed = (f"{len(result.wifi_captures)} capture(s)" if result.wifi_captures
+                                  else "aucun handshake / PMKID capturé")
+                elif tool.parser == "wifikey":
+                    job.parsed = (f"clé trouvée : {result.creds[0].secret}" if result.creds
+                                  else "pas encore de clé")
                 elif result.creds or result.cracked or tool.parser in ("hashes", "secretsdump", "hashcat"):
                     job.parsed = (f"{counts['cracked']} mot(s) de passe trouvé(s)" if tool.parser == "hashcat"
                                   else f"{counts['creds']} hash(es) ajouté(s) aux identifiants")

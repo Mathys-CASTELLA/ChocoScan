@@ -26,10 +26,12 @@ class ParseResult:
     subdomains: list[str] = field(default_factory=list)      # sous-domaines (subfinder)
     endpoints: list[str] = field(default_factory=list)       # URLs collectées (gau, katana) -> endpoints.txt
     captures: list[dict] = field(default_factory=list)       # captures d'écran : url, file (relatif au workspace)
+    wifi_networks: list[dict] = field(default_factory=list)  # réseaux Wi-Fi (airodump-ng)
+    wifi_captures: list[str] = field(default_factory=list)   # captures Wi-Fi (.cap, .pcapng)
 
 
 def get_parser(name: str):
-    from chocoscan.parsers import bounty, cvecheck, ffuf, hashcat, hashes, nmap, searchsploit, secretsdump, users
-    return {**bounty.PARSERS,"nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
+    from chocoscan.parsers import bounty, cvecheck, ffuf, hashcat, hashes, nmap, searchsploit, secretsdump, users, wifi
+    return {**bounty.PARSERS, **wifi.PARSERS,"nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
             "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
             "hashcat": hashcat.parse, "users": users.parse}[name]

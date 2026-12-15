@@ -5,7 +5,7 @@
 #
 #   id          identifiant unique
 #   name        nom affiché sur le bouton
-#   phase       recon | enum | ad | exploits | access | pivot | post
+#   phase       recon | enum | ad | exploits | access | pivot | post | wifi
 #   needs       binaire requis (vérifié avec `which`)
 #   cmd         commande, découpée comme un shell (shlex) PUIS remplie :
 #               chaque {variable} reste UN SEUL argument, pas d'injection possible.
@@ -27,6 +27,12 @@
 #   {burp_proxy}      proxy Burp (http://127.0.0.1:8080 par défaut)
 #   {chisel_port} {ligolo_port} {socks_port}  ports d'écoute côté attaquant (pivot)
 #   {pivot_subnet}    réseau interne à router à travers la cible (ex : 172.16.0.0/24)
+#   {wifi_iface} {mon_iface}  carte Wi-Fi et son interface en mode moniteur (wlan0, wlan0mon)
+#   {bssid} {channel} {essid}  réseau visé (choisi dans le tableau de l'onglet Wi-Fi, dans le scope Wi-Fi)
+#   {client}  MAC d'un appareil connecté (jamais broadcast)   {capture}  dernière capture .cap / .pcapng
+#   {deauth_count} paquets de désauthentification (1 à 20)
+#
+#   hardware  (optionnel) matériel conseillé : monitor | injection | laptop | gpu | none
 #
 # Arguments spéciaux (chacun seul, entouré d'espaces) :
 #   {options}  cases cochées      {mode}  réglage de vitesse (ctf / reel / bounty)
@@ -54,6 +60,12 @@ defaults:
   ligolo_port: "11601"
   socks_port: "1080"
   pivot_subnet: 172.16.0.0/24
+  # Wi-Fi : interface de la carte, interface en mode moniteur (créée par airmon-ng)
+  wifi_iface: wlan0
+  mon_iface: wlan0mon
+  deauth_count: "5"
+  client: ""
+  capture: ""
 
 # ── Playbooks : une phase entière en un clic ─────────────────────────────────
 # Étapes enchaînées dans l'ordre. for_each: url | service, when: domain | user,
@@ -190,6 +202,7 @@ phases:
   access: Accès initial
   pivot: Pivot
   post: Post-exploitation
+  wifi: Wi-Fi
 
 tools:
   # ── Recon ──────────────────────────────────────────────────────────────────
@@ -949,6 +962,7 @@ tools:
     needs: hashcat
     cmd: hashcat -m {hash_mode} {hashfile} {wordlist_passwords} {options} -o {out}.cracked --outfile-format 1,2 --potfile-disable
     parser: hashcat
+    hardware: [gpu]
     help: Casse un fichier de hashes. Le plus simple - bouton « Casser » dans l'onglet Identifiants (mode détecté, mot de passe ajouté tout seul).
     options:
       - {id: opt, label: "Noyaux optimisés, plus rapide (-O)", args: "-O", default: true}
@@ -1048,3 +1062,172 @@ tools:
     cmd: chocoprivesc -f {peas_file} --verbose
     help: Corrèle une sortie linpeas/winpeas avec GTFOBins et LOLBAS.
 
+
+  # ── Wi-Fi : reconnaissance ─────────────────────────────────────────────────
+  - id: wifi-kill
+    name: Libérer la carte (airmon-ng check)
+    phase: wifi
+    needs: airmon-ng
+    cmd: airmon-ng check {options}
+    root: true
+    hardware: [monitor]
+    help: Liste les programmes qui gênent le mode moniteur (NetworkManager, wpa_supplicant) et les arrête. Pour retrouver Internet ensuite - sudo systemctl start NetworkManager.
+    options:
+      - {id: kill, label: "Les arrêter (kill)", args: "kill", default: true}
+
+  - id: wifi-monitor
+    name: Mode moniteur (airmon-ng)
+    phase: wifi
+    needs: airmon-ng
+    cmd: airmon-ng start {wifi_iface}
+    root: true
+    hardware: [monitor, laptop]
+    help: Passe la carte en mode moniteur. L'interface créée (souvent wlan0mon) sert aux outils suivants.
+    highlight:
+      - 'monitor mode .*enabled'
+
+  - id: airodump-scan
+    name: Réseaux autour (airodump-ng)
+    phase: wifi
+    needs: airodump-ng
+    cmd: airodump-ng {mon_iface} --write {out} --output-format csv --write-interval 5 --background 1 {options}
+    parser: airodump
+    root: true
+    hardware: [monitor, laptop]
+    help: Écoute les réseaux et leurs clients sans rien émettre. Le tableau de l'onglet se remplit en direct ; arrête le job quand tu as vu assez.
+    options:
+      - {id: bg, label: "2,4 GHz", args: "--band bg", group: band, default: true}
+      - {id: abg, label: "2,4 et 5 GHz (--band abg)", args: "--band abg", group: band}
+      - {id: a, label: "5 GHz seulement (--band a)", args: "--band a", group: band}
+      - {id: wps, label: "Afficher le WPS (--wps)", args: "--wps"}
+
+  - id: wash
+    name: Réseaux avec WPS (wash)
+    phase: wifi
+    needs: wash
+    cmd: wash -i {mon_iface} {options}
+    root: true
+    hardware: [monitor, laptop]
+    help: Liste les points d'accès dont le WPS est actif (colonne Lck = verrouillé). Un WPS ouvert peut tomber en quelques secondes avec Pixie Dust.
+    options:
+      - {id: all, label: "Tous les points d'accès, même sans WPS (-a)", args: "-a"}
+      - {id: five, label: "5 GHz (-5)", args: "-5"}
+    highlight:
+      - '\s2\.0\s+No\s'
+
+  # ── Wi-Fi : capture (réseau du scope seulement) ────────────────────────────
+  - id: airodump-target
+    name: Capture du handshake (airodump-ng)
+    phase: wifi
+    needs: airodump-ng
+    cmd: airodump-ng {mon_iface} --bssid {bssid} -c {channel} --write {out} --output-format pcap,csv --write-interval 5 --background 1
+    parser: airodump
+    root: true
+    hardware: [monitor, laptop]
+    help: Écoute UN réseau du scope et enregistre le handshake WPA quand un appareil se (re)connecte. Laisse-le tourner, puis « Convertir pour hashcat ».
+
+  - id: wifi-deauth
+    name: Désauthentification ciblée (aireplay-ng)
+    phase: wifi
+    needs: aireplay-ng
+    cmd: aireplay-ng --deauth {deauth_count} -a {bssid} -c {client} {options} {mon_iface}
+    root: true
+    noisy: true
+    hardware: [injection, laptop]
+    help: Déconnecte UN appareil (son adresse dans le tableau des clients) pour qu'il se reconnecte pendant la capture. Jamais tout le réseau. À lancer pendant « Capture du handshake ».
+    options:
+      - {id: neg, label: "Pilote bloqué sur le canal -1 (--ignore-negative-one)", args: "--ignore-negative-one"}
+    highlight:
+      - 'ACKs'
+
+  - id: hcx-pmkid
+    name: PMKID / handshake (hcxdumptool)
+    phase: wifi
+    needs: hcxdumptool
+    cmd: chocoscan wifi-pmkid --iface {wifi_iface} --bssid {bssid} --channel {channel} -o {out} {options}
+    parser: hcxcapture
+    root: true
+    noisy: true
+    hardware: [injection, laptop]
+    help: Récupère le PMKID ou le handshake du point d'accès visé, souvent sans déconnecter personne. Filtré sur ce seul BSSID (filtre BPF). Utilise la carte elle-même (wlan0), pas wlan0mon - libère-la d'abord.
+    options:
+      - {id: passive, label: "Passif : ne rien émettre (--silent)", args: "--passive"}
+    highlight:
+      - 'PMKID'
+      - 'EAPOL'
+
+  # ── Wi-Fi : cassage (sans matériel) ────────────────────────────────────────
+  - id: hcxpcapngtool
+    name: Convertir pour hashcat (hcxpcapngtool)
+    phase: wifi
+    needs: hcxpcapngtool
+    cmd: hcxpcapngtool -o {out}.22000 {options} {capture}
+    parser: wpahash
+    hardware: [none]
+    help: Transforme la dernière capture (.cap ou .pcapng) en hashes WPA (format 22000), ajoutés dans Identifiants. Ensuite « Casser » dans Identifiants (hashcat -m 22000). Marche aussi sur une capture fournie, comme sur Root-Me.
+    options:
+      - {id: all, label: "Tous les hashes, pas seulement le meilleur (--all)", args: "--all"}
+      - {id: nonce, label: "Corriger les erreurs de nonce, handshakes abîmés (--nonce-error-corrections=8)", args: "--nonce-error-corrections=8"}
+    highlight:
+      - 'PMKID'
+      - 'EAPOL pairs written'
+
+  - id: aircrack
+    name: aircrack-ng (dictionnaire)
+    phase: wifi
+    needs: aircrack-ng
+    cmd: aircrack-ng -w {wordlist_passwords} {options} {capture}
+    parser: wifikey
+    hardware: [none]
+    help: Casse le handshake d'une capture avec une wordlist, sur le processeur. Plus lent que hashcat, mais sans conversion. S'il y a plusieurs réseaux dans la capture, tape son numéro dans la console.
+    options:
+      - {id: quiet, label: "Sortie réduite (-q)", args: "-q"}
+    highlight:
+      - 'KEY FOUND'
+
+  # ── Wi-Fi : WPS (réseau du scope seulement) ────────────────────────────────
+  - id: reaver
+    name: WPS Pixie Dust (reaver)
+    phase: wifi
+    needs: reaver
+    cmd: reaver -i {mon_iface} -b {bssid} -c {channel} {options} -vv
+    parser: wifikey
+    root: true
+    noisy: true
+    hardware: [injection, laptop]
+    help: Attaque le WPS du réseau visé. Pixie Dust trouve le PIN en quelques secondes si le routeur est vulnérable, puis la clé WPA.
+    options:
+      - {id: pixie, label: "Pixie Dust (-K)", args: "-K", default: true}
+      - {id: nonack, label: "Sans NACK, pour certains routeurs (-N)", args: "-N"}
+      - {id: delay, label: "2 s entre les essais (-d 2)", args: "-d 2"}
+    highlight:
+      - 'WPS PIN'
+      - 'WPA PSK'
+
+  - id: bully
+    name: WPS Pixie Dust (bully)
+    phase: wifi
+    needs: bully
+    cmd: bully {mon_iface} -b {bssid} -c {channel} {options}
+    parser: wifikey
+    root: true
+    noisy: true
+    hardware: [injection, laptop]
+    help: Même attaque que reaver, avec un autre outil. Utile quand reaver bloque sur un routeur.
+    options:
+      - {id: pixie, label: "Pixie Dust (-d)", args: "-d", default: true}
+      - {id: verbose, label: "Plus de détails (-v 3)", args: "-v 3"}
+    highlight:
+      - 'PIN'
+      - 'KEY'
+
+  # ── Wi-Fi : connexion, puis le réseau devient une cible ────────────────────
+  - id: wifi-connect
+    name: Se connecter au réseau (nmcli)
+    phase: wifi
+    needs: nmcli
+    cmd: nmcli device wifi connect {essid} password {password} ifname {wifi_iface}
+    hardware: [laptop]
+    help: Une fois la clé trouvée, connexion au réseau du scope. Si airmon-ng a arrêté NetworkManager - sudo systemctl start NetworkManager. Puis « Nouvelle cible pour ce réseau » dans l'onglet.
+    highlight:
+      - 'successfully activated'

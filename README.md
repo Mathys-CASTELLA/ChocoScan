@@ -469,6 +469,33 @@ Le bouton **🗺 Vue d'ensemble** (en haut) montre toutes les cibles de la sessi
 
 Filtre par mode ou cherche une cible, une IP ou un domaine.
 
+### Wi-Fi : du scan à la nouvelle cible
+
+L'onglet **Wi-Fi** (masqué en bug bounty) range les outils dans l'ordre d'un test d'intrusion
+sans fil, sur les réseaux que la mission t'autorise à tester :
+
+1. **Reconnaissance** : libérer la carte (`airmon-ng check kill`), mode moniteur
+   (`airmon-ng start`), réseaux et clients autour (`airodump-ng`, le tableau de l'onglet se
+   remplit en direct), réseaux avec WPS (`wash`).
+2. **Capture** : handshake d'un réseau (`airodump-ng --bssid -c`), désauthentification d'**un**
+   appareil (`aireplay-ng -c`), PMKID ou handshake avec `hcxdumptool`, limité au BSSID visé
+   par un filtre BPF (`chocoscan wifi-pmkid`).
+3. **Cassage, sans matériel** : `hcxpcapngtool` convertit la capture au format hashcat 22000 ;
+   le hash arrive dans Identifiants, et « Casser » lance `hashcat -m 22000`. `aircrack-ng` reste
+   possible sur le CPU. Marche aussi sur une capture fournie (Root-Me).
+4. **WPS** : Pixie Dust avec `reaver -K` ou `bully -d`. La clé trouvée va dans Identifiants.
+5. **Après la clé** : « Se connecter » (`nmcli`), puis « Nouvelle cible pour ce réseau » lit
+   l'adresse de la carte (ex : `192.168.1.0/24`) et ouvre la création de cible.
+
+**Garde-fous** : un *scope Wi-Fi* (BSSID ou ESSID, un par ligne) dans l'onglet. Capture,
+désauthentification, WPS et connexion refusent tout réseau hors scope. La désauthentification
+vise toujours une adresse MAC précise (jamais `FF:FF:FF:FF:FF:FF`), entre 1 et 20 paquets.
+
+**Badges de matériel** sur chaque outil : 📡 carte Wi-Fi mode moniteur ou injection,
+💻 PC portable recommandé, 🎮 GPU recommandé, ✅ sans matériel. Le panneau « Matériel
+conseillé » donne les chipsets reconnus par Kali (Atheros AR9271, MediaTek MT7612U, Realtek
+RTL8812AU). Un outil perso peut déclarer `hardware: [monitor, laptop]`.
+
 ### Domaine et /etc/hosts
 
 Sur HTB, presque chaque box demande d'ajouter un nom dans `/etc/hosts`. ChocoScan repère
@@ -746,6 +773,8 @@ ChocoScan lance des commandes sur ta machine, donc :
   l'URL affichée au lancement. Un autre site ouvert dans ton navigateur ne peut pas
   l'utiliser ;
 - chaque cible a un **scope** (IP, CIDR, domaine) : un outil qui vise autre chose est refusé ;
+- en Wi-Fi, un **scope de réseaux** (BSSID / ESSID) : pas de capture, de WPS ni de désauthentification
+  hors scope, et jamais de désauthentification en broadcast ;
 - **aucune commande ne passe par un shell** : elle est découpée avant d'être remplie, donc une
   valeur saisie reste toujours un seul argument ;
 - la sortie des outils et les réponses de l'IA ne sont jamais interprétées comme du HTML ;

@@ -53,3 +53,14 @@ chisel: {go: "github.com/jpillora/chisel@latest", github: "https://github.com/jp
 ligolo-proxy: {apt: ligolo-ng}
 sshuttle: {apt: sshuttle, pipx: sshuttle}
 ssh: {apt: openssh-client}
+# Wi-Fi
+airmon-ng: {apt: aircrack-ng}
+airodump-ng: {apt: aircrack-ng}
+aireplay-ng: {apt: aircrack-ng}
+aircrack-ng: {apt: aircrack-ng}
+wash: {apt: reaver}
+reaver: {apt: reaver}
+bully: {apt: bully}
+hcxdumptool: {apt: hcxdumptool}
+hcxpcapngtool: {apt: hcxtools}
+nmcli: {apt: network-manager}

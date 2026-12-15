@@ -11,12 +11,13 @@ import uuid
 
 from chocoscan.workspace import Cred
 
-HASH_KINDS = ("hash NTLM", "hash AS-REP", "hash Kerberoast", "hash NetNTLMv2", "hash")
+HASH_KINDS = ("hash NTLM", "hash AS-REP", "hash Kerberoast", "hash NetNTLMv2", "hash WPA", "hash")
 HEX32 = re.compile(r"^[0-9a-fA-F]{32}$")
 EMPTY_NT = "31d6cfe0d16ae931b73c59d7e0c089c0"   # mot de passe vide
 
 # (motif, mode hashcat, nom lisible) ; l'ordre compte
 PATTERNS = [
+    (re.compile(r"^WPA\*0[12]\*"), 22000, "WPA PMKID / handshake"),
     (re.compile(r"^\$krb5asrep\$23\$"), 18200, "Kerberos AS-REP (RC4)"),
     (re.compile(r"^\$krb5asrep\$18\$"), 32200, "Kerberos AS-REP (AES256)"),
     (re.compile(r"^\$krb5asrep\$17\$"), 32100, "Kerberos AS-REP (AES128)"),
