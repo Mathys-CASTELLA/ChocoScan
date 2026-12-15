@@ -86,6 +86,17 @@ def cmd_tools(args) -> None:
     from chocoscan import toolinstall
     specs = toolinstall.load_specs()
     missing = {t.needs: t for t in reg.tools.values() if not t.installed}
+    anything = bool(missing)
+    if winsupport.WINDOWS and missing:
+        # Windows : la méthode native d'abord (winget, pipx, go, .exe), Kali pour le reste
+        native = {n: [m for m in toolinstall.methods_for(t, specs) if m["kind"] != "apt"] for n, t in missing.items()}
+        if any(native.values()):
+            console.print("\n[bold]Installer ce qui manque, version Windows[/] :")
+        for name, methods in native.items():
+            if methods:          # de préférence une méthode dont l'outil (go, pipx, winget) est là
+                pick = next((m for m in methods if m["available"]), methods[0])
+                console.print(f"  {name} : {pick['command']}", soft_wrap=True, highlight=False)
+        missing = {n: t for n, t in missing.items() if not native[n]}
     apt = sorted({toolinstall.spec_for(t, specs).get("apt") for t in missing.values()} - {None})
     if apt and winsupport.WINDOWS:
         console.print("\n[bold]Outils sans version Windows[/] : dans Kali (WSL2), depuis PowerShell :")
@@ -98,7 +109,7 @@ def cmd_tools(args) -> None:
     other = [(n, toolinstall.methods_for(t, specs)) for n, t in missing.items() if not toolinstall.spec_for(t, specs).get("apt")]
     for name, methods in other:
         console.print(f"  {name} : " + (methods[0]["command"] if methods else "pas de méthode connue"), highlight=False)
-    if missing:
+    if anything:
         console.print("[dim]Ou depuis l'interface : bouton « Installer » sur la carte de l'outil.[/]")
 
 
