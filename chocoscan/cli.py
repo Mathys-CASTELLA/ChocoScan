@@ -62,7 +62,7 @@ def cmd_gui(args) -> None:
     console.print(f"[bold #5b8bd6]ChocoScan {__version__}[/] → [link={url}]{url}[/link]")
     if not args.no_browser:
         webbrowser.open(url)
-    uvicorn.run(create_app(token), host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(create_app(token, host=args.host, port=args.port), host=args.host, port=args.port, log_level="warning")
 
 
 def cmd_tools(args) -> None:

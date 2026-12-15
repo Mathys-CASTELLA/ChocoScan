@@ -196,6 +196,15 @@ appliquées dès le chargement de la page pour éviter tout flash visuel. Un bou
 restaure les valeurs par défaut de ChocoScan. La console reste sombre afin que les couleurs ANSI des
 outils restent lisibles.
 
+### Suivre un scan depuis un autre appareil
+
+Le bouton **📱 Suivre ailleurs**, dans la barre supérieure, ouvre un accès réseau local temporaire
+(`0.0.0.0`, partageant les scans et la console en direct sans redémarrer ChocoScan) et affiche
+l'URL prête à ouvrir ainsi qu'un **QR code** à scanner depuis un téléphone ou une tablette. Un mode
+**lecture seule** est disponible et le bouton **Couper l'accès distant** ferme immédiatement le port
+et révoque le jeton temporaire. À n'utiliser que sur un réseau privé de confiance (Wi-Fi maison,
+Tailscale).
+
 ---
 
 ## Fonctionnalités en détail
