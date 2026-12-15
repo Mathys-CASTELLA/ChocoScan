@@ -700,6 +700,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             ctx["capture"] = st.wifi_captures[-1]
         ctx.update(cloud_defaults(ws, st))
         ctx.update(osint_defaults(st))
+        ctx["docs_dir"] = docs_dir(ws)
         ctx.update({k: v for k, v in req.values.items() if v is not None and k not in AUTO_VARS})
         # Un spray sur la wordlist géante par défaut verrouillerait des comptes au hasard
         if req.tool == "nxc-spray" and ctx.get("wordlist_users") == load_registry().defaults.get("wordlist_users"):
@@ -723,11 +724,20 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 "bucket": buckets[0] if buckets else "",
                 "pacu_session": re.sub(r"[^A-Za-z0-9_.-]", "-", f"chocoscan-{ws.name}")[:40]}
 
+    def docs_dir(ws: Workspace) -> str:
+        """Dossier où déposer les documents publiés du client (affiché avec ~ pour rester lisible)."""
+        d = ws.dir / "documents"
+        d.mkdir(exist_ok=True)
+        home = str(Path.home())
+        return "~" + str(d)[len(home):] if str(d).startswith(home + "/") else str(d)
+
     def osint_defaults(st) -> dict[str, str]:
         domains = [e for e in st.osint_scope if osint.kind_of(e) == "domain"]
         orgs = [e.split("/", 1)[1] for e in st.osint_scope if osint.kind_of(e) == "github"]
         return {"osint_domain": domains[0] if domains else st.domain, "github_org": orgs[0] if orgs else "",
-                "email": next((e["email"] for e in st.osint_emails if osint.email_allowed(st, e["email"])), "")}
+                "email": next((e["email"] for e in st.osint_emails if osint.email_allowed(st, e["email"])), ""),
+                "osint_hosts": osint.default_hosts(st),
+                "company": (domains[0] if domains else st.domain or "").split(".")[0].capitalize()}
 
     def set_out(values: dict, out_base: Path, preview: bool = False) -> None:
         """{out} et, pour les outils qui veulent un dossier + un nom (Prowler), {out_dir} / {out_name}."""
@@ -857,8 +867,9 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     # ── OSINT ─────────────────────────────────────────────────────────────────
     @app.get("/api/workspaces/{name}/osint", dependencies=[api])
     def osint_view(name: str):
-        """Scope, adresses trouvées, format probable des identifiants et sécurité de la messagerie."""
-        st = ws_or_404(name).load()
+        """Scope, adresses, format des identifiants, messagerie, infrastructure, noms et métadonnées."""
+        ws = ws_or_404(name)
+        st = ws.load()
         emails = [{**e, "in_scope": osint.email_allowed(st, e["email"]),
                    "person": e["email"].split("@")[0] not in osint.GENERIC} for e in st.osint_emails]
         known = {u.name.lower() for u in st.users}
@@ -867,7 +878,11 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 "domains": sorted({e for e in st.osint_scope if osint.kind_of(e) == "domain"} | ({st.domain} if st.domain else set())),
                 "emails": emails, "format": osint.detect_format([e["email"] for e in emails if e["in_scope"]]),
                 "people": len(people), "people_new": len([p for p in people if p not in known]),
-                "mail": list(st.osint_mail.values()), "formats": osint.FORMATS}
+                "mail": list(st.osint_mail.values()), "formats": osint.FORMATS,
+                "infra": sorted(st.osint_infra.values(), key=lambda h: (h.get("private", False), h.get("country", ""), h.get("ip", ""))),
+                "countries": osint.country_summary({k: v for k, v in st.osint_infra.items() if not v.get("private")}),
+                "names": st.osint_names, "meta": st.osint_meta, "docs_dir": docs_dir(ws),
+                "defaults": {**osint_defaults(st), "docs_dir": docs_dir(ws)}}
 
     @app.post("/api/workspaces/{name}/osint/users", dependencies=[api])
     def osint_users(name: str, body: OsintUsers):

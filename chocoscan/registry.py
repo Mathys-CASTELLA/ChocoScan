@@ -47,7 +47,8 @@ OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
 PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat", "users",
            "subdomains", "httpx", "urls", "nuclei", "arjun", "takeover", "captures", "jsscan",
            "abcompare", "leadcheck", "airodump", "hcxcapture", "wpahash", "wifikey",
-           "cloudrecon", "cloudenum", "cloudident", "prowler", "harvester", "osintmail", "holehe", "trufflehog"}
+           "cloudrecon", "cloudenum", "cloudident", "prowler", "harvester", "osintmail", "holehe", "trufflehog",
+           "osintip", "osintmeta", "crosslinked"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
 AUTO_VARS = {"out", "out_dir", "out_name", "subdomains_file", "urls_file", "ws_dir"}

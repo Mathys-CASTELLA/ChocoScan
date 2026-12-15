@@ -33,6 +33,9 @@ class ParseResult:
     cloud_identity: dict = field(default_factory=dict)       # compte AWS / tenant Azure vérifié (cloud-whoami)
     osint_emails: list[dict] = field(default_factory=list)   # adresses e-mail de l'organisation (theHarvester)
     osint_mail: dict = field(default_factory=dict)           # MX / SPF / DMARC d'un domaine (osint-mail)
+    osint_infra: list[dict] = field(default_factory=list)    # IP du client géolocalisées (osint-ip)
+    osint_names: list[str] = field(default_factory=list)     # noms d'employés (CrossLinked, auteurs de documents)
+    osint_meta: dict = field(default_factory=dict)           # résumé des métadonnées (osint-meta)
 
 
 def get_parser(name: str):

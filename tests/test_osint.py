@@ -26,7 +26,9 @@ def test_osint_phase_first_and_tools():
     reg = load_registry()
     assert list(reg.phases)[0] == "osint" and reg.phases["osint"] == "OSINT"
     ids = [t.id for t in reg.tools.values() if t.phase == "osint"]
-    assert ids == ["osint-harvester", "osint-mail", "osint-trufflehog", "osint-holehe"]
+    assert ids == ["osint-harvester", "osint-mail", "osint-trufflehog", "osint-ip", "osint-meta", "osint-crosslinked",
+                   "osint-spiderfoot", "osint-holehe"]
+    assert reg.tools["osint-crosslinked"].nobounty
     assert reg.tools["osint-holehe"].nobounty and reg.tools["osint-holehe"].to_dict()["nobounty"]
     assert not reg.tools["osint-harvester"].nobounty
 
@@ -186,3 +188,114 @@ def test_container_tools_in_enum_with_checked_ports_and_token():
         assert prev("docker-api", docker_port="99999").status_code == 400
         assert prev("k8s-api", k8s_token="a b; id").status_code == 400
         assert prev("docker-api", target="8.8.8.8").status_code == 403
+
+
+INFO = {"ip": "51.83.59.99", "hostname": "vpn.contoso.com", "city": "Paris", "region": "Île-de-France", "country": "FR",
+        "loc": "48.8534,2.3488", "org": "AS16276 OVH SAS"}
+SHODAN = {"ip": "51.83.59.99", "ports": [443, 1194], "vulns": ["CVE-2023-1234"], "cpes": ["cpe:/a:openvpn:openvpn"],
+          "hostnames": ["vpn.contoso.com"], "tags": ["vpn"]}
+RDAP = {"name": "CONTOSO-NET", "startAddress": "51.83.59.0", "endAddress": "51.83.59.255",
+        "entities": [{"roles": ["registrant"], "vcardArray": ["vcard", [["fn", {}, "text", "Contoso SA"]]]}]}
+
+
+def fake_get(url):
+    return INFO if "ipinfo" in url else SHODAN if "shodan" in url else RDAP if "rdap" in url else {}
+
+
+def test_osint_ip_lookup_and_parser(tmp_path, monkeypatch):
+    r = osinttools.lookup("10.0.0.1", fake_get)
+    assert r == {"ip": "10.0.0.1", "private": True, "kind": "privé"}
+    r = osinttools.lookup("51.83.59.99", fake_get)
+    assert r["city"] == "Paris" and r["asn"] == "AS16276" and r["org"] == "OVH SAS"
+    assert r["net_name"] == "CONTOSO-NET" and r["net_owner"] == "Contoso SA" and r["ports"] == [443, 1194]
+
+    monkeypatch.setattr(osinttools, "resolve", lambda h: ["51.83.59.99"] if "contoso" in h else ["10.0.0.1"])
+    monkeypatch.setattr(osinttools.time, "sleep", lambda s: None)
+    out = tmp_path / "ip"
+    osinttools.cmd_ip(SimpleNamespace(hosts="vpn.contoso.com,www.contoso.com,10.0.0.1", out=str(out)), fake_get)
+    data = json.loads((tmp_path / "ip.json").read_text())
+    assert [h["ip"] for h in data["hosts"]] == ["51.83.59.99", "10.0.0.1"]
+    assert data["hosts"][0]["names"] == ["vpn.contoso.com", "www.contoso.com"]
+
+    st = state(osint_scope=["contoso.com"])
+    res = osint_parsers.parse_osintip(out, "", st)
+    assert res.osint_infra[0]["kind"] == "client" and res.osint_infra[0]["provider"] == "OVHcloud"   # bloc CONTOSO-NET
+    assert osint.infra_kind("OVH SAS", "OVH-CUSTOMER", {"contoso"}) == ("cloud", "OVHcloud")
+    assert res.findings[0].severity == "medium" and "CVE-2023-1234" in res.findings[0].detail
+    assert osint.merge_infra(st, res.osint_infra) == 2 and osint.country_summary(st.osint_infra)[0] == ("FR", 1)
+    assert osint.infra_kind("Cloudflare, Inc.", "", set()) == ("cdn", "Cloudflare")
+    assert osint.infra_kind("Some ISP", "CONTOSO-NET", {"contoso"}) == ("client", "")
+
+
+def test_osint_hosts_scope():
+    st = state(scope=["10.0.0.1", "contoso.com"], osint_scope=["fabrikam.com"], subdomains=["www.contoso.com"])
+    assert osint.host_allowed(st, "www.fabrikam.com") and osint.host_allowed(st, "10.0.0.1")
+    assert not osint.host_allowed(st, "8.8.8.8") and not osint.host_allowed(st, "google.com")
+    assert osint.default_hosts(st) == "10.0.0.1,fabrikam.com,www.contoso.com"
+    tool = load_registry().tools["osint-ip"]
+    osint.check_values(tool, {"osint_hosts": "www.fabrikam.com, 10.0.0.1"}, st)
+    with pytest.raises(PermissionError):       # IP d'une personne / d'un tiers : refusée
+        osint.check_values(tool, {"osint_hosts": "www.fabrikam.com,86.240.12.34"}, st)
+    with pytest.raises(ValueError):
+        osint.check_values(tool, {"osint_hosts": "a;b"}, st)
+    with pytest.raises(ValueError):
+        osint.check_values(tool, {"osint_hosts": ""}, st)
+    xl = load_registry().tools["osint-crosslinked"]
+    osint.check_values(xl, {"company": "Contoso & Co", "xl_format": "{first}.{last}"}, st)
+    for bad in ({"company": "x", "xl_format": "{f}{last}"}, {"company": "Contoso", "xl_format": "$(id)"}):
+        with pytest.raises(ValueError):
+            osint.check_values(xl, bad, st)
+    with pytest.raises(PermissionError):
+        osint.check_values(xl, {"company": "Contoso", "xl_format": "{first}"}, state())
+
+
+EXIF = [{"SourceFile": "docs/offre.pdf", "Author": "Jean Dupont", "Creator": "Microsoft® Word 2016", "Producer": "Microsoft® Word 2016",
+         "Comment": "Enregistré dans C:\\Users\\jdupont\\Documents\\offre.docx par jean.dupont@contoso.com"},
+        {"SourceFile": "docs/photo.jpg", "Artist": "mmartin", "Software": "GIMP 2.10", "GPSLatitude": 48.8566, "GPSLongitude": 2.3522},
+        {"SourceFile": "docs/vide.pdf", "Author": "admin"}]
+
+
+def test_osint_meta(tmp_path, monkeypatch):
+    r = osint.parse_exif(EXIF)
+    assert r["files"] == 3 and r["authors"] == ["Jean Dupont", "mmartin"]
+    assert "admin" not in r["authors"] and r["gps"] == [{"file": "docs/photo.jpg", "lat": 48.8566, "lon": 2.3522}]
+    assert r["paths"] == ["C:\\Users\\jdupont\\Documents\\offre.docx"] and r["emails"] == ["jean.dupont@contoso.com"]
+    with pytest.raises(SystemExit):
+        osinttools.cmd_meta(SimpleNamespace(dir=str(tmp_path / "absent"), out="/tmp/x"))
+    monkeypatch.setattr(osinttools.shutil, "which", lambda x: "/usr/bin/exiftool")
+    osinttools.cmd_meta(SimpleNamespace(dir=str(tmp_path), out=str(tmp_path / "m")),
+                        lambda argv, **kw: SimpleNamespace(stdout=json.dumps(EXIF)))
+    res = osint_parsers.parse_osintmeta(tmp_path / "m", "", state(osint_scope=["contoso.com"]))
+    assert res.osint_names == ["Jean Dupont"] and [u.name for u in res.users] == ["mmartin"]
+    assert res.osint_emails == [{"email": "jean.dupont@contoso.com", "source": "métadonnées"}]
+    assert [f.title for f in res.findings] == ["Métadonnées des documents publiés (3 fichier(s))",
+                                               "Coordonnées GPS dans 1 fichier(s) publié(s)"]
+
+
+def test_crosslinked_names(tmp_path):
+    (tmp_path / "x.csv").write_text("Name,Title,URL,rawText\nJean Dupont,Responsable IT,https://fr.linkedin.com/in/jd,x\n"
+                                    "Marie-Claire Martin,RH,https://linkedin.com/in/mc,y\nLinkedIn Member,,,\n\n")
+    res = osint_parsers.parse_crosslinked(tmp_path / "x", "", None)
+    assert res.osint_names == ["Jean Dupont", "Marie-Claire Martin", "LinkedIn Member"][:3]
+    st = state()
+    assert osint.merge_names(st, res.osint_names, "CrossLinked") == 3 and osint.merge_names(st, ["jean dupont"], "x") == 0
+
+
+def test_api_osint_view_infra_and_defaults():
+    Workspace("geoloc").create("10.0.0.9", domain="contoso.com")
+    with TestClient(create_app("t")) as c:
+        c.patch("/api/workspaces/geoloc", headers=H, json={"osint_scope": ["contoso.com"]})
+        r = c.post("/api/workspaces/geoloc/jobs", headers=H, json={"tool": "osint-ip", "values": {}, "preview": True})
+        assert r.status_code == 200 and "--hosts 10.0.0.9,contoso.com" in r.json()["command"]
+        r = c.post("/api/workspaces/geoloc/jobs", headers=H,
+                   json={"tool": "osint-ip", "values": {"osint_hosts": "86.240.12.34"}, "preview": True})
+        assert r.status_code == 403
+        r = c.post("/api/workspaces/geoloc/jobs", headers=H, json={"tool": "osint-meta", "values": {}, "preview": True})
+        assert r.status_code == 200 and "documents" in r.json()["command"]
+        r = c.post("/api/workspaces/geoloc/jobs", headers=H, json={"tool": "osint-crosslinked", "values": {}, "preview": True})
+        assert r.status_code == 200 and r.json()["command"].endswith("-o '<job>' Contoso")
+        assert "-f '{first}.{last}'" in r.json()["command"]
+        Workspace("geoloc").update(lambda st: osint.merge_infra(st, [{**INFO, "ip": "51.83.59.99", "country": "FR"}]))
+        v = c.get("/api/workspaces/geoloc/osint", headers=H).json()
+        assert v["countries"] == [["FR", 1]] and v["infra"][0]["city"] == "Paris"
+        assert v["defaults"]["company"] == "Contoso" and v["docs_dir"].endswith("documents")

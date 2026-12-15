@@ -12,10 +12,13 @@ logins, analyse SPF/DMARC, lecture de theHarvester et trufflehog), sans réseau.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import unicodedata
 
+COMPANY_RE = re.compile(r"^[\w][\w &.,'-]{1,79}$")
+MAX_HOSTS = 64
 DOMAIN_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 ORG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$")
 EMAIL_RE = re.compile(r"^[a-z0-9._%+'-]{1,64}@((?:[a-z0-9-]{1,63}\.)+[a-z]{2,63})$")
@@ -84,6 +87,56 @@ def domain_allowed(state, domain: str) -> bool:
         return False
 
 
+def split_hosts(value: str) -> list[str]:
+    out = []
+    for h in re.split(r"[\s,;]+", str(value or "").strip().lower()):
+        h = h.rstrip(".")
+        if h and h not in out:
+            out.append(h)
+    if len(out) > MAX_HOSTS:
+        raise ValueError(f"{MAX_HOSTS} hôtes au plus")
+    for h in out:
+        try:
+            ipaddress.ip_address(h)
+        except ValueError:
+            if not DOMAIN_RE.match(h):
+                raise ValueError(f"{h} n'est ni une IP ni un nom d'hôte")
+    return out
+
+
+def host_allowed(state, host: str) -> bool:
+    """Une IP ou un nom du scope de la cible, ou un nom sous un domaine du scope OSINT."""
+    from chocoscan.workspace import host_in_scope
+    try:
+        if host_in_scope(host, state.scope, state.exclude):
+            return True
+    except ValueError:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return host in state.osint_infra               # IP obtenue en résolvant un nom du scope
+    except ValueError:
+        return domain_allowed(state, host)
+
+
+def default_hosts(state) -> str:
+    """Ce qu'on géolocalise par défaut : la cible, son domaine, les domaines OSINT et les sous-domaines."""
+    cands = [state.target, state.domain] + [e for e in state.osint_scope if kind_of(e) == "domain"] + list(state.subdomains)
+    out = []
+    for h in cands:
+        h = (h or "").strip().lower()
+        if not h or "/" in h or h in out:
+            continue
+        try:
+            if host_allowed(state, h):
+                out.append(h)
+        except ValueError:
+            continue
+        if len(out) >= 30:
+            break
+    return ",".join(out)
+
+
 def org_allowed(state, org: str) -> bool:
     return f"github.com/{org.strip().lower()}" in state.osint_scope
 
@@ -114,6 +167,24 @@ def check_values(tool, values: dict, state, mode: str = "") -> None:
             raise ValueError("Organisation GitHub invalide (ex : contoso)")
         if not org_allowed(state, o):
             raise PermissionError(f"github.com/{o} n'est pas dans le scope OSINT")
+    if "osint_hosts" in tool_vars:
+        hosts = split_hosts(values.get("osint_hosts", ""))
+        if not hosts:
+            raise ValueError("Indique au moins une IP ou un nom d'hôte du client")
+        for h in hosts:
+            if not host_allowed(state, h):
+                raise PermissionError(f"{h} n'est ni dans le scope de la cible ni dans un domaine du scope OSINT "
+                                      "(géolocalisation : seulement l'infrastructure du client)")
+    if "company" in tool_vars:
+        c = str(values.get("company", "") or "").strip()
+        if not COMPANY_RE.match(c):
+            raise ValueError("Nom d'entreprise invalide (2 à 80 caractères : lettres, chiffres, espace, & . - ')")
+        if not state.osint_scope:
+            raise PermissionError("Remplis d'abord le scope OSINT (domaine de l'entreprise)")
+    if "xl_format" in tool_vars:
+        f = str(values.get("xl_format", "") or "").strip()
+        if not re.fullmatch(r"(?:\{(?:first|last|f|l)\}|[A-Za-z0-9._@\\-]){3,60}", f) or "{" not in f:
+            raise ValueError("Format CrossLinked invalide (ex : {first}.{last} ou {f}{last}@contoso.com)")
     if "email" in tool_vars:
         e = val("email")
         if not EMAIL_RE.match(e):
@@ -283,3 +354,133 @@ def parse_trufflehog(text: str) -> list[dict]:
 
 def mask(secret: str) -> str:
     return secret if len(secret) <= 8 else f"{secret[:4]}…{secret[-4:]}"
+
+
+# ── Infrastructure : à qui appartiennent les IP du client, et où elles sont ───
+
+CDN = ("cloudflare", "akamai", "fastly", "incapsula", "imperva", "sucuri", "stackpath", "cloudfront", "edgecast")
+CLOUD = {"amazon": "AWS", "aws": "AWS", "microsoft": "Azure", "azure": "Azure", "google": "Google Cloud",
+         "ovh": "OVHcloud", "scaleway": "Scaleway", "online s.a.s": "Scaleway", "hetzner": "Hetzner",
+         "digitalocean": "DigitalOcean", "linode": "Akamai/Linode", "akamai connected": "Akamai/Linode",
+         "oracle": "Oracle Cloud", "ionos": "IONOS", "gandi": "Gandi", "o2switch": "o2switch", "vercel": "Vercel",
+         "github": "GitHub", "netlify": "Netlify", "heroku": "Heroku"}
+
+
+def infra_kind(org: str, net_name: str, keywords: set[str]) -> tuple[str, str]:
+    """(type, fournisseur) : cdn | cloud | client | fai."""
+    low = f"{org} {net_name}".lower()
+    for c in CDN:
+        if c in low:
+            return "cdn", c.capitalize()
+    provider = next((name for k, name in CLOUD.items() if k in low), "")
+    # Bloc réseau au nom du client (même chez un hébergeur) : ce sont ses serveurs
+    if any(k and len(k) >= 3 and k in net_name.lower() for k in keywords):
+        return "client", provider
+    return ("cloud", provider) if provider else ("fai", "")
+
+
+def osint_keywords(state) -> set[str]:
+    kws = {e.split(".")[0] for e in state.osint_scope if kind_of(e) == "domain"}
+    kws |= {e.split("/", 1)[1] for e in state.osint_scope if kind_of(e) == "github"}
+    if state.domain:
+        kws.add(state.domain.split(".")[0])
+    return {k for k in kws if k}
+
+
+def merge_infra(state, hosts: list[dict]) -> int:
+    added = 0
+    for h in hosts:
+        ip = str(h.get("ip", ""))
+        try:
+            ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        old = state.osint_infra.get(ip, {})
+        names = sorted(set(old.get("names", [])) | set(h.get("names", [])))[:20]
+        if not old:
+            added += 1
+        state.osint_infra[ip] = {**old, **h, "names": names}
+        if len(state.osint_infra) > 500:
+            break
+    return added
+
+
+def country_summary(infra: dict) -> list[tuple[str, int]]:
+    counts: dict[str, int] = {}
+    for h in infra.values():
+        c = h.get("country") or "?"
+        counts[c] = counts.get(c, 0) + 1
+    return sorted(counts.items(), key=lambda x: -x[1])
+
+
+# ── Métadonnées des documents publiés (exiftool -j) ──────────────────────────
+
+AUTHOR_KEYS = ("Author", "Creator", "LastModifiedBy", "Last-Modified-By", "Manager", "Owner", "Artist")
+SOFT_KEYS = ("Producer", "CreatorTool", "Software", "Application", "AppVersion", "Generator")
+SOFT_HINT = re.compile(r"microsoft|\bword\b|excel|powerpoint|adobe|acrobat|libreoffice|openoffice|writer|pdf|®|™|"
+                       r"office|indesign|photoshop|illustrator|quark|canva|google|latex|pages|keynote|\d+\.\d+", re.I)
+PATH_RE = re.compile(r"(?:[A-Za-z]:\\|\\\\)[^\s\"'<>|]{3,200}")
+
+
+def _gps(v) -> float | None:
+    if isinstance(v, (int, float)):
+        return float(v)
+    m = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*(?:deg)?\s*(\d+(?:\.\d+)?)?'?\s*(\d+(?:\.\d+)?)?\"?\s*([NSEW])?", str(v))
+    if not m:
+        return None
+    d = float(m.group(1)) + float(m.group(2) or 0) / 60 + float(m.group(3) or 0) / 3600
+    return -d if m.group(4) in ("S", "W") else d
+
+
+def parse_exif(items: list) -> dict:
+    """Sortie de exiftool -j : auteurs (des noms de personnes ou des logins), logiciels, chemins, GPS."""
+    authors: dict[str, int] = {}
+    software: dict[str, int] = {}
+    paths, emails, gps, files = set(), set(), [], 0
+    for it in items[:5000]:
+        if not isinstance(it, dict):
+            continue
+        files += 1
+        src = str(it.get("SourceFile", ""))[:300]
+        for k in AUTHOR_KEYS:
+            v = it.get(k)
+            for a in (v if isinstance(v, list) else [v]):
+                a = str(a or "").strip()
+                if 2 <= len(a) <= 80 and a.lower() not in ("user", "utilisateur", "administrator", "admin", "unknown") \
+                        and not SOFT_HINT.search(a):           # « Creator » d'un PDF = le logiciel, pas l'auteur
+                    authors[a] = authors.get(a, 0) + 1
+        for k in SOFT_KEYS:
+            v = str(it.get(k) or "").strip()
+            if 2 <= len(v) <= 120:
+                software[v] = software.get(v, 0) + 1
+        for v in it.values():
+            if isinstance(v, str):
+                paths.update(m for m in PATH_RE.findall(v)[:5])
+                emails.update(e.lower() for e in re.findall(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+", v)[:5])
+        if "GPSLatitude" in it and "GPSLongitude" in it:
+            lat, lon = _gps(it["GPSLatitude"]), _gps(it["GPSLongitude"])
+            if lat is not None and lon is not None and (lat or lon):
+                gps.append({"file": src, "lat": round(lat, 5), "lon": round(lon, 5)})
+    top = lambda d: [k for k, _ in sorted(d.items(), key=lambda x: -x[1])]
+    return {"files": files, "authors": top(authors)[:200], "software": top(software)[:100],
+            "paths": sorted(paths)[:100], "emails": sorted(emails)[:200], "gps": gps[:100]}
+
+
+def merge_names(state, names: list[str], source: str) -> int:
+    known = {n["name"].lower() for n in state.osint_names}
+    added = 0
+    for n in names:
+        n = re.sub(r"\s+", " ", str(n)).strip()
+        if not (3 <= len(n) <= 80) or n.lower() in known or len(state.osint_names) >= MAX_NAMES:
+            continue
+        state.osint_names.append({"name": n, "source": source[:40]})
+        known.add(n.lower())
+        added += 1
+    return added
+
+
+def looks_like_person(name: str) -> bool:
+    """« Jean Dupont » oui, « jdupont » ou « Microsoft Word » non."""
+    parts = name.split()
+    return 2 <= len(parts) <= 4 and all(re.fullmatch(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'-]*\.?", p) for p in parts) \
+        and not any(p.lower() in ("microsoft", "office", "word", "excel", "adobe", "acrobat", "pdf", "user") for p in parts)

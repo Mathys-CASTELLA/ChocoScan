@@ -37,6 +37,8 @@
 #   {cloud_tenant}  tenant Entra ID (GUID ou contoso.onmicrosoft.com)   {bucket} nom d'un bucket S3
 #   {docker_port} {k8s_port} {k8s_token}  API Docker / Kubernetes exposées (onglet Énumération)
 #   {osint_domain} domaine de l'organisation   {github_org} organisation GitHub   {email} adresse pro (OSINT)
+#   {osint_hosts} IP et noms du client à géolocaliser   {docs_dir} dossier des documents publiés
+#   {company} nom de l'entreprise sur LinkedIn   {xl_format} format des comptes de CrossLinked
 #   {out_dir} {out_name}  dossier et nom de base du job (outils qui les veulent séparés, ex : Prowler)
 #
 #   hardware  (optionnel) matériel conseillé : monitor | injection | laptop | gpu | none
@@ -55,6 +57,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 defaults:
+  xl_format: "{first}.{last}"
   wordlist_dirs: /usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt
   wordlist_vhosts: /usr/share/seclists/Discovery/DNS/subdomains-top1million-5000.txt
   wordlist_users: /usr/share/seclists/Usernames/xato-net-10-million-usernames.txt
@@ -262,6 +265,46 @@ tools:
       - {id: issues, label: "Aussi les issues et pull requests (--issue-comments --pr-comments)", args: "--issue-comments --pr-comments"}
     highlight:
       - '"Verified":true'
+
+  - id: osint-ip
+    name: Infrastructure et géolocalisation des IP
+    phase: osint
+    cmd: chocoscan osint-ip --hosts {osint_hosts} -o {out}
+    parser: osintip
+    help: "Pour chaque IP et nom du client : pays, ville, fournisseur (hébergeur, cloud, CDN ou réseau du client), bloc réseau RDAP, et les ports et CVE déjà vus par Shodan. Bases publiques seulement (ipinfo.io, RDAP, Shodan InternetDB), rien n'est envoyé à la cible. Jeton ipinfo facultatif - export IPINFO_TOKEN=…"
+    highlight:
+      - '^\[\+\]'
+      - 'CVE'
+
+  - id: osint-meta
+    name: Métadonnées des documents (exiftool)
+    phase: osint
+    needs: exiftool
+    cmd: chocoscan osint-meta --dir {docs_dir} -o {out}
+    parser: osintmeta
+    help: "Auteurs (noms et logins), logiciels et versions, chemins internes (C:\\Users\\…, \\\\serveur\\partage) et coordonnées GPS des PDF, documents Office et images publiés par le client. Télécharge-les d'abord dans le dossier indiqué (lien « Documents publiés » plus bas)."
+    highlight:
+      - '^\[\+\]'
+      - '^\[!\]'
+
+  - id: osint-crosslinked
+    name: Employés sur LinkedIn (CrossLinked)
+    phase: osint
+    needs: crosslinked
+    cmd: crosslinked -f {xl_format} {options} -o {out} {company}
+    parser: crosslinked
+    nobounty: true
+    help: "Noms et postes des employés de l'entreprise d'après les profils LinkedIn indexés par Google et Bing (aucune connexion à LinkedIn). Les noms arrivent dans « Noms → identifiants ». Mets le nom exact de l'entreprise sur LinkedIn. Pas en bug bounty."
+    options:
+      - {id: slow, label: "Plus lent pour éviter les blocages (-j 3 -t 20)", args: "-j 3 -t 20", default: true}
+      - {id: bing, label: "Bing seulement (--search bing)", args: "--search bing"}
+
+  - id: osint-spiderfoot
+    name: "SpiderFoot : interface web"
+    phase: osint
+    needs: spiderfoot
+    cmd: spiderfoot -l 127.0.0.1:5001
+    help: "Plus de 200 sources OSINT automatisées dans le navigateur - http://127.0.0.1:5001. Choisis le cas « Passive » pour ne rien envoyer au client, et vise uniquement les domaines du scope OSINT. Arrête le job pour fermer l'interface."
 
   - id: osint-holehe
     name: Comptes d'une adresse pro (holehe)

@@ -153,6 +153,9 @@ class State:
     osint_scope: list[str] = field(default_factory=list)           # domaines et organisations GitHub (onglet OSINT)
     osint_emails: list[dict] = field(default_factory=list)         # adresses de l'organisation : email, source
     osint_mail: dict = field(default_factory=dict)                 # domaine -> MX / SPF / DMARC (osint-mail)
+    osint_infra: dict = field(default_factory=dict)                # IP du client -> pays, ville, fournisseur, ports Shodan
+    osint_names: list[dict] = field(default_factory=list)          # noms d'employés (CrossLinked, métadonnées) : name, source
+    osint_meta: dict = field(default_factory=dict)                 # dernier résumé des métadonnées de documents
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         d = dict(d)
