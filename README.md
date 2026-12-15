@@ -541,14 +541,28 @@ l'**organisation** cliente, sans rien envoyer à ses serveurs :
   un verdict « usurpation possible » qui devient un résultat du rapport ;
 - **trufflehog** : secrets dans l'historique des dépôts publics de l'organisation GitHub, vérifiés
   par défaut. Un secret valide arrive dans Identifiants (valeur masquée dans les résultats) ;
+- **Infrastructure et géolocalisation** (`chocoscan osint-ip`) : pour chaque IP et nom du client, pays,
+  ville, fournisseur (hébergeur, cloud, CDN ou réseau propre du client d'après le bloc RDAP) et les
+  ports et CVE déjà vus par Shodan (InternetDB, sans clé). Une IP derrière un CDN est signalée :
+  il faut chercher le vrai serveur. Jeton ipinfo facultatif : `export IPINFO_TOKEN=…` ;
+- **Métadonnées des documents** (`chocoscan osint-meta`, exiftool) : dépose les PDF, documents
+  Office et images publiés par le client dans le dossier affiché, ChocoScan en tire les noms et
+  logins des auteurs, les logiciels et versions, les chemins internes (`C:\Users\…`) et les
+  coordonnées GPS ;
+- **CrossLinked** : noms et postes des employés d'après les profils LinkedIn indexés par Google et
+  Bing. Les noms (comme ceux des auteurs de documents) arrivent dans « Noms → identifiants » ;
+- **SpiderFoot** : l'interface web (http://127.0.0.1:5001) et ses 200 sources, en cas « Passive » ;
 - **holehe** : sur quels services une adresse professionnelle a un compte ;
 - **Google dorks** : des liens prêts à ouvrir (documents, pages de connexion, fichiers sensibles,
   buckets…). ChocoScan ne fait aucune requête à Google lui-même.
+- **Sites OSINT** : bgp.he.net (plages IP), crt.sh, Shodan, Censys, historique des IP (pour
+  contourner un CDN), Wayback Machine, GitHub, Hunter, Pappers, déjà remplis avec le domaine.
 
 **Garde-fous** : un *scope OSINT* (domaines et `github.com/organisation`), le domaine de la cible
-compte aussi. Les outils ne visent qu'un domaine, une organisation ou une adresse
-`@domaine` du scope : pas de recherche sur les comptes personnels de quelqu'un. holehe est masqué
-en bug bounty (les programmes excluent presque toujours les employés).
+compte aussi. Les outils ne visent qu'un domaine, une organisation, une adresse `@domaine` ou une
+IP du scope : pas de recherche sur les comptes personnels de quelqu'un, et pas de géolocalisation
+de l'IP d'une personne. holehe et CrossLinked sont masqués en bug bounty (les programmes excluent
+presque toujours les employés).
 
 ### Docker et Kubernetes
 

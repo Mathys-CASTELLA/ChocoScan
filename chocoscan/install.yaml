@@ -85,3 +85,6 @@ theHarvester: {apt: theharvester}
 dig: {apt: bind9-dnsutils}
 trufflehog: {apt: trufflehog, github: "https://github.com/trufflesecurity/trufflehog"}
 holehe: {pipx: holehe}
+exiftool: {apt: libimage-exiftool-perl}
+crosslinked: {pipx: crosslinked}
+spiderfoot: {apt: spiderfoot}

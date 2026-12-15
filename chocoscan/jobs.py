@@ -155,6 +155,12 @@ class JobManager:
                         counts["emails"] = osint.merge_emails(st, result.osint_emails)
                     if result.osint_mail:
                         st.osint_mail[result.osint_mail["domain"]] = result.osint_mail
+                    if result.osint_infra:
+                        counts["infra"] = osint.merge_infra(st, result.osint_infra)
+                    if result.osint_names:
+                        counts["names"] = osint.merge_names(st, result.osint_names, tool.name[:40])
+                    if result.osint_meta:
+                        st.osint_meta = result.osint_meta
                     news["subdomain"] = [x for x in st.subdomains if x not in subs0]
                     news["site"] = [x for x in st.urls if x not in sites0]
                     counts["cracked"] = hashes.apply_cracked(st, result.cracked)
@@ -232,6 +238,21 @@ class JobManager:
                     job.parsed = ("pas de réponse DNS" if not m else
                                   ("USURPATION POSSIBLE : " + ", ".join(m.get("issues", []))) if m.get("spoofable")
                                   else f"SPF {m.get('spf_all')} et DMARC p={m.get('policy')} : usurpation bloquée")
+                elif tool.parser == "osintip":
+                    hs = result.osint_infra
+                    pub = [h for h in hs if not h.get("private")]
+                    countries = sorted({h.get("country") for h in pub if h.get("country")})
+                    job.parsed = (f"{len(hs)} IP, {len(pub)} publique(s)" + (f" ; pays : {', '.join(countries)}" if countries else "")
+                                  + f" ; {sum(1 for h in pub if h.get('vulns'))} avec des CVE Shodan") if hs else "aucune IP résolue"
+                elif tool.parser == "osintmeta":
+                    m = result.osint_meta
+                    job.parsed = (f"{m.get('files', 0)} fichier(s) : {len(m.get('authors') or [])} auteur(s), "
+                                  f"{len(m.get('software') or [])} logiciel(s), {len(m.get('gps') or [])} avec GPS ; "
+                                  f"{counts.get('names', 0)} nom(s) pour « Noms → identifiants »") if m else "aucun fichier lu"
+                elif tool.parser == "crosslinked":
+                    job.parsed = (f"{len(result.osint_names)} employé(s), {counts.get('names', 0)} nouveau(x) : "
+                                  "génère leurs identifiants dans « Noms → identifiants »") if result.osint_names \
+                        else "aucun nom (moteurs de recherche bloqués ? relance avec -j 3)"
                 elif tool.parser == "holehe":
                     job.parsed = result.findings[0].title if result.findings else "aucun service trouvé"
                 elif tool.parser == "trufflehog":

@@ -5,10 +5,15 @@ Parseurs de l'onglet OSINT :
 - osintmail  : chocoscan osint-mail -> MX / SPF / DMARC, usurpation possible ?
 - holehe     : holehe -> services où une adresse professionnelle est inscrite
 - trufflehog : trufflehog github --json -> secrets dans les dépôts publics de l'organisation
+- osintip    : chocoscan osint-ip -> pays, ville, fournisseur, ports et CVE vus par Shodan
+- osintmeta  : chocoscan osint-meta -> auteurs, logiciels, chemins internes, GPS des documents
+- crosslinked: CrossLinked -> noms d'employés (LinkedIn via les moteurs de recherche)
 """
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
 from pathlib import Path
@@ -16,7 +21,7 @@ from pathlib import Path
 from chocoscan import osint
 from chocoscan.hashes import new_cred
 from chocoscan.parsers import ParseResult
-from chocoscan.workspace import Finding
+from chocoscan.workspace import DomUser, Finding
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -89,5 +94,78 @@ def parse_trufflehog(base: Path, console: str, state) -> ParseResult:
     return res
 
 
+def parse_osintip(base: Path, console: str, state) -> ParseResult:
+    res = ParseResult()
+    hosts = [h for h in _json(Path(f"{base}.json")).get("hosts") or [] if isinstance(h, dict) and h.get("ip")]
+    kws = osint.osint_keywords(state) if state is not None else set()
+    for h in hosts:
+        if not h.get("private"):
+            h["kind"], h["provider"] = osint.infra_kind(h.get("org", ""), f"{h.get('net_name', '')} {h.get('net_owner', '')}", kws)
+        res.osint_infra.append(h)
+        vulns = h.get("vulns") or []
+        if vulns:
+            res.findings.append(Finding(
+                source="osint", severity="medium", title=f"{h['ip']} : {len(vulns)} CVE vue(s) par Shodan ({', '.join(h.get('names', [])[:2])})",
+                url=f"https://www.shodan.io/host/{h['ip']}",
+                detail="Données passives de Shodan InternetDB, à confirmer (version réelle, correctifs) : "
+                       + ", ".join(vulns[:40]) + ("\nPorts : " + ", ".join(map(str, h.get("ports", []))) if h.get("ports") else "")))
+    cdn = [h for h in hosts if h.get("kind") == "cdn"]
+    if cdn:
+        res.findings.append(Finding(
+            source="osint", severity="info", title=f"{len(cdn)} IP derrière un CDN ({cdn[0].get('provider')})",
+            detail="Le vrai serveur est caché derrière le CDN : cherche son IP d'origine (historique DNS, certificats, "
+                   "sous-domaines non protégés comme mail. ou ftp.) avant de conclure. Noms : "
+                   + ", ".join(n for h in cdn for n in h.get("names", []))[:800]))
+    return res
+
+
+def parse_osintmeta(base: Path, console: str, state) -> ParseResult:
+    res = ParseResult()
+    r = _json(Path(f"{base}.json"))
+    if not r.get("files"):
+        return res
+    res.osint_meta = {k: r.get(k) for k in ("files", "authors", "software", "paths", "emails", "gps", "dir", "ts")}
+    res.osint_names = [a for a in r.get("authors") or [] if osint.looks_like_person(a)]
+    for e in r.get("emails") or []:
+        if state is None or osint.email_allowed(state, e):
+            res.osint_emails.append({"email": e, "source": "métadonnées"})
+    logins = [a for a in r.get("authors") or [] if re.fullmatch(r"[a-z][a-z0-9._-]{2,30}", a)]
+    leaks = []
+    if res.osint_names or logins:
+        leaks.append("Auteurs : " + ", ".join((res.osint_names + logins)[:30]))
+    if r.get("paths"):
+        leaks.append("Chemins internes : " + ", ".join(r["paths"][:15]))
+    if r.get("software"):
+        leaks.append("Logiciels : " + ", ".join(r["software"][:15]))
+    if leaks:
+        res.findings.append(Finding(source="osint", severity="low",
+                                    title=f"Métadonnées des documents publiés ({r['files']} fichier(s))",
+                                    detail="\n".join(leaks)[:3000]))
+    if r.get("gps"):
+        res.findings.append(Finding(source="osint", severity="low",
+                                    title=f"Coordonnées GPS dans {len(r['gps'])} fichier(s) publié(s)",
+                                    detail="\n".join(f"{g['file']} : {g['lat']}, {g['lon']}" for g in r["gps"][:20])))
+    for lg in logins:
+        res.users.append(DomUser(name=lg, source="métadonnées"))
+    return res
+
+
+def parse_crosslinked(base: Path, console: str, state) -> ParseResult:
+    """names.csv de CrossLinked (-o {out} -> {out}.csv) : nom, poste, URL."""
+    res = ParseResult()
+    try:
+        text = Path(f"{base}.csv").read_text(errors="replace")
+    except OSError:
+        return res
+    for row in csv.reader(io.StringIO(text)):
+        if not row or row[0].strip().lower() in ("name", "nom"):
+            continue
+        name = re.sub(r"\s+", " ", row[0]).strip()
+        if osint.looks_like_person(name):
+            res.osint_names.append(name)
+    return res
+
+
 PARSERS = {"harvester": parse_harvester, "osintmail": parse_osintmail, "holehe": parse_holehe,
-           "trufflehog": parse_trufflehog}
+           "trufflehog": parse_trufflehog, "osintip": parse_osintip, "osintmeta": parse_osintmeta,
+           "crosslinked": parse_crosslinked}
