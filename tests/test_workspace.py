@@ -45,3 +45,18 @@ def test_merge_deduplicates_and_enriches():
                   urls=["http://10.0.0.1"], findings=[Finding("x", "a")])
     assert len(st.services) == 1 and st.services[0].product == "nginx"
     assert st.urls == ["http://10.0.0.1"] and len(st.findings) == 1
+
+
+def test_state_from_other_version_still_loads():
+    """Un state.json écrit par une autre version (champ en plus) ne doit pas rendre la cible illisible."""
+    import json
+    ws = Workspace("autre-version")
+    ws.create("10.10.11.5")
+    p = ws.state_file
+    d = json.loads(p.read_text())
+    d["champ_futur"] = {"x": 1}
+    d["services"] = [{"host": "10.10.11.5", "port": 80, "protocol": "tcp", "nouveau": True}]
+    p.write_text(json.dumps(d))
+    st = ws.load()
+    assert st.target == "10.10.11.5"
+    assert st.services[0].port == 80

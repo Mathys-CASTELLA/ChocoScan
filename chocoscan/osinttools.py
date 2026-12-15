@@ -179,7 +179,10 @@ def cmd_ip(args, get=get_json) -> None:
             by_ip.setdefault(ip, {"names": []})["names"].append(h)
     out = []
     for ip, extra in by_ip.items():
-        r = {**lookup(ip, get), "names": sorted(set(extra["names"]))}
+        try:
+            r = {**lookup(ip.split("%")[0], get), "names": sorted(set(extra["names"]))}   # fe80::1%eth0
+        except ValueError:
+            continue
         out.append(r)
         if r.get("private"):
             print(f"[-] {ip:<16} adresse privée (réseau interne ou VPN) : {', '.join(r['names'])}")

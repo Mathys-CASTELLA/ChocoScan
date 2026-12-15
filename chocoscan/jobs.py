@@ -61,6 +61,7 @@ class JobManager:
         self._procs: dict[str, asyncio.subprocess.Process] = {}
         self._subscribers: set[asyncio.Queue] = set()
         self._done: dict[str, asyncio.Event] = {}
+        self._pumps: set[asyncio.Task] = set()    # asyncio ne garde qu'une référence faible aux tâches
         self.after_scan = None        # rappel après un scan nmap (recherche des CVE en ligne)
 
     # ── Diffusion vers les navigateurs ────────────────────────────────────────
@@ -102,7 +103,9 @@ class JobManager:
         self._done[job.id] = asyncio.Event()
         self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
-        asyncio.create_task(self._pump(ws, tool, job, proc, log_path, out_base))
+        task = asyncio.create_task(self._pump(ws, tool, job, proc, log_path, out_base))
+        self._pumps.add(task)                     # sinon la tâche peut être ramassée en cours de job
+        task.add_done_callback(self._pumps.discard)
         return job
 
     async def _pump(self, ws, tool, job, proc, log_path: Path, out_base: Path) -> None:
