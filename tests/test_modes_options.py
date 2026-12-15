@@ -99,7 +99,8 @@ def test_every_tool_with_flags_has_options():
     assert without == {"listener", "serve-peas", "chocoprivesc", "ligolo-proxy", "ssh-socks",
                        "wifi-monitor", "airodump-target", "wifi-connect",
                        "cloud-recon", "aws-whoami", "az-whoami", "pacu-privesc",
-                       "roadrecon-auth", "roadrecon-device", "roadrecon-gui"}
+                       "roadrecon-auth", "roadrecon-device", "roadrecon-gui",
+                       "osint-mail"}
     for t in reg.tools.values():                 # chaque option se construit seule
         vals = {v: "x" for v in t.variables}
         for o in t.options:

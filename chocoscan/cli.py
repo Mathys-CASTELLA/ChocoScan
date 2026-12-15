@@ -111,6 +111,8 @@ def main(argv: list[str] | None = None) -> None:
     wifitools.add_parsers(sub)             # chocoscan wifi-pmkid (hcxdumptool limité à un BSSID)
     from chocoscan import cloudtools
     cloudtools.add_parsers(sub)            # chocoscan cloud-recon / cloud-whoami / cloud-pacu
+    from chocoscan import osinttools
+    osinttools.add_parsers(sub)            # chocoscan osint-mail (MX / SPF / DMARC)
 
     args = p.parse_args(argv)
     if not args.cmd:

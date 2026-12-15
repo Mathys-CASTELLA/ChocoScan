@@ -73,3 +73,15 @@ prowler: {pipx: prowler}
 pacu: {apt: pacu, pipx: pacu}
 azurehound: {apt: azurehound}
 roadrecon: {pipx: roadrecon}
+
+# Conteneurs (API exposées)
+docker: {apt: docker.io}
+kubectl: {apt: kubernetes-client}
+kubeletctl: {github: "https://github.com/cyberark/kubeletctl"}
+etcdctl: {apt: etcd-client}
+
+# OSINT
+theHarvester: {apt: theharvester}
+dig: {apt: bind9-dnsutils}
+trufflehog: {apt: trufflehog, github: "https://github.com/trufflesecurity/trufflehog"}
+holehe: {pipx: holehe}

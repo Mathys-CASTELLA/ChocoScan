@@ -34,7 +34,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi
-from chocoscan import cloud
+from chocoscan import cloud, osint
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -79,6 +79,7 @@ class WorkspacePatch(BaseModel):
     wifi_scope: list[str] | None = None
     wifi_target: dict | None = None
     cloud_scope: list[str] | None = None
+    osint_scope: list[str] | None = None
 
 
 class AiSettings(BaseModel):
@@ -217,6 +218,12 @@ class RunRequest(BaseModel):
 class RemoteStartBody(BaseModel):
     read_only: bool = False
     port: int | None = None
+
+
+class OsintUsers(BaseModel):
+    names: list[str] | None = None        # « Prénom Nom », une personne par ligne (LinkedIn, site, organigramme)
+    format: str = "prenom.nom"
+    from_emails: bool = False             # ou : les adresses trouvées (partie avant @)
 
 
 def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int = 8000) -> FastAPI:
@@ -628,6 +635,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         try:
             wifi_scope = wifi.validate_scope(body.wifi_scope) if body.wifi_scope is not None else None
             cloud_scope = cloud.validate_scope(body.cloud_scope) if body.cloud_scope is not None else None
+            osint_scope = osint.validate_scope(body.osint_scope) if body.osint_scope is not None else None
         except ValueError as e:
             raise HTTPException(400, str(e))
         wifi_target = None
@@ -668,6 +676,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 st.wifi_target = wifi_target
             if cloud_scope is not None:
                 st.cloud_scope = cloud_scope
+            if osint_scope is not None:
+                st.osint_scope = osint_scope
         if body.mode is not None and body.mode not in MODES:
             raise HTTPException(400, "Mode : ctf, reel ou bounty")
         return ws.update(apply)
@@ -689,6 +699,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if st.wifi_captures:
             ctx["capture"] = st.wifi_captures[-1]
         ctx.update(cloud_defaults(ws, st))
+        ctx.update(osint_defaults(st))
         ctx.update({k: v for k, v in req.values.items() if v is not None and k not in AUTO_VARS})
         # Un spray sur la wordlist géante par défaut verrouillerait des comptes au hasard
         if req.tool == "nxc-spray" and ctx.get("wordlist_users") == load_registry().defaults.get("wordlist_users"):
@@ -711,6 +722,12 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                     (e for e, k in kinds.items() if k in ("tenant", "domain")), ""),
                 "bucket": buckets[0] if buckets else "",
                 "pacu_session": re.sub(r"[^A-Za-z0-9_.-]", "-", f"chocoscan-{ws.name}")[:40]}
+
+    def osint_defaults(st) -> dict[str, str]:
+        domains = [e for e in st.osint_scope if osint.kind_of(e) == "domain"]
+        orgs = [e.split("/", 1)[1] for e in st.osint_scope if osint.kind_of(e) == "github"]
+        return {"osint_domain": domains[0] if domains else st.domain, "github_org": orgs[0] if orgs else "",
+                "email": next((e["email"] for e in st.osint_emails if osint.email_allowed(st, e["email"])), "")}
 
     def set_out(values: dict, out_base: Path, preview: bool = False) -> None:
         """{out} et, pour les outils qui veulent un dossier + un nom (Prowler), {out_dir} / {out_name}."""
@@ -738,6 +755,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 wifi.check_values(set(tool.variables), values, st)
             if tool.phase == "cloud" or tool.access:
                 cloud.check_values(tool, values, st, mode)
+            if tool.phase == "osint" or tool.nobounty:
+                osint.check_values(tool, values, st, mode)
             argv = build_argv(tool, values, req.options, mode, st.header, st.rate_limit)
         except PermissionError as e:
             raise HTTPException(403, str(e))
@@ -835,6 +854,41 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         return FileResponse(f, filename=file, media_type="application/octet-stream",
                             headers={"Content-Security-Policy": "sandbox"})
 
+    # ── OSINT ─────────────────────────────────────────────────────────────────
+    @app.get("/api/workspaces/{name}/osint", dependencies=[api])
+    def osint_view(name: str):
+        """Scope, adresses trouvées, format probable des identifiants et sécurité de la messagerie."""
+        st = ws_or_404(name).load()
+        emails = [{**e, "in_scope": osint.email_allowed(st, e["email"]),
+                   "person": e["email"].split("@")[0] not in osint.GENERIC} for e in st.osint_emails]
+        known = {u.name.lower() for u in st.users}
+        people = osint.person_locals(st)
+        return {"scope": st.osint_scope, "kinds": {e: osint.kind_of(e) for e in st.osint_scope},
+                "domains": sorted({e for e in st.osint_scope if osint.kind_of(e) == "domain"} | ({st.domain} if st.domain else set())),
+                "emails": emails, "format": osint.detect_format([e["email"] for e in emails if e["in_scope"]]),
+                "people": len(people), "people_new": len([p for p in people if p not in known]),
+                "mail": list(st.osint_mail.values()), "formats": osint.FORMATS}
+
+    @app.post("/api/workspaces/{name}/osint/users", dependencies=[api])
+    def osint_users(name: str, body: OsintUsers):
+        """Ajoute des identifiants probables à la liste d'utilisateurs (kerbrute, spraying, AS-REP…)."""
+        ws = ws_or_404(name)
+        if body.names is not None and len(body.names) > osint.MAX_NAMES:
+            raise HTTPException(400, f"{osint.MAX_NAMES} noms au plus")
+        try:
+            names = osint.generate(body.names or [], body.format) if body.names else []
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        from chocoscan.workspace import DomUser, merge_users
+        added = {}
+
+        def apply(st):
+            users = list(names) + (osint.person_locals(st) if body.from_emails else [])
+            added["n"] = merge_users(st, [DomUser(name=u, source="osint") for u in users])
+            added["total"] = len(users)
+        ws.update(apply)
+        return {"added": added["n"], "total": added["total"], "sample": names[:5]}
+
     # ── Playbooks ─────────────────────────────────────────────────────────────
     async def launch(ws: Workspace, tool, overrides: dict[str, str], options: list[str] | None = None):
         """Lance un outil pour un playbook (mêmes contrôles de scope qu'un clic)."""
@@ -845,6 +899,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         check_scope({k: values.get(k, "") for k in tool.variables}, st.scope, st.exclude)
         if tool.phase == "cloud" or tool.access:
             cloud.check_values(tool, values, st, st.mode)
+        if tool.phase == "osint" or tool.nobounty:
+            osint.check_values(tool, values, st, st.mode)
         return await jobs.start(ws, tool, build_argv(tool, values, options, st.mode, st.header, st.rate_limit),
                                 out_base)
 

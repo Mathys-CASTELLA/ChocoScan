@@ -79,6 +79,8 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
             continue                       # le Wi-Fi n'apparaît qu'une fois utilisé
         if pid == "cloud" and not pj and not state.cloud_scope:
             continue                       # le cloud aussi
+        if pid == "osint" and not pj and not state.osint_scope:
+            continue                       # et l'OSINT
         running = [j for j in pj if j["status"] == "running"]
         done = [j for j in pj if j["status"] == "done"]
         if running:
