@@ -31,11 +31,13 @@ class ParseResult:
     cloud_tenants: list[dict] = field(default_factory=list)  # tenants Microsoft 365 / Entra ID (cloud-recon)
     cloud_assets: list[dict] = field(default_factory=list)   # buckets / stockages (cloud_enum)
     cloud_identity: dict = field(default_factory=dict)       # compte AWS / tenant Azure vérifié (cloud-whoami)
+    osint_emails: list[dict] = field(default_factory=list)   # adresses e-mail de l'organisation (theHarvester)
+    osint_mail: dict = field(default_factory=dict)           # MX / SPF / DMARC d'un domaine (osint-mail)
 
 
 def get_parser(name: str):
-    from chocoscan.parsers import (bounty, cloud, cvecheck, ffuf, hashcat, hashes, nmap, searchsploit, secretsdump, users,
-                                   wifi)
-    return {**bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
+    from chocoscan.parsers import (bounty, cloud, cvecheck, ffuf, hashcat, hashes, nmap, osint, searchsploit, secretsdump,
+                                   users, wifi)
+    return {**bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, **osint.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
             "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
             "hashcat": hashcat.parse, "users": users.parse}[name]

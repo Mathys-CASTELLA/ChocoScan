@@ -17,10 +17,10 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from chocoscan import cloud, cves, hashes, journal, wifi
+from chocoscan import cloud, cves, hashes, journal, osint, wifi
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
-from chocoscan.workspace import Workspace, merge_hostnames, merge_results, merge_subdomains, merge_users
+from chocoscan.workspace import Workspace, host_in_scope, merge_hostnames, merge_results, merge_subdomains, merge_users
 
 JOB_ID_RE = re.compile(r"^[\w.-]{1,120}$")      # « 20261214-0758-nmap-quick-ab12 » : jamais de « / »
 # Les outils gardent leurs couleurs (la console de l'interface les affiche),
@@ -151,6 +151,10 @@ class JobManager:
                         counts["assets"] = cloud.merge_assets(st, result.cloud_assets)
                     if result.cloud_identity:
                         cloud.merge_identity(st, result.cloud_identity)
+                    if result.osint_emails:
+                        counts["emails"] = osint.merge_emails(st, result.osint_emails)
+                    if result.osint_mail:
+                        st.osint_mail[result.osint_mail["domain"]] = result.osint_mail
                     news["subdomain"] = [x for x in st.subdomains if x not in subs0]
                     news["site"] = [x for x in st.urls if x not in sites0]
                     counts["cracked"] = hashes.apply_cracked(st, result.cracked)
@@ -216,6 +220,24 @@ class JobManager:
                     job.parsed = (f"{len(sev)} contrôle(s) en échec" + "".join(
                         f", {sev.count(x)} {x}" for x in ("critical", "high", "medium") if x in sev)) if sev \
                         else "aucun contrôle critique, haut ou moyen en échec (ou pas de CSV)"
+                elif tool.parser == "harvester":
+                    cur = ws.load()
+                    job.parsed = (f"{len(result.osint_emails)} adresse(s), {counts.get('emails', 0)} nouvelle(s) ; "
+                                  f"{len(result.subdomains)} hôte(s), {counts['subs']} nouveau(x) dans le scope"
+                                  + (" (ajoute le domaine au scope de la cible pour les voir dans Recon)"
+                                     if result.subdomains and not any(host_in_scope(x, cur.scope, cur.exclude)
+                                                                      for x in result.subdomains) else ""))
+                elif tool.parser == "osintmail":
+                    m = result.osint_mail
+                    job.parsed = ("pas de réponse DNS" if not m else
+                                  ("USURPATION POSSIBLE : " + ", ".join(m.get("issues", []))) if m.get("spoofable")
+                                  else f"SPF {m.get('spf_all')} et DMARC p={m.get('policy')} : usurpation bloquée")
+                elif tool.parser == "holehe":
+                    job.parsed = result.findings[0].title if result.findings else "aucun service trouvé"
+                elif tool.parser == "trufflehog":
+                    sev = [f.severity for f in result.findings]
+                    job.parsed = (f"{sev.count('critical')} secret(s) VALIDE(S), {sev.count('medium')} à vérifier"
+                                  if sev else "aucun secret trouvé")
                 elif tool.parser == "wifikey":
                     job.parsed = (f"clé trouvée : {result.creds[0].secret}" if result.creds
                                   else "pas encore de clé")

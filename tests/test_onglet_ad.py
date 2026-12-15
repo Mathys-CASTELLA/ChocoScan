@@ -15,7 +15,7 @@ AD_ORDER = ["ldap-base", "rpcclient", "nxc-users", "kerbrute-users", "asrep-roas
 
 def test_ad_phase_after_enum_with_tools_in_attack_order():
     reg = load_registry()
-    assert list(reg.phases)[:3] == ["recon", "enum", "ad"] and reg.phases["ad"] == "Active Directory"
+    assert list(reg.phases)[:4] == ["osint", "recon", "enum", "ad"] and reg.phases["ad"] == "Active Directory"
     assert [t.id for t in reg.tools.values() if t.phase == "ad"] == AD_ORDER
     assert reg.playbooks["active-directory"].phase == "ad"
     # Les outils SMB génériques restent dans Énumération

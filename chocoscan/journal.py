@@ -17,7 +17,7 @@ from chocoscan.workspace import SUSPICIOUS_DESC, Entry, State
 MAX_ENTRIES = 3000
 MANUAL_KINDS = {"note", "pin", "vuln", "foothold", "privesc", "flag"}
 KINDS = {"start", "job", "port", "cred", "cracked", "user"} | MANUAL_KINDS
-PHASES = ("recon", "enum", "ad", "exploits", "access", "pivot", "post", "wifi", "cloud")
+PHASES = ("osint", "recon", "enum", "ad", "exploits", "access", "pivot", "post", "wifi", "cloud")
 
 
 def add_entry(state: State, kind: str, text: str, ts: float | None = None, **kw) -> Entry:
