@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 WINDOWS = os.name == "nt"
@@ -122,6 +123,6 @@ def apt_command(packages: list[str]) -> str:
 def info() -> dict:
     """Pour l'interface : système, et état de Kali sous Windows."""
     if not WINDOWS:
-        return {"os": "linux" if os.name == "posix" else os.name}
+        return {"os": "linux" if sys.platform.startswith("linux") else sys.platform}
     return {"os": "windows", "wsl": {"distro": DISTRO, "installed": distro_installed(),
                                      "install_cmd": INSTALL_CMD}}

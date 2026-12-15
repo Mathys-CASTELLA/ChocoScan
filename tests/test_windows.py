@@ -39,7 +39,7 @@ def test_paths_between_windows_and_kali():
 def test_linux_never_uses_wsl(monkeypatch):
     monkeypatch.setattr(winsupport, "WINDOWS", False)
     assert not winsupport.has("smbclient") and not winsupport.distro_installed()
-    assert winsupport.info()["os"] == "linux"
+    assert winsupport.info()["os"] != "windows"
 
 
 def test_tool_without_windows_version_runs_in_kali(windows):

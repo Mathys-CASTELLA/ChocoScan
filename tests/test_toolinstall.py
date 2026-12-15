@@ -20,7 +20,7 @@ def test_every_builtin_tool_has_an_install_method():
     assert without == {"chocoprivesc"}                     # outil perso de l'auteur, pas de paquet
 
 
-def test_methods_order_and_sudo():
+def test_methods_order_and_sudo(linux_mode):
     reg = load_registry()
     ms = toolinstall.methods_for(reg.get("kerbrute-users"))
     assert [m["kind"] for m in ms] == ["github", "apt"]           # sans sudo d'abord

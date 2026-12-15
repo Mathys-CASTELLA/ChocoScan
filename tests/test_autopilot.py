@@ -1,5 +1,6 @@
 """Pilote automatique : enchaînement selon les ports, domaine, rapport."""
 
+import os
 import time
 
 import yaml
@@ -77,7 +78,7 @@ def test_autopilot_chains_playbooks_and_writes_report(isolated_home, monkeypatch
         report = c.get(f"/api/workspaces/box/rapports/{run['report']}", headers=H).text
         assert report.startswith("# Pilote automatique : box")
         assert "| 445/tcp | microsoft-ds" in report and "## À faire ensuite" in report
-        assert "python3 -c" in report                       # commandes lancées
+        assert ("python3 -c" if os.name != "nt" else "python.exe' -c") in report   # commandes lancées
         assert c.get("/api/workspaces/box/rapports/..%2Fstate.json", headers=H).status_code in (400, 404)
         assert c.get("/api/workspaces/box/rapports/pilote-20260101-000000.md", headers=H).status_code == 404
 
