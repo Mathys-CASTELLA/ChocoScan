@@ -90,7 +90,9 @@ def test_theme_script_served_before_body_and_prefs_dialog_present():
         assert page.index('src="/static/theme.js"') < page.index("<body>")
         assert 'id="prefs-btn"' in page
         assert 'id="dlg-prefs"' in page
+        assert 'class="aero-bubbles"' in page
         assert c.get("/static/theme.js").status_code == 200
+        assert c.get("/static/aero-bg.svg").status_code == 200
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js requis pour tester theme.js")

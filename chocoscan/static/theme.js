@@ -24,7 +24,7 @@
     Object.freeze({
       id: "frutiger-aero",
       label: "Frutiger Aero",
-      desc: "Verre translucide, reflets brillants et ciel aqua",
+      desc: "Bulles irisées, verre Aero, ciel azur et reflets aqua",
       preset: Object.freeze({ r: 0, g: 168, b: 232, font: "inter", radius: 14 }),
     }),
   ]);
