@@ -96,3 +96,10 @@ def test_ai_local_content_parts(odd_server):
     with client() as c:
         r = c.post("/api/ai/test", headers=H)
         assert r.status_code == 200 and r.json()["text"] == "OK, connecté"
+
+
+def test_ai_test_without_provider_is_400():
+    # Aucune IA choisie : c'est un réglage manquant, pas une panne du fournisseur
+    with client() as c:
+        r = c.post("/api/ai/test", headers=H)
+        assert r.status_code == 400 and "réglages" in r.json()["detail"]
