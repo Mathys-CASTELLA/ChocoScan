@@ -33,7 +33,7 @@ from urllib.parse import urlsplit
 
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
-from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools
+from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -75,6 +75,8 @@ class WorkspacePatch(BaseModel):
     recon_every_days: int | None = None
     ai_mode: bool | None = None
     ai_objective: str | None = None
+    wifi_scope: list[str] | None = None
+    wifi_target: dict | None = None
 
 
 class AiSettings(BaseModel):
@@ -621,6 +623,17 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(400, "Objectif : 300 caractères au plus")
         if body.recon_every_days is not None and body.recon_every_days not in (0, 1, 3, 7, 14, 30):
             raise HTTPException(400, "Recon planifiée : 0, 1, 3, 7, 14 ou 30 jours")
+        try:
+            wifi_scope = wifi.validate_scope(body.wifi_scope) if body.wifi_scope is not None else None
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        wifi_target = None
+        if body.wifi_target is not None:
+            b = wifi.norm_mac(str(body.wifi_target.get("bssid", "")))
+            if body.wifi_target and not wifi.is_mac(b):
+                raise HTTPException(400, "Réseau visé : choisis un BSSID valide dans le tableau")
+            wifi_target = {"bssid": b, "channel": str(body.wifi_target.get("channel", "")),
+                           "essid": str(body.wifi_target.get("essid", ""))[:32]} if body.wifi_target else {}
 
         def apply(st):
             if body.ai_mode is not None:
@@ -646,6 +659,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 st.exclude = exclude
             if header is not None:
                 st.header = header
+            if wifi_scope is not None:
+                st.wifi_scope = wifi_scope
+            if wifi_target is not None:
+                st.wifi_target = wifi_target
         if body.mode is not None and body.mode not in MODES:
             raise HTTPException(400, "Mode : ctf, reel ou bounty")
         return ws.update(apply)
@@ -661,6 +678,11 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         # qui sert justement à la remplir à partir d'une grosse wordlist)
         if req.tool != "kerbrute-users" and all_users(st):
             ctx["wordlist_users"] = str(ws.users_file)
+        # Wi-Fi : interfaces par défaut, et le réseau visé (choisi dans le tableau des réseaux)
+        tgt = st.wifi_target or {}
+        ctx.update({"bssid": tgt.get("bssid", ""), "channel": tgt.get("channel", ""), "essid": tgt.get("essid", "")})
+        if st.wifi_captures:
+            ctx["capture"] = st.wifi_captures[-1]
         ctx.update({k: v for k, v in req.values.items() if v is not None and k not in AUTO_VARS})
         # Un spray sur la wordlist géante par défaut verrouillerait des comptes au hasard
         if req.tool == "nxc-spray" and ctx.get("wordlist_users") == load_registry().defaults.get("wordlist_users"):
@@ -686,6 +708,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(409, f"{tool.name} est bruyant : dans ce mode, confirme pour le lancer")
         try:
             check_scope({k: values.get(k, "") for k in tool.variables}, st.scope, st.exclude)
+            if tool.phase == "wifi":
+                wifi.check_values(set(tool.variables), values, st)
             argv = build_argv(tool, values, req.options, mode, st.header, st.rate_limit)
         except PermissionError as e:
             raise HTTPException(403, str(e))
@@ -701,6 +725,47 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         except RuntimeError as e:
             raise HTTPException(400, str(e))
         return job.to_dict()
+
+    # ── Wi-Fi ─────────────────────────────────────────────────────────────────
+    @app.get("/api/workspaces/{name}/wifi", dependencies=[api])
+    def wifi_view(name: str):
+        """Réseaux connus + ceux du scan en cours (CSV d'airodump-ng relu à chaque appel)."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        live = []
+        csv_file = wifi.latest_csv(ws.jobs_dir) if ws.jobs_dir.exists() else None
+        if csv_file is not None:
+            try:
+                live = wifi.parse_airodump_csv(csv_file.read_text(errors="replace"))
+            except OSError:
+                live = []
+        if live:                       # scan en cours : le tableau (et le scope par ESSID) suit en direct
+            st = ws.update(lambda s: wifi.merge_networks(s, live))
+        networks = [dict(n) for n in st.wifi_networks]
+        for n in networks:
+            n["in_scope"] = wifi.bssid_allowed(st, n["bssid"]) or (n.get("essid", "") in st.wifi_scope and bool(n.get("essid")))
+        return {"networks": networks[:wifi.MAX_NETWORKS], "scope": st.wifi_scope, "target": st.wifi_target,
+                "captures": [{"path": c, "name": Path(c).name, "exists": Path(c).exists()} for c in st.wifi_captures]}
+
+    @app.get("/api/wifi/subnet", dependencies=[api])
+    def wifi_subnet(iface: str = "wlan0"):
+        """Réseau de la carte une fois connectée (ex : 192.168.1.0/24), pour en faire une cible."""
+        if not wifi.IFACE_RE.match(iface):
+            raise HTTPException(400, "Interface invalide")
+        import ipaddress
+        import subprocess
+        try:
+            out = subprocess.run(["ip", "-o", "-4", "addr", "show", "dev", iface],
+                                 capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        m = re.search(r"inet (\d+\.\d+\.\d+\.\d+/\d+)", out)
+        if not m:
+            raise HTTPException(404, f"{iface} n'a pas d'adresse IPv4 : connecte-toi d'abord au réseau")
+        net = ipaddress.ip_interface(m.group(1)).network
+        if net.prefixlen < 22:                       # trop grand pour un premier scan : on garde le /24
+            net = ipaddress.ip_interface(f"{m.group(1).split('/')[0]}/24").network
+        return {"iface": iface, "address": m.group(1), "subnet": str(net)}
 
     # ── Playbooks ─────────────────────────────────────────────────────────────
     async def launch(ws: Workspace, tool, overrides: dict[str, str], options: list[str] | None = None):

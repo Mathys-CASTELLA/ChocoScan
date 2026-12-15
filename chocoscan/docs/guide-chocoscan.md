@@ -32,7 +32,7 @@ Le point de départ de chaque box : carte des ports par catégorie (web, SMB/AD,
 
 ## 4. Lancer un outil
 
-Chaque onglet de phase (Recon, Énumération, Active Directory, Exploits, Accès initial, Pivot, Post-exploitation) a ses outils et ses playbooks. L'onglet Active Directory range les outils dans l'ordre d'une attaque : sans compte, avec un compte, puis domaine compromis. Il est masqué en mode bug bounty.
+Chaque onglet de phase (Recon, Énumération, Active Directory, Exploits, Accès initial, Pivot, Post-exploitation, Wi-Fi) a ses outils et ses playbooks. L'onglet Active Directory range les outils dans l'ordre d'une attaque : sans compte, avec un compte, puis domaine compromis. Il est masqué en mode bug bounty, comme l'onglet Wi-Fi (scan, capture du handshake ou du PMKID, WPS, cassage, puis nouvelle cible pour le réseau, sur les seuls réseaux du scope Wi-Fi). Les badges 📡 💻 🎮 ✅ sur les outils indiquent le matériel conseillé.
 
 - [ ] Ouvrir la fenêtre de lancement >> Bouton « Lancer » sur la carte de l'outil. Les champs sont préremplis : cible, URL trouvée, domaine, identifiant, liste d'utilisateurs…
 - [ ] Cocher les options >> Chaque outil propose ses options (-sC, -sV, -O, -Pn, tous les ports, extensions, récursion…). L'aperçu de la commande se met à jour en direct : c'est exactement ce qui sera lancé.

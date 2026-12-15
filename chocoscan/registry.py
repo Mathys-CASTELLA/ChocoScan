@@ -26,7 +26,15 @@ PLACEHOLDER = re.compile(r"\{(\w+)\}")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,48}$")
 BIN_RE = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
 FIELDS = {"id", "name", "phase", "cmd", "needs", "help", "parser", "root", "highlight",
-          "options", "modes", "noisy", "install", "header_flag"}
+          "options", "modes", "noisy", "install", "header_flag", "hardware"}
+# Matériel conseillé, affiché en badge sur la carte de l'outil
+HARDWARE = {
+    "monitor": "📡 Carte Wi-Fi mode moniteur",
+    "injection": "📡 Carte Wi-Fi avec injection",
+    "laptop": "💻 PC portable recommandé",
+    "gpu": "🎮 GPU recommandé",
+    "none": "✅ Sans matériel spécial",
+}
 # CTF : rapide et bruyant ; réel : lent et discret ; bug bounty : lent, scope strict,
 # en-tête imposé par le programme. Un outil sans réglage « bounty » prend celui du mode réel.
 MODES = ("ctf", "reel", "bounty")
@@ -37,7 +45,7 @@ FLAG_RE = re.compile(r"^-{1,2}[A-Za-z][A-Za-z-]{0,30}$")
 OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
 PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat", "users",
            "subdomains", "httpx", "urls", "nuclei", "arjun", "takeover", "captures", "jsscan",
-           "abcompare", "leadcheck"}
+           "abcompare", "leadcheck", "airodump", "hcxcapture", "wpahash", "wifikey"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
 AUTO_VARS = {"out", "subdomains_file", "urls_file", "ws_dir"}
@@ -113,6 +121,7 @@ class Tool:
     noisy: bool = False                                  # bruyant même en mode réel
     install: dict[str, str] = field(default_factory=dict)  # apt / pipx / go / github (voir install.yaml)
     header_flag: str = "-H"                              # option qui reçoit l'en-tête imposé ({header})
+    hardware: list[str] = field(default_factory=list)    # matériel conseillé (clés de HARDWARE)
     variables: list[str] = field(default_factory=list)
 
     @property
@@ -138,12 +147,15 @@ class Tool:
             d["install"] = self.install
         if self.header_flag != "-H":
             d["header_flag"] = self.header_flag
+        if self.hardware:
+            d["hardware"] = self.hardware
         return d
 
     def to_dict(self) -> dict:
         return {**self.definition(), "parser": self.parser, "root": self.root,
                 "custom": self.custom, "installed": self.installed,
                 "options": self.options, "modes": self.modes, "noisy": self.noisy,
+                "hardware": [{"id": h, "label": HARDWARE[h]} for h in self.hardware],
                 "variables": [v for v in self.variables if v not in AUTO_VARS | SPECIAL]}
 
 
@@ -196,6 +208,11 @@ def validate_tool(raw: dict, phases: dict[str, str], custom: bool = False) -> To
         except re.error as e:
             raise ValueError(f"Regex highlight invalide « {pat} » : {e}")
     tool.highlight = [str(x) for x in tool.highlight]
+    hw = raw.get("hardware") or []
+    hw = [hw] if isinstance(hw, str) else hw
+    if not isinstance(hw, list) or any(h not in HARDWARE for h in hw):
+        raise ValueError(f"hardware : liste parmi {', '.join(HARDWARE)}")
+    tool.hardware = list(dict.fromkeys(hw))
     if not ID_RE.match(tool.id):
         raise ValueError("id invalide : minuscules, chiffres, . _ - (ex : wpscan-enum)")
     if tool.phase not in phases:

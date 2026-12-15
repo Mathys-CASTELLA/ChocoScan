@@ -758,3 +758,6 @@ dialog.full { width: min(86rem, 96vw); max-height: 92vh; }
 .ai-thumb { display: block; max-width: 100%; max-height: 40vh; margin: .5rem 0; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .ai-drop { margin: .5rem 0; padding: .8rem; border: 1px dashed var(--line); border-radius: var(--radius); text-align: center; }
 .ai-drop .ai-thumb { margin: 0 auto; }
+.badge.hw { color: var(--accent-text); border-color: var(--line); cursor: help; }
+.badge.hw-none { color: var(--ok); }
+tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }

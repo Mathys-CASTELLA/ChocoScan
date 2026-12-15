@@ -142,6 +142,10 @@ class State:
     ai_notes: list[dict] = field(default_factory=list)             # réponses de l'IA : kind, title, text, model…
     ai_objective: str = ""                                         # objectif donné à l'IA (« obtenir un shell »…)
     ai_steps: list[dict] = field(default_factory=list)             # pas à pas guidé : n, text, outcome, ts
+    wifi_scope: list[str] = field(default_factory=list)            # BSSID / ESSID autorisés (onglet Wi-Fi)
+    wifi_networks: list[dict] = field(default_factory=list)        # réseaux vus par airodump-ng (et leurs clients)
+    wifi_captures: list[str] = field(default_factory=list)         # captures (.cap / .pcapng), la plus récente en dernier
+    wifi_target: dict = field(default_factory=dict)                # réseau visé : bssid, channel, essid
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         d = dict(d)
