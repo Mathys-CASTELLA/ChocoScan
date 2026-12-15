@@ -224,9 +224,14 @@ def test_ab_and_submissions_api(isolated_home):
                     json={**s1, "status": "payé", "bounty": 750})
         assert r.json()["status"] == "payé" and r.json()["bounty"] == 750
         stats = c.get("/api/submissions", headers=H).json()["stats"]
-        assert stats == {"sent": 2, "paid": 1, "duplicates": 1, "pending": 0, "duplicate_rate": 0.5, "total_bounty": 750}
+        assert stats == {"sent": 2, "paid": 1, "duplicates": 1, "pending": 0, "duplicate_rate": 0.5, "total_bounty": 750,
+                         "expected_bounty": 0}
+        # un montant noté sur un rapport pas encore payé n'est pas compté comme reçu
+        c.post("/api/workspaces/bb/submissions", headers=H, json={"title": "XSS", "status": "trié", "bounty": 300})
+        stats = c.get("/api/submissions", headers=H).json()["stats"]
+        assert stats["total_bounty"] == 750 and stats["expected_bounty"] == 300
         assert c.delete(f"/api/workspaces/bb/submissions/{s1['id']}", headers=H).status_code == 200
-        assert c.get("/api/submissions", headers=H).json()["stats"]["sent"] == 1
+        assert c.get("/api/submissions", headers=H).json()["stats"]["sent"] == 2
 
 
 def test_scheduled_recon_starts_only_when_due(isolated_home):

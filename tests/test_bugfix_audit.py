@@ -111,3 +111,27 @@ def test_websocket_ignores_malformed_messages():
             # la connexion est toujours vivante : un nouvel événement arrive bien
             c.app.state.jobs.publish({"type": "ping"})
             assert ws.receive_json() == {"type": "ping"}
+
+
+def test_job_summary_counts_only_its_own_cves(monkeypatch):
+    """Le résumé d'un job ne recopie pas le total des CVE de la cible (« 8 CVE » partout)."""
+    from chocoscan import cves
+    from chocoscan.workspace import Finding
+
+    def refresh(st):          # la cible a déjà une CVE ; ce job n'en apporte aucune
+        if not any(f.source == "cve" for f in st.findings):
+            st.findings.append(Finding(source="cve", title="CVE-2021-41773", cve="CVE-2021-41773", host="h", port=80))
+        return 1
+    monkeypatch.setattr(cves, "refresh", refresh)
+    tool = Tool(id="ss", name="Searchsploit", phase="exploits", cmd="python3", parser="searchsploit")
+    script = "import json; print(json.dumps({'SEARCH': 'x', 'RESULTS_EXPLOIT': [{'Title': 't', 'EDB-ID': '1'}]}))"
+    _, _, first, _ = _run_job([sys.executable, "-c", script], tool)
+    assert first.parsed.endswith(", 1 CVE")                       # premier job : la CVE est nouvelle
+    ws = Workspace("box")
+    jm = JobManager()
+
+    async def again():
+        job = await jm.start(ws, tool, [sys.executable, "-c", script], jm.new_out_base(ws, tool))
+        return await asyncio.wait_for(jm.wait(job.id), 20)
+    second = asyncio.run(again())
+    assert second.parsed.startswith("0 service(s)") and "CVE" not in second.parsed   # rien de nouveau

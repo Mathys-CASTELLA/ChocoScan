@@ -1792,7 +1792,8 @@ function submissionsPanel() {
       h("h3", {}, "📌 Mes rapports"),
       s.sent ? h("p", { class: "small" }, `Tous programmes : ${s.sent} envoyé(s) · ${s.pending} en attente · ${s.paid} payé(s) · `,
         h("span", { class: s.duplicate_rate >= 0.5 ? "bad-text" : "" }, `${s.duplicates} doublon(s) (${Math.round(s.duplicate_rate * 100)} % des rapports clos)`),
-        s.total_bounty ? ` · ${s.total_bounty.toLocaleString("fr-FR")} € / $ de primes` : "") : null,
+        s.total_bounty ? ` · ${s.total_bounty.toLocaleString("fr-FR")} € / $ reçus` : "",
+        s.expected_bounty ? ` · ${s.expected_bounty.toLocaleString("fr-FR")} € / $ annoncés, pas encore payés` : "") : null,
       s.duplicate_rate >= 0.5 && s.sent >= 4 ? h("p", { class: "muted small" }, "Beaucoup de doublons : les bugs trouvés par les outils sont souvent déjà signalés. Mise sur les nouveaux assets, le contrôle d'accès et la logique métier.") : null,
       mine.length ? h("table", {}, h("tr", {}, ["Rapport", "Plateforme", "Sévérité", "Statut", "Prime", ""].map((x) => h("th", {}, x))),
         mine.map((x) => {
