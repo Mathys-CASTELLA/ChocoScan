@@ -526,6 +526,42 @@ restent.
 **Badges d'accès** sur chaque outil : 🌐 sans identifiants, 🔑 profil AWS, 🔑 compte Entra ID,
 🔑 session az login, 🔑 jeton ROADrecon. Un outil perso peut déclarer `access: aws`.
 
+### OSINT : l'organisation avant la première requête
+
+L'onglet **OSINT** vient en premier, avant Recon. Il cherche ce qui est public sur
+l'**organisation** cliente, sans rien envoyer à ses serveurs :
+
+- **theHarvester** (sources sans clé d'API par défaut) : adresses e-mail et noms d'hôtes du domaine.
+  Les adresses donnent le **format des identifiants** (prenom.nom, p.nom…), les hôtes vont dans
+  Recon s'ils sont dans le scope de la cible ;
+- **Noms → identifiants** : colle des « Prénom Nom » (site, LinkedIn, organigramme), choisis le
+  format, ChocoScan génère les logins sans accents et les ajoute à la liste d'utilisateurs de
+  l'onglet AD (kerbrute, AS-REP roasting, spraying). Les adresses trouvées s'ajoutent aussi d'un clic ;
+- **Usurpation d'e-mail** (`chocoscan osint-mail`) : MX (Microsoft 365, Google), SPF et DMARC, et
+  un verdict « usurpation possible » qui devient un résultat du rapport ;
+- **trufflehog** : secrets dans l'historique des dépôts publics de l'organisation GitHub, vérifiés
+  par défaut. Un secret valide arrive dans Identifiants (valeur masquée dans les résultats) ;
+- **holehe** : sur quels services une adresse professionnelle a un compte ;
+- **Google dorks** : des liens prêts à ouvrir (documents, pages de connexion, fichiers sensibles,
+  buckets…). ChocoScan ne fait aucune requête à Google lui-même.
+
+**Garde-fous** : un *scope OSINT* (domaines et `github.com/organisation`), le domaine de la cible
+compte aussi. Les outils ne visent qu'un domaine, une organisation ou une adresse
+`@domaine` du scope : pas de recherche sur les comptes personnels de quelqu'un. holehe est masqué
+en bug bounty (les programmes excluent presque toujours les employés).
+
+### Docker et Kubernetes
+
+Pas d'onglet à part : les conteneurs suivent les phases existantes.
+
+- **Énumération** : API Docker exposée (`docker -H tcp://cible:2375`), kubelet (`kubeletctl` sur
+  10250/10255 : pods, scan RCE), API Kubernetes (`kubectl` avec `--kubeconfig=/dev/null`, en anonyme
+  ou avec un jeton de compte de service volé : `auth can-i --list`, pods, secrets) et etcd
+  (`etcdctl`, port 2379). Ports et jeton sont vérifiés avant le lancement.
+- **Post-exploitation** : sous la console d'un shell Linux, « Conteneur ? » (.dockerenv, cgroup,
+  docker.sock, capacités, compte de service K8s), « deepce » et « CDK » téléchargés depuis ta
+  machine (mets `deepce.sh` et `cdk` dans `~/tools/peas` avec linpeas), « Jeton K8s ».
+
 ### Domaine et /etc/hosts
 
 Sur HTB, presque chaque box demande d'ajouter un nom dans `/etc/hosts`. ChocoScan repère
@@ -634,7 +670,8 @@ Quand un listener ou Evil-WinRM tourne, des boutons sous la console envoient les
 classiques :
 
 - **Linux** : PTY python3 ou `script`, `TERM` + `stty rows/cols` à la taille de la console,
-  « Qui suis-je », linpeas téléchargé depuis ta machine, Ctrl-C ;
+  « Qui suis-je », linpeas téléchargé depuis ta machine, « Conteneur ? », deepce, CDK et « Jeton K8s »
+  pour sortir d'un conteneur, Ctrl-C ;
 - **Windows** : `whoami /all`, passage en PowerShell, winPEAS, Ctrl-C.
 
 ### Pense-bête
@@ -807,6 +844,9 @@ ChocoScan lance des commandes sur ta machine, donc :
   hors scope, et jamais de désauthentification en broadcast ;
 - dans le cloud, un **scope de comptes** (compte AWS, tenant, domaine, mot-clé) : Prowler, Pacu
   et les autres outils authentifiés ne partent qu'après un « Qui suis-je » qui confirme un compte du scope ;
+- en OSINT, un **scope d'organisation** (domaines, organisation GitHub) : seulement l'organisation
+  et ses adresses professionnelles, jamais les comptes personnels de quelqu'un ; holehe est masqué
+  en bug bounty, et les Google dorks ne sont que des liens ;
 - **aucune commande ne passe par un shell** : elle est découpée avant d'être remplie, donc une
   valeur saisie reste toujours un seul argument ;
 - la sortie des outils et les réponses de l'IA ne sont jamais interprétées comme du HTML ;

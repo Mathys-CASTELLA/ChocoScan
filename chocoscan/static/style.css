@@ -219,7 +219,7 @@ nav { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .85rem; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .7rem; margin-bottom: 1rem; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: .8rem; display: flex; flex-direction: column; gap: .4rem; }
-.card p { flex: 1; margin: 0; }
+.card p { flex: 1; margin: 0; overflow-wrap: anywhere; }
 .card.missing { opacity: .55; }
 .card-head { display: flex; align-items: center; gap: .4rem; }
 .card-head strong { flex: 1; }

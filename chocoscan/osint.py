@@ -1,0 +1,285 @@
+"""
+OSINT : renseignement en sources ouvertes sur l'organisation cliente.
+
+Le scope OSINT liste les domaines de l'organisation (contoso.com) et ses organisations
+GitHub (github.com/contoso). Un domaine du scope de la cible compte aussi. On ne cherche
+que l'organisation et ses comptes professionnels (adresses @domaine du scope) : pas de
+recherche de comptes personnels d'une personne.
+
+Ce module contient la partie « logique » (scope, formats d'adresse, génération de
+logins, analyse SPF/DMARC, lecture de theHarvester et trufflehog), sans réseau.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+
+DOMAIN_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+ORG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$")
+EMAIL_RE = re.compile(r"^[a-z0-9._%+'-]{1,64}@((?:[a-z0-9-]{1,63}\.)+[a-z]{2,63})$")
+MAX_SCOPE = 30
+MAX_EMAILS = 2000
+MAX_NAMES = 2000
+
+# Formats d'identifiant classiques (Jean Dupont)
+FORMATS = {
+    "prenom.nom": "jean.dupont",
+    "p.nom": "j.dupont",
+    "pnom": "jdupont",
+    "prenomnom": "jeandupont",
+    "nom.prenom": "dupont.jean",
+    "nomp": "dupontj",
+    "prenom": "jean",
+    "prenom_nom": "jean_dupont",
+    "prenom-nom": "jean-dupont",
+}
+
+
+# ── Scope ─────────────────────────────────────────────────────────────────────
+
+def norm_entry(value: str) -> str:
+    v = value.strip().lower().rstrip("/")
+    for prefix in ("https://", "http://"):
+        if v.startswith(prefix):
+            v = v[len(prefix):]
+    return v
+
+
+def kind_of(entry: str) -> str:
+    e = norm_entry(entry)
+    if e.startswith("github.com/") and ORG_RE.match(e.split("/", 1)[1]):
+        return "github"
+    if DOMAIN_RE.match(e):
+        return "domain"
+    return ""
+
+
+def validate_scope(entries: list[str]) -> list[str]:
+    out = []
+    for raw in entries:
+        if not raw.strip():
+            continue
+        e = norm_entry(raw)
+        if not kind_of(e):
+            raise ValueError(f"Scope OSINT : {raw.strip()!r} n'est ni un domaine (contoso.com) ni une organisation "
+                             "GitHub (github.com/contoso)")
+        if e not in out:
+            out.append(e)
+    if len(out) > MAX_SCOPE:
+        raise ValueError(f"Scope OSINT : {MAX_SCOPE} entrées au plus")
+    return out
+
+
+def domain_allowed(state, domain: str) -> bool:
+    d = domain.strip().lower().rstrip(".")
+    for e in state.osint_scope:
+        if kind_of(e) == "domain" and (d == e or d.endswith("." + e)):
+            return True
+    from chocoscan.workspace import host_in_scope
+    try:
+        return host_in_scope(d, state.scope, state.exclude)
+    except ValueError:
+        return False
+
+
+def org_allowed(state, org: str) -> bool:
+    return f"github.com/{org.strip().lower()}" in state.osint_scope
+
+
+def email_allowed(state, email: str) -> bool:
+    m = EMAIL_RE.match(email.strip().lower())
+    return bool(m) and domain_allowed(state, m.group(1))
+
+
+def check_values(tool, values: dict, state, mode: str = "") -> None:
+    """ValueError = valeur invalide (400), PermissionError = hors scope (403)."""
+    tool_vars = set(tool.variables)
+    if mode == "bounty" and getattr(tool, "nobounty", False):
+        raise PermissionError(f"{tool.name} : pas en bug bounty (les programmes excluent presque toujours les employés)")
+
+    def val(k):
+        return str(values.get(k, "") or "").strip().lower()
+
+    if "osint_domain" in tool_vars:
+        d = val("osint_domain").rstrip(".")
+        if not DOMAIN_RE.match(d):
+            raise ValueError("Domaine invalide (ex : contoso.com)")
+        if not domain_allowed(state, d):
+            raise PermissionError(f"Le domaine {d} n'est ni dans le scope OSINT ni dans celui de la cible")
+    if "github_org" in tool_vars:
+        o = val("github_org")
+        if not ORG_RE.match(o):
+            raise ValueError("Organisation GitHub invalide (ex : contoso)")
+        if not org_allowed(state, o):
+            raise PermissionError(f"github.com/{o} n'est pas dans le scope OSINT")
+    if "email" in tool_vars:
+        e = val("email")
+        if not EMAIL_RE.match(e):
+            raise ValueError("Adresse e-mail invalide")
+        if not email_allowed(state, e):
+            raise PermissionError(f"{e} : seulement les adresses professionnelles d'un domaine du scope")
+
+
+# ── Adresses et identifiants ──────────────────────────────────────────────────
+
+def merge_emails(state, emails: list[dict]) -> int:
+    known = {e["email"] for e in state.osint_emails}
+    added = 0
+    for e in emails:
+        addr = str(e.get("email", "")).strip().lower()
+        if not EMAIL_RE.match(addr) or addr in known or len(state.osint_emails) >= MAX_EMAILS:
+            continue
+        state.osint_emails.append({"email": addr, "source": str(e.get("source", ""))[:40]})
+        known.add(addr)
+        added += 1
+    state.osint_emails.sort(key=lambda e: e["email"])
+    return added
+
+
+def _ascii(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s)
+    return re.sub(r"[^a-z0-9 '-]", "", "".join(c for c in s if not unicodedata.combining(c)).lower())
+
+
+def username(first: str, last: str, fmt: str) -> str:
+    f = re.sub(r"[ '-]", "", _ascii(first))
+    lst = re.sub(r"[ ']", "", _ascii(last))
+    if not f or not lst:
+        return ""
+    return {
+        "prenom.nom": f"{f}.{lst}", "p.nom": f"{f[0]}.{lst}", "pnom": f"{f[0]}{lst}", "prenomnom": f"{f}{lst}",
+        "nom.prenom": f"{lst}.{f}", "nomp": f"{lst}{f[0]}", "prenom": f, "prenom_nom": f"{f}_{lst}",
+        "prenom-nom": f"{f}-{lst}",
+    }[fmt]
+
+
+def split_name(line: str) -> tuple[str, str]:
+    """« Jean Dupont », « DUPONT Jean », « Jean-Pierre de la Tour » -> (prénom, nom)."""
+    parts = [p for p in re.split(r"\s+", line.strip()) if p]
+    if len(parts) < 2:
+        return "", ""
+    if parts[0].isupper() and not parts[-1].isupper():       # NOM Prénom
+        return parts[-1], " ".join(parts[:-1])
+    return parts[0], " ".join(parts[1:])
+
+
+def generate(names: list[str], fmt: str) -> list[str]:
+    if fmt not in FORMATS:
+        raise ValueError(f"Format inconnu (choix : {', '.join(FORMATS)})")
+    out = []
+    for line in names[:MAX_NAMES]:
+        u = username(*split_name(line), fmt)
+        if u and u not in out:
+            out.append(u)
+    return out
+
+
+def detect_format(emails: list[str]) -> dict:
+    """Format le plus probable d'après les adresses connues : {format, exemple, part (0-1)}."""
+    locals_ = [e.split("@")[0] for e in emails if "@" in e]
+    if not locals_:
+        return {}
+    counts = {"prenom.nom": 0, "p.nom": 0, "prenom_nom": 0, "prenom-nom": 0, "pnom": 0}
+    for lp in locals_:
+        if re.fullmatch(r"[a-z]{2,}\.[a-z]{2,}", lp):
+            counts["prenom.nom"] += 1
+        elif re.fullmatch(r"[a-z]\.[a-z]{2,}", lp):
+            counts["p.nom"] += 1
+        elif re.fullmatch(r"[a-z]{2,}_[a-z]{2,}", lp):
+            counts["prenom_nom"] += 1
+        elif re.fullmatch(r"[a-z]{2,}-[a-z]{2,}", lp):
+            counts["prenom-nom"] += 1
+        elif re.fullmatch(r"[a-z]{4,12}", lp) and lp not in GENERIC:
+            counts["pnom"] += 1
+    best = max(counts, key=counts.get)
+    if not counts[best]:
+        return {}
+    return {"format": best, "example": FORMATS[best], "share": round(counts[best] / len(locals_), 2)}
+
+
+# Adresses de service, pas des personnes
+GENERIC = {"contact", "info", "admin", "support", "sales", "hello", "rh", "jobs", "recrutement", "noreply",
+           "no-reply", "webmaster", "postmaster", "abuse", "security", "compta", "facturation", "press", "presse"}
+
+
+def person_locals(state) -> list[str]:
+    """Parties locales des adresses du scope qui ressemblent à une personne (pour la liste d'utilisateurs)."""
+    out = []
+    for e in state.osint_emails:
+        lp, _, dom = e["email"].partition("@")
+        if lp in GENERIC or not domain_allowed(state, dom):
+            continue
+        if lp not in out:
+            out.append(lp)
+    return out
+
+
+# ── Sécurité de la messagerie (SPF / DMARC) ───────────────────────────────────
+
+def mail_security(domain: str, mx: list[str], txt: list[str], dmarc: list[str]) -> dict:
+    """Verdict d'usurpation à partir des enregistrements DNS (déjà récupérés)."""
+    spf = next((t for t in txt if t.lower().startswith("v=spf1")), "")
+    dm = next((t for t in dmarc if t.lower().startswith("v=dmarc1")), "")
+    policy = ""
+    m = re.search(r"(?:^|;)\s*p\s*=\s*(\w+)", dm, re.I)
+    if m:
+        policy = m.group(1).lower()
+    spf_all = ""
+    m = re.search(r"([~+?-])all\b", spf)
+    if m:
+        spf_all = m.group(1) + "all"
+    issues = []
+    if not spf:
+        issues.append("pas d'enregistrement SPF")
+    elif spf_all in ("+all", "?all", ""):
+        issues.append(f"SPF trop permissif ({spf_all or 'sans all'})")
+    if not dm:
+        issues.append("pas de DMARC")
+    elif policy == "none":
+        issues.append("DMARC en p=none (surveillance seulement)")
+    spoofable = not dm or policy == "none" or not spf or spf_all in ("+all", "?all", "")
+    provider = ""
+    joined = " ".join(mx).lower()
+    if "protection.outlook.com" in joined:
+        provider = "Microsoft 365"
+    elif "google.com" in joined or "googlemail.com" in joined:
+        provider = "Google Workspace"
+    return {"domain": domain, "mx": mx[:10], "spf": spf[:500], "dmarc": dm[:500], "policy": policy,
+            "spf_all": spf_all, "spoofable": spoofable, "issues": issues, "provider": provider}
+
+
+# ── Lecture des sorties ──────────────────────────────────────────────────────
+
+def parse_harvester(data: dict) -> tuple[list[str], list[str]]:
+    """JSON de theHarvester (-f) : (adresses, hôtes). Les hôtes sont parfois « nom:ip »."""
+    emails = [str(e).strip().lower() for e in data.get("emails") or [] if isinstance(e, str)]
+    hosts = []
+    for h in data.get("hosts") or []:
+        if isinstance(h, str):
+            hosts.append(h.split(":")[0].strip().lower())
+    return emails, hosts
+
+
+def parse_trufflehog(text: str) -> list[dict]:
+    """Sortie JSON (une ligne par secret) de trufflehog github --json."""
+    out = []
+    for line in text.splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(r, dict) or "DetectorName" not in r:
+            continue
+        gh = ((r.get("SourceMetadata") or {}).get("Data") or {}).get("Github") or {}
+        out.append({"detector": str(r.get("DetectorName", ""))[:60], "verified": bool(r.get("Verified")),
+                    "raw": str(r.get("Raw", ""))[:500], "redacted": str(r.get("Redacted", ""))[:200],
+                    "repo": str(gh.get("repository", ""))[:300], "file": str(gh.get("file", ""))[:300],
+                    "link": str(gh.get("link", ""))[:500], "commit": str(gh.get("commit", ""))[:64],
+                    "email": str(gh.get("email", ""))[:200]})
+    return out
+
+
+def mask(secret: str) -> str:
+    return secret if len(secret) <= 8 else f"{secret[:4]}…{secret[-4:]}"
