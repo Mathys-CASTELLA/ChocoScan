@@ -93,8 +93,33 @@ def parse_xml(xml_text: str, domain: str = "") -> ParseResult:
     return res
 
 
+def repair_xml(xml_text: str) -> str:
+    """
+    XML d'un scan arrêté en cours (bouton Arrêter, Ctrl+C) : nmap n'a pas écrit la fin.
+    On garde les hôtes complets (jusqu'au dernier </host>) et on referme <nmaprun>.
+    """
+    cut = xml_text.rfind("</host>")
+    if cut != -1:
+        return xml_text[:cut + len("</host>")] + "</nmaprun>"
+    start = xml_text.find("<nmaprun")
+    end = xml_text.find(">", start)
+    if start == -1 or end == -1:
+        return ""
+    return xml_text[:end + 1] + "</nmaprun>"
+
+
 def parse(base: Path, console: str, state) -> ParseResult:
     xml = Path(f"{base}.xml")
     if not xml.exists():
         return ParseResult()
-    return parse_xml(xml.read_text(encoding="utf-8", errors="replace"), state.domain)
+    text = xml.read_text(encoding="utf-8", errors="replace")
+    try:
+        return parse_xml(text, state.domain)
+    except ET.ParseError:
+        fixed = repair_xml(text)
+        if not fixed:
+            return ParseResult()            # fichier vide : scan arrêté avant le premier hôte
+        try:
+            return parse_xml(fixed, state.domain)
+        except ET.ParseError:
+            return ParseResult()

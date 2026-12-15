@@ -8,6 +8,7 @@ Aucun shell n'est utilisé : la commande est une liste d'arguments (argv).
 from __future__ import annotations
 
 import asyncio
+import codecs
 import json
 import os
 import re
@@ -106,6 +107,20 @@ class JobManager:
         return job
 
     async def _pump(self, ws, tool, job, proc, log_path: Path, out_base: Path) -> None:
+        try:
+            await self._pump_body(ws, tool, job, proc, log_path, out_base)
+        finally:
+            # Quoi qu'il arrive (disque plein, log illisible…), les playbooks qui
+            # attendent ce job ne doivent jamais rester bloqués.
+            self._procs.pop(job.id, None)
+            event = self._done.pop(job.id, None)
+            if event is not None:
+                event.set()
+
+    async def _pump_body(self, ws, tool, job, proc, log_path: Path, out_base: Path) -> None:
+        # Décodeur incrémental : un caractère accentué (é, ─, ✓…) coupé entre deux
+        # blocs de 4096 octets ne devient pas « �� » dans la console en direct.
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         with log_path.open("ab") as log:
             log.write(f"$ {job.command}\n".encode())
             while True:
@@ -114,8 +129,12 @@ class JobManager:
                     break
                 log.write(chunk)
                 log.flush()
-                self.publish({"type": "output", "job": job.id,
-                              "data": chunk.decode("utf-8", errors="replace")})
+                text = decoder.decode(chunk)
+                if text:
+                    self.publish({"type": "output", "job": job.id, "data": text})
+            tail = decoder.decode(b"", final=True)
+            if tail:
+                self.publish({"type": "output", "job": job.id, "data": tail})
         job.returncode = await proc.wait()
         job.ended = time.time()
         if job.status != "cancelled":
@@ -283,7 +302,7 @@ class JobManager:
             pass                           # le journal ne doit jamais bloquer la fin d'un job
         self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
-        self._done.pop(job.id).set()       # après le parseur : l'étape suivante voit les résultats
+        # (l'événement « fini » est levé par _pump, après le parseur : l'étape suivante voit les résultats)
 
     async def wait(self, job_id: str) -> Job:
         """Attend la fin d'un job (sortie lue ET résultats fusionnés dans le workspace)."""
@@ -325,7 +344,11 @@ class JobManager:
 
     @staticmethod
     def _save_meta(ws: Workspace, job: Job) -> None:
-        (ws.jobs_dir / f"{job.id}.job.json").write_text(json.dumps(job.to_dict(), indent=2))
+        # Écriture atomique : un arrêt brutal ne laisse jamais un .job.json à moitié écrit
+        path = ws.jobs_dir / f"{job.id}.job.json"
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(job.to_dict(), indent=2))
+        tmp.replace(path)
 
     def list_jobs(self, ws: Workspace) -> list[dict]:
         out = []
@@ -334,7 +357,12 @@ class JobManager:
             if job_id in self.jobs:
                 out.append(self.jobs[job_id].to_dict())
             else:
-                d = json.loads(meta.read_text())
+                try:
+                    d = json.loads(meta.read_text(encoding="utf-8", errors="replace"))
+                except (OSError, ValueError):
+                    continue        # fichier abîmé : on ne bloque pas toute la liste (et le tableau de bord)
+                if not isinstance(d, dict) or "id" not in d:
+                    continue
                 if d.get("status") == "running":   # serveur redémarré pendant le job
                     d["status"] = "interrupted"
                 out.append(d)
