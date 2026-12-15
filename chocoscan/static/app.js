@@ -832,7 +832,10 @@ function newWorkspaceDialog() {
 
 // ── Rendu des phases ──────────────────────────────────────────────────────────
 function render() {
-  const phases = { dashboard: "Tableau de bord", ...S.reg.phases, creds: `Identifiants${S.state.creds.length ? ` (${S.state.creds.length})` : ""}`,
+  // L'onglet Active Directory n'a pas de sens en bug bounty (applis web publiques)
+  const shown = Object.fromEntries(Object.entries(S.reg.phases).filter(([id]) => id !== "ad" || S.state.mode !== "bounty"));
+  if (!(S.phase in shown) && S.phase in S.reg.phases) S.phase = "dashboard";
+  const phases = { dashboard: "Tableau de bord", ...shown, creds: `Identifiants${S.state.creds.length ? ` (${S.state.creds.length})` : ""}`,
     notes: "Pense-bête", journal: `Journal & writeup${(S.state.journal || []).some((e) => e.kind === "flag") ? " 🏁" : ""}`,
     workspace: "Workspace & rapport" };
   $("#tabs").replaceChildren(...Object.entries(phases).map(([id, label]) =>
@@ -868,6 +871,13 @@ function render() {
   if (S.phase === "enum" && S.state.mode === "bounty") $("#extra").append(abPanel());
   if (S.phase === "enum" && S.state.findings.some((f) => ["ab", "verif", "js", "arjun"].includes(f.source)))
     $("#extra").append(findingsBlock(["ab", "verif", "js", "arjun"]));
+  if (S.phase === "ad") {
+    $("#phase-actions").prepend(h("p", { class: "hint" },
+      "Dans l'ordre d'une attaque : d'abord sans compte (domaine, utilisateurs, AS-REP roasting, spraying), puis avec un compte "
+      + "(onglet Identifiants : NetExec LDAP, BloodHound, Kerberoasting, ADCS, délégations, ACL), enfin secretsdump une fois admin du domaine."
+      + (S.state.domain ? "" : " Renseigne d'abord le domaine (ex : corp.local) : « LDAP contextes » le trouve sans compte.")));
+    $("#extra").append(...[adAlsoBlock()].filter(Boolean));
+  }
   if (S.phase === "access") $("#extra").append(revshellBlock());
   if (S.phase === "workspace") $("#extra").append(workspaceBlock());
   if (S.phase === "dashboard") $("#extra").append(dashboardBlock());
@@ -1086,7 +1096,7 @@ function installFinished(job) {
 }
 
 // ── Tableau de bord ───────────────────────────────────────────────────────────
-const STATUS_CLASS = { "fait": "ok", "en cours": "run", "à faire": "todo", "rien à énumérer": "na" };
+const STATUS_CLASS = { "fait": "ok", "en cours": "run", "à faire": "todo", "rien à énumérer": "na", "pas de domaine": "na" };
 
 function dashboardBlock() {
   const box = h("div", { class: "dash" }, h("p", { class: "muted" }, "Chargement…"));
@@ -2200,6 +2210,16 @@ function findingsBlock(sources) {
     h("div", { class: "res-wrap" }, table)].filter(Boolean));
   draw();
   return wrap;
+}
+
+// Outils d'autres onglets qui servent aussi en Active Directory
+const AD_ALSO = ["smb-null", "nxc-smb", "enum4linux", "nxc-auth", "evil-winrm", "hashcat"];
+function adAlsoBlock() {
+  const tools = AD_ALSO.map((id) => S.reg.tools.find((t) => t.id === id)).filter(Boolean);
+  if (!tools.length) return null;
+  return h("div", { class: "panel" }, h("h3", {}, "Aussi utiles pour l'AD"),
+    h("p", { class: "muted small" }, "Ces outils restent dans leur onglet (SMB, accès, cassage de hashes), on les retrouve ici pour ne pas changer d'onglet."),
+    h("div", { class: "grid" }, tools.map(toolCard)));
 }
 
 function revshellBlock() {

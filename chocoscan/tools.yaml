@@ -5,7 +5,7 @@
 #
 #   id          identifiant unique
 #   name        nom affiché sur le bouton
-#   phase       recon | enum | exploits | access | pivot | post
+#   phase       recon | enum | ad | exploits | access | pivot | post
 #   needs       binaire requis (vérifié avec `which`)
 #   cmd         commande, découpée comme un shell (shlex) PUIS remplie :
 #               chaque {variable} reste UN SEUL argument, pas d'injection possible.
@@ -127,8 +127,8 @@ playbooks:
 
   - id: active-directory
     name: Active Directory
-    phase: enum
-    help: Sans compte - rpcclient, kerbrute et AS-REP roasting. Avec un identifiant de l'onglet Identifiants - BloodHound, Kerberoasting, Certipy et ldapdomaindump. Seulement si les ports AD sont ouverts.
+    phase: ad
+    help: Sans compte - rpcclient, kerbrute et AS-REP roasting. Avec un identifiant de l'onglet Identifiants - NetExec LDAP, BloodHound, Kerberoasting, Certipy et ldapdomaindump. Seulement si les ports AD sont ouverts.
     steps:
       - tool: rpcclient
         when_port: [445, 139]
@@ -142,6 +142,9 @@ playbooks:
       - tool: asrep-roast
         when: domain
         when_port: [88]
+      - tool: nxc-ldap
+        when: [user]
+        when_port: [389, 636, 3268]
       - tool: bloodhound
         when: [domain, user]
         when_port: [389, 636, 3268]
@@ -182,6 +185,7 @@ playbooks:
 phases:
   recon: Recon
   enum: Énumération
+  ad: Active Directory
   exploits: Recherche d'exploits
   access: Accès initial
   pivot: Pivot
@@ -547,28 +551,13 @@ tools:
       - {id: sessions, label: "Sessions actives (--sessions)", args: "--sessions"}
       - {id: loggedon, label: "Utilisateurs connectés (--loggedon-users)", args: "--loggedon-users"}
       - {id: spider, label: "Lister les fichiers des partages (-M spider_plus)", args: "-M spider_plus"}
+      - {id: gpp, label: "Mots de passe des GPP dans SYSVOL (-M gpp_password)", args: "-M gpp_password"}
       - {id: local, label: "Compte local, pas de domaine (--local-auth)", args: "--local-auth"}
     help: Partages accessibles avec (ou sans) identifiants. Laisse user/password vides pour une session nulle.
     highlight:
       - '\[\+\]'
       - 'READ'
       - 'WRITE'
-
-  - id: nxc-users
-    name: NetExec utilisateurs
-    phase: enum
-    needs: nxc
-    cmd: nxc smb {target} -u {user} -p {password} --users {options}
-    parser: users
-    options:
-      - {id: rid, label: "RID brute (--rid-brute)", args: "--rid-brute", default: true}
-      - {id: pol, label: "Politique de mots de passe (--pass-pol)", args: "--pass-pol"}
-      - {id: groups, label: "Groupes (--groups)", args: "--groups"}
-      - {id: local, label: "Compte local, pas de domaine (--local-auth)", args: "--local-auth"}
-    help: Énumère les comptes (RID brute).
-    highlight:
-      - 'SidTypeUser'
-      - '\[\+\]'
 
   - id: enum4linux
     name: enum4linux-ng
@@ -586,16 +575,6 @@ tools:
       - '\[\+\]'
       - 'username:'
       - 'Domain:'
-
-  - id: ldap-base
-    name: LDAP contextes
-    phase: enum
-    needs: ldapsearch
-    cmd: ldapsearch -x -H ldap://{target} {options} -s base namingcontexts
-    options:
-      - {id: lll, label: "Sortie compacte (-LLL)", args: "-LLL", default: true}
-      - {id: starttls, label: "Chiffrer avec StartTLS (-ZZ)", args: "-ZZ"}
-    help: Récupère le nom de domaine AD via LDAP anonyme.
 
   - id: showmount
     name: NFS exports
@@ -620,10 +599,20 @@ tools:
       - {id: fast, label: "Délai court, 1 seul essai (-t 2 -r 1)", args: "-t 2 -r 1"}
       - {id: values, label: "Valeurs seulement (-Oqv)", args: "-Oqv"}
 
-  # ── Active Directory ───────────────────────────────────────────────────────
+  # ── Active Directory, sans compte (dans l'ordre d'une attaque) ───────────────
+  - id: ldap-base
+    name: LDAP contextes
+    phase: ad
+    needs: ldapsearch
+    cmd: ldapsearch -x -H ldap://{target} {options} -s base namingcontexts
+    options:
+      - {id: lll, label: "Sortie compacte (-LLL)", args: "-LLL", default: true}
+      - {id: starttls, label: "Chiffrer avec StartTLS (-ZZ)", args: "-ZZ"}
+    help: Récupère le nom de domaine AD via LDAP anonyme.
+
   - id: rpcclient
     name: rpcclient (session nulle)
-    phase: enum
+    phase: ad
     needs: rpcclient
     cmd: rpcclient -U '' -N {target} {options}
     parser: users
@@ -637,9 +626,25 @@ tools:
       - 'user:\[.*\] rid'
       - 'Desc:'
 
+  - id: nxc-users
+    name: NetExec utilisateurs
+    phase: ad
+    needs: nxc
+    cmd: nxc smb {target} -u {user} -p {password} --users {options}
+    parser: users
+    options:
+      - {id: rid, label: "RID brute (--rid-brute)", args: "--rid-brute", default: true}
+      - {id: pol, label: "Politique de mots de passe (--pass-pol)", args: "--pass-pol"}
+      - {id: groups, label: "Groupes (--groups)", args: "--groups"}
+      - {id: local, label: "Compte local, pas de domaine (--local-auth)", args: "--local-auth"}
+    help: Énumère les comptes (RID brute).
+    highlight:
+      - 'SidTypeUser'
+      - '\[\+\]'
+
   - id: kerbrute-users
     name: Kerbrute userenum
-    phase: enum
+    phase: ad
     needs: kerbrute
     cmd: kerbrute userenum -d {domain} --dc {target} {options} {mode} {wordlist_users}
     parser: users
@@ -656,7 +661,7 @@ tools:
 
   - id: asrep-roast
     name: AS-REP roasting
-    phase: enum
+    phase: ad
     needs: impacket-GetNPUsers
     cmd: impacket-GetNPUsers {domain}/ -usersfile {wordlist_users} -dc-ip {target} -no-pass {options} -outputfile {out}.hashes
     parser: hashes
@@ -667,23 +672,50 @@ tools:
     highlight:
       - '\$krb5asrep\$'
 
-  - id: kerberoast
-    name: Kerberoasting
-    phase: enum
-    needs: impacket-GetUserSPNs
-    cmd: impacket-GetUserSPNs {domain}/{user}:{password} -dc-ip {target} {options} -outputfile {out}.hashes
-    parser: hashes
-    help: Comptes de service (SPN) et leurs tickets TGS, avec un compte du domaine. À casser avec hashcat -m 13100.
+  - id: nxc-spray
+    name: Password spraying (NetExec)
+    phase: ad
+    needs: nxc
+    cmd: nxc smb {target} -u {wordlist_users} -p {password} --continue-on-success {options}
+    parser: users
+    noisy: true
+    help: Essaie UN mot de passe sur tous les comptes trouvés (users.txt de la cible, rempli par kerbrute, rpcclient et NetExec). Vérifie d'abord le seuil de verrouillage (NetExec SMB, --pass-pol) pour ne bloquer personne.
     options:
-      - {id: request, label: "Demander les tickets (-request)", args: "-request", default: true}
-      - {id: stealth, label: "Sans le filtre LDAP servicePrincipalName=* (-stealth)", args: "-stealth"}
+      - {id: nobf, label: "Paires user/mot de passe ligne à ligne, deux listes (--no-bruteforce)", args: "--no-bruteforce"}
+      - {id: local, label: "Comptes locaux, pas de domaine (--local-auth)", args: "--local-auth"}
     highlight:
-      - '\$krb5tgs\$'
-      - 'ServicePrincipalName'
+      - '\[\+\]'
+      - 'Pwn3d!'
+      - 'STATUS_ACCOUNT_LOCKED_OUT'
+
+  # ── Active Directory, avec un compte du domaine ───────────────────────────
+  - id: nxc-ldap
+    name: NetExec LDAP
+    phase: ad
+    needs: nxc
+    cmd: nxc ldap {target} -u {user} -p {password} {options}
+    parser: users
+    help: Les requêtes LDAP utiles en une fois, avec un compte du domaine. Coche ce que tu veux voir.
+    options:
+      - {id: users, label: "Utilisateurs et descriptions (--users)", args: "--users", default: true}
+      - {id: maq, label: "MachineAccountQuota, peut-on créer un ordinateur ? (-M maq)", args: "-M maq", default: true}
+      - {id: admincount, label: "Comptes protégés, adminCount=1 (--admin-count)", args: "--admin-count"}
+      - {id: pwdnotreq, label: "Comptes sans mot de passe requis (--password-not-required)", args: "--password-not-required"}
+      - {id: deleg, label: "Délégations, toutes (--find-delegation)", args: "--find-delegation"}
+      - {id: unconstrained, label: "Délégation non contrainte (--trusted-for-delegation)", args: "--trusted-for-delegation"}
+      - {id: gmsa, label: "Mots de passe gMSA lisibles (--gmsa)", args: "--gmsa"}
+      - {id: laps, label: "Mots de passe LAPS lisibles (-M laps)", args: "-M laps"}
+      - {id: adcs, label: "Autorité de certification ADCS (-M adcs)", args: "-M adcs"}
+      - {id: dclist, label: "Contrôleurs de domaine (--dc-list)", args: "--dc-list"}
+    highlight:
+      - '\[\+\]'
+      - 'MachineAccountQuota'
+      - 'Password'
+      - 'TRUSTED_FOR_DELEGATION'
 
   - id: bloodhound
     name: BloodHound (collecte CE)
-    phase: enum
+    phase: ad
     needs: bloodhound-ce-python
     cmd: bloodhound-ce-python -d {domain} -u {user} -p {password} -ns {target} {options} --zip
     help: Collecte l'AD pour BloodHound CE avec un compte du domaine. Le zip est dans le dossier du job, à importer dans BloodHound.
@@ -697,9 +729,23 @@ tools:
       - 'Compressing'
       - 'ERROR'
 
+  - id: kerberoast
+    name: Kerberoasting
+    phase: ad
+    needs: impacket-GetUserSPNs
+    cmd: impacket-GetUserSPNs {domain}/{user}:{password} -dc-ip {target} {options} -outputfile {out}.hashes
+    parser: hashes
+    help: Comptes de service (SPN) et leurs tickets TGS, avec un compte du domaine. À casser avec hashcat -m 13100.
+    options:
+      - {id: request, label: "Demander les tickets (-request)", args: "-request", default: true}
+      - {id: stealth, label: "Sans le filtre LDAP servicePrincipalName=* (-stealth)", args: "-stealth"}
+    highlight:
+      - '\$krb5tgs\$'
+      - 'ServicePrincipalName'
+
   - id: certipy-find
     name: Certipy (ADCS)
-    phase: enum
+    phase: ad
     needs: certipy-ad
     cmd: certipy-ad find -u {user}@{domain} -p {password} -dc-ip {target} -stdout {options}
     help: Cherche les modèles de certificats vulnérables (ESC1 à ESC16) avec un compte du domaine.
@@ -711,9 +757,51 @@ tools:
       - 'ESC\d+'
       - '\[!\] Vulnerabilities'
 
+  - id: find-delegation
+    name: Délégations (impacket)
+    phase: ad
+    needs: impacket-findDelegation
+    cmd: impacket-findDelegation {domain}/{user}:{password} -dc-ip {target} {options}
+    help: Liste les délégations Kerberos (non contrainte, contrainte, RBCD). Une délégation mal placée mène souvent à l'admin du domaine.
+    options:
+      - {id: disabled, label: "Inclure les comptes désactivés (-disabled)", args: "-disabled"}
+    highlight:
+      - 'Unconstrained'
+      - 'Constrained'
+      - 'Resource-Based'
+
+  - id: bloodyad-writable
+    name: bloodyAD (objets modifiables)
+    phase: ad
+    needs: bloodyAD
+    cmd: bloodyAD --host {target} -d {domain} -u {user} -p {password} get writable {options}
+    help: Ce que ton compte peut modifier dans l'AD (droits ACL). Lecture seule, rien n'est changé. Croise avec les chemins BloodHound.
+    options:
+      - {id: detail, label: "Détail des attributs modifiables (--detail)", args: "--detail", default: true}
+      - {id: nodel, label: "Sans les objets supprimés (--exclude-del)", args: "--exclude-del", default: true}
+      - {id: users, label: "Utilisateurs seulement (--otype USER)", args: "--otype USER", group: otype}
+      - {id: groups, label: "Groupes seulement (--otype GROUP)", args: "--otype GROUP", group: otype}
+      - {id: computers, label: "Ordinateurs seulement (--otype COMPUTER)", args: "--otype COMPUTER", group: otype}
+    highlight:
+      - 'distinguishedName'
+      - 'WRITE'
+      - 'CREATE_CHILD'
+
+  - id: adidnsdump
+    name: adidnsdump (DNS de l'AD)
+    phase: ad
+    needs: adidnsdump
+    cmd: 'adidnsdump -u "{domain}\\{user}" -p {password} {options} ldap://{target}'
+    help: Toutes les entrées DNS de l'AD, même celles qu'on ne voit pas en DNS classique. Résultat dans records.csv, dans le dossier des jobs.
+    options:
+      - {id: resolve, label: "Résoudre les entrées cachées (-r)", args: "-r", default: true}
+      - {id: dnstcp, label: "DNS en TCP, via un tunnel (--dns-tcp)", args: "--dns-tcp"}
+    highlight:
+      - 'Found \d+ records'
+
   - id: ldapdomaindump
     name: ldapdomaindump
-    phase: enum
+    phase: ad
     needs: ldapdomaindump
     cmd: 'ldapdomaindump -u "{domain}\\{user}" -p {password} {options} ldap://{target}'
     help: Exporte utilisateurs, groupes, ordinateurs et politiques en HTML (dossier du job).
@@ -722,6 +810,21 @@ tools:
     highlight:
       - '\[\+\]'
 
+  # ── Active Directory, domaine compromis ──────────────────────────────────────
+  - id: secretsdump
+    name: secretsdump
+    phase: ad
+    needs: impacket-secretsdump
+    cmd: impacket-secretsdump {options} {domain}/{user}:{password}@{target}
+    parser: secretsdump
+    help: Extrait les hashes (SAM, LSA, NTDS) avec un compte admin. Les hashes NTLM s'ajoutent ensuite dans Identifiants.
+    noisy: true
+    options:
+      - {id: ntlm, label: "NTDS, hashes NTLM seulement (-just-dc-ntlm)", args: "-just-dc-ntlm", group: scope}
+      - {id: dc, label: "NTDS complet (-just-dc)", args: "-just-dc", group: scope}
+    highlight:
+      - ':::$'
+      - 'Administrator'
   # ── Recherche d'exploits ───────────────────────────────────────────────────
   - id: searchsploit
     name: Searchsploit
@@ -945,17 +1048,3 @@ tools:
     cmd: chocoprivesc -f {peas_file} --verbose
     help: Corrèle une sortie linpeas/winpeas avec GTFOBins et LOLBAS.
 
-  - id: secretsdump
-    name: secretsdump
-    phase: post
-    needs: impacket-secretsdump
-    cmd: impacket-secretsdump {options} {domain}/{user}:{password}@{target}
-    parser: secretsdump
-    help: Extrait les hashes (SAM, LSA, NTDS) avec un compte admin. Les hashes NTLM s'ajoutent ensuite dans Identifiants.
-    noisy: true
-    options:
-      - {id: ntlm, label: "NTDS, hashes NTLM seulement (-just-dc-ntlm)", args: "-just-dc-ntlm", group: scope}
-      - {id: dc, label: "NTDS complet (-just-dc)", args: "-just-dc", group: scope}
-    highlight:
-      - ':::$'
-      - 'Administrator'

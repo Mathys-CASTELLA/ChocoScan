@@ -620,6 +620,10 @@ def create_app(token: str | None = None) -> FastAPI:
         if req.tool != "kerbrute-users" and all_users(st):
             ctx["wordlist_users"] = str(ws.users_file)
         ctx.update({k: v for k, v in req.values.items() if v is not None and k not in AUTO_VARS})
+        # Un spray sur la wordlist géante par défaut verrouillerait des comptes au hasard
+        if req.tool == "nxc-spray" and ctx.get("wordlist_users") == load_registry().defaults.get("wordlist_users"):
+            raise HTTPException(400, "Spraying : trouve d'abord des utilisateurs (kerbrute, rpcclient, NetExec) "
+                                     "ou indique ta propre liste, pas une wordlist géante")
         if not ws.subdomains_file.exists():
             ws.update(lambda _st: None)          # workspace d'avant le mode bug bounty : crée les listes
         return ctx

@@ -31,6 +31,9 @@ impacket-secretsdump: {apt: impacket-scripts}
 bloodhound-ce-python: {apt: bloodhound-ce-python, pipx: bloodhound-ce}
 certipy-ad: {apt: certipy-ad}
 ldapdomaindump: {apt: python3-ldapdomaindump, pipx: ldapdomaindump}
+impacket-findDelegation: {apt: impacket-scripts}
+bloodyAD: {apt: bloodyad, pipx: bloodyAD}
+adidnsdump: {pipx: "git+https://github.com/dirkjanm/adidnsdump"}
 searchsploit: {apt: exploitdb}
 hydra: {apt: hydra}
 hashcat: {apt: hashcat}
