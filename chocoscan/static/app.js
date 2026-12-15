@@ -1133,10 +1133,13 @@ function render() {
     return h("button", {
       class: id === S.phase ? "tab active" : "tab",
       "data-phase": id,
+      title: m.caption,
       onclick: () => { S.phase = id; render(); },
     },
-      h("img", { class: "tab-noctali", src: m.img, alt: "" }),
-      h("span", {}, label));
+      h("img", { class: "tab-noctali", src: m.img, alt: `Noctali shiny — ${label}` }),
+      h("span", { class: "tab-meta" },
+        h("strong", { class: "tab-title" }, label),
+        h("span", { class: "tab-pose" }, m.pose)));
   }));
 
   const curMascot = noctaliFor(S.phase);
@@ -1146,18 +1149,10 @@ function render() {
     brandImg.title = `Noctali shiny — ${curMascot.pose} (cliquer pour voir toutes les poses)`;
   }
   $("#phase-mascot").replaceChildren(
-    h("div", { class: "noctali-banner", "data-noctali-phase": S.phase },
-      h("button", {
-        type: "button",
-        class: "noctali-pose-btn",
-        title: "Voir toutes les poses de Noctali shiny",
-        onclick: noctaliGalleryDialog,
-      }, h("img", { class: "noctali-pose", src: curMascot.img, alt: `Noctali shiny — ${phases[S.phase] || S.phase}` })),
-      h("div", { class: "noctali-info" },
-        h("div", { class: "noctali-head" },
-          h("strong", {}, phases[S.phase] || S.phase),
-          h("span", { class: "noctali-tag" }, curMascot.pose)),
-        h("p", { class: "noctali-caption" }, curMascot.caption))));
+    h("p", { class: "noctali-strip", "data-noctali-phase": S.phase },
+      h("strong", {}, phases[S.phase] || S.phase),
+      " · ",
+      curMascot.caption));
 
   const tools = S.reg.tools.filter((t) => t.phase === S.phase);
   $("#tool-grid").replaceChildren(...tools.map(toolCard));
