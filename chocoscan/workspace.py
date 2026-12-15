@@ -14,7 +14,7 @@ import os
 import re
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -158,13 +158,18 @@ class State:
     osint_meta: dict = field(default_factory=dict)                 # dernier résumé des métadonnées de documents
     @classmethod
     def from_dict(cls, d: dict) -> "State":
-        d = dict(d)
-        d["services"] = [Service(**s) for s in d.get("services", [])]
-        d["findings"] = [Finding(**f) for f in d.get("findings", [])]
-        d["creds"] = [Cred(**c) for c in d.get("creds", [])]
-        d["users"] = [DomUser(**u) for u in d.get("users", [])]
-        d["journal"] = [Entry(**e) for e in d.get("journal", [])]
-        d["hostnames"] = [HostName(**x) for x in d.get("hostnames", [])]
+        # Champs inconnus ignorés : un state.json écrit par une autre version de ChocoScan
+        # (branche plus récente, retour en arrière) reste lisible au lieu de bloquer la cible.
+        def build(kind, x):
+            names = {f.name for f in fields(kind)}
+            return kind(**{k: v for k, v in x.items() if k in names})
+        d = {k: v for k, v in d.items() if k in {f.name for f in fields(cls)}}
+        d["services"] = [build(Service, s) for s in d.get("services", [])]
+        d["findings"] = [build(Finding, f) for f in d.get("findings", [])]
+        d["creds"] = [build(Cred, c) for c in d.get("creds", [])]
+        d["users"] = [build(DomUser, u) for u in d.get("users", [])]
+        d["journal"] = [build(Entry, e) for e in d.get("journal", [])]
+        d["hostnames"] = [build(HostName, x) for x in d.get("hostnames", [])]
         return cls(**d)
 
 

@@ -74,7 +74,7 @@ async function loadWorkspaces(select) {
 }
 
 async function openWorkspace(name) {
-  S.ws = name; localStorage.setItem("chocows", name);
+  S.ws = name; localStorage.setItem("chocows", name); S.osintDefaults = null;   // valeurs OSINT de la cible précédente
   S.job = null; consoleReset(); $("#console").textContent = ""; $("#flt-count").textContent = ""; $("#console-title").textContent = "Sélectionne un job";
   $("#stdin-form").hidden = true; $("#shell-tools").hidden = true; $("#console-stop").hidden = true;
   await Promise.all([refreshState(), refreshJobs(), refreshRuns()]);

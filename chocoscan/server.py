@@ -1397,6 +1397,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     @app.post("/api/ai/test", dependencies=[api])
     async def ai_test():
         cfg = ai_mod.load_config()
+        if not ai_mod.public_config(cfg)["ready"]:   # réglage manquant : erreur de l'utilisateur, pas du fournisseur
+            raise HTTPException(400, "Choisis une IA et sa clé API dans les réglages du mode IA")
         try:
             out = await asyncio.to_thread(ai_mod.ask, cfg, "Réponds seulement : OK, ChocoScan est connecté.",
                                           "Tu réponds en une phrase courte.", 200)
