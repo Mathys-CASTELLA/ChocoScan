@@ -204,7 +204,11 @@ class JobManager:
                     news["subdomain"] = [x for x in st.subdomains if x not in subs0]
                     news["site"] = [x for x in st.urls if x not in sites0]
                     counts["cracked"] = hashes.apply_cracked(st, result.cracked)
-                    counts["cve"] = cves.refresh(st)
+                    cve_before = {(f.cve, f.host, f.port) for f in st.findings if f.source == "cve"}
+                    cves.refresh(st)
+                    # CVE apportées par ce job (pas le total de la cible, sinon chaque job affiche « 8 CVE »)
+                    counts["cve"] = sum(1 for f in st.findings if f.source == "cve"
+                                        and (f.cve, f.host, f.port) not in cve_before)
                     for cve_id, host, port, vulnerable in result.verdicts:
                         if not vulnerable and job.returncode != 0:
                             continue        # la commande a échoué : on ne conclut rien
@@ -307,7 +311,8 @@ class JobManager:
                                   else f"{counts['creds']} hash(es) ajouté(s) aux identifiants")
                 else:
                     job.parsed = (f"{len(result.services)} service(s), {len(result.urls)} URL(s), "
-                                  f"{len(result.findings)} résultat(s), {counts['cve']} CVE"
+                                  f"{len(result.findings)} résultat(s)"
+                                  + (f", {counts['cve']} CVE" if counts.get("cve") else "")
                                   + (f", {counts['hosts']} nom(s) d'hôte" if counts["hosts"] else ""))
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
                 job.parsed = f"échec du parseur : {exc}"

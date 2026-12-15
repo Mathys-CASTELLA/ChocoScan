@@ -110,6 +110,8 @@ ChocoScan **pilote** les outils installés sur ta machine : il ne les contient p
     « J'ai installé, revérifier » ;
 - en haut de chaque phase, **Installer ce qui manque** regroupe tout en une commande.
 
+<p align="center"><img src="docs/img/installer-outils.png" width="640" alt="Outil absent : ChocoScan donne la commande d'installation, puis « J'ai installé, revérifier »"><br><sub><i>Outil absent : ChocoScan donne la commande d'installation, puis « J'ai installé, revérifier »</i></sub></p>
+
 Les méthodes connues sont dans [`install.yaml`](chocoscan/install.yaml). Les outils Windows/AD
 utilisent les noms des paquets Kali (`impacket-GetNPUsers`, `bloodhound-ce-python`,
 `certipy-ad`…) ; sur une autre distribution, voir [Personnaliser ChocoScan](#personnaliser-chocoscan).
@@ -190,6 +192,8 @@ d'installer Kali si elle manque.
    « Importants » : les vecteurs à 95 % remontent en tête.
 8. **Rédiger.** Dans « Journal & writeup », note l'accès et les flags, puis exporte le writeup.
 
+<p align="center"><img src="docs/img/pilote-automatique.png" width="820" alt="Tableau de bord d'une box : pilote automatique, chiffres clés, avancement des phases et prochaines actions lançables"><br><sub><i>Tableau de bord d'une box : pilote automatique, chiffres clés, avancement des phases et prochaines actions lançables</i></sub></p>
+
 **Une mission réelle :** crée la cible en mode **Réel**, remplis le scope OSINT et commence par
 l'onglet **OSINT** (adresses, format des identifiants, infrastructure, employés). La liste
 d'utilisateurs est prête quand tu arrives à l'Active Directory.
@@ -228,13 +232,20 @@ dans le tableau de bord qu'une fois utilisés. Chaque carte d'outil indique son 
 s'il est **bruyant**, son badge de matériel (📡 💻 🎮 ✅) ou d'accès (🌐 🔑), et s'il est absent de
 ta machine (la commande reste alors copiable).
 
-<div align="center"><img src="docs/img/options.png" width="520" alt="Fenêtre de lancement de Nmap avec ses options"></div>
+<p align="center"><img src="docs/img/lancer-outil.png" width="720" alt="Fenêtre de lancement : cible préremplie, options en cases à cocher, mode, et la commande exacte avant de lancer"><br><sub><i>Fenêtre de lancement : cible préremplie, options en cases à cocher, mode, et la commande exacte avant de lancer</i></sub></p>
 
 **🎨 Apparence.** Trois thèmes, **Classique**, **Cyberpunk** et **Frutiger Aero**, puis tout se
 règle : couleur d'accent (curseurs RGB, pipette, `#ff0`, `rgb(…)`), police (Système, Inter, Space
 Grotesk, JetBrains Mono, Fira Code), taille du texte et arrondi des bordures. Les préférences sont
 gardées dans le navigateur et appliquées avant le premier rendu. La console reste sombre pour que
 les couleurs ANSI restent lisibles.
+
+<p align="center"><img src="docs/img/apparence.png" width="720" alt="🎨 Apparence : thème, couleur d'accent, police, taille et arrondis"><br><sub><i>🎨 Apparence : thème, couleur d'accent, police, taille et arrondis</i></sub></p>
+
+<table><tr>
+<td width="50%"><img src="docs/img/theme-cyberpunk.png" alt="Thème Cyberpunk"><br><sub><i>Thème Cyberpunk</i></sub></td>
+<td width="50%"><img src="docs/img/theme-frutiger-aero.png" alt="Thème Frutiger Aero"><br><sub><i>Thème Frutiger Aero</i></sub></td>
+</tr></table>
 
 **📱 Suivre ailleurs.** Ouvre un accès temporaire sur le réseau local (URL et **QR code** pour un
 téléphone ou une tablette), avec un mode **lecture seule**. **Couper l'accès distant** ferme le
@@ -245,6 +256,15 @@ résultats critiques, primes), avancement, cibles rangées par mode puis **par r
 /24 HTB, les machines internes atteintes par pivot, les programmes par domaine). Chaque carte
 montre phases, ports, identifiants, flags 🏁, objectif IA et prochaine action. Filtre par mode ou
 recherche.
+
+<p align="center"><img src="docs/img/vue-ensemble.png" width="820" alt="🗺 Vue d'ensemble : toutes les cibles de la session, rangées par mode puis par réseau"><br><sub><i>🗺 Vue d'ensemble : toutes les cibles de la session, rangées par mode puis par réseau</i></sub></p>
+
+<details>
+<summary><b>Les poses de Noctali shiny, une par onglet</b></summary>
+
+<p align="center"><img src="docs/img/noctali.png" width="720" alt="Galerie des poses de Noctali shiny"><br><sub><i>Galerie des poses de Noctali shiny</i></sub></p>
+
+</details>
 
 ---
 
@@ -267,12 +287,16 @@ cible compte aussi.
 | **SpiderFoot** | Son interface web (http://127.0.0.1:5001) et ses 200 sources, en cas « Passive » |
 | **holehe** | Sur quels services une adresse **professionnelle** a un compte |
 
+<p align="center"><img src="docs/img/osint.png" width="820" alt="Onglet OSINT : les outils, et les jobs d'une mission (theHarvester, SPF/DMARC, trufflehog, holehe)"><br><sub><i>Onglet OSINT : les outils, et les jobs d'une mission (theHarvester, SPF/DMARC, trufflehog, holehe)</i></sub></p>
+
 Les panneaux de l'onglet : **Noms → identifiants** (colle ou récupère les noms trouvés, choisis le
 format, les logins sans accents partent dans la liste d'utilisateurs de l'AD), **Infrastructure**
 (drapeaux, résumé par pays, lien carte, IP derrière un CDN signalée), **Messagerie**,
 **Métadonnées**, **Google dorks** et **Sites OSINT** (bgp.he.net, crt.sh, Shodan, Censys,
 historique des IP, Wayback, GitHub, Hunter, Pappers), des liens déjà remplis que ChocoScan
 n'interroge pas lui-même.
+
+<p align="center"><img src="docs/img/osint-resultats.png" width="820" alt="Résultats OSINT : messagerie usurpable (DMARC p=none), secret AWS valide dans un dépôt, comptes d'une adresse pro"><br><sub><i>Résultats OSINT : messagerie usurpable (DMARC p=none), secret AWS valide dans un dépôt, comptes d'une adresse pro</i></sub></p>
 
 **Garde-fous** : seulement un domaine, une organisation, une adresse `@domaine` ou une IP du scope.
 Pas de recherche sur les comptes personnels de quelqu'un, et pas de géolocalisation de l'IP d'une
@@ -284,6 +308,8 @@ nmap (rapide, tous les ports, UDP), WhatWeb, ffuf (répertoires et vhosts), gobu
 feroxbuster, nikto, et pour le web public subfinder, httpx, gau, katana, dnsx et les captures
 d'écran (httpx `-ss`). Les URLs, sous-domaines et noms d'hôte trouvés remplissent la fiche de la
 cible et nourrissent les outils suivants.
+
+<p align="center"><img src="docs/img/recon.png" width="820" alt="Recon : résultats de ffuf filtrés (admin, backup.zip, .git…) et sortie colorée dans la console"><br><sub><i>Recon : résultats de ffuf filtrés (admin, backup.zip, .git…) et sortie colorée dans la console</i></sub></p>
 
 **Domaine et /etc/hosts.** ChocoScan repère tout seul les noms à ajouter :
 
@@ -298,6 +324,8 @@ Un bandeau propose **Utiliser le domaine** (scope et URLs mis à jour). La fenê
 trouvés** lit `/etc/hosts`, montre ce qui manque ou pointe vers une ancienne IP, et donne la ligne
 à copier. ChocoScan ne modifie jamais `/etc/hosts` lui-même.
 
+<p align="center"><img src="docs/img/fichier-hosts.png" width="640" alt="Noms d'hôte trouvés (redirection HTTP, vhosts ffuf) et la ligne à ajouter dans /etc/hosts"><br><sub><i>Noms d'hôte trouvés (redirection HTTP, vhosts ffuf) et la ligne à ajouter dans /etc/hosts</i></sub></p>
+
 ### Énumération
 
 SMB (smbclient, NetExec, enum4linux-ng), NFS, SNMP, et les **conteneurs exposés** :
@@ -307,6 +335,8 @@ SMB (smbclient, NetExec, enum4linux-ng), NFS, SNMP, et les **conteneurs exposés
 - **API Kubernetes** (`kubectl --kubeconfig=/dev/null`, anonyme ou avec un jeton de compte de
   service volé) : `auth can-i --list`, pods, secrets ;
 - **etcd** (`etcdctl`, 2379).
+
+<p align="center"><img src="docs/img/enumeration.png" width="820" alt="Énumération : playbook SMB / AD, outils, et utilisateurs trouvés par enum4linux-ng surlignés dans la console"><br><sub><i>Énumération : playbook SMB / AD, outils, et utilisateurs trouvés par enum4linux-ng surlignés dans la console</i></sub></p>
 
 En bug bounty, l'onglet regroupe aussi les outils de test manuel (voir [Bug bounty](#bug-bounty--recon-pistes-méthodo-et-rapports)).
 
@@ -323,6 +353,10 @@ Rangé dans l'ordre d'une attaque, avec un rappel en haut de l'onglet :
 Le panneau « Aussi utiles pour l'AD » reprend les outils d'autres onglets (SMB, Evil-WinRM,
 hashcat). Le spraying refuse la wordlist géante par défaut : il faut une vraie liste
 d'utilisateurs (kerbrute, rpcclient, OSINT) pour ne pas verrouiller des comptes au hasard.
+
+<p align="center"><img src="docs/img/active-directory.png" width="820" alt="Active Directory : le playbook dans l'ordre d'une attaque, et kerbrute qui valide 7 comptes"><br><sub><i>Active Directory : le playbook dans l'ordre d'une attaque, et kerbrute qui valide 7 comptes</i></sub></p>
+
+<p align="center"><img src="docs/img/tableau-de-bord-ad.png" width="820" alt="Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré"><br><sub><i>Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré</i></sub></p>
 
 ### Recherche d'exploits et CVE
 
@@ -343,11 +377,15 @@ nmap) et compare lui-même la **version exacte** aux plages vulnérables.
 Les réponses du NVD restent 24 h en cache. L'onglet a aussi searchsploit, nmap `--script vuln` et
 nuclei (dont `-tags takeover`).
 
+<p align="center"><img src="docs/img/recherche-exploits.png" width="820" alt="CVE du NVD triées par confiance : CVSS, 🔥 exploitée (CISA KEV), exploit public, boutons Vérifier, Analyser et Exploit EDB"><br><sub><i>CVE du NVD triées par confiance : CVSS, 🔥 exploitée (CISA KEV), exploit public, boutons Vérifier, Analyser et Exploit EDB</i></sub></p>
+
 ### Accès initial et shells
 
 Générateur de reverse shells (IP `tun0` détectée), **listener netcat** intégré, hydra SSH,
 NetExec pour tester un identifiant sur SMB, WinRM, LDAP, MSSQL, RDP, SSH ou FTP, hashcat et
 Evil-WinRM.
+
+<p align="center"><img src="docs/img/acces-initial.png" width="820" alt="Accès initial : reverse shells générés avec l'IP tun0 et le port choisis"><br><sub><i>Accès initial : reverse shells générés avec l'IP tun0 et le port choisis</i></sub></p>
 
 Quand un shell tourne, des boutons sous la console envoient les commandes classiques :
 
@@ -356,6 +394,8 @@ Quand un shell tourne, des boutons sous la console envoient les commandes classi
   docker.sock, capacités, compte de service K8s), **deepce**, **CDK** et « Jeton K8s » ;
 - **Windows** : `whoami /all`, passage en PowerShell, winPEAS ;
 - et Ctrl-C. Le champ sous la console envoie une ligne dans le shell.
+
+<p align="center"><img src="docs/img/console-listener.png" width="820" alt="Listener netcat : shell reçu de la cible, id et sudo -l tapés dans la console, boutons PTY, linpeas, conteneur…"><br><sub><i>Listener netcat : shell reçu de la cible, id et sudo -l tapés dans la console, boutons PTY, linpeas, conteneur…</i></sub></p>
 
 ### Pivot
 
@@ -368,6 +408,8 @@ Quand un shell tourne, des boutons sous la console envoient les commandes classi
 
 Le sous-réseau interne (`{pivot_subnet}`) se règle une fois. Les machines internes deviennent des
 cibles à part, regroupées par réseau dans la vue d'ensemble.
+
+<p align="center"><img src="docs/img/pivot.png" width="820" alt="Pivot : chisel, ligolo-ng, sshuttle et proxy SOCKS SSH"><br><sub><i>Pivot : chisel, ligolo-ng, sshuttle et proxy SOCKS SSH</i></sub></p>
 
 ### Post-exploitation
 
@@ -397,6 +439,11 @@ refusent tout réseau hors scope ; la désauthentification vise toujours une adr
 injection, 💻 PC portable, 🎮 GPU, ✅ sans matériel ; le panneau « Matériel conseillé » donne les
 chipsets reconnus par Kali.
 
+<table><tr>
+<td width="50%"><img src="docs/img/wifi.png" alt="Onglet Wi-Fi : badges root, matériel et bruyant sur chaque outil"><br><sub><i>Onglet Wi-Fi : badges root, matériel et bruyant sur chaque outil</i></sub></td>
+<td width="50%"><img src="docs/img/wifi-reseaux.png" alt="Scope Wi-Fi et réseaux vus : seul Client-Lab est visé, Voisin1 est hors scope"><br><sub><i>Scope Wi-Fi et réseaux vus : seul Client-Lab est visé, Voisin1 est hors scope</i></sub></td>
+</tr></table>
+
 ### Cloud : AWS, Azure et Microsoft 365
 
 1. **Recon externe, sans compte** (🌐, aussi en bug bounty) : `chocoscan cloud-recon` (tenant
@@ -414,6 +461,11 @@ chipsets reconnus par Kali.
 **Garde-fous** : un *scope cloud* (compte AWS, tenant, domaine, mot-clé). Les outils 🔑 ne partent
 qu'après un « Qui suis-je » de moins de 12 h qui confirme un compte du scope : impossible d'auditer
 le mauvais compte avec un profil oublié. En bug bounty, seuls les outils 🌐 restent.
+
+<table><tr>
+<td width="50%"><img src="docs/img/cloud.png" alt="Onglet Cloud : badges 🌐 sans identifiants et 🔑 profil ou session requis"><br><sub><i>Onglet Cloud : badges 🌐 sans identifiants et 🔑 profil ou session requis</i></sub></td>
+<td width="50%"><img src="docs/img/cloud-resultats.png" alt="Qui suis-je bloque le profil hors scope ; tenant Microsoft 365 et buckets ouverts"><br><sub><i>Qui suis-je bloque le profil hors scope ; tenant Microsoft 365 et buckets ouverts</i></sub></td>
+</tr></table>
 
 ---
 
@@ -482,6 +534,8 @@ Le mode se bascule en haut à droite, pour chaque cible (ou pour un seul lanceme
 À la création, choisis **Bug bounty** et donne le domaine (`*.site.com` s'écrit `site.com`), les
 **exclusions** et l'**en-tête** demandé (`X-Bug-Bounty: ton_pseudo`).
 
+<p align="center"><img src="docs/img/bug-bounty.png" width="820" alt="Tableau de bord bug bounty : scope, exclusions, en-tête, débit, et compteurs (sous-domaines, sites, pistes, IDOR…)"><br><sub><i>Tableau de bord bug bounty : scope, exclusions, en-tête, débit, et compteurs (sous-domaines, sites, pistes, IDOR…)</i></sub></p>
+
 **Pourquoi un mode centré sur le test manuel.** Des agents automatisés chassent en continu sur les
 programmes publics : ce qu'un scanner trouve seul part vite en doublon. Ce qui paie encore, c'est le
 contrôle d'accès avec deux comptes, la logique métier et un rapport reproduit à la main. ChocoScan
@@ -506,8 +560,12 @@ s'occupe du socle pour te laisser du temps pour ça.
 - **Captures d'écran** filtrables, **Burp** (fichier de scope, et `chocoscan burp` qui rejoue les
   URLs choisies par le proxy), listes prêtes (`subdomains.txt`, `urls.txt`, `endpoints.txt`).
 - **📝 Rapport** par résultat au format HackerOne, YesWeHack ou Intigriti, et **📌 Mes rapports**
-  pour suivre statut et primes (taux de doublons, total des primes).
+  pour suivre statut et primes (taux de doublons, primes reçues et primes annoncées pas encore payées).
 - **Méthodo et checklist** dans le Pense-bête, cochées quand les outils tournent.
+
+<p align="center"><img src="docs/img/bug-bounty-comparateur.png" width="820" alt="👥 Comparateur deux comptes : sessions A et B, requêtes de A rejouées, IDOR confirmées dans les résultats"><br><sub><i>👥 Comparateur deux comptes : sessions A et B, requêtes de A rejouées, IDOR confirmées dans les résultats</i></sub></p>
+
+<p align="center"><img src="docs/img/bug-bounty-surface.png" width="820" alt="Surface d'attaque (sites vivants et technos) et 📌 Mes rapports : statut, doublons, primes reçues et annoncées"><br><sub><i>Surface d'attaque (sites vivants et technos) et 📌 Mes rapports : statut, doublons, primes reçues et annoncées</i></sub></p>
 
 > Lis toujours les règles du programme avant de lancer quoi que ce soit : beaucoup interdisent
 > les scanners automatiques, limitent le débit ou excluent des assets.
@@ -542,6 +600,11 @@ un IDOR*…) puis « ▶ Commencer » : l'IA donne **une seule étape** (pourquo
 regarder, la notion à retenir). Tu la lances toi-même, tu notes le résultat, « Étape suivante ».
 **L'IA n'exécute rien** : chaque étape passe par toi, c'est fait pour apprendre.
 
+<table><tr>
+<td width="50%"><img src="docs/img/mode-ia.png" alt="Assistant IA : objectif « obtenir un shell » et pas à pas guidé, étape 2"><br><sub><i>Assistant IA : objectif « obtenir un shell » et pas à pas guidé, étape 2</i></sub></td>
+<td width="50%"><img src="docs/img/ia-note.png" alt="Une étape du pas à pas : pourquoi, quoi lancer, quoi regarder, ce que tu apprends"><br><sub><i>Une étape du pas à pas : pourquoi, quoi lancer, quoi regarder, ce que tu apprends</i></sub></td>
+</tr></table>
+
 **Ce qui part, et ce qui ne part pas :** le texte envoyé est montré avant l'envoi ; les secrets sont
 masqués (mots de passe, hashes, sessions A/B, en-tête, cookies, jetons, JWT, clés, clés privées) ;
 une image ne peut pas être masquée, donc l'aperçu est toujours montré ; la clé API est dans
@@ -572,21 +635,27 @@ dernier état. Chaque `CVE-…` et `EDB-…` devient un lien.
 - Descriptions AD piégées (« Password set to Welcome123! ») signalées en tête des prochaines actions.
 - Exports `users.txt`, `passwords.txt`, `hashes.txt` et commandes `nxc` de réutilisation.
 
-<div align="center"><img src="docs/img/identifiants-hashes.png" width="620" alt="Onglet Identifiants avec des hashes à casser"></div>
+<p align="center"><img src="docs/img/identifiants.png" width="820" alt="Identifiants : utilisateurs trouvés, hashes AS-REP et NTLM avec « Casser », et hashcat qui retrouve le mot de passe"><br><sub><i>Identifiants : utilisateurs trouvés, hashes AS-REP et NTLM avec « Casser », et hashcat qui retrouve le mot de passe</i></sub></p>
 
 **Pense-bête.** La checklist de machine (201 cases), la méthodo bug bounty et le guide
 d'utilisation, avec une progression par cible. `$IP`, `$DC`, `$DOMAIN`, `$URL`, `$WL` et
 `ATTACKER_IP` sont remplis, chaque commande se copie, les sections inutiles sont masquées (sans
 445, pas de SMB), et une case se coche quand l'outil correspondant a tourné.
 
-<div align="center"><img src="docs/img/pense-bete.png" width="620" alt="Onglet Pense-bête"></div>
+<p align="center"><img src="docs/img/pense-bete.png" width="820" alt="Pense-bête : la checklist de machine, avec la progression de la cible et les sections inutiles masquées"><br><sub><i>Pense-bête : la checklist de machine, avec la progression de la cible et les sections inutiles masquées</i></sub></p>
 
 **Journal de bord et writeup.** Chaque job (commande exacte et trouvailles) est noté à la minute ;
 « J'ai un shell », « root », « user.txt », « Vulnérabilité » et les notes s'ajoutent à la main.
 Exports **writeup HTB** et **rapport de pentest** (périmètre, synthèse, constats, déroulé, annexe),
 chemins raccourcis et **flags masqués** par défaut.
 
-<div align="center"><img src="docs/img/writeup.png" width="620" alt="Export du writeup HTB"></div>
+<p align="center"><img src="docs/img/journal.png" width="820" alt="Journal de bord : accès, flags, vulnérabilités et commandes, chacun à la minute"><br><sub><i>Journal de bord : accès, flags, vulnérabilités et commandes, chacun à la minute</i></sub></p>
+
+<p align="center"><img src="docs/img/writeup.png" width="620" alt="Export du writeup HTB"><br><sub><i>Export du writeup HTB</i></sub></p>
+
+**Workspace & rapport.** Domaine, scope, exclusions, services, URLs et tous les résultats de la cible au même endroit, avec leurs exports.
+
+<p align="center"><img src="docs/img/workspace-rapport.png" width="820" alt="Workspace & rapport : fiche complète de la cible"><br><sub><i>Workspace & rapport : fiche complète de la cible</i></sub></p>
 
 ---
 

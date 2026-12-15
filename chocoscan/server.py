@@ -611,7 +611,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 "stats": {"sent": len(sent), "paid": len([x for x in sent if x["status"] == "payé"]),
                           "duplicates": len(dupes), "pending": len(sent) - len(closed),
                           "duplicate_rate": round(len(dupes) / len(closed), 2) if closed else 0,
-                          "total_bounty": round(sum(x.get("bounty") or 0 for x in sent), 2)}}
+                          # reçu = rapports payés ; annoncé = montant noté sur un rapport pas encore payé
+                          "total_bounty": round(sum(x.get("bounty") or 0 for x in sent if x["status"] == "payé"), 2),
+                          "expected_bounty": round(sum(x.get("bounty") or 0 for x in sent
+                                                       if x["status"] in ("envoyé", "trié", "résolu")), 2)}}
 
     @app.get("/api/workspaces/{name}/hosts", dependencies=[api])
     def etc_hosts(name: str):
