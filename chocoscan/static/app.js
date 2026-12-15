@@ -1012,66 +1012,18 @@ function newWorkspaceDialog() {
 
 // ── Mascotte Noctali shiny (une pose dédiée par onglet) ───────────────────────
 const NOCTALI = {
-  dashboard: {
-    img: "/static/noctali/dashboard.png",
-    pose: "Sentinelle",
-    caption: "Noctali veille sur ta cible et centralise l'avancement de la mission.",
-  },
-  recon: {
-    img: "/static/noctali/recon.png",
-    pose: "Éclaireur radar",
-    caption: "Noctali scrute la surface d'attaque et sonde les ports ouverts.",
-  },
-  enum: {
-    img: "/static/noctali/enum.png",
-    pose: "Enquêteur",
-    caption: "Noctali inspecte chaque service, dossier et piste à la loupe.",
-  },
-  ad: {
-    img: "/static/noctali/ad.png",
-    pose: "Gardien du domaine",
-    caption: "Noctali cartographie le domaine Active Directory et ses privilèges.",
-  },
-  exploits: {
-    img: "/static/noctali/exploits.png",
-    pose: "Prêt à bondir",
-    caption: "Noctali traque la moindre CVE ou faille exploitable.",
-  },
-  access: {
-    img: "/static/noctali/access.png",
-    pose: "Infiltration",
-    caption: "Noctali franchit la porte d'entrée pour obtenir un premier pied-à-terre.",
-  },
-  pivot: {
-    img: "/static/noctali/pivot.png",
-    pose: "Saut latéral",
-    caption: "Noctali bondit d'un réseau à l'autre pour étendre le mouvement latéral.",
-  },
-  post: {
-    img: "/static/noctali/post.png",
-    pose: "Maître root",
-    caption: "Noctali règne sur la machine : élévation de privilèges et récolte post-exploit.",
-  },
-  creds: {
-    img: "/static/noctali/creds.png",
-    pose: "Gardien des clés",
-    caption: "Noctali garde précieusement tes identifiants, tickets et hashes.",
-  },
-  notes: {
-    img: "/static/noctali/notes.png",
-    pose: "Studieux",
-    caption: "Noctali passe en revue le pense-bête pour ne rien laisser passer.",
-  },
-  journal: {
-    img: "/static/noctali/journal.png",
-    pose: "Chasseur de flags",
-    caption: "Noctali consigne chaque preuve, étape et flag pour ton writeup.",
-  },
-  workspace: {
-    img: "/static/noctali/workspace.png",
-    pose: "Repos au QG",
-    caption: "Noctali reprend son souffle : notes, réglages du workspace et rapport.",
-  },
+  dashboard: { img: "/static/noctali/dashboard.png" },
+  recon: { img: "/static/noctali/recon.png" },
+  enum: { img: "/static/noctali/enum.png" },
+  ad: { img: "/static/noctali/ad.png" },
+  exploits: { img: "/static/noctali/exploits.png" },
+  access: { img: "/static/noctali/access.png" },
+  pivot: { img: "/static/noctali/pivot.png" },
+  post: { img: "/static/noctali/post.png" },
+  creds: { img: "/static/noctali/creds.png" },
+  notes: { img: "/static/noctali/notes.png" },
+  journal: { img: "/static/noctali/journal.png" },
+  workspace: { img: "/static/noctali/workspace.png" },
 };
 
 function noctaliFor(phaseId) {
@@ -1104,7 +1056,6 @@ function noctaliGalleryDialog() {
     workspace: "Workspace & rapport",
   };
   $("#noctali-body").replaceChildren(
-    h("p", { class: "muted small" }, "Chaque onglet de ChocoScan a sa propre pose de Noctali shiny. Clique sur une carte pour ouvrir l'onglet correspondant."),
     h("div", { class: "noctali-gallery" }, Object.entries(phases).map(([id, label]) => {
       const m = noctaliFor(id);
       return h("button", {
@@ -1116,8 +1067,7 @@ function noctaliGalleryDialog() {
         },
       },
         h("img", { src: m.img, alt: `Noctali shiny — ${label}`, loading: "lazy" }),
-        h("strong", {}, label),
-        h("span", {}, m.pose));
+        h("strong", {}, label));
     })));
   if (!$("#dlg-noctali").open) $("#dlg-noctali").showModal();
 }
@@ -1133,26 +1083,18 @@ function render() {
     return h("button", {
       class: id === S.phase ? "tab active" : "tab",
       "data-phase": id,
-      title: m.caption,
       onclick: () => { S.phase = id; render(); },
     },
       h("img", { class: "tab-noctali", src: m.img, alt: `Noctali shiny — ${label}` }),
-      h("span", { class: "tab-meta" },
-        h("strong", { class: "tab-title" }, label),
-        h("span", { class: "tab-pose" }, m.pose)));
+      h("strong", { class: "tab-title" }, label));
   }));
 
   const curMascot = noctaliFor(S.phase);
   const brandImg = $("#brand-mascot");
   if (brandImg) {
     brandImg.src = curMascot.img;
-    brandImg.title = `Noctali shiny — ${curMascot.pose} (cliquer pour voir toutes les poses)`;
+    brandImg.title = "Voir toutes les poses de Noctali shiny";
   }
-  $("#phase-mascot").replaceChildren(
-    h("p", { class: "noctali-strip", "data-noctali-phase": S.phase },
-      h("strong", {}, phases[S.phase] || S.phase),
-      " · ",
-      curMascot.caption));
 
   const tools = S.reg.tools.filter((t) => t.phase === S.phase);
   $("#tool-grid").replaceChildren(...tools.map(toolCard));
