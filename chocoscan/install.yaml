@@ -64,3 +64,12 @@ bully: {apt: bully}
 hcxdumptool: {apt: hcxdumptool}
 hcxpcapngtool: {apt: hcxtools}
 nmcli: {apt: network-manager}
+
+# Cloud
+aws: {apt: awscli, pipx: awscli}
+az: {apt: azure-cli}
+cloud_enum: {apt: cloud-enum}
+prowler: {pipx: prowler}
+pacu: {apt: pacu, pipx: pacu}
+azurehound: {apt: azurehound}
+roadrecon: {pipx: roadrecon}

@@ -70,7 +70,7 @@ class Cred:
     id: str
     user: str = ""
     secret: str = ""
-    kind: str = "mot de passe"   # mot de passe | hash NTLM | hash | clé SSH | token | autre
+    kind: str = "mot de passe"   # mot de passe | hash NTLM | hash | clé SSH | clé AWS | token | autre
     service: str = ""            # où il marche (ssh, smb, web…)
     source: str = ""             # où il a été trouvé
     valid: bool | None = None    # testé et valide / invalide / pas encore testé
@@ -146,6 +146,10 @@ class State:
     wifi_networks: list[dict] = field(default_factory=list)        # réseaux vus par airodump-ng (et leurs clients)
     wifi_captures: list[str] = field(default_factory=list)         # captures (.cap / .pcapng), la plus récente en dernier
     wifi_target: dict = field(default_factory=dict)                # réseau visé : bssid, channel, essid
+    cloud_scope: list[str] = field(default_factory=list)           # comptes AWS, tenants, domaines, mots-clés autorisés
+    cloud_identity: dict = field(default_factory=dict)             # « Qui suis-je » : aws -> profil -> compte ; azure -> tenant
+    cloud_tenants: list[dict] = field(default_factory=list)        # tenants Microsoft 365 / Entra ID trouvés (cloud-recon)
+    cloud_assets: list[dict] = field(default_factory=list)         # buckets / stockages trouvés (cloud_enum)
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         d = dict(d)

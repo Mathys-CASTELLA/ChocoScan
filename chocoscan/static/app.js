@@ -1024,6 +1024,7 @@ const NOCTALI = {
   pivot: { img: "/static/noctali/pivot.png" },
   post: { img: "/static/noctali/post.png" },
   wifi: { img: "/static/noctali/wifi.png" },
+  cloud: { img: "/static/noctali/cloud.png" },
   creds: { img: "/static/noctali/creds.png" },
   notes: { img: "/static/noctali/notes.png" },
   journal: { img: "/static/noctali/journal.png" },
@@ -1100,7 +1101,9 @@ function render() {
     brandImg.title = "Voir toutes les poses de Noctali shiny";
   }
 
-  const tools = S.reg.tools.filter((t) => t.phase === S.phase);
+  // Bug bounty : dans l'onglet Cloud, seulement les outils sans identifiants (🌐)
+  const tools = S.reg.tools.filter((t) => t.phase === S.phase
+    && !(S.state.mode === "bounty" && t.access && t.access.id !== "anon"));
   $("#tool-grid").replaceChildren(...tools.map(toolCard));
   if (!SPECIAL.has(S.phase))
     $("#tool-grid").append(h("div", { class: "card add", onclick: () => toolDialog({ phase: S.phase }) }, "+ Ajouter un outil"));
@@ -1144,6 +1147,13 @@ function render() {
       + "Les outils refusent tout réseau hors scope et toute désauthentification en broadcast."));
     $("#extra").append(wifiBlock());
   }
+  if (S.phase === "cloud") {
+    $("#phase-actions").prepend(h("p", { class: "hint" }, S.state.mode === "bounty"
+      ? "Bug bounty : seulement la recon sans identifiants (tenant Microsoft 365, buckets publics). Ajoute au scope cloud le domaine ou le mot-clé du programme, et vérifie que le programme accepte les buckets."
+      : "Dans l'ordre : déclare le scope cloud, fais la recon sans compte (tenant, buckets publics), puis avec les identifiants fournis "
+        + "ou trouvés : « Qui suis-je » d'abord (il vérifie que le compte est bien dans le scope), puis Prowler, Pacu, AzureHound et ROADrecon."));
+    $("#extra").append(cloudBlock());
+  }
   if (S.phase === "access") $("#extra").append(revshellBlock());
   if (S.phase === "workspace") $("#extra").append(workspaceBlock());
   if (S.phase === "dashboard") $("#extra").append(dashboardBlock());
@@ -1159,6 +1169,7 @@ function toolCard(t) {
       t.root ? h("span", { class: "badge warn" }, "root") : null,
       t.noisy ? h("span", { class: "badge noisy", title: "Bruyant : confirmation en mode réel et bug bounty" }, "bruyant") : null,
       ...(t.hardware || []).map((hw) => h("span", { class: `badge hw hw-${hw.id}`, title: HW_HELP[hw.id] || "" }, hw.label)),
+      t.access ? h("span", { class: `badge access access-${t.access.id}`, title: ACCESS_HELP[t.access.id] || "" }, t.access.label) : null,
       t.options.length ? h("span", { class: "badge", title: t.options.map((o) => o.label).join("\n") }, `${t.options.length} options`) : null,
       t.installed ? null : h("span", { class: "badge" }, `${t.needs} absent`)),
     h("p", { class: "muted small" }, t.help),
@@ -1884,13 +1895,163 @@ function renderRun() {
   ].filter(Boolean));
 }
 
+// ── Cloud ─────────────────────────────────────────────────────────────────────
+const ACCESS_HELP = {
+  anon: "Ne demande aucun compte : seulement des informations publiques. Disponible aussi en bug bounty.",
+  aws: "Utilise un profil AWS (aws configure --profile …). « Qui suis-je (AWS) » doit d'abord confirmer que son compte est dans le scope.",
+  azure: "Se connecte avec un compte Entra ID (utilisateur et mot de passe de l'onglet Identifiants). Le tenant doit être dans le scope.",
+  azcli: "Utilise ta session « az login ». « Qui suis-je (Azure) » doit d'abord confirmer que son tenant est dans le scope.",
+  token: "Réutilise le jeton obtenu par « ROADrecon : connexion » (rangé dans le workspace).",
+};
+const CLOUD_KIND = { account: "compte AWS", tenant: "tenant", domain: "domaine", keyword: "mot-clé" };
+
+// Mêmes valeurs par défaut que le serveur (cloud_defaults) : tirées du scope cloud et des découvertes
+function cloudKind(e) {
+  if (/^\d{12}$/.test(e)) return "account";
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(e)) return "tenant";
+  if (/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(e)) return "domain";
+  return "keyword";
+}
+function cloudKeywords(st) {
+  const out = new Set();
+  for (const e of st.cloud_scope || []) {
+    const k = cloudKind(e);
+    if (k === "keyword") out.add(e);
+    else if (k === "domain" && e.split(".")[0].length >= 3) out.add(e.split(".")[0]);
+  }
+  return [...out].sort();
+}
+function cloudDefault(v, st) {
+  const scope = st.cloud_scope || [];
+  const kws = cloudKeywords(st);
+  if (v === "cloud_domain") return scope.find((e) => cloudKind(e) === "domain") || st.domain || "";
+  if (v === "cloud_keyword") return kws[0] || "";
+  if (v === "cloud_tenant") {
+    const t = (st.cloud_tenants || []).find((x) => x.tenant_id && (scope.includes(x.tenant_id) || scope.includes(x.domain)));
+    return t ? t.tenant_id : scope.find((e) => ["tenant", "domain"].includes(cloudKind(e))) || "";
+  }
+  if (v === "bucket") {
+    const a = (st.cloud_assets || []).find((x) => x.platform === "aws" && x.name && kws.some((k) => x.name.includes(k)));
+    return a ? a.name : "";
+  }
+  if (v === "pacu_session") return `chocoscan-${S.ws}`.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 40);
+  return "";
+}
+
+function cloudBlock() {
+  const box = h("div");
+  (async () => {
+    let c;
+    try { c = await api(`/api/workspaces/${S.ws}/cloud`); } catch (e) { box.replaceChildren(h("p", { class: "muted" }, e.message)); return; }
+    if (S.phase !== "cloud") return;
+    const bounty = S.state.mode === "bounty";
+    box.replaceChildren(...[cloudScopePanel(c), bounty ? null : cloudIdentityPanel(c), cloudTenantsPanel(c), cloudAssetsPanel(c),
+      bounty ? null : cloudReportsPanel(c), findingsBlock(["prowler", "cloud"])].filter(Boolean));
+  })();
+  return box;
+}
+
+function cloudScopePanel(c) {
+  const ta = h("textarea", { rows: 3, placeholder: "123456789012\ncontoso.com\ncontoso" });
+  ta.value = (c.scope || []).join("\n");
+  const save = async () => {
+    try {
+      await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { cloud_scope: ta.value.split("\n").map((x) => x.trim()).filter(Boolean) } });
+      await refreshState(); toast("Scope cloud enregistré"); render();
+    } catch (e) { toast(e.message, true); }
+  };
+  const chips = (c.scope || []).map((e) => h("span", { class: "badge" }, `${CLOUD_KIND[c.kinds[e]] || "?"} : ${e}`));
+  return h("div", { class: "panel" }, h("h3", {}, "Scope cloud"),
+    h("p", { class: "muted small" }, "Une entrée par ligne, seulement ce que la mission autorise : ID de compte AWS (12 chiffres), ID de tenant Entra ID, domaine (contoso.com), mot-clé des buckets (contoso). Un domaine vaut aussi mot-clé (contoso.com → contoso)."),
+    ta, chips.length ? h("div", { class: "row left wrap" }, ...chips) : null,
+    h("div", { class: "row" }, h("button", { class: "small", onclick: save }, "Enregistrer le scope")));
+}
+
+function cloudIdentityPanel(c) {
+  const rows = (c.identities || []).map((i) => h("tr", {},
+    h("td", {}, i.provider === "aws" ? `AWS · profil ${i.profile}` : "Azure · az login"),
+    h("td", {}, h("code", {}, i.provider === "aws" ? i.account : i.tenant)),
+    h("td", { class: "small" }, i.provider === "aws" ? i.arn : `${i.user || "?"} · ${i.subscription_name || i.subscription || ""}`),
+    h("td", {}, i.ok ? h("span", { class: "badge ok" }, "dans le scope") : h("span", { class: "badge noisy", title: i.why }, "bloqué"))));
+  const keys = S.state.creds.filter((x) => x.kind === "clé AWS");
+  return h("div", { class: "panel" }, h("h3", {}, "Qui suis-je"),
+    rows.length
+      ? h("table", {}, h("thead", {}, h("tr", {}, ...["Session", "Compte / tenant", "Identité", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows))
+      : h("p", { class: "muted small" }, "Pas encore vérifié. Les outils 🔑 Profil AWS et 🔑 Session az login refusent de partir tant que « Qui suis-je » n'a pas confirmé un compte du scope (vérification valable 12 h)."),
+    h("div", { class: "row left" },
+      h("button", { class: "small", onclick: () => wifiRun("aws-whoami") }, "Qui suis-je (AWS)"),
+      h("button", { class: "small ghost", onclick: () => wifiRun("az-whoami") }, "Qui suis-je (Azure)")),
+    keys.length ? h("p", { class: "hint small" }, `${keys.length} clé(s) AWS trouvée(s) dans Identifiants (${keys.map((k) => k.user).join(", ")}). `,
+      "Avec sa clé secrète : aws configure --profile client, puis « Qui suis-je (AWS) » avec ce profil.") : null);
+}
+
+function cloudTenantsPanel(c) {
+  if (!(c.tenants || []).length)
+    return h("div", { class: "panel" }, h("h3", {}, "Tenants Microsoft 365"),
+      h("p", { class: "muted small" }, "Lance « Tenant Microsoft 365 (cloud-recon) » sur le domaine du client : ID du tenant, authentification gérée ou fédérée (ADFS)."));
+  return h("div", { class: "panel" }, h("h3", {}, "Tenants Microsoft 365"),
+    h("table", {}, h("thead", {}, h("tr", {}, ...["Domaine", "M365", "Authentification", "ID du tenant", "Région", ""].map((x) => h("th", {}, x)))),
+      h("tbody", {}, c.tenants.map((t) => h("tr", {},
+        h("td", {}, t.domain), h("td", {}, t.m365 ? "oui" : "non"),
+        h("td", {}, t.namespace === "Federated" ? h("span", { title: t.auth_url }, `fédérée (${t.brand || "IdP"})`) : t.namespace === "Managed" ? "Entra ID" : "—"),
+        h("td", {}, t.tenant_id ? h("code", {}, t.tenant_id) : "—"), h("td", {}, t.region || "—"),
+        h("td", {}, t.in_scope && t.tenant_id && S.state.mode !== "bounty"
+          ? h("button", { class: "small ghost", onclick: () => wifiRun("roadrecon-device", { cloud_tenant: t.tenant_id }) }, "ROADrecon")
+          : t.in_scope ? "" : h("span", { class: "muted small", title: "Ajoute le domaine ou l'ID du tenant au scope cloud" }, "hors scope")))))));
+}
+
+function cloudAssetsPanel(c) {
+  const assets = c.assets || [];
+  if (!assets.length)
+    return h("div", { class: "panel" }, h("h3", {}, "Buckets et stockages"),
+      h("p", { class: "muted small" }, "Lance « Buckets et stockages publics (cloud_enum) » avec un mot-clé du scope."));
+  const label = { public: "OUVERT", protected: "protégé", disabled: "désactivé" };
+  return h("div", { class: "panel" }, h("h3", {}, `Buckets et stockages (${assets.length})`),
+    h("table", {}, h("thead", {}, h("tr", {}, ...["Nom", "Type", "Accès", "URL", ""].map((x) => h("th", {}, x)))),
+      h("tbody", {}, assets.map((a) => h("tr", {},
+        h("td", {}, h("code", {}, a.name)), h("td", { class: "small" }, `${a.platform} · ${a.kind}`),
+        h("td", {}, h("span", { class: a.access === "public" ? "badge noisy" : "badge" }, label[a.access] || a.access)),
+        h("td", { class: "small" }, a.url),
+        h("td", {}, a.platform === "aws" && a.access === "public" && a.in_scope
+          ? h("button", { class: "small", onclick: () => wifiRun("s3-anon", { bucket: a.name }) }, "Lister")
+          : a.in_scope ? "" : h("span", { class: "muted small" }, "hors scope")))))),
+    h("p", { class: "muted small" }, "Un nom qui contient le mot-clé n'appartient pas forcément au client : vérifie (contenu, tags, DNS) avant d'aller plus loin."));
+}
+
+async function cloudDownload(file) {
+  try {
+    const r = await fetch(`/api/workspaces/${S.ws}/cloud/file?file=${encodeURIComponent(file)}`, { headers: { "X-Token": TOKEN } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    const a = h("a", { href: URL.createObjectURL(await r.blob()), download: file });
+    document.body.append(a); a.click(); a.remove();
+  } catch (e) { toast(e.message, true); }
+}
+
+function cloudReportsPanel(c) {
+  const p = c.prowler || {};
+  const sev = Object.entries(p).map(([k, n]) => h("span", { class: `badge sev-${k}` }, `${n} ${k}`));
+  const files = [...(c.reports || []).map((f) => ({ ...f, what: "Rapport Prowler" })),
+    ...(c.exports || []).map((f) => ({ ...f, what: "Export AzureHound (à importer dans BloodHound CE)" }))];
+  return h("div", { class: "panel" }, h("h3", {}, "Rapports et exports"),
+    sev.length ? h("div", { class: "row left" }, h("span", {}, "Prowler :"), ...sev) : null,
+    files.length
+      ? files.map((f) => h("div", { class: "row" }, h("span", { class: "grow" }, `${f.what} · `, h("code", {}, f.file)),
+          h("button", { class: "small ghost", onclick: () => cloudDownload(f.file) }, "Télécharger")))
+      : h("p", { class: "muted small" }, "Les rapports HTML de Prowler et les exports d'AzureHound apparaîtront ici."),
+    c.roadrecon_token || c.roadrecon_db ? h("p", { class: "small" }, "ROADrecon : ",
+      c.roadrecon_token ? "jeton obtenu" : "", c.roadrecon_token && c.roadrecon_db ? ", " : "",
+      c.roadrecon_db ? "base roadrecon.db prête (« ROADrecon : interface web »)" : "") : null);
+}
+
 // ── Lancement d'un outil ──────────────────────────────────────────────────────
 const LABELS = { hash_mode: "Mode hashcat (-m)", hashfile: "Fichier de hashes", wordlist_passwords: "Wordlist",
   wordlist_users: "Liste d'utilisateurs", wordlist_dirs: "Wordlist", wordlist_vhosts: "Wordlist", target: "Cible", url: "URL", domain: "Domaine", query: "Recherche", user: "Utilisateur",
   password: "Mot de passe", community: "Communauté SNMP", lhost: "LHOST", lport: "LPORT", http_port: "Port HTTP",
   chisel_port: "Port chisel", ligolo_port: "Port d'écoute ligolo", socks_port: "Port SOCKS local", pivot_subnet: "Sous-réseau interne",
   wifi_iface: "Carte Wi-Fi", mon_iface: "Interface moniteur", bssid: "BSSID", channel: "Canal", essid: "ESSID",
-  client: "Client (MAC)", capture: "Capture (.cap / .pcapng)", deauth_count: "Paquets de désauthentification" };
+  client: "Client (MAC)", capture: "Capture (.cap / .pcapng)", deauth_count: "Paquets de désauthentification",
+  aws_profile: "Profil AWS", pacu_session: "Session Pacu", cloud_domain: "Domaine du client", cloud_keyword: "Mot-clé",
+  cloud_tenant: "Tenant (ID ou domaine)", bucket: "Bucket S3" };
 
 function defaultValue(v, tool = null) {
   const st = S.state;
@@ -1901,6 +2062,7 @@ function defaultValue(v, tool = null) {
   if (v === "lhost") return st.lhost || S.lhost;
   if (["bssid", "channel", "essid"].includes(v) && st.wifi_target) return st.wifi_target[v] || "";
   if (v === "capture" && (st.wifi_captures || []).length) return st.wifi_captures[st.wifi_captures.length - 1];
+  if (["cloud_domain", "cloud_keyword", "cloud_tenant", "bucket", "pacu_session"].includes(v)) return cloudDefault(v, st);
   if (v === "user" || v === "password") {     // le meilleur identifiant de l'onglet Identifiants
     const pw = st.creds.filter((c) => c.kind === "mot de passe" && c.user);
     const c = pw.find((x) => x.valid) || pw.find((x) => x.valid == null);
@@ -2447,7 +2609,8 @@ function findingsBlock(sources) {
         f.checkable && f.confidence !== "confirmé" ? h("button", { class: "ghost small verify", title: "Lancer la commande de vérification",
           onclick: () => verifyCve(f) }, "Vérifier") : null);
       if (k === "score") return h("td", {}, f.score != null ? h("span", { class: `cvss ${f.score >= 9 ? "crit" : f.score >= 7 ? "high" : f.score >= 4 ? "med" : "low"}` }, f.score.toFixed(1)) : "");
-      if (k === "title") return h("td", {}, f.url ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, linkify(f.title)),
+      // Lien seulement vers une vraie URL web (pas un ARN, ni javascript:)
+      if (k === "title") return h("td", {}, /^https?:\/\//i.test(f.url || "") ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, linkify(f.title)),
         f.severity ? h("span", { class: `badge sev sev-${f.severity}` }, f.severity) : null,
         f.kev ? h("span", { class: "badge kev", title: "Catalogue CISA des vulnérabilités exploitées (KEV)" }, "🔥 exploitée") : null,
         f.exploit ? h("a", { class: "badge xpl", href: f.exploit, target: "_blank", rel: "noreferrer", title: f.exploit }, "exploit public") : null,
@@ -2701,7 +2864,7 @@ function bountyLists(st) {
 }
 
 // ── Identifiants ──────────────────────────────────────────────────────────────
-const KINDS = ["mot de passe", "hash NTLM", "hash AS-REP", "hash Kerberoast", "hash NetNTLMv2", "hash", "clé SSH", "token", "autre"];
+const KINDS = ["mot de passe", "hash NTLM", "hash AS-REP", "hash Kerberoast", "hash NetNTLMv2", "hash", "clé SSH", "clé AWS", "token", "autre"];
 
 async function crackCred(c, all = false) {
   try {

@@ -109,6 +109,8 @@ def main(argv: list[str] | None = None) -> None:
     manualtests.add_parsers(sub)           # chocoscan ab / chocoscan leads (aides au test manuel)
     from chocoscan import wifitools
     wifitools.add_parsers(sub)             # chocoscan wifi-pmkid (hcxdumptool limité à un BSSID)
+    from chocoscan import cloudtools
+    cloudtools.add_parsers(sub)            # chocoscan cloud-recon / cloud-whoami / cloud-pacu
 
     args = p.parse_args(argv)
     if not args.cmd:

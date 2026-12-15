@@ -28,7 +28,7 @@ WPA = "WPA*02*" + "ab" * 16 + "*aabbccddee01*122233445566*" + "Client-Lab".encod
 
 def test_wifi_phase_tools_and_hardware_badges():
     reg = load_registry()
-    assert list(reg.phases)[-1] == "wifi"
+    assert "wifi" in reg.phases and list(reg.phases).index("wifi") == len(reg.phases) - 2   # puis Cloud
     ids = [t.id for t in reg.tools.values() if t.phase == "wifi"]
     assert ids[:3] == ["wifi-kill", "wifi-monitor", "airodump-scan"] and ids[-1] == "wifi-connect"
     assert {h["id"] for h in reg.tools["wifi-deauth"].to_dict()["hardware"]} == {"injection", "laptop"}

@@ -94,10 +94,12 @@ def test_api_mode_and_noisy_guard(client):
 def test_every_tool_with_flags_has_options():
     reg = load_registry()
     without = {t.id for t in reg.tools.values() if not t.options}
-    # ligolo-proxy, ssh-socks et les outils Wi-Fi ci-dessous n'ont que des arguments fixes
-    # (interface, BSSID, canal : pas de case à cocher utile)
+    # ligolo-proxy, ssh-socks et les outils Wi-Fi / Cloud ci-dessous n'ont que des arguments fixes
+    # (interface, BSSID, canal, profil, tenant : pas de case à cocher utile)
     assert without == {"listener", "serve-peas", "chocoprivesc", "ligolo-proxy", "ssh-socks",
-                       "wifi-monitor", "airodump-target", "wifi-connect"}
+                       "wifi-monitor", "airodump-target", "wifi-connect",
+                       "cloud-recon", "aws-whoami", "az-whoami", "pacu-privesc",
+                       "roadrecon-auth", "roadrecon-device", "roadrecon-gui"}
     for t in reg.tools.values():                 # chaque option se construit seule
         vals = {v: "x" for v in t.variables}
         for o in t.options:

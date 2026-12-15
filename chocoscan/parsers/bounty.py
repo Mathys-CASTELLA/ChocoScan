@@ -20,6 +20,8 @@ import re
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
+from chocoscan.cloud import AWS_KEY_RE
+from chocoscan.hashes import new_cred
 from chocoscan.parsers import ParseResult
 from chocoscan.workspace import HOST_RE, Finding, host_in_scope
 
@@ -291,6 +293,9 @@ def parse_jsscan(base: Path, console: str, state) -> ParseResult:
                         url=js, severity="high", detail=f"valeur : {value}")
             secrets[value] = (f, set())
             res.findings.append(f)
+            if AWS_KEY_RE.fullmatch(value):          # clé AWS : aussi dans Identifiants, pour l'onglet Cloud
+                res.creds.append(new_cred(user=value, secret="", kind="clé AWS", service="aws",
+                                          source=f"JS : {name}", note="clé secrète à trouver (souvent à côté)"))
         elif kind == "sourcemap":
             res.findings.append(Finding(source="js", title=f"Source map exposée : {value.rsplit('/', 1)[-1]}",
                                         url=value, severity="low", detail=f"code source d'origine de {name}"))

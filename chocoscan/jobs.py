@@ -17,7 +17,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from chocoscan import cves, hashes, journal, wifi
+from chocoscan import cloud, cves, hashes, journal, wifi
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import Workspace, merge_hostnames, merge_results, merge_subdomains, merge_users
@@ -145,6 +145,12 @@ class JobManager:
                         counts["wifi"] = wifi.merge_networks(st, result.wifi_networks)
                     for cap in result.wifi_captures:
                         st.wifi_captures = [c for c in st.wifi_captures if c != cap][-9:] + [cap]
+                    if result.cloud_tenants:
+                        counts["tenants"] = cloud.merge_tenants(st, result.cloud_tenants)
+                    if result.cloud_assets:
+                        counts["assets"] = cloud.merge_assets(st, result.cloud_assets)
+                    if result.cloud_identity:
+                        cloud.merge_identity(st, result.cloud_identity)
                     news["subdomain"] = [x for x in st.subdomains if x not in subs0]
                     news["site"] = [x for x in st.urls if x not in sites0]
                     counts["cracked"] = hashes.apply_cracked(st, result.cracked)
@@ -193,6 +199,23 @@ class JobManager:
                 elif tool.parser in ("hcxcapture", "wpahash") and not result.creds:
                     job.parsed = (f"{len(result.wifi_captures)} capture(s)" if result.wifi_captures
                                   else "aucun handshake / PMKID capturé")
+                elif tool.parser == "cloudrecon":
+                    t = result.cloud_tenants[0] if result.cloud_tenants else {}
+                    job.parsed = ("pas de réponse de Microsoft (voir la console)" if not t else
+                                  "pas de tenant Microsoft 365" if not t.get("m365") else
+                                  f"tenant {t.get('tenant_id') or '?'}"
+                                  + (" (fédéré)" if t.get("namespace") == "Federated" else ""))
+                elif tool.parser == "cloudenum":
+                    acc = [a["access"] for a in result.cloud_assets]
+                    job.parsed = (f"{acc.count('public')} ouvert(s), {acc.count('protected')} protégé(s), "
+                                  f"{len(acc) - acc.count('public') - acc.count('protected')} autre(s)")
+                elif tool.parser == "cloudident":
+                    job.parsed = cloud.identity_summary(ws.load(), result.cloud_identity)
+                elif tool.parser == "prowler":
+                    sev = [f.severity for f in result.findings]
+                    job.parsed = (f"{len(sev)} contrôle(s) en échec" + "".join(
+                        f", {sev.count(x)} {x}" for x in ("critical", "high", "medium") if x in sev)) if sev \
+                        else "aucun contrôle critique, haut ou moyen en échec (ou pas de CSV)"
                 elif tool.parser == "wifikey":
                     job.parsed = (f"clé trouvée : {result.creds[0].secret}" if result.creds
                                   else "pas encore de clé")
