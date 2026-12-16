@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import shlex
+import sys
 import subprocess
 import secrets
 from contextlib import asynccontextmanager
@@ -33,7 +35,7 @@ from urllib.parse import urlsplit
 
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
-from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi
+from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi, wordlists
 from chocoscan import cloud, osint, winsupport
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
@@ -156,6 +158,10 @@ class InstallRequest(BaseModel):
 
 class ToolInstallRequest(BaseModel):
     kind: str
+
+
+class WordlistDownload(BaseModel):
+    ids: list[str]
 
 
 class ExploitRequest(BaseModel):
@@ -305,6 +311,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 winsupport.forget()      # « J'ai installé, revérifier » : on redemande à Kali
             winsupport.prefetch(t.needs for t in reg.tools.values())
         data = reg.to_dict()
+        data["defaults"] = wordlists.resolve_defaults(data["defaults"])   # liste téléchargée si celle du système manque
         specs = toolinstall.load_specs()
         for t in data["tools"]:
             if not t["installed"]:
@@ -332,6 +339,25 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         job_tool = Tool(id=f"install-{tool.id}", name=f"Installation de {tool.needs}", phase="post",
                         cmd=method["command"])
         job = await jobs.start(ws, job_tool, method["argv"], jobs.new_out_base(ws, job_tool))
+        return job.to_dict()
+
+    # ── Wordlists ─────────────────────────────────────────────────────────────
+    @app.get("/api/wordlists", dependencies=[api])
+    def wordlists_status():
+        """Listes connues, où elles sont sur la machine, et celles utilisées par défaut."""
+        return wordlists.status(load_registry().defaults)
+
+    @app.post("/api/wordlists/download", dependencies=[api])
+    async def wordlists_download(body: WordlistDownload):
+        """Télécharge des listes connues dans ~/.chocoscan/wordlists (job, sans sudo)."""
+        ids = list(dict.fromkeys(body.ids))
+        if not ids or len(ids) > len(wordlists.CATALOG) or any(i not in wordlists.BY_ID for i in ids):
+            raise HTTPException(400, "Wordlist inconnue")
+        ws = Workspace("_install")
+        names = ", ".join(wordlists.BY_ID[i]["label"] for i in ids)
+        argv = [sys.executable, "-m", "chocoscan.wordlists", "download", *ids]
+        tool = Tool(id="wordlists", name=f"Wordlists : {names}"[:120], phase="post", cmd=shlex.join(argv))
+        job = await jobs.start(ws, tool, argv, jobs.new_out_base(ws, tool))
         return job.to_dict()
 
     def save_tools(raws: list[dict]) -> list[dict]:
@@ -693,7 +719,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     # ── Jobs ──────────────────────────────────────────────────────────────────
     def resolve_values(ws: Workspace, req: RunRequest) -> dict[str, str]:
         st = ws.load()
-        ctx = {**load_registry().defaults, "target": st.target, "domain": st.domain,
+        ctx = {**wordlists.resolve_defaults(load_registry().defaults), "target": st.target, "domain": st.domain,
                "subdomains_file": str(ws.subdomains_file), "urls_file": str(ws.urls_file), "ws_dir": str(ws.dir),
                "lhost": st.lhost or detect_lhost(),
                "url": st.urls[0] if st.urls else f"http://{st.domain or st.target}"}
@@ -711,7 +737,9 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         ctx["docs_dir"] = docs_dir(ws)
         ctx.update({k: v for k, v in req.values.items() if v is not None and k not in AUTO_VARS})
         # Un spray sur la wordlist géante par défaut verrouillerait des comptes au hasard
-        if req.tool == "nxc-spray" and ctx.get("wordlist_users") == load_registry().defaults.get("wordlist_users"):
+        generic = wordlists.entry_for_path(ctx.get("wordlist_users", ""))
+        if req.tool == "nxc-spray" and (ctx.get("wordlist_users") == load_registry().defaults.get("wordlist_users")
+                                        or (generic and generic["kind"] == "users")):
             raise HTTPException(400, "Spraying : trouve d'abord des utilisateurs (kerbrute, rpcclient, NetExec) "
                                      "ou indique ta propre liste, pas une wordlist géante")
         if not ws.subdomains_file.exists():
@@ -781,8 +809,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         except ValueError as e:
             raise HTTPException(400, str(e))
         if req.preview:
-            import shlex
-            return {"command": shlex.join(argv), "installed": tool.installed}
+            return {"command": shlex.join(argv), "installed": tool.installed,
+                    # outil lancé dans Kali (WSL) : ses listes sont dans Kali, on ne peut pas les vérifier d'ici
+                    "warnings": [] if tool.via_wsl else wordlists.check_values(
+                        {k: values.get(k, "") for k in tool.variables})}
         if not tool.installed:
             raise HTTPException(400, f"{tool.needs} n'est pas installé")
         try:

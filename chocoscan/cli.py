@@ -113,6 +113,35 @@ def cmd_tools(args) -> None:
         console.print("[dim]Ou depuis l'interface : bouton « Installer » sur la carte de l'outil.[/]")
 
 
+def cmd_wordlists(args) -> None:
+    from chocoscan import wordlists
+    reg = load_registry()
+    if args.download:
+        ids = list(args.download)
+        if ids == ["defaut"]:          # les 4 listes utilisées par défaut, si elles manquent
+            st = wordlists.status(reg.defaults)
+            ids = [v["id"] for v in st["variables"].values() if v["id"] and not v["present"]]
+            if not ids:
+                console.print("[green]Les wordlists par défaut sont déjà là.[/]")
+                return
+        wordlists._main(["download", *ids])
+        return
+    st = wordlists.status(reg.defaults)
+    table = Table(title=f"Wordlists (téléchargées dans {st['dir']})")
+    for col in ("Id", "Type", "Liste", "Taille", "Sur ta machine"):
+        table.add_column(col)
+    for it in st["items"]:
+        where = "[green]oui[/]" if it["present"] else ("[yellow]à décompresser[/]" if it["gz"] else "[red]non[/]")
+        table.add_row(it["id"], st["kinds"][it["kind"]], it["label"],
+                      wordlists._fmt(it["size"]), where)
+    console.print(table)
+    missing = [v for v in st["variables"].values() if not v["present"]]
+    if missing:
+        console.print(f"\n{len(missing)} wordlist(s) par défaut absente(s). Pour les télécharger (sans sudo) :")
+        console.print("  chocoscan wordlists --download defaut", highlight=False)
+    console.print("[dim]Une seule : chocoscan wordlists --download <id>. Ou depuis l'interface, fenêtre de lancement d'un outil.[/]")
+
+
 def main(argv: list[str] | None = None) -> None:
     if os.name == "nt":   # Windows : sortie redirigée en cp1252, les accents et les tableaux y plantent
         for stream in (sys.stdout, sys.stderr):
@@ -130,6 +159,10 @@ def main(argv: list[str] | None = None) -> None:
 
     tools = sub.add_parser("tools", help="Liste les outils et vérifie lesquels sont installés")
     tools.set_defaults(func=cmd_tools)
+
+    wl = sub.add_parser("wordlists", help="Liste les wordlists connues et télécharge celles qui manquent")
+    wl.add_argument("--download", nargs="+", metavar="ID", help="ids à télécharger, ou « defaut » pour les listes par défaut")
+    wl.set_defaults(func=cmd_wordlists)
 
     from chocoscan import webtools
     webtools.add_parsers(sub)              # chocoscan js / chocoscan burp (lancés comme des jobs)

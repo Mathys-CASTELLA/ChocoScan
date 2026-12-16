@@ -4,10 +4,11 @@
 #
 #   powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 #   powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Kali   (en administrateur)
+#   powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Wordlists   (+ wordlists par défaut, ~190 Mo)
 #
 # Rien n'est désactivé (antivirus, pare-feu) : voir la section Windows du README.
 # ─────────────────────────────────────────────────────────────────────────────
-param([switch]$Kali)
+param([switch]$Kali, [switch]$Wordlists)
 $ErrorActionPreference = "Stop"
 
 function Have($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
@@ -46,7 +47,19 @@ if (-not (Have nmap)) {
     winget install -e --id Insecure.Nmap @agree
 }
 
-# 5. Option -Kali : Kali Linux dans WSL2, pour smbclient, impacket, hydra, searchsploit…
+# 5. Option -Wordlists : raft-medium, subdomains-5000, xato (utilisateurs) et rockyou
+#    dans %USERPROFILE%\.chocoscan\wordlists, utilisées toutes seules par les outils
+if ($Wordlists) {
+    Step "Wordlists par défaut"
+    Refresh-Path
+    if (Have chocoscan) {
+        chocoscan wordlists --download defaut
+    } else {
+        Write-Host "chocoscan n'est pas encore dans le PATH : ouvre un nouveau terminal et lance « chocoscan wordlists --download defaut »."
+    }
+}
+
+# 6. Option -Kali : Kali Linux dans WSL2, pour smbclient, impacket, hydra, searchsploit…
 if ($Kali) {
     Step "Kali Linux dans WSL2"
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -62,6 +75,9 @@ Step "Terminé"
 Write-Host "Ouvre un NOUVEAU terminal, puis :"
 Write-Host "  chocoscan          lance l'interface dans le navigateur"
 Write-Host "  chocoscan tools    liste les outils installés et comment installer les autres"
+if (-not $Wordlists) {
+    Write-Host "  chocoscan wordlists --download defaut    télécharge les wordlists par défaut (rockyou…)"
+}
 if (-not $Kali) {
     Write-Host "Pour les outils sans version Windows : relance ce script avec -Kali (en administrateur)."
 }
