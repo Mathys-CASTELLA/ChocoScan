@@ -389,6 +389,10 @@ class JobManager:
                     continue        # fichier abîmé : on ne bloque pas toute la liste (et le tableau de bord)
                 if not isinstance(d, dict) or "id" not in d:
                     continue
+                # .job.json incomplet (autre version, sauvegarde importée) : le tableau de bord lit ces clés
+                for key, default in (("tool", ""), ("tool_name", ""), ("argv", []), ("command", ""),
+                                     ("status", "interrupted"), ("started", 0.0), ("workspace", ws.name)):
+                    d.setdefault(key, default)
                 if d.get("status") == "running":   # serveur redémarré pendant le job
                     d["status"] = "interrupted"
                 out.append(d)

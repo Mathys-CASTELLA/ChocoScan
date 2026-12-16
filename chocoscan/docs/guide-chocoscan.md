@@ -89,7 +89,7 @@ L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réut
 ## 11. Finir la box
 
 - [ ] Exporter le rapport >> Onglet Workspace & rapport : services, résultats, CVE vérifiées, identifiants et notes en Markdown, prêt pour un writeup ou un rapport.
-- [ ] Sauvegarder le workspace >> Tout est dans un dossier : copie-le pour l'archiver. :: tar czf box.tgz -C ~/.chocoscan/workspaces NOM
+- [ ] Sauvegarder le workspace >> Bouton « 💾 Sessions » : un point de reprise daté (résultats, identifiants, notes, jobs), à restaurer plus tard, copier en nouvelle cible ou exporter en .zip pour un autre PC. Facultatif : la cible s'enregistre déjà toute seule. :: chocoscan session sauver NOM -m "fin de la box"
 
 ## En cas de problème
 
