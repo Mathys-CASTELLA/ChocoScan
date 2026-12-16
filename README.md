@@ -134,13 +134,18 @@ manquent dans `~/.chocoscan/wordlists`, **sans sudo** :
 
 - Dans la fenêtre **Lancer**, le champ Wordlist a une liste déroulante : les listes déjà sur ta
   machine, puis celles à télécharger (taille indiquée). Si la liste choisie manque,
-  **⬇ Télécharger** la récupère et la commande se met à jour. Un chemin à toi reste possible.
+  **⬇ Télécharger** la récupère et la commande se met à jour. Un chemin à toi reste possible
+  (`~/listes/perso.txt` compris).
 - En haut d'un onglet, un bandeau signale une wordlist par défaut absente et les outils qui
   l'utilisent. **📚** ouvre la fenêtre de toutes les listes.
 - Une liste téléchargée remplace toute seule celle par défaut quand celle-ci n'existe pas : rien à
   régler. Sur Kali, `rockyou.txt.gz` est décompressé au lieu d'être retéléchargé.
+- Pendant un téléchargement, le bouton **Lancer** attend que la liste soit là ; en cas d'échec, la
+  sortie reste affichée sous le champ avec un bouton **Réessayer**. **Arrêter** le job ne laisse
+  pas de fichier à moitié téléchargé.
 - En terminal : `chocoscan wordlists` (où sont les listes), `chocoscan wordlists --download defaut`
-  (les 4 listes par défaut, environ 190 Mo) ou `--download jsmith common`.
+  (les 4 listes par défaut, environ 190 Mo), `--download jsmith common`, ou les deux à la fois
+  (`--download defaut jsmith`).
 
 Sources : [SecLists](https://github.com/danielmiessler/SecLists) et
 [statistically-likely-usernames](https://github.com/insidetrust/statistically-likely-usernames).
@@ -811,7 +816,7 @@ Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace
 ├── checks.d/            tes commandes de vérification de CVE
 ├── docs/                tes pense-bêtes
 ├── cache/nvd/           réponses du NVD (gardées 24 h)
-├── wordlists/          wordlists téléchargées (chocoscan wordlists)
+├── wordlists/           wordlists téléchargées (chocoscan wordlists)
 └── bin/  opt/           outils installés depuis GitHub
 ```
 
@@ -891,7 +896,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # environ 300 tests (aussi lancés sous Windows par GitHub Actions)
+pytest                    # plus de 300 tests (aussi lancés sous Windows par GitHub Actions)
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil, les garde-fous (scopes, bug

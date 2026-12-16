@@ -16,6 +16,7 @@ from __future__ import annotations
 import gzip
 import os
 import shutil
+import signal
 import sys
 import tarfile
 import tempfile
@@ -148,7 +149,8 @@ def entry_for_path(value: str) -> dict | None:
 
 
 def exists(value: str) -> bool:
-    return bool(value) and _host_path(value).is_file()
+    # « ~/listes/x.txt » tapé à la main : l'outil le reçoit déplié (build_argv), on vérifie pareil
+    return bool(value) and _host_path(os.path.expanduser(value)).is_file()
 
 
 def resolve(value: str) -> str:
@@ -271,7 +273,16 @@ def download(wid: str) -> Path:
     return dest
 
 
-def _main(argv: list[str]) -> None:
+def _stop(signum, frame):
+    # « Arrêter » envoie SIGTERM : sans ça, Python quitte sans nettoyer le dossier
+    # temporaire (jusqu'à 190 Mo à moitié téléchargés restaient dans ~/.chocoscan/wordlists).
+    # KeyboardInterrupt, et pas SystemExit, pour ne pas passer à la liste suivante.
+    raise KeyboardInterrupt
+
+
+def _main(argv: list[str], handle_sigterm: bool = False) -> None:
+    if handle_sigterm and hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _stop)
     if len(argv) >= 2 and argv[0] == "download":
         failed = []
         for wid in argv[1:]:
@@ -287,4 +298,4 @@ def _main(argv: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    _main(sys.argv[1:])
+    _main(sys.argv[1:], handle_sigterm=True)
