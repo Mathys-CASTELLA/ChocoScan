@@ -24,7 +24,7 @@ les labs, le bug bounty et les missions autorisées.*
 ## Sommaire
 
 - [En bref](#en-bref)
-- [Installation](#installation) · [Sous Windows](#sous-windows)
+- [Installation](#installation) · [Wordlists](#les-wordlists) · [Sous Windows](#sous-windows)
 - [Prise en main](#prise-en-main)
 - [L'interface](#linterface)
 - [Les phases, onglet par onglet](#les-phases-onglet-par-onglet)
@@ -118,6 +118,38 @@ utilisent les noms des paquets Kali (`impacket-GetNPUsers`, `bloodhound-ce-pytho
 Sur Kali, `/usr/bin/httpx` est le client HTTP de Python : ChocoScan utilise `httpx-toolkit` ou le
 httpx installé avec Go. De même, gau s'appelle `getallurls` dans le paquet Kali.
 
+### Les wordlists
+
+ffuf, gobuster, feroxbuster, kerbrute, AS-REP roasting, hydra, hashcat et aircrack-ng ont besoin
+d'une wordlist. Kali les a dans `/usr/share/seclists` et `/usr/share/wordlists` ; une autre
+distribution ou Windows n'en a souvent aucune. ChocoScan connaît 16 listes et télécharge celles qui
+manquent dans `~/.chocoscan/wordlists`, **sans sudo** :
+
+| Type | Listes |
+|---|---|
+| Répertoires web | **raft-medium-directories** (par défaut), common.txt, raft-small-words, raft-large-directories, directory-list-2.3-medium |
+| Sous-domaines et vhosts | **subdomains-top1million-5000** (par défaut), 20000, 110000 |
+| Utilisateurs | **xato-net-10-million-usernames** (par défaut), jsmith (format AD le plus courant, idéal pour kerbrute), names.txt, top-usernames-shortlist |
+| Mots de passe | **rockyou.txt** (par défaut), rockyou-75, 10k-most-common, top-passwords-shortlist |
+
+- Dans la fenêtre **Lancer**, le champ Wordlist a une liste déroulante : les listes déjà sur ta
+  machine, puis celles à télécharger (taille indiquée). Si la liste choisie manque,
+  **⬇ Télécharger** la récupère et la commande se met à jour. Un chemin à toi reste possible.
+- En haut d'un onglet, un bandeau signale une wordlist par défaut absente et les outils qui
+  l'utilisent. **📚** ouvre la fenêtre de toutes les listes.
+- Une liste téléchargée remplace toute seule celle par défaut quand celle-ci n'existe pas : rien à
+  régler. Sur Kali, `rockyou.txt.gz` est décompressé au lieu d'être retéléchargé.
+- En terminal : `chocoscan wordlists` (où sont les listes), `chocoscan wordlists --download defaut`
+  (les 4 listes par défaut, environ 190 Mo) ou `--download jsmith common`.
+
+Sources : [SecLists](https://github.com/danielmiessler/SecLists) et
+[statistically-likely-usernames](https://github.com/insidetrust/statistically-likely-usernames).
+
+<table><tr>
+<td width="50%"><img src="docs/img/wordlist-lancer.png" alt="Fenêtre Lancer : la wordlist manque, bouton Télécharger et liste des wordlists connues"><br><sub><i>Fenêtre Lancer : la wordlist manque, bouton ⬇ Télécharger et liste déroulante</i></sub></td>
+<td width="50%"><img src="docs/img/wordlists.png" alt="Fenêtre des wordlists : listes par défaut absentes et listes connues par type"><br><sub><i>📚 Wordlists : celles qui manquent, et toutes les listes par type</i></sub></td>
+</tr></table>
+
 ### Sous Windows
 
 ChocoScan tourne en natif sous Windows 10 et 11. Dans PowerShell :
@@ -127,6 +159,8 @@ ChocoScan tourne en natif sous Windows 10 et 11. Dans PowerShell :
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 # Plus Kali Linux dans WSL2, pour les outils sans version Windows (PowerShell en administrateur)
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Kali
+# Plus les wordlists par défaut (rockyou, raft-medium, subdomains-5000, xato), environ 190 Mo
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Wordlists
 ```
 
 Le script est à la racine du dépôt ([`install-windows.ps1`](install-windows.ps1)). Sans lui :
@@ -155,10 +189,11 @@ d'installer Kali si elle manque.
 - **Antivirus.** Windows Defender met en quarantaine une partie des outils (chisel, NetExec,
   les PEAS, mimikatz…). Crée une exclusion pour un dossier de travail dédié
   (`%USERPROFILE%\.chocoscan` et `%USERPROFILE%\tools`) plutôt que de désactiver la protection.
-- **Listes de mots.** Pour les outils natifs, `/usr/share/seclists` devient
-  `%USERPROFILE%\tools\SecLists` et `/usr/share/wordlists` devient `%USERPROFILE%\tools\wordlists`
-  (clone [SecLists](https://github.com/danielmiessler/SecLists) et place `rockyou.txt` à cet endroit).
-  Les outils lancés dans Kali gardent les listes de Kali.
+- **Listes de mots.** Le plus simple : `chocoscan wordlists --download defaut`, ou le bouton
+  ⬇ Télécharger de la fenêtre Lancer (voir [Les wordlists](#les-wordlists)). Les listes vont dans
+  `%USERPROFILE%\.chocoscan\wordlists`. Un clone de SecLists dans `%USERPROFILE%\tools\SecLists`
+  (et `rockyou.txt` dans `%USERPROFILE%\tools\wordlists`) est aussi reconnu. Les outils lancés
+  dans Kali gardent les listes de Kali.
 - **Fichier hosts.** C'est `C:\Windows\System32\drivers\etc\hosts` : ChocoScan donne la commande
   `Add-Content` à lancer dans un PowerShell administrateur.
 - **Shells inversés et VPN.** Avec le VPN HTB/THM lancé sous Windows, les outils natifs passent par
@@ -776,6 +811,7 @@ Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace
 ├── checks.d/            tes commandes de vérification de CVE
 ├── docs/                tes pense-bêtes
 ├── cache/nvd/           réponses du NVD (gardées 24 h)
+├── wordlists/          wordlists téléchargées (chocoscan wordlists)
 └── bin/  opt/           outils installés depuis GitHub
 ```
 
@@ -813,12 +849,13 @@ Environ 15 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune �
 
 ```
 chocoscan/
-├── cli.py          chocoscan gui | tools, et les outils intégrés lancés comme des jobs
+├── cli.py          chocoscan gui | tools | wordlists, et les outils intégrés lancés comme des jobs
 ├── server.py       API FastAPI + WebSocket + page unique
 ├── tools.yaml      registre des 95 outils : phases, options, modes, playbooks
 ├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
 ├── winsupport.py   Windows : outils sans version Windows lancés dans Kali (WSL2)
+├── wordlists.py    wordlists connues : où elles sont, téléchargement, valeur par défaut
 ├── jobs.py         lancement, sortie en direct, stdin, arrêt, parseurs, fusion des résultats
 ├── playbooks.py    enchaînement d'outils (for_each, conditions, identifiants)
 ├── autopilot.py    pilote automatique et rapport final

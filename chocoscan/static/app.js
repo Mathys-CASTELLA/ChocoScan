@@ -1166,6 +1166,11 @@ function render() {
     $("#phase-actions").append(h("p", { class: "hint inst-hint" },
       `${absent.length} outil(s) de cette phase absent(s) de ta machine (${[...new Set(absent.map((t) => t.needs))].join(", ")}). `,
       h("button", { class: "small", onclick: () => installDialog(missingTools()) }, "Installer ce qui manque")));
+  const wlMissing = !SPECIAL.has(S.phase) ? phaseMissingWordlists(S.phase) : [];
+  if (wlMissing.length)
+    $("#phase-actions").append(h("p", { class: "hint inst-hint" },
+      `Wordlist absente de ta machine : ${wlMissing.map((w) => w.label).join(", ")} (utilisée par ${[...new Set(wlMissing.flatMap((w) => w.tools))].join(", ")}). `,
+      h("button", { class: "small", onclick: () => wordlistDialog(wlMissing.map((w) => w.id)) }, "⬇ Télécharger")));
   const pbs = S.reg.playbooks.filter((p) => p.phase === S.phase)
     .sort((x, y) => S.state.mode === "bounty" ? (y.id === "recon-bugbounty") - (x.id === "recon-bugbounty") : 0);
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
@@ -1295,6 +1300,139 @@ async function recheckTools() {
   const left = missingTools();
   $("#inst-status").textContent = now.length ? `✓ Installé : ${[...new Set(now)].join(", ")}` : "Rien de nouveau : vérifie que le binaire est dans ton PATH.";
   if (!left.length) { toast("Tous les outils sont installés"); $("#dlg-install").close(); }
+}
+
+// ── Wordlists : choix dans la fenêtre de lancement, téléchargement ────────────
+const WL = { data: null };
+const WL_VARS = { wordlist_dirs: "dirs", wordlist_vhosts: "vhosts", wordlist_users: "users", wordlist_passwords: "passwords" };
+const fmtSize = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} Mo` : n >= 1000 ? `${Math.round(n / 1000)} Ko` : `${n} o`;
+
+async function loadWordlists() {
+  try { WL.data = await api("/api/wordlists"); } catch { WL.data = null; }
+  return WL.data;
+}
+
+// Wordlists par défaut absentes, utilisées par les outils installés de la phase
+function phaseMissingWordlists(phase) {
+  if (!WL.data || !S.state) return [];
+  const out = new Map();
+  for (const t of S.reg.tools.filter((x) => x.phase === phase && x.installed && !x.via_wsl)) {
+    for (const v of t.variables.filter((x) => WL_VARS[x])) {
+      if (v === "wordlist_users" && S.state.user_count && t.id !== "kerbrute-users") continue;   // users.txt de la cible
+      const d = WL.data.variables[v];
+      if (!d || d.present || !d.id) continue;
+      const it = WL.data.items.find((x) => x.id === d.id);
+      if (!out.has(d.id)) out.set(d.id, { id: d.id, label: it ? it.label : d.id, tools: [] });
+      out.get(d.id).tools.push(t.name);
+    }
+  }
+  return [...out.values()];
+}
+
+// Champ wordlist : le chemin, une liste des wordlists connues et un bouton ⬇ si elle manque
+function wordlistField(v, input, onChange) {
+  const kind = WL_VARS[v];
+  const items = WL.data ? WL.data.items.filter((x) => x.kind === kind) : [];
+  const hint = h("div", { class: "wl-hint muted small" });
+  const log = h("pre", { class: "install-log", hidden: true });
+  const pick = h("select", { class: "wl-pick", title: "Choisir une wordlist connue" });
+  const find = (val) => items.find((x) => x.path === val) || items.find((x) => val && val.replace(/\\/g, "/").split("/").pop() === x.file);
+  const draw = () => {
+    const cur = find(input.value);
+    const own = v === "wordlist_users" && S.state.user_count ? [h("option", { value: S.state.users_file, selected: input.value === S.state.users_file },
+      `users.txt de la cible (${S.state.user_count})`)] : [];
+    const present = items.filter((x) => x.present), absent = items.filter((x) => !x.present);
+    pick.replaceChildren(h("option", { value: "" }, cur || own.length && input.value === S.state.users_file ? "Changer de liste…" : "Autre fichier (chemin à la main)"),
+      ...own,
+      present.length ? h("optgroup", { label: "Sur ta machine" }, present.map((x) => h("option", { value: x.path, selected: cur && cur.id === x.id && cur.present },
+        `${x.label} · ${x.desc}`))) : "",
+      absent.length ? h("optgroup", { label: "À télécharger (sans sudo)" }, absent.map((x) => h("option", { value: `dl:${x.id}`, selected: cur && cur.id === x.id && !cur.present },
+        `⬇ ${x.label} · ${fmtSize(x.size)} · ${x.desc}`))) : "");
+    if (cur && !cur.present) {
+      hint.className = "wl-hint warn-text small";
+      hint.replaceChildren(`${cur.label} n'est pas sur ta machine. `,
+        h("button", { type: "button", class: "small", onclick: () => fetchOne(cur) }, cur.gz ? "Décompresser (déjà là en .gz)" : `⬇ Télécharger (${fmtSize(cur.size)})`));
+    } else if (cur) {
+      hint.className = "wl-hint muted small"; hint.textContent = `✓ ${cur.desc}`;
+    } else hint.replaceChildren();
+  };
+  const fetchOne = async (it) => {
+    try {
+      const job = await api("/api/wordlists/download", { method: "POST", body: { ids: [it.id] } });
+      log.hidden = false; log.textContent = `$ ${job.command}\n`;
+      hint.textContent = `Téléchargement de ${it.label}…`;
+      T.installJob = job.id;
+      T.installHook = { log, done: async (j) => {
+        T.installHook = null;
+        await loadWordlists();
+        const fresh = WL.data && WL.data.items.find((x) => x.id === it.id);
+        if (j.status === "done" && fresh && fresh.present) {
+          items.splice(0, items.length, ...WL.data.items.filter((x) => x.kind === kind));
+          input.value = fresh.path; log.hidden = true; toast(`${it.label} téléchargée`);
+          S.reg = await api("/api/tools"); render(); onChange();
+        } else hint.textContent = `Échec : regarde la sortie ci-dessous (code ${j.returncode}).`;
+        draw();
+      } };
+    } catch (e) { toast(e.message, true); }
+  };
+  pick.onchange = () => {
+    const val = pick.value;
+    if (val.startsWith("dl:")) { const it = items.find((x) => x.id === val.slice(3)); const dir = WL.data.dir; input.value = dir + (dir.includes("\\") ? "\\" : "/") + it.file; draw(); fetchOne(it); return; }
+    if (val) input.value = val;
+    else { input.focus(); input.select(); }
+    draw(); onChange();
+  };
+  input.addEventListener("input", draw);
+  draw();
+  const all = h("button", { type: "button", class: "ghost small", title: "Toutes les wordlists : où elles sont, télécharger les autres",
+    onclick: async () => { await wordlistDialog(); $("#dlg-install").addEventListener("close", async () => { await loadWordlists();
+      items.splice(0, items.length, ...(WL.data ? WL.data.items.filter((x) => x.kind === kind) : [])); draw(); onChange(); }, { once: true }); } }, "📚");
+  return h("div", { class: "wl-field" }, h("div", { class: "row left" }, input, pick, all), hint, log);
+}
+
+async function wordlistDialog(focus = []) {
+  const dlg = $("#dlg-install");
+  if (!await loadWordlists()) { toast("Impossible de lire les wordlists", true); return; }
+  const d = WL.data;
+  $("#inst-log").hidden = true; $("#inst-log").textContent = ""; $("#inst-status").textContent = "";
+  const want = new Set(focus);
+  const missingDefaults = Object.values(d.variables).filter((x) => x.id && !x.present).map((x) => x.id);
+  const start = async (ids) => {
+    try {
+      const job = await api("/api/wordlists/download", { method: "POST", body: { ids } });
+      T.installJob = job.id;
+      T.installHook = { log: $("#inst-log"), done: async (j) => {
+        T.installHook = null;
+        S.reg = await api("/api/tools");
+        await wordlistDialog();
+        $("#inst-status").textContent = j.status === "done" ? "✓ Téléchargé" : `Échec (code ${j.returncode}) : regarde la sortie`;
+        render();
+      } };
+      const log = $("#inst-log"); log.hidden = false; log.textContent = `$ ${job.command}\n`;
+      $("#inst-status").textContent = "Téléchargement…";
+    } catch (e) { toast(e.message, true); }
+  };
+  const row = (it) => h("div", { class: "method" + (want.has(it.id) ? " focus" : "") },
+    h("div", { class: "grow" }, h("strong", {}, it.label), h("span", { class: "muted small" }, `  · ${fmtSize(it.size)}`),
+      h("div", { class: "muted small" }, it.desc),
+      it.present ? h("code", { class: "small" }, it.path) : null),
+    it.present ? h("span", { class: "badge ok" }, "✓ sur ta machine")
+      : h("button", { class: "small", onclick: () => start([it.id]) }, it.gz ? "Décompresser" : "⬇ Télécharger"));
+  $("#inst-body").replaceChildren(...[
+    h("h3", {}, "📚 Wordlists"),
+    h("p", { class: "muted small" }, "Les listes de SecLists, rockyou et jsmith se téléchargent dans ",
+      h("code", {}, d.dir), ", sans sudo. Une liste téléchargée remplace toute seule celle par défaut quand elle manque. ",
+      "Choisis la liste de chaque lancement dans le champ Wordlist de la fenêtre « Lancer »."),
+    missingDefaults.length ? h("div", { class: "panel inst-apt" },
+      h("strong", {}, `${missingDefaults.length} liste(s) par défaut absente(s)`),
+      h("div", { class: "row left" }, h("button", { onclick: () => start(missingDefaults) }, "⬇ Télécharger les listes par défaut"),
+        h("span", { class: "muted small" }, missingDefaults.map((id) => d.items.find((x) => x.id === id)?.label || id).join(", ")))) : null,
+    ...Object.entries(d.kinds).map(([kind, label]) => h("div", { class: "inst-bin" },
+      h("div", { class: "card-head" }, h("strong", {}, label)),
+      ...d.items.filter((x) => x.kind === kind).map(row))),
+    h("p", { class: "muted small" }, "En terminal : ", h("code", {}, "chocoscan wordlists"), " et ", h("code", {}, "chocoscan wordlists --download defaut"), "."),
+  ].filter(Boolean));
+  if (!dlg.open) dlg.showModal();
 }
 
 async function runToolInstall(tool, m) {
@@ -2338,6 +2476,7 @@ function runDialog(tool, prefill = {}) {
     const listId = `dl-${v}`;
     const input = h("input", { name: v, value: prefill[v] ?? defaultValue(v, tool), list: v === "url" ? listId : null,
       type: v === "password" ? "password" : "text", autocomplete: "off" });
+    if (WL_VARS[v] && WL.data) return h("label", {}, LABELS[v] || v, wordlistField(v, input, () => preview()));
     return h("label", {}, LABELS[v] || v, input,
       v === "url" ? h("datalist", { id: listId }, S.state.urls.map((u) => h("option", { value: u }))) : null);
   });
@@ -2395,7 +2534,9 @@ function runDialog(tool, prefill = {}) {
   async function preview() {
     try {
       const r = await api(`/api/workspaces/${S.ws}/jobs`, { method: "POST", body: body({ preview: true }) });
-      $("#run-preview").textContent = r.command; $("#run-error").textContent = ""; run.ok = true;
+      $("#run-preview").textContent = r.command; run.ok = true;
+      // une wordlist connue absente est déjà signalée sous son champ, avec le bouton ⬇
+      $("#run-error").textContent = $("#dlg-run .wl-hint.warn-text") ? "" : (r.warnings || []).join(" ");
     } catch (e) { $("#run-preview").textContent = ""; $("#run-error").textContent = e.message; run.ok = false; }
     updateGo();
   }
@@ -3542,6 +3683,7 @@ async function init() {
     document.body.replaceChildren(h("div", { class: "empty" }, h("h2", {}, "Accès refusé"), h("p", {}, e.message))); return;
   }
   S.lhost = S.reg.lhost;
+  loadWordlists();
   $("#ws-select").onchange = (e) => openWorkspace(e.target.value);
   $("#ws-new").onclick = $("#ws-new-2").onclick = newWorkspaceDialog;
   $("#hosts-chip").onclick = hostsDialog;
