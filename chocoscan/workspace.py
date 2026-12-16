@@ -440,7 +440,8 @@ class Workspace:
         base = root or home_dir() / "workspaces"
         if not base.exists():
             return []
-        return sorted(p.name for p in base.iterdir() if (p / "state.json").exists())
+        # « .restauration-… » / « .ancien-… » : dossiers de passage d'une restauration de session
+        return sorted(p.name for p in base.iterdir() if not p.name.startswith(".") and (p / "state.json").exists())
 
 
 # ── Fusion des résultats de parseurs ──────────────────────────────────────────
