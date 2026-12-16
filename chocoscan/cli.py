@@ -118,13 +118,14 @@ def cmd_wordlists(args) -> None:
     reg = load_registry()
     if args.download:
         ids = list(args.download)
-        if ids == ["defaut"]:          # les 4 listes utilisées par défaut, si elles manquent
+        if "defaut" in ids:            # les 4 listes utilisées par défaut, si elles manquent (+ les autres ids)
             st = wordlists.status(reg.defaults)
-            ids = [v["id"] for v in st["variables"].values() if v["id"] and not v["present"]]
+            missing = [v["id"] for v in st["variables"].values() if v["id"] and not v["present"]]
+            ids = list(dict.fromkeys(x for i in ids for x in (missing if i == "defaut" else [i])))
             if not ids:
                 console.print("[green]Les wordlists par défaut sont déjà là.[/]")
                 return
-        wordlists._main(["download", *ids])
+        wordlists._main(["download", *ids], handle_sigterm=True)
         return
     st = wordlists.status(reg.defaults)
     table = Table(title=f"Wordlists (téléchargées dans {st['dir']})")

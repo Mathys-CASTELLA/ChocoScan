@@ -1361,23 +1361,31 @@ function wordlistField(v, input, onChange) {
       const job = await api("/api/wordlists/download", { method: "POST", body: { ids: [it.id] } });
       log.hidden = false; log.textContent = `$ ${job.command}\n`;
       hint.textContent = `Téléchargement de ${it.label}…`;
+      field.classList.add("wl-busy"); onChange();      // « Lancer » grisé tant que la liste n'est pas là
       T.installJob = job.id;
       T.installHook = { log, done: async (j) => {
         T.installHook = null;
+        field.classList.remove("wl-busy");
         await loadWordlists();
         const fresh = WL.data && WL.data.items.find((x) => x.id === it.id);
         if (j.status === "done" && fresh && fresh.present) {
           items.splice(0, items.length, ...WL.data.items.filter((x) => x.kind === kind));
           input.value = fresh.path; log.hidden = true; toast(`${it.label} téléchargée`);
           S.reg = await api("/api/tools"); render(); onChange();
-        } else hint.textContent = `Échec : regarde la sortie ci-dessous (code ${j.returncode}).`;
-        draw();
+          draw();
+        } else {
+          draw();       // avant le message d'échec : sinon draw() l'efface aussitôt
+          hint.className = "wl-hint warn-text small";
+          hint.replaceChildren(`Échec du téléchargement : regarde la sortie ci-dessous (code ${j.returncode}). `,
+            h("button", { type: "button", class: "small", onclick: () => fetchOne(it) }, "Réessayer"));
+          onChange();
+        }
       } };
     } catch (e) { toast(e.message, true); }
   };
   pick.onchange = () => {
     const val = pick.value;
-    if (val.startsWith("dl:")) { const it = items.find((x) => x.id === val.slice(3)); const dir = WL.data.dir; input.value = dir + (dir.includes("\\") ? "\\" : "/") + it.file; draw(); fetchOne(it); return; }
+    if (val.startsWith("dl:")) { const it = items.find((x) => x.id === val.slice(3)); const dir = WL.data.dir; input.value = dir + (dir.includes("\\") ? "\\" : "/") + it.file; draw(); onChange(); fetchOne(it); return; }
     if (val) input.value = val;
     else { input.focus(); input.select(); }
     draw(); onChange();
@@ -1387,7 +1395,8 @@ function wordlistField(v, input, onChange) {
   const all = h("button", { type: "button", class: "ghost small", title: "Toutes les wordlists : où elles sont, télécharger les autres",
     onclick: async () => { await wordlistDialog(); $("#dlg-install").addEventListener("close", async () => { await loadWordlists();
       items.splice(0, items.length, ...(WL.data ? WL.data.items.filter((x) => x.kind === kind) : [])); draw(); onChange(); }, { once: true }); } }, "📚");
-  return h("div", { class: "wl-field" }, h("div", { class: "row left" }, input, pick, all), hint, log);
+  const field = h("div", { class: "wl-field" }, h("div", { class: "row left" }, input, pick, all), hint, log);
+  return field;
 }
 
 async function wordlistDialog(focus = []) {
@@ -2527,7 +2536,10 @@ function runDialog(tool, prefill = {}) {
       h("span", { class: "muted small grow" }, Object.keys(tool.modes).length ? "" : "(aucun réglage de vitesse pour cet outil)")),
     confirm);
 
-  function updateGo() { $("#run-go").disabled = !run.ok || (tool.noisy && QUIET.has(run.mode) && !run.force); }
+  function updateGo() {
+    $("#run-go").disabled = !run.ok || (tool.noisy && QUIET.has(run.mode) && !run.force)
+      || !!$("#dlg-run .wl-busy");         // wordlist en cours de téléchargement
+  }
   const values = () => Object.fromEntries(new FormData($("#form-run")).entries());
   const body = (extra = {}) => ({ tool: tool.id, values: values(), options: [...run.opts], mode: run.mode, force: run.force, ...extra });
   let timer;
@@ -2536,7 +2548,7 @@ function runDialog(tool, prefill = {}) {
       const r = await api(`/api/workspaces/${S.ws}/jobs`, { method: "POST", body: body({ preview: true }) });
       $("#run-preview").textContent = r.command; run.ok = true;
       // une wordlist connue absente est déjà signalée sous son champ, avec le bouton ⬇
-      $("#run-error").textContent = $("#dlg-run .wl-hint.warn-text") ? "" : (r.warnings || []).join(" ");
+      $("#run-error").textContent = $("#dlg-run .wl-hint.warn-text, #dlg-run .wl-busy") ? "" : (r.warnings || []).join(" ");
     } catch (e) { $("#run-preview").textContent = ""; $("#run-error").textContent = e.message; run.ok = false; }
     updateGo();
   }

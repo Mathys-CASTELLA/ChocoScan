@@ -1,6 +1,11 @@
 """Wordlists : où elles sont, téléchargement des listes connues, choix dans les outils."""
 import gzip
 import io
+import os
+import signal
+import subprocess
+import sys
+import time
 import tarfile
 from pathlib import Path
 
@@ -158,10 +163,77 @@ def test_api_and_tools_use_downloaded_list(fake_system, isolated_home, linux_mod
 
 def test_cli_lists_and_downloads_defaults(fake_system, isolated_home, monkeypatch, capsys):
     got = []
-    monkeypatch.setattr(wordlists, "_main", lambda argv: got.append(argv))
+    monkeypatch.setattr(wordlists, "_main", lambda argv, **kw: got.append(argv))
     monkeypatch.setattr(cli.console, "width", 200)
     cli.main(["wordlists"])
     out = capsys.readouterr().out
     assert "raft-medium-directories" in out and "--download defaut" in out
     cli.main(["wordlists", "--download", "defaut"])
     assert got == [["download", "raft-medium-directories", "subdomains-5000", "xato-usernames", "rockyou"]]
+
+
+# ── Vérification des bugs (après la PR des wordlists) ─────────────────────────
+
+def test_tilde_path_is_not_reported_missing(isolated_home, monkeypatch, tmp_path):
+    """« ~/listes/x.txt » tapé à la main : l'outil le reçoit déplié, il ne faut ni avertir ni le remplacer."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    put(tmp_path / "listes" / "raft-medium-directories.txt")
+    put(isolated_home / "wordlists" / "raft-medium-directories.txt")          # une copie téléchargée existe aussi
+    assert wordlists.exists("~/listes/raft-medium-directories.txt")
+    assert wordlists.check_values({"wordlist_dirs": "~/listes/raft-medium-directories.txt"}) == []
+    assert wordlists.resolve("~/listes/raft-medium-directories.txt") == "~/listes/raft-medium-directories.txt"
+
+
+def test_cli_download_defaut_with_other_ids(fake_system, isolated_home, monkeypatch):
+    """« --download defaut jsmith » : les listes par défaut ET jsmith (avant : « Wordlist inconnue : defaut »)."""
+    got = []
+    monkeypatch.setattr(wordlists, "_main", lambda argv, **kw: got.append(argv))
+    cli.main(["wordlists", "--download", "jsmith", "defaut", "rockyou"])
+    assert got == [["download", "jsmith", "raft-medium-directories", "subdomains-5000", "xato-usernames", "rockyou"]]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="SIGTERM : Linux et macOS")
+def test_stopped_download_leaves_no_partial_file(tmp_path):
+    """« Arrêter » (SIGTERM) pendant un téléchargement : le dossier temporaire est nettoyé."""
+    home = tmp_path / "home"
+    script = (
+        "import sys, time\n"
+        "from chocoscan import wordlists\n"
+        "def slow(url, dest):\n"
+        "    dest.write_bytes(b'x' * 1000)\n"
+        "    print('START', flush=True)\n"
+        "    time.sleep(30)\n"
+        "wordlists._fetch = slow\n"
+        "wordlists._main(['download', 'common', 'names'], handle_sigterm=True)\n"
+        "print('SUITE', flush=True)\n")
+    env = {**os.environ, "CHOCOSCAN_HOME": str(home)}
+    p = subprocess.Popen([sys.executable, "-c", script], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        deadline = time.time() + 20
+        line = ""
+        while "START" not in line and time.time() < deadline:
+            line = p.stdout.readline()
+        assert "START" in line
+        p.send_signal(signal.SIGTERM)
+        out = p.communicate(timeout=20)[0]
+    finally:
+        if p.poll() is None:
+            p.kill()
+    assert p.returncode != 0
+    assert "START" not in out and "SUITE" not in out       # pas passé à la liste suivante (names)
+    assert list((home / "wordlists").iterdir()) == []      # ni dossier tmp ni fichier à moitié écrit
+
+
+def test_run_dialog_wordlist_download_ui():
+    """Fenêtre Lancer : « Lancer » grisé pendant le téléchargement, et l'échec reste affiché."""
+    js = (Path(wordlists.__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
+    field = js[js.index("function wordlistField"):js.index("async function wordlistDialog")]
+    assert 'field.classList.add("wl-busy")' in field and 'field.classList.remove("wl-busy")' in field
+    assert '$("#dlg-run .wl-busy")' in js[js.index("function updateGo"):][:300]
+    fail = field[field.index("} else {", field.index("fresh.present")):]
+    # draw() AVANT le message d'échec (sinon il l'efface), et un bouton Réessayer
+    assert fail.index("draw()") < fail.index("Échec du téléchargement") and "Réessayer" in fail
+    # choisir une liste « à télécharger » met tout de suite l'aperçu à jour
+    dl = field[field.index('val.startsWith("dl:")'):]
+    assert dl.index("onChange()") < dl.index("fetchOne(it)")
