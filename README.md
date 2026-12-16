@@ -86,6 +86,7 @@ l'interface (voir [Sécurité](#sécurité-et-garde-fous)) : garde l'URL complè
 | `chocoscan gui --port 8080` | Change de port |
 | `chocoscan gui --no-browser` | N'ouvre pas le navigateur |
 | `chocoscan tools` | Liste les outils, ceux qui sont installés, et comment installer les autres |
+| `chocoscan session sauver <cible> -m "nom"` | Sauvegarde une session (voir [💾 Sessions](#linterface)) ; aussi `liste`, `restaurer <cible> <id> [--vers nouvelle-cible]`, `importer fichier.zip` |
 
 Variables d'environnement utiles (toutes facultatives) :
 
@@ -298,6 +299,23 @@ montre phases, ports, identifiants, flags 🏁, objectif IA et prochaine action.
 recherche.
 
 <p align="center"><img src="docs/img/vue-ensemble.png" width="820" alt="🗺 Vue d'ensemble : toutes les cibles de la session, rangées par mode puis par réseau"><br><sub><i>🗺 Vue d'ensemble : toutes les cibles de la session, rangées par mode puis par réseau</i></sub></p>
+
+**💾 Sessions : sauvegarder et reprendre.** Facultatif : la cible s'enregistre déjà toute seule, et
+l'export Markdown reste la voie simple pour un compte rendu. Une **sauvegarde** est un point de
+reprise complet et daté (scope, services, résultats, identifiants, utilisateurs, notes, journal,
+jobs et leurs sorties, hashes, exploits copiés), avec un nom si tu veux (« avant le privesc »,
+« fin de soirée »). Depuis le bouton **💾 Sessions** (ou l'onglet Workspace & rapport) :
+
+- **Historique** des sauvegardes de la cible, ou de toutes les cibles, même supprimées depuis ;
+- **↺ Restaurer** ramène la cible à ce point (double clic). L'état actuel est d'abord sauvegardé
+  (« Avant restauration de … », marqué *auto*) : rien ne se perd, et on peut revenir en avant.
+  Refusé tant qu'un job ou un playbook tourne sur la cible ;
+- **⧉ Copier** crée une nouvelle cible à partir de la sauvegarde, sans toucher à l'originale ;
+- **⬇ .zip** et **📥 Importer** pour reprendre la session sur un autre PC. L'import refuse les
+  archives piégées (chemins `../`, liens symboliques, bombe zip) et ne remplace jamais une cible
+  existante.
+
+<p align="center"><img src="docs/img/sessions.png" width="620" alt="💾 Sessions : sauvegarder maintenant, historique avec Restaurer, Copier, .zip, et import d'une sauvegarde d'un autre PC"><br><sub><i>💾 Sessions : sauvegarder maintenant, historique avec Restaurer, Copier, .zip, et import d'une sauvegarde d'un autre PC</i></sub></p>
 
 <details>
 <summary><b>Les poses de Noctali shiny, une par onglet</b></summary>
@@ -693,7 +711,7 @@ chemins raccourcis et **flags masqués** par défaut.
 
 <p align="center"><img src="docs/img/writeup.png" width="620" alt="Export du writeup HTB"><br><sub><i>Export du writeup HTB</i></sub></p>
 
-**Workspace & rapport.** Domaine, scope, exclusions, services, URLs et tous les résultats de la cible au même endroit, avec leurs exports.
+**Workspace & rapport.** Domaine, scope, exclusions, services, URLs et tous les résultats de la cible au même endroit, avec leurs exports et le bouton **💾 Sauvegarder la session**.
 
 <p align="center"><img src="docs/img/workspace-rapport.png" width="820" alt="Workspace & rapport : fiche complète de la cible"><br><sub><i>Workspace & rapport : fiche complète de la cible</i></sub></p>
 
@@ -811,6 +829,7 @@ Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace
 │   ├── exploits/        exploits copiés depuis Exploit-DB (sans droit d'exécution)
 │   ├── rapports/        rapports du pilote automatique
 │   └── jobs/            sortie brute de chaque outil + fichiers écrits (zip BloodHound, rapport Prowler…)
+├── sauvegardes/<cible>/ sessions sauvegardées : un .zip daté par sauvegarde + son résumé (.json)
 ├── ai.json              mode IA : fournisseur, modèle, clé API (droits 600)
 ├── tools.d/             tes outils et playbooks
 ├── checks.d/            tes commandes de vérification de CVE
@@ -854,7 +873,7 @@ Environ 15 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune �
 
 ```
 chocoscan/
-├── cli.py          chocoscan gui | tools | wordlists, et les outils intégrés lancés comme des jobs
+├── cli.py          chocoscan gui | tools | wordlists | session, et les outils intégrés lancés comme des jobs
 ├── server.py       API FastAPI + WebSocket + page unique
 ├── tools.yaml      registre des 95 outils : phases, options, modes, playbooks
 ├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
@@ -882,6 +901,7 @@ chocoscan/
 ├── ai.py           mode IA : fournisseurs, masquage des secrets, pas à pas guidé
 ├── remote.py       « Suivre ailleurs » (accès local temporaire, QR code)
 ├── journal.py, report.py   journal de bord, exports Markdown
+├── sessions.py     sauvegardes de session : historique, restauration, copie, export / import .zip
 ├── docs.py, docs/  pense-bêtes et progression par cible
 ├── installer.py, toolinstall.py   installation depuis GitHub et bouton « Installer »
 ├── hostsfile.py, revshells.py     /etc/hosts, reverse shells et IP tun0
@@ -896,7 +916,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # plus de 300 tests (aussi lancés sous Windows par GitHub Actions)
+pytest                    # environ 340 tests (aussi lancés sous Windows par GitHub Actions)
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil, les garde-fous (scopes, bug

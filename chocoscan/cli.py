@@ -143,6 +143,45 @@ def cmd_wordlists(args) -> None:
     console.print("[dim]Une seule : chocoscan wordlists --download <id>. Ou depuis l'interface, fenêtre de lancement d'un outil.[/]")
 
 
+def cmd_session(args) -> None:
+    """Sauvegarder / lister / restaurer / importer une session, sans ouvrir l'interface."""
+    import time
+    from pathlib import Path
+    from chocoscan import sessions
+    from chocoscan.workspace import Workspace
+    try:
+        if args.action == "sauver":
+            ws = Workspace(args.cible)
+            m = sessions.save(ws, args.nom or "")
+            console.print(f"[green]Session sauvegardée[/] : {m['id']} ({m['label'] or 'sans nom'})", highlight=False)
+        elif args.action == "liste":
+            items = sessions.list_saves(args.cible) if args.cible else sessions.list_all()
+            table = Table(title="Sessions sauvegardées")
+            for col in ("Cible", "Id", "Nom", "Date", "Résultats", "Identifiants"):
+                table.add_column(col, no_wrap=col in ("Id", "Date"))
+            for m in items:
+                c = m.get("counts", {})
+                table.add_row(m["workspace"], m["id"], m.get("label") or "", time.strftime(
+                    "%d/%m/%Y %H:%M", time.localtime(float(m.get("ts") or 0))),
+                    str(c.get("findings", 0)), str(c.get("creds", 0)))
+            console.print(table)
+        elif args.action == "restaurer":
+            if not args.id:
+                raise SystemExit("Indique l'id de la sauvegarde (chocoscan session liste <cible>)")
+            r = sessions.restore(args.cible, args.id, args.vers or "")
+            console.print(f"[green]Restaurée dans {r['name']}[/]"
+                          + (f" (état précédent gardé : {r['backup']})" if r["backup"] else ""), highlight=False)
+            if not args.vers:
+                console.print("[dim]Si l'interface tourne avec des jobs sur cette cible, arrête-les d'abord.[/]")
+        elif args.action == "importer":
+            r = sessions.import_archive(Path(args.cible), args.vers or "")
+            console.print(f"[green]Session importée dans la cible {r['name']}[/]", highlight=False)
+    except KeyError:
+        raise SystemExit("Sauvegarde introuvable")
+    except (ValueError, FileExistsError, FileNotFoundError) as e:
+        raise SystemExit(str(e))
+
+
 def main(argv: list[str] | None = None) -> None:
     if os.name == "nt":   # Windows : sortie redirigée en cp1252, les accents et les tableaux y plantent
         for stream in (sys.stdout, sys.stderr):
@@ -164,6 +203,14 @@ def main(argv: list[str] | None = None) -> None:
     wl = sub.add_parser("wordlists", help="Liste les wordlists connues et télécharge celles qui manquent")
     wl.add_argument("--download", nargs="+", metavar="ID", help="ids à télécharger, ou « defaut » pour les listes par défaut")
     wl.set_defaults(func=cmd_wordlists)
+
+    se = sub.add_parser("session", help="Sauvegarde, liste, restaure ou importe une session (point de reprise d'une cible)")
+    se.add_argument("action", choices=["sauver", "liste", "restaurer", "importer"])
+    se.add_argument("cible", nargs="?", default="", help="nom de la cible (ou chemin du .zip pour « importer »)")
+    se.add_argument("id", nargs="?", default="", help="id de la sauvegarde (pour « restaurer »)")
+    se.add_argument("-m", "--nom", help="nom de la sauvegarde (« avant le privesc »)")
+    se.add_argument("--vers", help="restaurer / importer dans une nouvelle cible de ce nom")
+    se.set_defaults(func=cmd_session)
 
     from chocoscan import webtools
     webtools.add_parsers(sub)              # chocoscan js / chocoscan burp (lancés comme des jobs)
