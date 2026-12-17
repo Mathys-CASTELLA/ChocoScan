@@ -40,6 +40,38 @@ function toast(msg, bad = false) {
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = ""), 3500);
 }
 
+// ── Erreurs JS non rattrapées : visibles sans F12, et remontées au serveur ────
+// (terminal du serveur + ~/.chocoscan/logs/interface.log). Un bouton qui plante
+// ne casse plus en silence.
+const JSERR = { seen: new Set(), sent: 0 };
+function reportError(kind, message, source = "", line = null, col = null, stack = "") {
+  message = String(message || "").slice(0, 2000);
+  // Extensions du navigateur, scripts d'autres origines (« Script error. ») et bruit connu : pas de nous
+  if (source && !source.startsWith(location.origin)) return;
+  if (/^Script error\.?$|ResizeObserver loop/.test(message)) return;
+  const key = `${kind}|${message}|${source}|${line}`;
+  if (JSERR.seen.has(key)) return;              // la même erreur en boucle : une seule fois
+  JSERR.seen.add(key);
+  toast(`Erreur de l'interface : ${message.split("\n")[0].slice(0, 160)} (détails dans le terminal du serveur)`, true);
+  if (JSERR.sent >= 20) return;                  // une page qui part en vrille ne noie pas le serveur
+  JSERR.sent++;
+  // fetch direct, pas api() : une erreur du signalement ne doit pas se signaler elle-même
+  fetch("/api/client-errors", { method: "POST", headers: { "Content-Type": "application/json", "X-Token": TOKEN },
+    body: JSON.stringify({ kind, message, source: source.replace(location.origin, ""), line, col,
+      stack: String(stack || "").slice(0, 2000), page: location.pathname + where() }) })
+    .catch(() => {});
+}
+// Où en était l'utilisateur (S n'existe pas encore si l'erreur arrive au chargement)
+function where() { try { return S.ws ? ` (cible ${S.ws}, onglet ${S.phase})` : ""; } catch { return ""; } }
+window.addEventListener("error", (e) => {
+  if (!(e instanceof ErrorEvent)) return;        // image ou script qui ne charge pas : pas une erreur JS
+  reportError("error", e.message, e.filename || "", e.lineno || null, e.colno || null, e.error && e.error.stack);
+});
+window.addEventListener("unhandledrejection", (e) => {
+  const r = e.reason;
+  reportError("promise", r instanceof Error ? r.message : String(r), "", null, null, r instanceof Error ? r.stack : "");
+});
+
 // Transforme CVE-xxxx et EDB-xxxx en liens cliquables (sans jamais interpréter de HTML)
 const LINK_RE = /\b(CVE-\d{4}-\d{4,7})\b|\bEDB-(?:ID[: ]*)?(\d{3,6})\b/gi;
 function linkify(text) {
@@ -55,7 +87,26 @@ function linkify(text) {
   return frag;
 }
 
-const copy = (text) => navigator.clipboard.writeText(text).then(() => toast("Copié"));
+// Presse-papiers : navigator.clipboard n'existe pas hors HTTPS / localhost (« Suivre ailleurs »
+// depuis un téléphone en http://192.168…) et peut être refusé : on retombe sur execCommand.
+function copyText(text, done = "Copié") {
+  const fallback = () => {
+    const ta = h("textarea", { readonly: true, style: "position:fixed;top:0;left:0;opacity:0" });
+    ta.value = text;
+    (document.querySelector("dialog[open]") || document.body).append(ta);   // dans la fenêtre ouverte, sinon pas sélectionnable
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    ta.remove();
+    if (ok) toast(done);
+    else toast("Copie refusée par le navigateur : sélectionne le texte et fais Ctrl+C", true);
+  };
+  if (navigator.clipboard && window.isSecureContext)
+    return navigator.clipboard.writeText(text).then(() => toast(done), fallback);
+  fallback();
+  return Promise.resolve();
+}
+const copy = (text) => copyText(text);
 
 // ── État ──────────────────────────────────────────────────────────────────────
 const S = { reg: null, ws: null, state: null, jobs: [], phase: "dashboard", job: null, lhost: "", runs: [], docs: [] };
@@ -2367,7 +2418,7 @@ function osintInfraPanel(o) {
 
 function osintMetaPanel(o) {
   const m = o.meta || {};
-  const copy = () => navigator.clipboard && navigator.clipboard.writeText(o.docs_dir).then(() => toast("Chemin copié"));
+  const copy = () => copyText(o.docs_dir, "Chemin copié");
   const list = (label, items) => (items || []).length
     ? h("p", { class: "small" }, h("strong", {}, `${label} : `), items.slice(0, 25).join(", "), items.length > 25 ? ` … (+${items.length - 25})` : "") : null;
   return h("div", { class: "panel" }, h("h3", {}, "Métadonnées des documents publiés"),
@@ -2476,11 +2527,13 @@ function defaultValue(v, tool = null) {
   return S.reg.defaults[v] ?? "";
 }
 
+const RUN_PREVIEW = { seq: 0 };     // aperçus de la fenêtre Lancer : numéro de la dernière demande
 function runDialog(tool, prefill = {}) {
   const dlg = $("#dlg-run");
   $("#run-title").textContent = tool.name;
   $("#run-help").textContent = tool.help;
   $("#run-error").textContent = "";
+  $("#run-preview").textContent = ""; $("#run-go").disabled = true;   // pas la commande de l'outil précédent
   const fields = tool.variables.map((v) => {
     const listId = `dl-${v}`;
     const input = h("input", { name: v, value: prefill[v] ?? defaultValue(v, tool), list: v === "url" ? listId : null,
@@ -2544,12 +2597,19 @@ function runDialog(tool, prefill = {}) {
   const body = (extra = {}) => ({ tool: tool.id, values: values(), options: [...run.opts], mode: run.mode, force: run.force, ...extra });
   let timer;
   async function preview() {
+    // Seule la dernière demande compte : une réponse en retard (outil précédent, ou frappe
+    // précédente) écrasait sinon la commande, l'erreur et le bouton Lancer de la fenêtre ouverte.
+    const seq = ++RUN_PREVIEW.seq;
     try {
       const r = await api(`/api/workspaces/${S.ws}/jobs`, { method: "POST", body: body({ preview: true }) });
+      if (seq !== RUN_PREVIEW.seq) return;
       $("#run-preview").textContent = r.command; run.ok = true;
       // une wordlist connue absente est déjà signalée sous son champ, avec le bouton ⬇
       $("#run-error").textContent = $("#dlg-run .wl-hint.warn-text, #dlg-run .wl-busy") ? "" : (r.warnings || []).join(" ");
-    } catch (e) { $("#run-preview").textContent = ""; $("#run-error").textContent = e.message; run.ok = false; }
+    } catch (e) {
+      if (seq !== RUN_PREVIEW.seq) return;
+      $("#run-preview").textContent = ""; $("#run-error").textContent = e.message; run.ok = false;
+    }
     updateGo();
   }
   $("#run-fields").oninput = () => { clearTimeout(timer); timer = setTimeout(preview, 250); };
