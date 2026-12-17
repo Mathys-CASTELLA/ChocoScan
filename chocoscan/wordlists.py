@@ -134,8 +134,9 @@ def locate(entry: dict) -> str | None:
 
 def gz_source(entry: dict) -> str | None:
     for p in entry.get("gz", []):
-        if Path(p).is_file():
-            return p
+        hp = _host_path(p)
+        if hp.is_file():
+            return str(hp)
     return None
 
 
