@@ -2994,8 +2994,11 @@ function scriptButtons(f) {
   const ids = f.source === "cve" || f.source === "searchsploit" ? edbIds(f).slice(0, 3) : [];
   const check = f.source === "cve" && f.checkable;
   const report = BOUNTY_SOURCES.has(f.source) || (S.state.mode === "bounty" && f.source !== "searchsploit");
-  if (!check && !ids.length && !report && !aiOn()) return null;
+  const rep = /^https?:\/\//i.test(f.url || "");
+  if (!check && !ids.length && !report && !aiOn() && !rep) return null;
   return h("span", { class: "script-btns" },
+    rep ? h("button", { class: "ghost small", title: "Ouvrir cette URL dans le Repeater HTTP pour la modifier et la renvoyer",
+      onclick: () => repeaterDialog({ method: "GET", url: f.url, headers: "", body: "" }) }, "🔁 Repeater") : null,
     aiOn() ? h("button", { class: "ghost small", title: "Mode IA : faux positif ? comment le vérifier à la main ? impact ?",
       onclick: () => aiAsk({ kind: "finding", source: f.source, title: f.title, url: f.url || "" }) }, "🤖 Analyser") : null,
     report ? h("button", { class: "ghost small", title: "Brouillon de rapport (HackerOne, YesWeHack, Intigriti)",
@@ -3860,6 +3863,193 @@ function sessItem(it, all) {
         } }, "🗑")));
 }
 
+// ── Repeater HTTP : une requête à la main, dans le scope ─────────────────────
+// La requête en cours d'édition survit à la fermeture de la fenêtre (par cible).
+const REP = { ws: null, cur: null, items: [], sel: null };
+
+function repDefault() {
+  const st = S.state;
+  const host = st.domain || st.target;
+  return { method: "GET", url: `http://${host}/`, headers: "", body: "", follow: false, insecure: true };
+}
+
+// Une requête en commande curl (pour la garder ailleurs, ou la lancer à la main)
+function repCurl(q) {
+  const sq = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
+  const parts = ["curl", "-i", "-s"];
+  if (q.insecure) parts.push("-k");
+  if (q.follow) parts.push("-L");
+  if (q.method !== "GET") parts.push("-X", q.method);
+  for (const l of q.headers.split("\n").map((x) => x.trim()).filter(Boolean)) parts.push("-H", sq(l));
+  if (S.state.header) parts.push("-H", sq(S.state.header));
+  if (q.body) parts.push("--data-binary", sq(q.body));
+  parts.push(sq(q.url));
+  return parts.join(" ");
+}
+
+async function repeaterDialog(prefill = null) {
+  if (!S.ws) return;
+  if (REP.ws !== S.ws) Object.assign(REP, { ws: S.ws, cur: null, sel: null });
+  if (prefill) REP.cur = { ...repDefault(), ...prefill };
+  REP.cur = REP.cur || repDefault();
+  const q = REP.cur;
+
+  const method = h("input", { class: "rep-method mono", list: "rep-methods", value: q.method, spellcheck: "false" });
+  const methods = h("datalist", { id: "rep-methods" }, ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((x) => h("option", { value: x })));
+  const url = h("input", { class: "rep-urlin mono", value: q.url, spellcheck: "false", placeholder: "http://box.htb/api/users?id=1" });
+  const headers = h("textarea", { rows: 7, spellcheck: "false", placeholder: "Cookie: session=…\nAuthorization: Bearer …\nContent-Type: application/json" });
+  headers.value = q.headers;
+  const body = h("textarea", { rows: 8, spellcheck: "false", placeholder: "Corps de la requête (POST, PUT…)" });
+  body.value = q.body;
+  const follow = h("input", { type: "checkbox", checked: q.follow });
+  const insecure = h("input", { type: "checkbox", checked: q.insecure });
+  const sendBtn = h("button", { title: "Ctrl+Entrée" }, "Envoyer ▶");
+  const resp = h("div", { class: "rep-pane" });
+  const hist = h("div", { class: "rep-hist" });
+
+  const read = () => (REP.cur = { method: method.value.trim().toUpperCase() || "GET", url: url.value.trim(),
+    headers: headers.value, body: body.value, follow: follow.checked, insecure: insecure.checked });
+  [method, url, headers, body].forEach((el) => el.addEventListener("input", read));
+  [follow, insecure].forEach((el) => el.addEventListener("change", read));
+  const fill = (r) => {
+    method.value = r.method; url.value = r.url; headers.value = r.headers || ""; body.value = r.body || "";
+    if (r.follow != null) follow.checked = r.follow;
+    if (r.insecure != null) insecure.checked = r.insecure;
+    read();
+  };
+
+  const showResponse = (e) => {
+    if (!e) { resp.replaceChildren(h("p", { class: "muted" }, "Envoie une requête : la réponse s'affiche ici.")); return; }
+    const r = e.response;
+    let pretty = false;
+    const out = h("pre", { class: "rep-out" });
+    const isJson = !r.binary && /json/i.test((r.headers.find(([k]) => k.toLowerCase() === "content-type") || ["", ""])[1]);
+    const flt = h("input", { placeholder: "Chercher dans la réponse…", class: "grow" });
+    const count = h("span", { class: "muted small" });
+    const draw = () => {
+      const head = [`HTTP ${r.status} ${r.reason || ""}`.trim(), ...r.headers.map(([k, v]) => `${k}: ${v}`)].join("\n");
+      let b = r.binary ? `(binaire, ${r.size} octets, en base64)\n${r.body}` : r.body;
+      if (pretty && isJson) { try { b = JSON.stringify(JSON.parse(r.body), null, 2); } catch { /* laissé tel quel */ } }
+      const text = r.error ? `Pas de réponse : ${r.error}` : `${head}\n\n${b}`;
+      const term = flt.value;
+      out.replaceChildren();
+      if (!term) { out.textContent = text; count.textContent = ""; return; }
+      let i = 0, n = 0, low = text.toLowerCase(), t = term.toLowerCase();
+      for (let j = low.indexOf(t); j >= 0 && n < 2000; j = low.indexOf(t, j + t.length)) {
+        out.append(text.slice(i, j), h("mark", {}, text.slice(j, j + t.length))); i = j + t.length; n++;
+      }
+      out.append(text.slice(i));
+      count.textContent = `${n} occurrence(s)`;
+      const first = out.querySelector("mark"); if (first) first.scrollIntoView({ block: "nearest" });
+    };
+    flt.oninput = draw;
+    const pin = async (kind) => {
+      const label = kind === "vuln" ? "Vulnérabilité trouvée (ex : injection SQL sur /login)" : "Titre de l'entrée du journal";
+      const text = prompt(label, kind === "vuln" ? "" : `Repeater : ${e.request.method} ${e.request.url} → ${r.status || "erreur"}`);
+      if (text === null) return;
+      try { await api(`/api/workspaces/${S.ws}/repeater/${e.id}/pin`, { method: "POST", body: { kind, text } });
+        toast("Ajouté au journal de bord (avec la requête et la réponse)"); await refreshState(); }
+      catch (err) { toast(err.message, true); }
+    };
+    resp.replaceChildren(
+      h("div", { class: "rep-line" },
+        h("span", { class: `rep-status ${r.status ? "st-" + String(r.status)[0] : "st-5"}` }, r.error ? "Erreur" : `${r.status} ${r.reason || ""}`),
+        h("span", { class: "muted small" }, `${r.size} octets · ${r.elapsed_ms} ms`
+          + (r.truncated ? " · tronquée" : "") + (r.note ? ` · ${r.note}` : "")
+          + (r.final_url && r.final_url !== e.request.url ? ` · arrivée sur ${r.final_url}` : ""))),
+      h("div", { class: "rep-line" }, flt, count,
+        isJson ? h("button", { class: "ghost small", onclick: (ev) => { pretty = !pretty; ev.target.textContent = pretty ? "Brut" : "JSON lisible"; draw(); } }, "JSON lisible") : null,
+        h("button", { class: "ghost small", onclick: () => copyText(r.body, "Corps copié") }, "Copier le corps")),
+      out,
+      h("div", { class: "rep-line" },
+        h("button", { class: "ghost small", onclick: () => pin("pin"), title: "Garder la requête et la réponse dans le journal (et le writeup)" }, "📌 Épingler au journal"),
+        h("button", { class: "ghost small", onclick: () => pin("vuln"), title: "Noter une vulnérabilité, preuve à l'appui" }, "⚠ Noter une vulnérabilité")));
+    draw();
+  };
+
+  const loadHistory = async () => {
+    try { REP.items = (await api(`/api/workspaces/${S.ws}/repeater`)).items; } catch (err) { toast(err.message, true); REP.items = []; }
+    drawHistory();
+  };
+  const open = async (id) => {
+    try {
+      const e = await api(`/api/workspaces/${S.ws}/repeater/${id}`);
+      REP.sel = id; fill(e.request); showResponse(e); drawHistory();
+    } catch (err) { toast(err.message, true); }
+  };
+  const drawHistory = () => {
+    const list = h("ul", {}, REP.items.map((x) => h("li", { class: x.id === REP.sel ? "active" : "", onclick: () => open(x.id),
+      title: new Date(x.ts * 1000).toLocaleString("fr-FR") },
+      h("span", {}, h("strong", {}, x.method), " ",
+        h("span", { class: x.status ? `st-${String(x.status)[0]}` : "st-5" }, x.status || "✗"),
+        h("span", { class: "muted" }, ` ${x.size} o`)),
+      h("span", { class: "rep-url mono" }, x.url.replace(/^https?:\/\//, "")),
+      x.note ? h("span", { class: "rep-note small" }, `✎ ${x.note}`) : null)));
+    const clear = async () => {
+      if (!REP.items.length || !confirm(`Effacer tout l'historique du Repeater (${REP.items.length} requête(s)) ?`)) return;
+      try { await api(`/api/workspaces/${S.ws}/repeater`, { method: "DELETE" }); REP.sel = null; await loadHistory(); }
+      catch (err) { toast(err.message, true); }
+    };
+    const sel = REP.items.find((x) => x.id === REP.sel);
+    hist.replaceChildren(
+      h("div", { class: "rep-line", style: "padding:.4rem" }, h("strong", { class: "grow" }, `Historique (${REP.items.length})`),
+        sel ? h("button", { class: "ghost small", title: "Annoter la requête sélectionnée", onclick: async () => {
+          const note = prompt("Note sur cette requête", sel.note || ""); if (note === null) return;
+          try { await api(`/api/workspaces/${S.ws}/repeater/${sel.id}`, { method: "PATCH", body: { note } }); await loadHistory(); }
+          catch (err) { toast(err.message, true); } } }, "✎") : null,
+        sel ? h("button", { class: "ghost small", title: "Retirer la requête sélectionnée", onclick: async () => {
+          try { await api(`/api/workspaces/${S.ws}/repeater/${sel.id}`, { method: "DELETE" }); REP.sel = null; await loadHistory(); }
+          catch (err) { toast(err.message, true); } } }, "🗑") : null,
+        REP.items.length ? h("button", { class: "ghost small", onclick: clear, title: "Tout effacer" }, "Vider") : null),
+      REP.items.length ? list : h("p", { class: "muted small", style: "padding:.5rem" }, "Chaque envoi est gardé ici : clique pour le recharger, le modifier et le renvoyer."));
+  };
+
+  const send = async () => {
+    read();
+    sendBtn.disabled = true; sendBtn.textContent = "Envoi…";
+    try {
+      const e = await api(`/api/workspaces/${S.ws}/repeater/send`, { method: "POST", body: REP.cur });
+      REP.sel = e.id; showResponse(e); await loadHistory();
+    } catch (err) { toast(err.message, true); }
+    finally { sendBtn.disabled = false; sendBtn.textContent = "Envoyer ▶"; }
+  };
+  sendBtn.onclick = send;
+  const raw = async () => {
+    const ta = h("textarea", { rows: 12, spellcheck: "false", placeholder: "GET /api/users?id=1 HTTP/1.1\nHost: box.htb\nCookie: session=…\n\n(corps éventuel)" });
+    const scheme = h("select", {}, h("option", { value: "" }, "http ou https : deviné"), h("option", { value: "https" }, "https"), h("option", { value: "http" }, "http"));
+    const box = h("div", { class: "panel" }, h("p", { class: "muted small" }, "Colle une requête brute (Burp : clic droit > Copy request ; navigateur : onglet Réseau > Copier les en-têtes de la requête)."),
+      ta, h("div", { class: "rep-line" }, scheme, h("button", { class: "small", onclick: async () => {
+        try { fill(await api(`/api/workspaces/${S.ws}/repeater/parse`, { method: "POST", body: { raw: ta.value, scheme: scheme.value } }));
+          box.remove(); toast("Requête chargée : vérifie-la puis Envoyer"); }
+        catch (err) { toast(err.message, true); } } }, "Charger"),
+        h("button", { class: "ghost small", onclick: () => box.remove() }, "Annuler")));
+    reqPane.prepend(box); ta.focus();
+  };
+  const reqPane = h("div", { class: "rep-pane" },
+    h("div", { class: "rep-line" }, method, methods, url),
+    h("label", {}, "En-têtes (un par ligne : « Nom: valeur »)", headers),
+    h("label", {}, "Corps", body),
+    h("div", { class: "rep-line" },
+      h("label", { class: "chk" }, follow, " Suivre les redirections (dans le scope)"),
+      h("label", { class: "chk" }, insecure, " Ignorer le certificat")),
+    h("div", { class: "rep-line" }, sendBtn,
+      h("button", { class: "ghost small", onclick: raw }, "Coller une requête brute"),
+      h("button", { class: "ghost small", onclick: () => copyText(repCurl(read()), "Commande curl copiée") }, "Copier en curl"),
+      h("button", { class: "ghost small", onclick: () => { REP.sel = null; fill(repDefault()); showResponse(null); drawHistory(); } }, "Nouvelle")),
+    h("p", { class: "muted small" }, `Scope : ${S.state.scope.join(", ")}${S.state.exclude && S.state.exclude.length ? ` (exclus : ${S.state.exclude.join(", ")})` : ""}. `
+      + "Toute requête hors scope (URL ou en-tête Host) est refusée avant de partir."
+      + (S.state.header ? ` L'en-tête du programme (${S.state.header.split(":")[0]}) est ajouté à chaque envoi.` : "")));
+  [method, url, headers, body].forEach((el) => el.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); send(); }
+  }));
+  $("#rep-body").replaceChildren(h("div", { class: "rep" }, hist, reqPane, resp));
+  showResponse(null);
+  drawHistory();
+  if (!$("#dlg-repeater").open) $("#dlg-repeater").showModal();
+  await loadHistory();
+  if (REP.sel && !prefill) open(REP.sel);
+}
+
 // ── Démarrage ─────────────────────────────────────────────────────────────────
 async function init() {
   if (!TOKEN) {
@@ -3878,6 +4068,7 @@ async function init() {
   $("#remote-btn").onclick = remoteDialog;
   if ($("#brand-mascot")) $("#brand-mascot").onclick = noctaliGalleryDialog;
   $("#overview-btn").onclick = overviewDialog;
+  $("#repeater-btn").onclick = () => (S.ws ? repeaterDialog() : toast("Choisis d'abord une cible", true));
   $("#sessions-btn").onclick = $("#sessions-btn-2").onclick = sessionsDialog;
   $("#ai-toggle").onclick = toggleAi;
   $("#console-ai").onclick = () => S.job && aiAsk({ kind: "job", job: S.job });

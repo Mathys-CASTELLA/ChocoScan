@@ -1,0 +1,274 @@
+"""
+Repeater HTTP : envoyer une requête à la main, lire la réponse, ajuster et renvoyer.
+
+Comme les autres outils, il ne parle qu'au scope du workspace : l'URL (et l'en-tête Host
+s'il est changé) doivent être dans le scope et hors des exclusions, sinon la requête est
+refusée avant de partir. Les redirections ne sont suivies que sur demande, et jamais
+hors scope. L'en-tête imposé par le programme (bug bounty) est ajouté à chaque envoi.
+
+L'historique est rangé dans le workspace (repeater.json) : chaque envoi y garde la requête
+exacte et un extrait de la réponse, pour la rejouer ou la modifier plus tard.
+"""
+
+from __future__ import annotations
+
+import base64
+import gzip
+import http.client
+import json
+import re
+import time
+import urllib.error
+import urllib.request
+import uuid
+import zlib
+from urllib.parse import urlsplit
+
+from chocoscan.webtools import opener
+from chocoscan.workspace import check_scope, host_in_scope
+
+METHOD_RE = re.compile(r"^[A-Z][A-Z0-9_-]{0,19}$")
+HEADER_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$")
+MAX_HEADERS = 100
+MAX_REQ_BODY = 1024 * 1024            # corps envoyé
+MAX_RESP_BODY = 2 * 1024 * 1024       # corps reçu (lu au plus)
+KEEP_BODY = 256 * 1024                # gardé dans l'historique
+MAX_HISTORY = 200
+# Gérés par ChocoScan : recalculés à chaque envoi (le corps change quand on l'édite)
+DROPPED = {"content-length", "connection", "proxy-connection", "keep-alive", "transfer-encoding", "upgrade", "te"}
+
+
+def parse_headers(text: str) -> list[tuple[str, str]]:
+    """« Nom: valeur » par ligne. Refuse les retours à la ligne cachés et les noms invalides."""
+    out: list[tuple[str, str]] = []
+    for line in (text or "").splitlines():
+        if not line.strip():
+            continue
+        name, sep, value = line.partition(":")
+        name, value = name.strip(), value.strip()
+        if not sep or not HEADER_NAME_RE.match(name):
+            raise ValueError(f"En-tête invalide : {line[:80]!r} (attendu « Nom: valeur »)")
+        if any(c in value for c in "\r\n\x00"):
+            raise ValueError(f"Caractère interdit dans l'en-tête {name}")
+        if len(value) > 8192:
+            raise ValueError(f"En-tête {name} trop long")
+        out.append((name, value))
+    if len(out) > MAX_HEADERS:
+        raise ValueError(f"Trop d'en-têtes (max {MAX_HEADERS})")
+    return out
+
+
+def parse_raw(raw: str, scheme: str = "") -> dict:
+    """Requête HTTP brute (« Copy request » de Burp, onglet Réseau du navigateur) vers ses champs."""
+    raw = (raw or "").replace("\r\n", "\n").lstrip("\n")
+    head, _sep, body = raw.partition("\n\n")
+    lines = head.split("\n")
+    m = re.match(r"^([A-Za-z]+)\s+(\S+)(?:\s+HTTP/[\d.]+)?\s*$", lines[0] if lines else "")
+    if not m:
+        raise ValueError("Première ligne attendue : « GET /chemin HTTP/1.1 »")
+    method, target = m.group(1).upper(), m.group(2)
+    headers = parse_headers("\n".join(lines[1:]))
+    if target.startswith(("http://", "https://")):
+        url = target
+    else:
+        host = next((v for k, v in headers if k.lower() == "host"), "")
+        if not host:
+            raise ValueError("En-tête Host absent : impossible de savoir à qui envoyer la requête")
+        if not target.startswith("/"):
+            raise ValueError("Chemin invalide sur la première ligne")
+        if scheme not in ("http", "https"):
+            scheme = "https" if host.endswith(":443") else "http"
+        url = f"{scheme}://{host}{target}"
+    # Host identique à l'URL : inutile de le garder (il est déduit de l'URL)
+    netloc = urlsplit(url).netloc.lower()
+    headers = [(k, v) for k, v in headers
+               if k.lower() not in DROPPED and not (k.lower() == "host" and v.lower() == netloc)]
+    return {"method": method, "url": url, "headers": "\n".join(f"{k}: {v}" for k, v in headers), "body": body}
+
+
+def validate(state, method: str, url: str, headers_text: str, body: str) -> tuple[str, list[tuple[str, str]]]:
+    """Contrôles avant envoi. ValueError = requête mal formée ; PermissionError = hors scope."""
+    method = (method or "GET").strip().upper()
+    if not METHOD_RE.match(method):
+        raise ValueError("Méthode invalide (ex : GET, POST, PUT, PATCH, DELETE, OPTIONS)")
+    url = (url or "").strip()
+    p = urlsplit(url)
+    if p.scheme not in ("http", "https") or not p.hostname:
+        raise ValueError("URL attendue : http(s)://hôte/chemin")
+    if any(c in url for c in " \r\n\x00"):
+        raise ValueError("Espace ou retour à la ligne dans l'URL : encode-les (%20)")
+    if len((body or "").encode()) > MAX_REQ_BODY:
+        raise ValueError("Corps trop gros (1 Mo max)")
+    headers = parse_headers(headers_text)
+    try:
+        check_scope({"url": url}, state.scope, state.exclude)
+    except ValueError as e:
+        raise PermissionError(str(e))
+    for k, v in headers:       # vhost : le Host envoyé doit lui aussi être dans le scope
+        if k.lower() == "host":
+            host = urlsplit("//" + v).hostname or ""
+            if not host or not host_in_scope(host, state.scope, state.exclude):
+                raise PermissionError(f"En-tête Host hors scope ou exclu : {v}")
+    return method, headers
+
+
+def decode_body(raw: bytes, encoding: str) -> tuple[bytes, str]:
+    """Décompresse gzip / deflate ; renvoie (corps, note éventuelle)."""
+    enc = (encoding or "").lower().strip()
+    try:
+        if enc in ("gzip", "x-gzip"):
+            return gzip.decompress(raw)[:MAX_RESP_BODY], ""
+        if enc == "deflate":
+            try:
+                return zlib.decompress(raw)[:MAX_RESP_BODY], ""
+            except zlib.error:
+                return zlib.decompress(raw, -zlib.MAX_WBITS)[:MAX_RESP_BODY], ""
+    except (OSError, EOFError, zlib.error):
+        return raw, f"corps {enc} illisible (tronqué ?), montré tel quel"
+    if enc and enc != "identity":
+        return raw, f"encodage {enc} non décodé"
+    return raw, ""
+
+
+def body_view(raw: bytes) -> dict:
+    """Texte si c'en est, sinon base64 (image, binaire)."""
+    if b"\x00" in raw[:4096]:
+        return {"body": base64.b64encode(raw).decode(), "binary": True}
+    return {"body": raw.decode("utf-8", "replace"), "binary": False}
+
+
+def send(state, method: str, url: str, headers_text: str = "", body: str = "",
+         follow: bool = False, insecure: bool = True, timeout: float = 20) -> dict:
+    """Envoie la requête et renvoie l'entrée d'historique (requête + réponse), sans lever sur une erreur réseau."""
+    method, headers = validate(state, method, url, headers_text, body)
+    names = {k.lower() for k, _ in headers}
+    send_headers = [(k, v) for k, v in headers if k.lower() not in DROPPED]
+    if "accept-encoding" in names:       # brotli / zstd illisibles sans dépendance : on ne les propose pas
+        send_headers = [(k, ", ".join(x for x in (s.strip() for s in v.split(",")) if x and x.split(";")[0] in ("gzip", "deflate", "identity")) or "identity")
+                        if k.lower() == "accept-encoding" else (k, v) for k, v in send_headers]
+    data = body.encode() if body else None
+    req = urllib.request.Request(url, data=data, method=method)
+    for k, v in send_headers:
+        req.add_header(k.capitalize() if k.lower() == "host" else k, v)
+    if data and "content-type" not in names:
+        req.add_header("Content-Type", "application/json" if body.lstrip()[:1] in "{[" else "application/x-www-form-urlencoded")
+    op = opener(state.header or "", insecure=insecure, state=state)
+    if not follow:                       # comme Burp : la 3xx est montrée telle quelle
+        for h in op.handlers:
+            if isinstance(h, urllib.request.HTTPRedirectHandler):
+                h.redirect_request = lambda *a, **k: None
+    resp: dict = {"status": 0, "reason": "", "headers": [], "body": "", "binary": False,
+                  "size": 0, "truncated": False, "note": "", "error": "", "final_url": url}
+    t0 = time.monotonic()
+    raw = b""
+    try:
+        try:
+            r = op.open(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            r = e
+        try:
+            raw = r.read(MAX_RESP_BODY + 1) if getattr(r, "fp", None) is not None else b""
+        finally:
+            r.close()
+        resp["status"] = getattr(r, "status", None) or r.code
+        resp["reason"] = str(getattr(r, "reason", "") or "")
+        resp["headers"] = [[k, v] for k, v in (r.headers.items() if r.headers else [])]
+        resp["final_url"] = r.geturl() or url
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
+        err = str(getattr(e, "reason", e)) or type(e).__name__
+        hint = " (certificat invalide ? coche « Ignorer le certificat »)" if re.search(r"(?i)certificate|ssl|tls", err) else ""
+        resp["error"] = err + hint
+    resp["elapsed_ms"] = round((time.monotonic() - t0) * 1000)
+    if len(raw) > MAX_RESP_BODY:
+        raw, resp["truncated"] = raw[:MAX_RESP_BODY], True
+    enc = next((v for k, v in resp["headers"] if k.lower() == "content-encoding"), "")
+    raw, resp["note"] = decode_body(raw, enc)
+    resp["size"] = len(raw)
+    resp.update(body_view(raw))
+    return {"id": uuid.uuid4().hex[:10], "ts": time.time(),
+            "request": {"method": method, "url": url, "headers": "\n".join(f"{k}: {v}" for k, v in headers),
+                        "body": body or "", "follow": bool(follow), "insecure": bool(insecure)},
+            "response": resp}
+
+
+# ── Historique (repeater.json dans le dossier du workspace) ───────────────────
+
+def history_file(ws):
+    return ws.dir / "repeater.json"
+
+
+def load_history(ws) -> list[dict]:
+    f = history_file(ws)
+    if not f.exists():
+        return []
+    try:
+        items = json.loads(f.read_text(encoding="utf-8"))
+    except ValueError:
+        return []
+    return items if isinstance(items, list) else []
+
+
+def _save(ws, items: list[dict]) -> None:
+    f = history_file(ws)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(f)
+
+
+def add_history(ws, entry: dict) -> None:
+    """Garde l'entrée (corps de réponse raccourci) ; les plus récentes d'abord, 200 au plus."""
+    stored = json.loads(json.dumps(entry))
+    r = stored["response"]
+    if len(r["body"]) > KEEP_BODY:
+        r["body"], r["truncated"] = r["body"][:KEEP_BODY], True
+    with ws._lock:
+        items = [stored] + load_history(ws)
+        _save(ws, items[:MAX_HISTORY])
+
+
+def summary(entry: dict) -> dict:
+    """Ligne de la liste d'historique (sans les corps)."""
+    q, r = entry["request"], entry["response"]
+    return {"id": entry["id"], "ts": entry["ts"], "method": q["method"], "url": q["url"],
+            "status": r["status"], "size": r["size"], "elapsed_ms": r.get("elapsed_ms", 0), "error": r.get("error", ""),
+            "note": entry.get("note", "")}
+
+
+def get_entry(ws, entry_id: str) -> dict | None:
+    return next((e for e in load_history(ws) if e.get("id") == entry_id), None)
+
+
+def delete_entry(ws, entry_id: str | None = None) -> int:
+    """Retire une entrée (ou tout l'historique si entry_id est None) ; renvoie combien ont été retirées."""
+    with ws._lock:
+        items = load_history(ws)
+        keep = [] if entry_id is None else [e for e in items if e.get("id") != entry_id]
+        _save(ws, keep)
+    return len(items) - len(keep)
+
+
+def set_note(ws, entry_id: str, note: str) -> bool:
+    with ws._lock:
+        items = load_history(ws)
+        for e in items:
+            if e.get("id") == entry_id:
+                e["note"] = note.strip()[:200]
+                _save(ws, items)
+                return True
+    return False
+
+
+def as_text(entry: dict, limit: int = 4000) -> str:
+    """Requête et début de réponse en texte brut (pour le journal de bord et le writeup)."""
+    q, r = entry["request"], entry["response"]
+    p = urlsplit(q["url"])
+    path = (p.path or "/") + (f"?{p.query}" if p.query else "")
+    lines = [f"{q['method']} {path} HTTP/1.1", f"Host: {p.netloc}"] + [x for x in q["headers"].splitlines() if x.strip()]
+    req = "\n".join(lines) + ("\n\n" + q["body"] if q["body"] else "")
+    if r.get("error"):
+        resp = f"(pas de réponse : {r['error']})"
+    else:
+        body = "(binaire)" if r.get("binary") else r["body"][:limit]
+        resp = "\n".join([f"HTTP/1.1 {r['status']} {r.get('reason', '')}".rstrip()]
+                         + [f"{k}: {v}" for k, v in r["headers"]]) + "\n\n" + body
+    return f"{req}\n\n──────── réponse ({r.get('elapsed_ms', 0)} ms, {r['size']} octets) ────────\n{resp}"
