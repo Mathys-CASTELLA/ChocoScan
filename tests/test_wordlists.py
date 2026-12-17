@@ -139,6 +139,18 @@ def test_kali_rockyou_gz_is_decompressed_not_downloaded(fake_system, isolated_ho
     assert (isolated_home / "wordlists" / "rockyou.txt").read_bytes() == b"iloveyou\n"
 
 
+def test_gz_source_goes_through_host_path(fake_system):
+    """gz_source() doit passer par _host_path() comme locate(), sinon la redirection
+    de test (fake_system) — et la traduction Windows en prod — ne s'applique pas :
+    sur une vraie machine Kali qui a déjà rockyou.txt.gz, le vrai fichier système est
+    utilisé à la place de celui attendu, même en test."""
+    marker = fake_system / "usr/share/wordlists/chocoscan-test-marker.gz"
+    marker.parent.mkdir(parents=True)
+    marker.write_bytes(gzip.compress(b"test\n"))
+    entry = {"gz": ["/usr/share/wordlists/chocoscan-test-marker.gz"]}
+    assert wordlists.gz_source(entry) == str(marker)
+
+
 def test_api_and_tools_use_downloaded_list(fake_system, isolated_home, linux_mode):
     own = put(isolated_home / "wordlists" / "raft-medium-directories.txt")
     with TestClient(create_app("t")) as c:
@@ -199,7 +211,12 @@ def test_stopped_download_leaves_no_partial_file(tmp_path):
     home = tmp_path / "home"
     script = (
         "import sys, time\n"
+        "from pathlib import Path\n"
         "from chocoscan import wordlists\n"
+        # Sinon sur une machine qui a vraiment seclists installé (ex. Kali), locate()
+        # trouve common.txt/names.txt déjà sur le système et _fetch n'est jamais appelé :
+        # le test attend 'START' qui ne vient jamais.
+        "wordlists._host_path = lambda p: Path('/chocoscan-test-no-such-root') / p.lstrip('/')\n"
         "def slow(url, dest):\n"
         "    dest.write_bytes(b'x' * 1000)\n"
         "    print('START', flush=True)\n"
