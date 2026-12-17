@@ -9,6 +9,7 @@ qu'aucun autre site ouvert dans ton navigateur ne puisse l'utiliser.
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import shlex
 import sys
@@ -36,7 +37,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi, wordlists
-from chocoscan import cloud, osint, sessions, winsupport
+from chocoscan import clienterrors, cloud, osint, sessions, winsupport
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -54,6 +55,16 @@ from dataclasses import asdict
 
 STATIC = Path(__file__).with_name("static")
 SCHEDULER_EVERY = 15 * 60          # vérification de la recon planifiée, en secondes
+
+
+class ClientError(BaseModel):
+    kind: str = "error"
+    message: str = ""
+    source: str = ""
+    line: int | None = None
+    col: int | None = None
+    stack: str = ""
+    page: str = ""
 
 
 class NewWorkspace(BaseModel):
@@ -290,6 +301,16 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         return ws
 
     api = Depends(auth)
+
+    # ── Erreurs JavaScript de l'interface ─────────────────────────────────────
+    @app.post("/api/client-errors", dependencies=[api])
+    def client_error(body: ClientError):
+        """Erreur JS non rattrapée : affichée dans le terminal, gardée dans ~/.chocoscan/logs/interface.log."""
+        return {"recorded": clienterrors.record(body.model_dump()) is not None}
+
+    @app.get("/api/client-errors", dependencies=[api])
+    def client_errors():
+        return {"errors": clienterrors.recent(), "log": str(clienterrors.log_path())}
 
     # ── Suivi depuis un autre appareil (réseau local) ─────────────────────────
     @app.get("/api/remote", dependencies=[api])
@@ -783,6 +804,20 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 "osint_hosts": osint.default_hosts(st),
                 "company": (domains[0] if domains else st.domain or "").split(".")[0].capitalize()}
 
+    def peas_warnings(tool: Tool, values: dict) -> list[str]:
+        """Servir linpeas : le dossier configuré n'existe pas ou est vide -> la cible recevrait des 404."""
+        if "peas_dir" not in tool.variables:
+            return []
+        raw = str(values.get("peas_dir", ""))
+        d = Path(os.path.expanduser(raw))
+        if not d.is_dir():
+            return [f"Le dossier {raw} n'existe pas : crée-le et mets-y linpeas.sh / winPEAS.exe "
+                    "(github.com/peass-ng/PEASS-ng/releases), sinon la cible n'aura que des erreurs 404."]
+        if not any(f.name.lower().startswith(("linpeas", "winpeas")) for f in d.iterdir() if f.is_file()):
+            return [f"Aucun linpeas.sh ni winPEAS dans {raw} : télécharge-les depuis "
+                    "github.com/peass-ng/PEASS-ng/releases avant de les servir."]
+        return []
+
     def set_out(values: dict, out_base: Path, preview: bool = False) -> None:
         """{out} et, pour les outils qui veulent un dossier + un nom (Prowler), {out_dir} / {out_name}."""
         values["out"] = "<job>" if preview else str(out_base)
@@ -820,7 +855,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             return {"command": shlex.join(argv), "installed": tool.installed,
                     # outil lancé dans Kali (WSL) : ses listes sont dans Kali, on ne peut pas les vérifier d'ici
                     "warnings": [] if tool.via_wsl else wordlists.check_values(
-                        {k: values.get(k, "") for k in tool.variables})}
+                        {k: values.get(k, "") for k in tool.variables}) + peas_warnings(tool, values)}
         if not tool.installed:
             raise HTTPException(400, f"{tool.needs} n'est pas installé")
         try:

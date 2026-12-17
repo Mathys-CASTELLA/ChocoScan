@@ -85,8 +85,12 @@ def check_values(tool_vars: set[str], values: dict, state) -> None:
             raise ValueError("BSSID invalide : choisis un réseau du tableau (AA:BB:CC:DD:EE:FF)")
         if not bssid_allowed(state, bssid):
             raise PermissionError(f"{norm_mac(bssid)} n'est pas dans le scope Wi-Fi : ajoute-le d'abord (BSSID ou ESSID autorisé)")
-    if "essid" in tool_vars and not essid_allowed(state, str(values.get("essid", ""))):
-        raise PermissionError(f"Réseau « {values.get('essid', '')} » hors du scope Wi-Fi")
+    if "essid" in tool_vars:
+        essid = str(values.get("essid", ""))
+        if not essid.strip():
+            raise ValueError("Aucun réseau choisi : choisis-en un dans le tableau des réseaux (ou tape son ESSID)")
+        if not essid_allowed(state, essid):
+            raise PermissionError(f"Réseau « {essid} » hors du scope Wi-Fi")
     if "client" in tool_vars and not is_unicast(str(values.get("client", ""))):
         raise ValueError("Client : l'adresse MAC d'un appareil connecté (jamais FF:FF:FF:FF:FF:FF, "
                          "ChocoScan ne déconnecte pas tout le réseau)")

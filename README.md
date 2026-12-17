@@ -472,7 +472,9 @@ cibles à part, regroupées par réseau dans la vue d'ensemble.
 ### Post-exploitation
 
 **Servir linpeas/winpeas** ouvre un serveur HTTP sur `~/tools/peas` (mets-y aussi `deepce.sh` et
-`cdk`) ; les boutons du shell téléchargent depuis ta machine. **ChocoPrivesc** corrèle une sortie
+`cdk`) ; les boutons du shell téléchargent depuis ta machine. Si le dossier n'existe pas ou ne
+contient ni linpeas ni winPEAS, la fenêtre Lancer le signale (sinon la cible n'aurait que des 404) :
+récupère-les sur [PEASS-ng](https://github.com/peass-ng/PEASS-ng/releases). **ChocoPrivesc** corrèle une sortie
 linpeas/winPEAS avec GTFOBins et LOLBAS. Dans la console, « Importants » lit les couleurs de
 linpeas : les vecteurs à 95 % (rouge sur jaune) remontent en tête.
 
@@ -836,6 +838,7 @@ Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace
 ├── docs/                tes pense-bêtes
 ├── cache/nvd/           réponses du NVD (gardées 24 h)
 ├── wordlists/           wordlists téléchargées (chocoscan wordlists)
+├── logs/interface.log   erreurs JavaScript de l'interface (une ligne JSON par erreur)
 └── bin/  opt/           outils installés depuis GitHub
 ```
 
@@ -900,6 +903,7 @@ chocoscan/
 ├── scopeimport.py  import du scope d'un programme de bug bounty
 ├── ai.py           mode IA : fournisseurs, masquage des secrets, pas à pas guidé
 ├── remote.py       « Suivre ailleurs » (accès local temporaire, QR code)
+├── clienterrors.py erreurs JS de l'interface : terminal du serveur et logs/interface.log
 ├── journal.py, report.py   journal de bord, exports Markdown
 ├── sessions.py     sauvegardes de session : historique, restauration, copie, export / import .zip
 ├── docs.py, docs/  pense-bêtes et progression par cible
@@ -918,6 +922,12 @@ chocoscan/
 pip install -e '.[dev]'
 pytest                    # environ 340 tests (aussi lancés sous Windows par GitHub Actions)
 ```
+
+**Un bug d'interface ne passe plus inaperçu.** Une erreur JavaScript non rattrapée (bouton qui
+plante, promesse oubliée) s'affiche en rouge en bas de l'écran, apparaît dans le terminal du
+serveur (`[interface] error : …`) et reste dans `~/.chocoscan/logs/interface.log` avec sa pile,
+la cible et l'onglet ouverts : joins cette ligne à ton issue. Plus besoin d'ouvrir F12 pour voir
+qu'un clic a échoué.
 
 Les parseurs sont testés sur des sorties types de chaque outil, les garde-fous (scopes, bug
 bounty, valeurs piégées) ont leurs propres tests, et ceux du serveur lancent de vrais processus.
