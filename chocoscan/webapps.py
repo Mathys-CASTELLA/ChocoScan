@@ -1,0 +1,431 @@
+"""
+Applications web reconnues avec leur version, pour chercher leurs CVE sur le NVD.
+
+nmap ne voit que le serveur frontal (nginx, Apache…) : l'application derrière
+(Langflow, LiteLLM, Grafana, WordPress…) n'était jamais interrogée. On la
+reconnaît ici à partir de trois sources :
+
+    - WhatWeb          (sortie console : HTTPServer[nginx/1.18.0], WordPress[6.4.2]…)
+    - httpx -td        (technos Wappalyzer : « Grafana:8.3.0 »)
+    - chocoscan webver (outil intégré) : quelques requêtes GET vers les routes
+      qui donnent la version des applis courantes en CTF (/api/v1/version de
+      Langflow, /health/readiness de LiteLLM, /api/health de Grafana…)
+
+Seules les applis du CATALOG sont gardées : il faut connaître leur nom chez le
+NVD (éditeur:produit du CPE) pour les interroger. Pas de version = pas de CVE.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from urllib.parse import urlsplit
+
+from chocoscan.workspace import WebApp, host_in_scope
+
+VERSION_RE = re.compile(r"^v?(\d+(?:\.\d+)+(?:[a-z]+\d*)?)", re.I)
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+# (motif sur le nom vu par l'outil, nom lisible, éditeur NVD, produit NVD)
+CATALOG: list[tuple[str, str, str, str]] = [
+    # IA / LLM (boxes récentes : Spindle…)
+    (r"^langflow$", "Langflow", "langflow", "langflow"),
+    (r"^litellm", "LiteLLM", "litellm", "litellm"),
+    (r"^ollama$", "Ollama", "ollama", "ollama"),
+    (r"^open[ -]?webui$", "Open WebUI", "openwebui", "open_webui"),
+    (r"^flowise", "Flowise", "flowiseai", "flowise"),
+    (r"^mlflow$", "MLflow", "lfprojects", "mlflow"),
+    (r"^gradio$", "Gradio", "gradio_project", "gradio"),
+    (r"^n8n$", "n8n", "n8n", "n8n"),
+    # Dev, supervision, CI
+    (r"^gitea$", "Gitea", "gitea", "gitea"),
+    (r"^gitlab", "GitLab", "gitlab", "gitlab"),
+    (r"^grafana$", "Grafana", "grafana", "grafana"),
+    (r"^jenkins$", "Jenkins", "jenkins", "jenkins"),
+    (r"^teamcity$", "TeamCity", "jetbrains", "teamcity"),
+    (r"^zabbix$", "Zabbix", "zabbix", "zabbix"),
+    (r"^cacti$", "Cacti", "cacti", "cacti"),
+    (r"^geoserver$", "GeoServer", "osgeo", "geoserver"),
+    (r"^xwiki$", "XWiki", "xwiki", "xwiki"),
+    (r"^crushftp$", "CrushFTP", "crushftp", "crushftp"),
+    (r"^webmin$|^miniserv$", "Webmin", "webmin", "webmin"),
+    # CMS et applis PHP
+    (r"^wordpress$", "WordPress", "wordpress", "wordpress"),
+    (r"^drupal$", "Drupal", "drupal", "drupal"),
+    (r"^joomla!?$", "Joomla!", "joomla", "joomla\\!"),
+    (r"^craft[ -]?cms$", "Craft CMS", "craftcms", "craft_cms"),
+    (r"^moodle$", "Moodle", "moodle", "moodle"),
+    (r"^nextcloud$", "Nextcloud", "nextcloud", "nextcloud_server"),
+    (r"^roundcube", "Roundcube", "roundcube", "webmail"),
+    (r"^phpmyadmin$", "phpMyAdmin", "phpmyadmin", "phpmyadmin"),
+    # Serveurs et langages (derrière un reverse proxy, nmap ne les voit pas)
+    (r"^php$", "PHP", "php", "php"),
+    (r"^nginx$", "nginx", "f5", "nginx"),
+    (r"^apache$|^apache[ -]httpd$|^apache http server$", "Apache httpd", "apache", "http_server"),
+    (r"^(apache[ -])?tomcat$|^apache-coyote$", "Apache Tomcat", "apache", "tomcat"),
+    (r"^microsoft-iis$|^iis$", "Microsoft IIS", "microsoft", "internet_information_services"),
+    (r"^lighttpd$", "lighttpd", "lighttpd", "lighttpd"),
+    (r"^jetty$", "Jetty", "eclipse", "jetty"),
+    (r"^werkzeug$", "Werkzeug", "palletsprojects", "werkzeug"),
+]
+
+
+def clean_version(raw: str) -> str:
+    m = VERSION_RE.match(str(raw or "").strip())
+    return m.group(1) if m else ""
+
+
+def lookup(name: str) -> tuple[str, str, str] | None:
+    """(nom lisible, éditeur, produit) du NVD pour un nom vu par un outil, ou None."""
+    n = re.sub(r"\s+", " ", str(name or "").strip().lower())
+    for pat, label, vendor, product in CATALOG:
+        if re.search(pat, n):
+            return label, vendor, product
+    return None
+
+
+def host_port(url: str) -> tuple[str, int]:
+    p = urlsplit(url)
+    try:
+        port = p.port
+    except ValueError:
+        port = None
+    return (p.hostname or "").lower(), port or (443 if p.scheme == "https" else 80)
+
+
+def base_url(url: str) -> str:
+    p = urlsplit(url)
+    return f"{p.scheme}://{p.netloc}"
+
+
+def make(url: str, name: str, version: str, source: str, extra: str = "") -> WebApp | None:
+    """WebApp si le nom est connu du catalogue et la version exploitable."""
+    known, ver = lookup(name), clean_version(version)
+    if not known or not ver or not url.startswith(("http://", "https://")):
+        return None
+    host, port = host_port(url)
+    if not host:
+        return None
+    label, vendor, product = known
+    return WebApp(url=base_url(url), host=host, port=port, name=label, version=ver,
+                  cpe=f"cpe:/a:{vendor}:{product}", source=source, extra=extra.strip()[:60])
+
+
+def _dedupe(apps: list[WebApp]) -> list[WebApp]:
+    seen, out = set(), []
+    for a in apps:
+        k = (a.host, a.port, a.cpe)
+        if k not in seen:
+            seen.add(k)
+            out.append(a)
+    return out
+
+
+# ── Bannières : « nginx/1.18.0 (Ubuntu) », « Werkzeug/2.0.2 Python/3.8.10 » ───
+
+BANNER_RE = re.compile(r"([A-Za-z][\w.\-! ]*?)/(v?\d[\w.\-]*)")
+
+
+def from_banner(url: str, banner: str, source: str) -> list[WebApp]:
+    banner = str(banner or "")
+    extra = " ".join(re.findall(r"\([^)]*\)", banner))
+    out = []
+    for name, ver in BANNER_RE.findall(banner):
+        app = make(url, name.strip(), ver, source, extra)
+        if app:
+            out.append(app)
+    return out
+
+
+# ── WhatWeb ───────────────────────────────────────────────────────────────────
+
+def _plugins(text: str) -> list[tuple[str, list[str]]]:
+    """« A[x], B[y][z], C » -> [(A, [x]), (B, [y, z]), (C, [])] (virgules dans les crochets gardées)."""
+    items, depth, cur = [], 0, ""
+    for ch in text:
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth = max(0, depth - 1)
+        if ch == "," and depth == 0:
+            items.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    items.append(cur)
+    out = []
+    for it in items:
+        it = it.strip()
+        m = re.match(r"^([^\[]+)((?:\[[^\]]*\])*)$", it)
+        if m:
+            out.append((m.group(1).strip(), re.findall(r"\[([^\]]*)\]", m.group(2))))
+    return out
+
+
+def _from_plugins(url: str, plugins: list[tuple[str, list[str]]]) -> list[WebApp]:
+    out: list[WebApp] = []
+    for name, values in plugins:
+        low = name.lower()
+        if low in ("httpserver", "x-powered-by", "x-powered-by-header", "uncommonheaders"):
+            for v in values:
+                out += from_banner(url, v, "whatweb")
+        elif low == "metagenerator":
+            for v in values:
+                m = re.match(r"^(.*?)[\s/]+v?(\d+(?:\.\d+)+\S*)", v.strip())
+                if m:
+                    app = make(url, m.group(1), m.group(2), "whatweb")
+                    out += [app] if app else []
+        else:
+            for v in values:
+                app = make(url, name, v, "whatweb")
+                if app:
+                    out.append(app)
+                    break
+    return out
+
+
+def from_whatweb(console: str) -> list[WebApp]:
+    """Sortie console de WhatWeb (une ligne par URL, ou le format -v « Summary : … »)."""
+    text = ANSI_RE.sub("", console or "")
+    out: list[WebApp] = []
+    current = ""
+    for line in text.splitlines():
+        line = line.strip()
+        m = re.match(r"^(https?://\S+)\s+\[[^\]]*\]\s*(.*)$", line)
+        if m:
+            out += _from_plugins(m.group(1), _plugins(m.group(2)))
+            continue
+        m = re.match(r"^WhatWeb report for\s+(https?://\S+)", line)
+        if m:
+            current = m.group(1)
+            continue
+        m = re.match(r"^Summary\s*:\s*(.*)$", line)
+        if m and current:
+            out += _from_plugins(current, _plugins(m.group(1)))
+    return _dedupe(out)
+
+
+# ── httpx (technos Wappalyzer) ────────────────────────────────────────────────
+
+def from_httpx(url: str, tech: list, webserver: str = "") -> list[WebApp]:
+    out = from_banner(url, webserver, "httpx")
+    for t in tech or []:
+        name, _, ver = str(t).partition(":")
+        app = make(url, name, ver, "httpx")
+        if app:
+            out.append(app)
+    return _dedupe(out)
+
+
+# ── chocoscan webver : demander sa version à l'application ───────────────────
+
+TITLE_RE = re.compile(r"<title[^>]*>([^<]{1,200})</title>", re.I)
+GENERATOR_RE = re.compile(r"""<meta[^>]+name=["']generator["'][^>]+content=["']([^"']{1,120})["']""", re.I)
+GITEA_RE = re.compile(r"Powered by (Gitea|Forgejo)[^<]{0,80}?Version:\s*v?(\d+(?:\.\d+)+)", re.I | re.S)
+
+
+def _json(body: bytes):
+    try:
+        return json.loads(body.decode("utf-8", errors="replace"))
+    except ValueError:
+        return None
+
+
+def _langflow(j, home) -> tuple[str, str] | None:
+    if isinstance(j, dict) and j.get("version") and (
+            "main_version" in j or str(j.get("package", "")).lower() == "langflow" or "langflow" in home):
+        return "Langflow", str(j["version"])
+    if isinstance(j, dict) and j.get("version") and "gitea" in home:
+        return "Gitea", str(j["version"])
+    return None
+
+
+def _litellm(j, home) -> tuple[str, str] | None:
+    if isinstance(j, dict) and j.get("litellm_version"):
+        return "LiteLLM", str(j["litellm_version"])
+    return None
+
+
+def _api_version(j, home) -> tuple[str, str] | None:
+    if not (isinstance(j, dict) and j.get("version")):
+        return None
+    if "ollama" in home:
+        return "Ollama", str(j["version"])
+    if "open webui" in home or "open-webui" in home:
+        return "Open WebUI", str(j["version"])
+    return None
+
+
+def _grafana(j, home) -> tuple[str, str] | None:
+    if isinstance(j, dict) and j.get("version") and "database" in j:
+        return "Grafana", str(j["version"])
+    return None
+
+
+def _openapi(j, home) -> tuple[str, str] | None:
+    info = j.get("info") if isinstance(j, dict) else None
+    if isinstance(info, dict) and info.get("title") and info.get("version"):
+        title = re.sub(r"\s*(api|proxy|server)\b.*$", "", str(info["title"]), flags=re.I).strip()
+        if lookup(title):
+            return title, str(info["version"])
+    return None
+
+
+def _mlflow(body: bytes, home) -> tuple[str, str] | None:
+    text = body.decode("utf-8", errors="replace").strip()
+    return ("MLflow", text) if "mlflow" in home and clean_version(text) and len(text) < 40 else None
+
+
+# (route, lecture de la réponse, n'interroger que si la page d'accueil contient…)
+PROBES = [
+    ("/api/v1/version", _langflow, ""),            # Langflow (et Gitea)
+    ("/health/readiness", _litellm, ""),           # LiteLLM proxy
+    ("/openapi.json", _openapi, ""),               # applis FastAPI : titre + version
+    ("/api/version", _api_version, ("ollama", "open webui", "open-webui")),
+    ("/api/health", _grafana, ("grafana",)),
+    ("/version", _mlflow, ("mlflow",)),
+]
+
+
+def probe(fetch, url: str) -> list[dict]:
+    """
+    Interroge une URL : page d'accueil (en-têtes, titre, générateur) puis les routes
+    de version. fetch(url) -> (status, headers: dict, body: bytes) ; lève ConnectionError.
+    Renvoie [{"url", "name", "version", "evidence"}].
+    """
+    root = base_url(url)
+    found: list[dict] = []
+    status, headers, body = fetch(root + "/")
+    text = body.decode("utf-8", errors="replace")
+    title = (TITLE_RE.search(text).group(1).strip() if TITLE_RE.search(text) else "")
+    home = f"{title} {text[:20000]}".lower()
+    headers = {k.lower(): v for k, v in (headers or {}).items()}
+
+    def add(name, version, evidence):
+        if lookup(name) and clean_version(version):
+            found.append({"url": root, "name": name, "version": clean_version(version), "evidence": evidence})
+
+    for h in ("server", "x-powered-by"):
+        for name, ver in BANNER_RE.findall(headers.get(h, "")):
+            add(name.strip(), ver, f"en-tête {h.title()}")
+    if headers.get("x-jenkins"):
+        add("Jenkins", headers["x-jenkins"], "en-tête X-Jenkins")
+    gen = GENERATOR_RE.search(text)
+    if gen:
+        m = re.match(r"^(.*?)[\s/]+v?(\d+(?:\.\d+)+\S*)", gen.group(1).strip())
+        if m:
+            add(m.group(1), m.group(2), "balise meta generator")
+    m = GITEA_RE.search(text)
+    if m:
+        add(m.group(1), m.group(2), "pied de page")
+
+    for path, read, needs in PROBES:
+        if needs and not any(n in home for n in needs):
+            continue
+        try:
+            st, _, b = fetch(root + path)
+        except ConnectionError:
+            continue
+        if st != 200 or not b:
+            continue
+        res = read(b if read is _mlflow else _json(b), home)
+        if res:
+            add(res[0], res[1], f"GET {path}")
+    seen, out = set(), []
+    for f in found:
+        k = lookup(f["name"])
+        if k not in seen:
+            seen.add(k)
+            out.append(f)
+    return out
+
+
+def from_webver(rows: list[dict]) -> list[WebApp]:
+    out = []
+    for r in rows:
+        app = make(str(r.get("url", "")), str(r.get("name", "")), str(r.get("version", "")), "webver",
+                   str(r.get("extra", "")))
+        if app:
+            out.append(app)
+    return _dedupe(out)
+
+
+# ── Commande « chocoscan webver » (lancée comme un job) ──────────────────────
+
+def _fetcher(op, timeout: float = 10):
+    import urllib.error
+
+    from chocoscan.webtools import MAX_BODY
+
+    def fetch(url: str):
+        try:
+            with op.open(url, timeout=timeout) as r:
+                return r.status, dict(r.headers.items()), r.read(min(MAX_BODY, 512 * 1024))
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers.items()) if e.headers else {}, b""
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            raise ConnectionError(str(getattr(e, "reason", e)))
+    return fetch
+
+
+def allowed(url: str, state) -> bool:
+    """Dans le scope du workspace (s'il en a un) et pas exclu."""
+    if state is None:
+        return True
+    host = urlsplit(url).hostname or ""
+    scope, exclude = getattr(state, "scope", []) or [], getattr(state, "exclude", []) or []
+    if not host:
+        return False
+    if not scope:
+        return not (exclude and host_in_scope(host, exclude))
+    return host_in_scope(host, scope, exclude)
+
+
+def targets(state, limit: int = 50) -> list[str]:
+    out = []
+    for u in state.urls:
+        if u.startswith(("http://", "https://")) and allowed(u, state):
+            b = base_url(u)
+            if b not in out:
+                out.append(b)
+    return out[:limit]
+
+
+def cmd_webver(args) -> None:
+    from chocoscan.webtools import load_workspace, opener, say
+    _, state = load_workspace(args.dir)
+    op = opener(args.header or "", insecure=args.insecure, state=state)
+    fetch = _fetcher(op)
+    urls = targets(state, args.max)
+    if not urls:
+        say("Aucune URL web dans le workspace : lance d'abord nmap (ou ajoute une URL).")
+    say(f"{len(urls)} site(s) à interroger (délai {args.delay}s)")
+    total = 0
+    with open(args.out, "w", encoding="utf-8") as out:
+        for i, url in enumerate(urls, 1):
+            if i > 1 and args.delay:
+                time.sleep(args.delay)
+            try:
+                rows = probe(fetch, url)
+            except ConnectionError as e:
+                say(f"[{i}/{len(urls)}] ✗ {url} : {e}")
+                continue
+            for r in rows:
+                out.write(json.dumps(r, ensure_ascii=False) + "\n")
+            total += len(rows)
+            say(f"[{i}/{len(urls)}] {url} : " + (", ".join(f"{r['name']} {r['version']} ({r['evidence']})"
+                                                         for r in rows) or "aucune version reconnue"))
+    say(f"Terminé : {total} application(s) avec version. Les CVE du NVD sont recherchées ensuite.")
+
+
+def add_parsers(sub) -> None:
+    p = sub.add_parser("webver", help="Version des applis web du workspace (Langflow, LiteLLM, Grafana…) pour leurs CVE")
+    p.add_argument("--dir", required=True, help="dossier du workspace")
+    p.add_argument("-o", "--out", required=True)
+    p.add_argument("-H", "--header", default="")
+    p.add_argument("--delay", type=float, default=0.2)
+    p.add_argument("--max", type=int, default=50)
+    p.add_argument("-k", "--insecure", action="store_true")
+    p.set_defaults(func=cmd_webver)
+

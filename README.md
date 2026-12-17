@@ -422,6 +422,11 @@ Il n'y a pas de base de CVE locale. Après chaque scan nmap, ChocoScan interroge
 l'[API du NVD](https://nvd.nist.gov/developers/vulnerabilities) pour chaque produit (grâce au CPE de
 nmap) et compare lui-même la **version exacte** aux plages vulnérables.
 
+Les **applis web derrière un reverse proxy** (Langflow, LiteLLM, Ollama, Grafana, Gitea, Jenkins,
+WordPress…) sont cherchées aussi : leur version vient de WhatWeb, de httpx (`-td`) ou de l'outil
+**Versions des applis web** (`chocoscan webver`, dans la Recon complète), qui demande sa version à
+chaque appli par les routes qu'elle expose (`/api/v1/version`, `/health/readiness`, `/openapi.json`…).
+
 - **Pas de version précise, pas de CVE.**
 - Une CVE n'est **probable** que si la version est dans la plage, que l'attaque se fait **à distance**
   et qu'il existe un **exploit public** ou une **exploitation connue** (CISA KEV, badge 🔥).
@@ -429,6 +434,8 @@ nmap) et compare lui-même la **version exacte** aux plages vulnérables.
   (correctif souvent **rétroporté**), attaque locale, aucun exploit connu.
 - **Vérifier** lance une commande de preuve ([`checks.yaml`](chocoscan/checks.yaml)) : la CVE passe
   en *confirmé* ou *écarté*. **⬇ Vérification .sh** l'exporte en script autonome.
+- **ⓘ Détails** ouvre ce que renvoie le NVD : description complète, score et vecteur CVSS (lien vers
+  la calculatrice du FIRST), CWE, et les liens de référence triés (exploits, correctifs, avis) avec leurs tags.
 - **⬇ Exploit EDB-xxxxx** copie l'exploit public depuis la copie locale d'Exploit-DB dans
   `workspaces/<cible>/exploits/`, **sans droit d'exécution** : ChocoScan ne le lance jamais.
 
@@ -890,6 +897,7 @@ chocoscan/
 ├── dashboard.py    carte de la cible, avancement, prochaines actions
 ├── overview.py     vue d'ensemble de toutes les cibles
 ├── nvd.py, cves.py recherche NVD (CPE, cache, débit) et comparaison des versions
+├── webapps.py      applis web avec version (WhatWeb, httpx, chocoscan webver) pour leurs CVE
 ├── checks.yaml     commandes de vérification des CVE connues
 ├── exploits.py     script de vérification, copie des exploits Exploit-DB
 ├── hashes.py       type de hash et mode hashcat

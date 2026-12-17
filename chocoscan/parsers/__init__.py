@@ -36,11 +36,13 @@ class ParseResult:
     osint_infra: list[dict] = field(default_factory=list)    # IP du client géolocalisées (osint-ip)
     osint_names: list[str] = field(default_factory=list)     # noms d'employés (CrossLinked, auteurs de documents)
     osint_meta: dict = field(default_factory=dict)           # résumé des métadonnées (osint-meta)
+    webapps: list = field(default_factory=list)              # applis web avec version (WhatWeb, httpx, webver)
 
 
 def get_parser(name: str):
     from chocoscan.parsers import (bounty, cloud, cvecheck, ffuf, hashcat, hashes, nmap, osint, searchsploit, secretsdump,
-                                   users, wifi)
+                                   users, webapps, wifi)
     return {**bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, **osint.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
             "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
-            "hashcat": hashcat.parse, "users": users.parse}[name]
+            "hashcat": hashcat.parse, "users": users.parse, "whatweb": webapps.parse_whatweb,
+            "webver": webapps.parse_webver}[name]

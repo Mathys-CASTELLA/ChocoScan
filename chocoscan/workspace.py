@@ -63,6 +63,25 @@ class Finding:
     kev: bool = False           # exploitée dans la nature (catalogue CISA KEV)
     exploit: str = ""           # lien vers un exploit public (référence NVD « Exploit »)
     severity: str = ""          # info | low | medium | high | critical (nuclei)
+    # Détails du NVD (source "cve")
+    description: str = ""       # description complète
+    cvss_vector: str = ""       # CVSS:3.1/AV:N/AC:L/…
+    cwes: list[str] = field(default_factory=list)
+    refs: list[dict] = field(default_factory=list)      # {"url", "tags"} : avis, correctifs, exploits
+    target: str = ""            # ce qui est touché : « 10.10.11.5:80 nginx 1.18.0 » ou l'URL de l'appli web
+
+
+@dataclass
+class WebApp:
+    """Application web reconnue avec sa version (WhatWeb, httpx, chocoscan webver) : on cherche ses CVE."""
+    url: str
+    host: str
+    port: int
+    name: str                   # nom lisible : Langflow, LiteLLM, WordPress…
+    version: str
+    cpe: str                    # cpe:/a:langflow:langflow (éditeur:produit du NVD)
+    source: str = ""            # whatweb | httpx | webver
+    extra: str = ""             # (Ubuntu), indice de paquet de distribution
 
 
 @dataclass
@@ -128,6 +147,7 @@ class State:
     cve_lookup: dict = field(default_factory=dict)                 # état de la recherche NVD
     journal: list[Entry] = field(default_factory=list)             # journal de bord horodaté
     hostnames: list[HostName] = field(default_factory=list)        # noms trouvés (domaine, DC, vhosts)
+    webapps: list[WebApp] = field(default_factory=list)            # applis web avec version (CVE du NVD)
     exclude: list[str] = field(default_factory=list)               # hors scope malgré le scope (règles du programme)
     header: str = ""                                               # en-tête ajouté aux requêtes web
     subdomains: list[str] = field(default_factory=list)            # sous-domaines trouvés (subfinder…)
@@ -170,6 +190,7 @@ class State:
         d["users"] = [build(DomUser, u) for u in d.get("users", [])]
         d["journal"] = [build(Entry, e) for e in d.get("journal", [])]
         d["hostnames"] = [build(HostName, x) for x in d.get("hostnames", [])]
+        d["webapps"] = [build(WebApp, x) for x in d.get("webapps", [])]
         return cls(**d)
 
 
@@ -555,3 +576,29 @@ def merge_results(state: State, services=(), urls=(), findings=()) -> None:
         if (f.source, f.title, f.url) not in seen:
             seen.add((f.source, f.title, f.url))
             state.findings.append(f)
+
+
+MAX_WEBAPPS = 300
+
+
+def merge_webapps(state: State, apps) -> int:
+    """Ajoute les applis web reconnues (clé : hôte, port, produit NVD). Renvoie le nombre de nouvelles
+    ou dont la version a changé (une nouvelle version mérite une nouvelle recherche de CVE)."""
+    index = {(a.host, a.port, a.cpe): a for a in state.webapps}
+    changed = 0
+    for app in apps:
+        old = index.get((app.host, app.port, app.cpe))
+        if old is None:
+            if len(state.webapps) >= MAX_WEBAPPS:
+                continue
+            index[(app.host, app.port, app.cpe)] = app
+            state.webapps.append(app)
+            changed += 1
+        elif app.version and app.version != old.version:
+            # webver interroge l'appli elle-même : plus fiable qu'une bannière
+            if old.source == "webver" and app.source != "webver":
+                continue
+            old.version, old.source, old.url, old.extra = app.version, app.source, app.url, app.extra or old.extra
+            changed += 1
+    state.webapps.sort(key=lambda a: (a.host, a.port, a.name.lower()))
+    return changed

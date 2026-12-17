@@ -12,6 +12,9 @@ vulnérables. Niveaux de confiance :
                  Debian…), pas d'exploit public, attaque locale…
     écarté       la vérification n'a pas trouvé la preuve (masqué par défaut)
 
+Cibles : les services vus par nmap, et les applications web reconnues avec leur
+version (Langflow, LiteLLM, Grafana… derrière nginx : voir webapps.py).
+
 Pas de version détectée = pas de CVE. C'est la principale source de faux
 positifs de la v1.
 
@@ -198,10 +201,23 @@ def _exploit_link(cve: nvd.NvdCve) -> str:
     return next((u for u in cve.exploits if "exploit-db.com" in u), cve.exploits[0] if cve.exploits else "")
 
 
+@dataclass
+class WebTarget(Service):
+    """Appli web vue comme un service, pour la même logique de correspondance des versions."""
+    url: str = ""
+
+
+def target_label(svc: Service) -> str:
+    if isinstance(svc, WebTarget):
+        return f"{svc.url} {svc.product} {svc.version}".strip()
+    return f"{svc.host}:{svc.port} {svc.product} {svc.version}".strip()
+
+
 def finding_for(svc: Service, cve: nvd.NvdCve, confidence: str, reason: str, known: Known | None) -> Finding:
     desc = re.sub(r"\s+", " ", cve.desc).strip()
     short = known.title if known and known.title else (desc[:110] + ("…" if len(desc) > 110 else ""))
-    bits = [f"{svc.host}:{svc.port} {svc.product} {svc.version}".strip(), reason]
+    where = target_label(svc)
+    bits = [where, reason]
     if cve.score is not None:
         bits.append(f"CVSS {cve.score:g}" + (f" ({cve.severity.lower()})" if cve.severity else ""))
     if cve.kev:
@@ -212,6 +228,8 @@ def finding_for(svc: Service, cve: nvd.NvdCve, confidence: str, reason: str, kno
         source="cve", title=f"{cve.id} — {short}" if short else cve.id, url=nvd_url(cve.id),
         detail=" · ".join(bits), cve=cve.id, confidence=confidence, host=svc.host, port=svc.port,
         checkable=bool(known and known.check), score=cve.score, kev=bool(cve.kev), exploit=_exploit_link(cve),
+        description=cve.desc.strip(), cvss_vector=cve.cvss_vector, cwes=list(cve.cwes), refs=[dict(r) for r in cve.refs],
+        target=where,
     )
 
 
@@ -223,9 +241,39 @@ def service_version(svc: Service) -> str:
     return m.group(0) if m else ""
 
 
+def _is_ip(host: str) -> bool:
+    return bool(re.match(r"^[\d.]+$|:", host))
+
+
+def web_targets(state) -> list[WebTarget]:
+    """Applis web avec version, sauf celles déjà couvertes par un service nmap (même produit, même version
+    sur ce port : nginx vu par nmap sur l'IP et par WhatWeb sur le vhost, c'est le même nginx)."""
+    by_port: dict[int, list[tuple]] = {}
+    for svc in state.services:
+        v = service_version(svc)
+        for prod in nvd.products_for(svc):
+            by_port.setdefault(svc.port, []).append((svc.host, prod, v))
+    out = []
+    for app in getattr(state, "webapps", []) or []:
+        tgt = WebTarget(host=app.host, port=app.port, name="http", product=app.name, version=app.version,
+                        extrainfo=app.extra, cpe=[f"{app.cpe}:{app.version}"], url=app.url)
+        prods = set(nvd.products_for(tgt))
+        dup = any(prod in prods and ver == clean and (host == app.host or not _is_ip(app.host))
+                  for host, prod, ver in by_port.get(app.port, [])
+                  for clean in [service_version(tgt)])
+        if not dup:
+            out.append(tgt)
+    return out
+
+
+def targets(state) -> list[Service]:
+    """Tout ce dont on cherche les CVE : services nmap puis applis web."""
+    return list(state.services) + web_targets(state)
+
+
 def products_needed(state) -> list[tuple[str, str]]:
     out = []
-    for svc in state.services:
+    for svc in targets(state):
         if service_version(svc):
             out += nvd.products_for(svc)
     return list(dict.fromkeys(out))
@@ -241,7 +289,7 @@ def refresh(state, lookup=None, known: dict[str, Known] | None = None) -> int:
     known = known if known is not None else load_known()
     old = {(f.cve, f.host, f.port): f for f in state.findings if f.source == "cve"}
     fresh = []
-    for svc in state.services:
+    for svc in targets(state):
         version = service_version(svc)
         if not version:
             continue                                    # pas de version = pas de CVE
@@ -290,7 +338,7 @@ def lookup_online(products: list[tuple[str, str]], force: bool = False, progress
                     from_cache += 1
             errors.append(f"{product} : {e}")
     if not products:
-        status, msg = "ok", "aucun service avec une version précise : rien à chercher"
+        status, msg = "ok", "aucun service ni appli web avec une version précise : rien à chercher"
     elif not errors:
         status, msg = "ok", f"{done} produit(s) recherché(s) sur le NVD"
     elif offline:
