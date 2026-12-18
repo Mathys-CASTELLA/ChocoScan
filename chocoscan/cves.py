@@ -18,6 +18,12 @@ version (Langflow, LiteLLM, Grafana… derrière nginx : voir webapps.py).
 Pas de version détectée = pas de CVE. C'est la principale source de faux
 positifs de la v1.
 
+Exception : les technos Microsoft très courantes (IIS / ASP.NET, Exchange,
+SharePoint, RDP) dont la version visible ne dit rien du niveau de correctifs.
+Pour elles, les CVE ajoutées au catalogue CISA KEV ces trois derniers mois
+sont remontées « à vérifier », avec l'avertissement « vérifier le build »
+(voir kev.py).
+
 checks.yaml (+ ~/.chocoscan/checks.d/) n'est pas une base de CVE : il donne,
 pour quelques CVE connues, une commande qui prouve la vulnérabilité et le
 module d'exploit à utiliser.
@@ -32,6 +38,7 @@ from pathlib import Path
 
 import yaml
 
+from chocoscan import kev as kev_mod
 from chocoscan import nvd
 from chocoscan.workspace import Finding, Service, home_dir
 
@@ -279,11 +286,14 @@ def products_needed(state) -> list[tuple[str, str]]:
     return list(dict.fromkeys(out))
 
 
-def refresh(state, lookup=None, known: dict[str, Known] | None = None) -> int:
+def refresh(state, lookup=None, known: dict[str, Known] | None = None,
+            kev_entries: list | None = None, details=None) -> int:
     """
     Recalcule les CVE du workspace à partir des CVE du NVD déjà récupérées
-    (lookup(vendor, product) -> liste ou None ; par défaut : le cache, sans réseau).
-    Garde les verdicts des vérifications déjà faites. Renvoie le nombre de CVE.
+    (lookup(vendor, product) -> liste ou None ; par défaut : le cache, sans réseau),
+    puis ajoute les CVE KEV récentes des technos courantes (kev_entries ; par défaut
+    le catalogue KEV en cache). Garde les verdicts des vérifications déjà faites.
+    Renvoie le nombre de CVE.
     """
     lookup = lookup or (lambda v, p: nvd.cached(v, p))
     known = known if known is not None else load_known()
@@ -314,8 +324,100 @@ def refresh(state, lookup=None, known: dict[str, Known] | None = None) -> int:
                 if verify > MAX_VERIFY_PER_SERVICE:
                     continue
             fresh.append(finding_for(svc, cve, conf, reason, known.get(cve.id)))
+    fresh += kev_findings(state, fresh, old, known, kev_entries, details)
     state.findings = [f for f in state.findings if f.source != "cve"] + fresh
     return len(fresh)
+
+
+# ── Technos courantes ↔ CVE KEV récentes (sans version précise) ──────────────
+
+def _kev_as_nvd(e) -> nvd.NvdCve:
+    """Détails minimaux depuis le KEV quand le NVD n'a pas (encore) analysé la CVE."""
+    urls = [u for u in re.findall(r"https?://[^\s;]+", e.notes) if "cisa.gov/news-events/directives" not in u]
+    return nvd.NvdCve(id=e.cve, desc=e.desc, kev=e.added, cwes=list(e.cwes),
+                      refs=[{"url": u, "tags": ["Vendor Advisory"] if "nvd.nist.gov" not in u else []} for u in urls][:10])
+
+
+def kev_reason(fam, svc: Service, e) -> str:
+    version = service_version(svc)
+    seen = f"{svc.product} {version}".strip() if version else f"{svc.product or fam.label} sans version"
+    warn = (f"⚠ vérifier le build : {fam.label} détecté ({seen}), la version visible ne dit pas "
+            "si le correctif est appliqué")
+    bits = [warn, f"ajoutée au catalogue CISA KEV le {e.added}"]
+    if e.ransomware.lower() == "known":
+        bits.append("utilisée par des rançongiciels")
+    return " · ".join(bits)
+
+
+def kev_findings(state, fresh: list[Finding], old: dict, known: dict[str, Known],
+                 entries: list | None = None, details=None) -> list[Finding]:
+    """CVE ajoutées au KEV ces derniers mois pour chaque techno courante reconnue (IIS, Exchange…)."""
+    entries = kev_mod.cached() if entries is None else entries
+    if not entries:
+        return []
+    details = details or nvd.cached_cve
+    days = kev_mod.window_days()
+    have = {(f.cve, f.port) for f in fresh}
+    out: list[Finding] = []
+    for svc in targets(state):
+        for fam in kev_mod.families_for(svc):
+            for e in kev_mod.recent(entries, fam, days):
+                if (e.cve, svc.port) in have:
+                    continue                            # déjà vue par le NVD (ou sur un autre nom du même port)
+                have.add((e.cve, svc.port))
+                prev = old.get((e.cve, svc.host, svc.port))
+                if prev and prev.confidence in (CONFIRMED, DISMISSED):
+                    out.append(prev)
+                    continue
+                cve = details(e.cve) or _kev_as_nvd(e)
+                cve.kev = cve.kev or e.added
+                if not cve.desc:
+                    cve.desc = e.desc
+                f = finding_for(svc, cve, VERIFY, kev_reason(fam, svc, e), known.get(e.cve))
+                if not (known.get(e.cve) and known[e.cve].title) and e.name:
+                    f.title = f"{e.cve} — {e.name}"
+                f.kev_recent = e.added
+                out.append(f)
+    return out
+
+
+def kev_families(state) -> list:
+    """Familles de techno courantes présentes sur la cible (sans tenir compte des versions)."""
+    seen: dict[str, object] = {}
+    for svc in targets(state):
+        for fam in kev_mod.families_for(svc):
+            seen.setdefault(fam.id, fam)
+    return list(seen.values())
+
+
+def lookup_kev(state, force: bool = False) -> dict:
+    """
+    Met à jour le catalogue KEV local si une techno courante est présente, et récupère
+    sur le NVD le score des CVE KEV récentes concernées. Renvoie l'état de la recherche.
+    """
+    fams = kev_families(state)
+    if not fams:
+        return {"status": "skip", "families": [], "recent": 0, "message": ""}
+    labels = ", ".join(f.label for f in fams)
+    status = "ok"
+    try:
+        entries = kev_mod.fetch(force=force)
+    except kev_mod.KevError as e:
+        entries = kev_mod.cached()
+        if entries is None:
+            return {"status": "offline", "families": [f.id for f in fams], "recent": 0,
+                    "message": f"catalogue KEV injoignable ({e})"}
+        status = "offline"
+    days = kev_mod.window_days()
+    ids = list(dict.fromkeys(x.cve for fam in fams for x in kev_mod.recent(entries, fam, days)))
+    for cve_id in ids:                                  # scores CVSS : au mieux, sans bloquer
+        try:
+            nvd.fetch_cve(cve_id)
+        except nvd.NvdError:
+            break
+    msg = (f"KEV : {len(ids)} CVE exploitée(s) ces {days} derniers jours pour {labels}"
+           + (" (catalogue en cache, hors ligne)" if status == "offline" else ""))
+    return {"status": status, "families": [f.id for f in fams], "recent": len(ids), "message": msg}
 
 
 def lookup_online(products: list[tuple[str, str]], force: bool = False, progress=None) -> dict:

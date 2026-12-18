@@ -65,6 +65,10 @@ CATALOG: list[tuple[str, str, str, str]] = [
     (r"^apache$|^apache[ -]httpd$|^apache http server$", "Apache httpd", "apache", "http_server"),
     (r"^(apache[ -])?tomcat$|^apache-coyote$", "Apache Tomcat", "apache", "tomcat"),
     (r"^microsoft-iis$|^iis$", "Microsoft IIS", "microsoft", "internet_information_services"),
+    (r"^asp[_.]?net$|^x-aspnet-version$", "ASP.NET", "microsoft", "asp.net"),
+    (r"^(microsoft[ -])?share[ -]?point", "SharePoint", "microsoft", "sharepoint_server"),
+    (r"^(microsoft[ -])?exchange|^outlook[ -]web[ -](app|access)$|^owa$", "Microsoft Exchange", "microsoft",
+     "exchange_server"),
     (r"^lighttpd$", "lighttpd", "lighttpd", "lighttpd"),
     (r"^jetty$", "Jetty", "eclipse", "jetty"),
     (r"^werkzeug$", "Werkzeug", "palletsprojects", "werkzeug"),
@@ -311,6 +315,12 @@ def probe(fetch, url: str) -> list[dict]:
             add(name.strip(), ver, f"en-tête {h.title()}")
     if headers.get("x-jenkins"):
         add("Jenkins", headers["x-jenkins"], "en-tête X-Jenkins")
+    # Microsoft : la version est rarement assez précise pour le NVD, mais la techno
+    # suffit à relier les CVE KEV récentes (voir kev.py)
+    for h, name in (("x-aspnet-version", "ASP.NET"), ("microsoftsharepointteamservices", "SharePoint"),
+                    ("x-owa-version", "Microsoft Exchange")):
+        if headers.get(h):
+            add(name, headers[h], f"en-tête {h}")
     gen = GENERATOR_RE.search(text)
     if gen:
         m = re.match(r"^(.*?)[\s/]+v?(\d+(?:\.\d+)+\S*)", gen.group(1).strip())

@@ -276,3 +276,38 @@ def fetch(vendor: str, product: str, force: bool = False) -> list[NvdCve]:
     f.write_text(json.dumps({"format": CACHE_FORMAT, "fetched": time.time(), "vendor": vendor, "product": product,
                              "cves": [asdict(c) for c in out]}), encoding="utf-8")
     return out
+
+
+# ── Une CVE précise (détails d'une CVE du catalogue KEV) ─────────────────────
+
+def cve_cache_file(cve_id: str):
+    return home_dir() / "cache" / "nvd" / "cve" / f"{re.sub(r'[^A-Z0-9-]', '_', cve_id.upper())}.json"
+
+
+def cached_cve(cve_id: str, max_age: float | None = None) -> NvdCve | None:
+    try:
+        data = json.loads(cve_cache_file(cve_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if max_age is not None and time.time() - data.get("fetched", 0) > max_age:
+        return None
+    names = {f.name for f in fields(NvdCve)}
+    c = data.get("cve")
+    return NvdCve(**{k: v for k, v in c.items() if k in names}) if isinstance(c, dict) else None
+
+
+def fetch_cve(cve_id: str, force: bool = False) -> NvdCve | None:
+    """Score CVSS, description et références d'une CVE (cache 24 h). None si le NVD ne la connaît pas encore."""
+    if not force:
+        hit = cached_cve(cve_id, CACHE_TTL)
+        if hit is not None:
+            return hit
+    data = _http_get({"cveId": cve_id})
+    items = data.get("vulnerabilities") or []
+    if not items:
+        return None
+    out = parse_cve(items[0], "", "")
+    f = cve_cache_file(cve_id)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"fetched": time.time(), "cve": asdict(out)}), encoding="utf-8")
+    return out

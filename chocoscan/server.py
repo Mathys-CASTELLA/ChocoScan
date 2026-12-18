@@ -1286,10 +1286,15 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
 
         loop = asyncio.get_running_loop()
         status = await asyncio.to_thread(cves_mod.lookup_online, products, force, progress)
+        kev_status = await asyncio.to_thread(cves_mod.lookup_kev, ws.load(), force)
+        if kev_status["status"] != "skip":
+            status = {**status, "kev": kev_status,
+                      "message": f"{status['message']} · {kev_status['message']}"}
 
         def apply(st):
             probable_before = {(f.cve, f.host, f.port) for f in st.findings
                                if f.source == "cve" and f.confidence == PROBABLE}
+            kev_before = {(f.cve, f.host, f.port) for f in st.findings if f.source == "cve" and f.kev_recent}
             cves_mod.refresh(st)
             st.cve_lookup = status
             new = [f for f in st.findings if f.source == "cve" and f.confidence == PROBABLE
@@ -1297,6 +1302,14 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             if new:
                 journal_mod.add_entry(st, "vuln", f"{len(new)} CVE avec exploit public (NVD) : "
                                       + ", ".join(sorted({f.cve for f in new}))[:300], phase="exploits")
+            new_kev = [f for f in st.findings if f.source == "cve" and f.kev_recent
+                       and f.confidence == VERIFY and (f.cve, f.host, f.port) not in kev_before]
+            if new_kev:
+                journal_mod.add_entry(st, "vuln", f"{len({f.cve for f in new_kev})} CVE exploitée(s) récemment "
+                                      "(CISA KEV) sur une techno détectée, à vérifier : "
+                                      + ", ".join(sorted({f.cve for f in new_kev}))[:300],
+                                      detail="La version visible ne suffit pas : vérifie le build ou le niveau "
+                                      "de correctifs avant de tenter l'exploit.", phase="exploits")
         ws.update(apply)
         jobs.publish({"type": "state", "workspace": ws.name})
 

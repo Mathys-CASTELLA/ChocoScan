@@ -69,6 +69,7 @@ class Finding:
     cwes: list[str] = field(default_factory=list)
     refs: list[dict] = field(default_factory=list)      # {"url", "tags"} : avis, correctifs, exploits
     target: str = ""            # ce qui est touché : « 10.10.11.5:80 nginx 1.18.0 » ou l'URL de l'appli web
+    kev_recent: str = ""        # CVE KEV récente reliée à la techno, sans version précise : date d'ajout au KEV
 
 
 @dataclass

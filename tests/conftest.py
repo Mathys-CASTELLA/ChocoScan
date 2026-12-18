@@ -7,6 +7,12 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("CHOCOSCAN_HOME", str(tmp_path / "home"))
     # Jamais le vrai /etc/hosts de la machine de test
     monkeypatch.setattr("chocoscan.hostsfile.HOSTS_PATH", tmp_path / "etc_hosts")
+    # Jamais le vrai catalogue CISA KEV : les tests qui en ont besoin le simulent
+    from chocoscan import kev
+
+    def no_network(url):
+        raise kev.KevError("réseau coupé pendant les tests")
+    monkeypatch.setattr(kev, "_http_get", no_network)
     return tmp_path / "home"
 
 

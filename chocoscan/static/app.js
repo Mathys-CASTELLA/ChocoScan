@@ -3214,7 +3214,8 @@ function findingsBlock(sources) {
   const bar = sources.includes("cve") ? cveStatusBar() : null;
   const everything = S.state.findings.filter((f) => sources.includes(f.source));
   if (!everything.length) return bar ? h("div", { class: "panel" }, bar) : h("div");
-  const hidden = everything.filter((f) => f.confidence === "à vérifier" || f.confidence === "écarté");
+  // Les CVE KEV récentes d'une techno détectée restent visibles : c'est souvent LA piste de la box
+  const hidden = everything.filter((f) => (f.confidence === "à vérifier" && !f.kev_recent) || f.confidence === "écarté");
   const all = R.showAll ? everything : everything.filter((f) => !hidden.includes(f));
   const wrap = h("div", { class: "panel" });
   const cols = [["source", "Source"], ["confidence", "Confiance"], ["score", "CVSS"], ["status", "Statut"], ["size", "Taille"],
@@ -3255,6 +3256,7 @@ function findingsBlock(sources) {
       if (k === "title") return h("td", {}, /^https?:\/\//i.test(f.url || "") ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, linkify(f.title)),
         f.severity ? h("span", { class: `badge sev sev-${f.severity}` }, f.severity) : null,
         f.kev ? h("span", { class: "badge kev", title: "Catalogue CISA des vulnérabilités exploitées (KEV)" }, "🔥 exploitée") : null,
+        f.kev_recent ? h("span", { class: "badge kev-recent", title: `Ajoutée au KEV le ${f.kev_recent} : techno détectée, mais la version visible ne dit pas si le correctif est appliqué` }, "KEV récente · vérifier le build") : null,
         f.exploit ? h("a", { class: "badge xpl", href: f.exploit, target: "_blank", rel: "noreferrer", title: f.exploit }, "exploit public") : null,
         f.source === "cve" ? h("button", { class: "ghost small", title: "Description complète, vecteur CVSS, CWE et liens du NVD (avis, correctifs, exploits)",
           onclick: () => cveDetails(f) }, "ⓘ Détails") : null,
