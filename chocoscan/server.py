@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi, wordlists
-from chocoscan import clienterrors, cloud, osint, postexploit, repeater, sessions, winsupport
+from chocoscan import clienterrors, cloud, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -276,6 +276,10 @@ class OsintUsers(BaseModel):
 
 class PostExploitScan(BaseModel):
     text: str = ""                        # sortie collée (env, fichier de config, dump SQLite…)
+
+
+class LootGrab(BaseModel):
+    text: str = ""                        # sortie de console contenant le(s) bloc(s) base64
 
 
 def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int = 8000) -> FastAPI:
@@ -1749,6 +1753,52 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         """Extrait les secrets probables d'une sortie collée (env, config, dump SQLite)."""
         findings = postexploit.scan_secrets(body.text)
         return {"findings": findings, "creds": postexploit.findings_to_creds(findings)}
+
+    # ── Butin : rapatrier un fichier de la cible par la console du shell ──────────
+    @app.get("/api/postexploit/grab-command", dependencies=[api])
+    def loot_grab_command(path: str, os: str = "linux"):
+        """Commande à lancer dans le shell reçu pour faire revenir un fichier par la console."""
+        try:
+            return loot_mod.grab_command(path, os)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/workspaces/{name}/loot/grab", dependencies=[api])
+    def loot_grab(name: str, body: LootGrab):
+        """Décode les fichiers encodés dans une sortie de console et les range dans loot/."""
+        ws = ws_or_404(name)
+        files = loot_mod.extract(body.text)
+        if not files:
+            raise HTTPException(404, "Aucun bloc de fichier trouvé : vérifie que tu as bien collé "
+                                     "la sortie complète, marqueurs compris.")
+        saved, errors = [], []
+        for f in files:
+            if "error" in f:
+                errors.append({"name": f["name"], "error": f["error"]})
+                continue
+            p = loot_mod.save(ws, f["name"], f["data"])
+            saved.append({"name": p.name, "size": f["size"]})
+        return {"saved": saved, "errors": errors}
+
+    @app.get("/api/workspaces/{name}/loot", dependencies=[api])
+    def loot_list(name: str):
+        return {"files": loot_mod.listing(ws_or_404(name))}
+
+    @app.get("/api/workspaces/{name}/loot/file", dependencies=[api])
+    def loot_file(name: str, file: str):
+        f = loot_mod.path_in_loot(ws_or_404(name), file)
+        if f is None:
+            raise HTTPException(404, "Fichier introuvable")
+        return FileResponse(f, filename=f.name, media_type="application/octet-stream",
+                            headers={"Content-Security-Policy": "sandbox"})
+
+    @app.delete("/api/workspaces/{name}/loot/file", dependencies=[api])
+    def loot_delete(name: str, file: str):
+        f = loot_mod.path_in_loot(ws_or_404(name), file)
+        if f is None:
+            raise HTTPException(404, "Fichier introuvable")
+        f.unlink()
+        return {"ok": True}
 
     @app.get("/api/workspaces/{name}/report.md", dependencies=[api],
              response_class=PlainTextResponse)

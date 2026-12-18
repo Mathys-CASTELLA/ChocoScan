@@ -515,6 +515,13 @@ clés AWS, URI avec identifiants, clés privées, affectations `NOM=valeur` parl
 masqués et les enregistre d'un clic dans les Identifiants. Les commandes ne font que lire et rien
 n'est envoyé dehors.
 
+**Rapatrier un fichier** (onglet Accès) fait revenir un fichier de la cible **par la console du
+shell**, sans ouvrir de port ni installer d'outil : indique son chemin (ex. `langflow.db`), le
+bouton donne la commande qui l'encode en base64 et « Lancer » l'envoie dans le shell reçu. La
+cible imprime le fichier entre deux marqueurs ; « Récupérer depuis la console » le décode et le
+range dans `loot/` du workspace (`base64` suffit côté Linux, PowerShell côté Windows). Pour des
+fichiers de quelques Mo au plus — la base64 transite à la vitesse de la console.
+
 <div align="center"><img src="docs/img/console-linpeas.png" width="600" alt="Sortie linpeas filtrée sur les lignes importantes"></div>
 
 ### Wi-Fi : du scan à la nouvelle cible

@@ -1264,7 +1264,7 @@ function render() {
         + "ou trouvés : « Qui suis-je » d'abord (il vérifie que le compte est bien dans le scope), puis Prowler, Pacu, AzureHound et ROADrecon."));
     $("#extra").append(cloudBlock());
   }
-  if (S.phase === "access") $("#extra").append(revshellBlock(), secretsBlock());
+  if (S.phase === "access") $("#extra").append(revshellBlock(), secretsBlock(), lootBlock());
   if (S.phase === "workspace") $("#extra").append(workspaceBlock());
   if (S.phase === "dashboard") $("#extra").append(dashboardBlock());
   if (S.phase === "creds") $("#extra").append(credsBlock());
@@ -3367,6 +3367,76 @@ function secretsBlock() {
     input,
     h("div", { class: "row left" }, h("button", { onclick: scan }, "Chercher les secrets")),
     out);
+}
+
+// ── Post-exploit : rapatrier un fichier de la cible par la console ────────────
+function consoleText() { return allLines().map((l) => l.plain).join("\n"); }
+
+function lootBlock() {
+  const shellLive = () => { const j = S.jobs.find((x) => x.id === S.job); return j && j.status === "running" && SHELL_TOOLS.has(j.tool); };
+  const path = h("input", { placeholder: "/var/www/app/langflow.db", class: "grow" });
+  const cmdBox = h("div");
+  const gen = async () => {
+    if (!path.value.trim()) { cmdBox.replaceChildren(); return; }
+    try {
+      const g = await api(`/api/postexploit/grab-command?path=${encodeURIComponent(path.value)}&os=${encodeURIComponent(PE.os)}`);
+      cmdBox.replaceChildren(h("div", { class: "shell" },
+        h("div", { class: "card-head" }, h("strong", {}, g.name),
+          shellLive() ? h("button", { class: "small", title: "Envoyer dans le shell reçu", onclick: () => { sendStdin(g.cmd + "\n"); toast("Envoyé — attends le bloc puis « Récupérer »"); } }, "Lancer") : null,
+          h("button", { class: "small ghost", onclick: () => copy(g.cmd) }, "Copier")),
+        h("pre", { class: "preview" }, g.cmd)));
+    } catch (e) { cmdBox.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+  path.oninput = () => { clearTimeout(path._t); path._t = setTimeout(gen, 300); };
+
+  const result = h("div");
+  const list = h("div");
+  const refresh = async () => {
+    try {
+      const { files } = await api(`/api/workspaces/${S.ws}/loot`);
+      list.replaceChildren(files.length
+        ? h("table", { class: "creds" }, h("tbody", {}, ...files.map((f) => h("tr", {},
+            h("td", {}, h("code", {}, f.name)),
+            h("td", { class: "muted small" }, `${(f.size / 1024).toFixed(1)} Ko`),
+            h("td", {}, h("button", { class: "ghost small", onclick: () => dlLoot(f.name) }, "Télécharger"),
+              h("button", { class: "ghost small", title: "Supprimer", onclick: async () => { await api(`/api/workspaces/${S.ws}/loot/file?file=${encodeURIComponent(f.name)}`, { method: "DELETE" }); refresh(); } }, "✕"))))))
+        : h("p", { class: "muted small" }, "Aucun fichier rapatrié pour l'instant."));
+    } catch (e) { list.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+  const grab = async (text) => {
+    if (!text.trim()) { result.replaceChildren(h("p", { class: "muted" }, "Rien à décoder : lance la commande dans le shell d'abord.")); return; }
+    try {
+      const { saved, errors } = await api(`/api/workspaces/${S.ws}/loot/grab`, { method: "POST", body: { text } });
+      result.replaceChildren(
+        ...saved.map((f) => h("p", { class: "hint small" }, `✓ ${f.name} (${(f.size / 1024).toFixed(1)} Ko) rangé dans loot/`)),
+        ...errors.map((f) => h("p", { class: "error small" }, `✗ ${f.name} : ${f.error}`)));
+      refresh();
+    } catch (e) { result.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+  const pasted = h("textarea", { rows: 4, placeholder: "…ou colle ici la sortie contenant le bloc (si le shell n'est pas dans cette console)." });
+  refresh();
+
+  return h("div", { class: "panel" }, h("h3", {}, "Rapatrier un fichier"),
+    h("p", { class: "hint small" }, "Fait revenir un fichier de la cible (base SQLite, keytab, .env binaire) par la console du shell, sans ouvrir de port. La cible encode le fichier en base64 ; ChocoScan le décode et le range dans loot/. Pour des fichiers de quelques Mo au plus."),
+    h("div", { class: "row left" }, h("label", { class: "grow" }, "Chemin sur la cible", path)),
+    cmdBox,
+    h("div", { class: "row left" },
+      h("button", { onclick: () => grab(consoleText()), title: "Décode le bloc présent dans la console du shell sélectionné" }, "Récupérer depuis la console"),
+      h("button", { class: "ghost", onclick: () => grab(pasted.value) }, "Décoder le texte collé")),
+    pasted,
+    result,
+    h("h4", {}, "Fichiers rapatriés"),
+    list);
+}
+
+async function dlLoot(name) {
+  try {
+    const res = await fetch(`/api/workspaces/${S.ws}/loot/file?file=${encodeURIComponent(name)}`, { headers: { "X-Token": TOKEN } });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+    const blob = await res.blob();
+    const a = h("a", { href: URL.createObjectURL(blob), download: name }); a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch (e) { toast(e.message, true); }
 }
 
 function workspaceBlock() {
