@@ -155,11 +155,20 @@ class RepeaterBody(BaseModel):
     body: str = ""
     follow: bool = False
     insecure: bool = True
+    raw: bool = False          # envoi par socket brute : le chemin part octet pour octet
 
 
 class RepeaterRaw(BaseModel):
     raw: str
     scheme: str = ""
+
+
+class RepeaterExecHeader(BaseModel):
+    url: str
+    header: str = "X-C"
+    payload: str = ""
+    method: str = "GET"
+    path: str = ""
 
 
 class RepeaterNote(BaseModel):
@@ -684,18 +693,32 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def repeater_send(name: str, body: RepeaterBody):
         """Envoie la requête (refus 403 hors scope), la range dans l'historique et renvoie la réponse."""
         ws = ws_or_404(name)
+        socks = pivot_mod.active_socks(ws, jobs.list_jobs(ws))
         try:
             # Pivot actif : la requête sort par le tunnel, donc une appli interne
             # (172.17.0.1, 10.0.0.x) est atteignable depuis le Repeater.
-            entry = repeater.send(ws.load(), body.method, body.url, body.headers, body.body,
-                                  follow=body.follow, insecure=body.insecure,
-                                  socks=pivot_mod.active_socks(ws, jobs.list_jobs(ws)))
+            if body.raw:
+                # Mode brut : octets exacts du chemin (exploits path-based IIS/ASP.NET…).
+                entry = repeater.send_raw(ws.load(), body.method, body.url, body.headers, body.body,
+                                          insecure=body.insecure, socks=socks)
+            else:
+                entry = repeater.send(ws.load(), body.method, body.url, body.headers, body.body,
+                                      follow=body.follow, insecure=body.insecure, socks=socks)
         except PermissionError as e:
             raise HTTPException(403, str(e))
         except ValueError as e:
             raise HTTPException(400, str(e))
         repeater.add_history(ws, entry)
         return entry
+
+    @app.post("/api/workspaces/{name}/repeater/exec-via-header", dependencies=[api])
+    def repeater_exec_via_header(name: str, body: RepeaterExecHeader):
+        """Prépare une requête RAW « exec via header » (charge utile longue dans un en-tête). N'envoie rien."""
+        ws_or_404(name)
+        try:
+            return repeater.exec_via_header(body.url, body.header, body.payload, body.method, body.path or None)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.post("/api/workspaces/{name}/repeater/parse", dependencies=[api])
     def repeater_parse(name: str, body: RepeaterRaw):

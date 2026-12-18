@@ -4304,7 +4304,14 @@ const REP = { ws: null, cur: null, items: [], sel: null };
 function repDefault() {
   const st = S.state;
   const host = st.domain || st.target;
-  return { method: "GET", url: `http://${host}/`, headers: "", body: "", follow: false, insecure: true };
+  return { method: "GET", url: `http://${host}/`, headers: "", body: "", follow: false, insecure: true, raw: false };
+}
+
+// Chemin brut d'une URL (tel quel, sans normaliser) : après l'authority.
+function urlPath(u) {
+  const m = /^https?:\/\/[^/?#]+(.*)$/i.exec((u || "").trim());
+  const t = m ? m[1] : "";
+  return t.startsWith("/") ? t : "/" + t;
 }
 
 // Une requête en commande curl (pour la garder ailleurs, ou la lancer à la main)
@@ -4312,7 +4319,8 @@ function repCurl(q) {
   const sq = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
   const parts = ["curl", "-i", "-s"];
   if (q.insecure) parts.push("-k");
-  if (q.follow) parts.push("-L");
+  if (q.raw) parts.push("--path-as-is");   // mode brut : ne pas normaliser le chemin
+  if (q.follow && !q.raw) parts.push("-L");
   if (q.method !== "GET") parts.push("-X", q.method);
   for (const l of q.headers.split("\n").map((x) => x.trim()).filter(Boolean)) parts.push("-H", sq(l));
   if (S.state.header) parts.push("-H", sq(S.state.header));
@@ -4337,19 +4345,24 @@ async function repeaterDialog(prefill = null) {
   body.value = q.body;
   const follow = h("input", { type: "checkbox", checked: q.follow });
   const insecure = h("input", { type: "checkbox", checked: q.insecure });
+  const rawck = h("input", { type: "checkbox", checked: q.raw });
   const sendBtn = h("button", { title: "Ctrl+Entrée" }, "Envoyer ▶");
   const resp = h("div", { class: "rep-pane" });
   const hist = h("div", { class: "rep-hist" });
 
   const read = () => (REP.cur = { method: method.value.trim().toUpperCase() || "GET", url: url.value.trim(),
-    headers: headers.value, body: body.value, follow: follow.checked, insecure: insecure.checked });
+    headers: headers.value, body: body.value, follow: follow.checked, insecure: insecure.checked, raw: rawck.checked });
   [method, url, headers, body].forEach((el) => el.addEventListener("input", read));
-  [follow, insecure].forEach((el) => el.addEventListener("change", read));
+  [follow, insecure, rawck].forEach((el) => el.addEventListener("change", read));
+  // En mode brut, les redirections ne sont jamais suivies : on grise la case.
+  const syncRaw = () => { follow.disabled = rawck.checked; };
+  rawck.addEventListener("change", syncRaw);
   const fill = (r) => {
     method.value = r.method; url.value = r.url; headers.value = r.headers || ""; body.value = r.body || "";
     if (r.follow != null) follow.checked = r.follow;
     if (r.insecure != null) insecure.checked = r.insecure;
-    read();
+    if (r.raw != null) rawck.checked = r.raw;
+    syncRaw(); read();
   };
 
   const showResponse = (e) => {
@@ -4389,8 +4402,10 @@ async function repeaterDialog(prefill = null) {
       h("div", { class: "rep-line" },
         h("span", { class: `rep-status ${r.status ? "st-" + String(r.status)[0] : "st-5"}` }, r.error ? "Erreur" : `${r.status} ${r.reason || ""}`),
         h("span", { class: "muted small" }, `${r.size} octets · ${r.elapsed_ms} ms`
-          + (r.truncated ? " · tronquée" : "") + (r.note ? ` · ${r.note}` : "")
+          + (r.raw ? " · brut" : "") + (r.truncated ? " · tronquée" : "") + (r.note ? ` · ${r.note}` : "")
           + (r.final_url && r.final_url !== e.request.url ? ` · arrivée sur ${r.final_url}` : ""))),
+      r.request_line ? h("div", { class: "muted small mono", title: "Ligne de requête envoyée telle quelle (sans réencodage)" }, `▶ ${r.request_line}`) : null,
+      ...(r.warnings || []).map((w) => h("div", { class: "rep-warn small" }, `⚠ ${w}`)),
       h("div", { class: "rep-line" }, flt, count,
         isJson ? h("button", { class: "ghost small", onclick: (ev) => { pretty = !pretty; ev.target.textContent = pretty ? "Brut" : "JSON lisible"; draw(); } }, "JSON lisible") : null,
         h("button", { class: "ghost small", onclick: () => copyText(r.body, "Corps copié") }, "Copier le corps")),
@@ -4459,15 +4474,35 @@ async function repeaterDialog(prefill = null) {
         h("button", { class: "ghost small", onclick: () => box.remove() }, "Annuler")));
     reqPane.prepend(box); ta.focus();
   };
+  const execHeader = async () => {
+    read();
+    const hdr = h("input", { class: "mono", value: "X-C", spellcheck: "false", placeholder: "X-C" });
+    const trig = h("input", { class: "mono grow", value: urlPath(REP.cur.url), spellcheck: "false", placeholder: "/trigger.aspx" });
+    const pl = h("textarea", { rows: 4, spellcheck: "false", placeholder: "powershell -c IEX(...)  — lu côté cible via Request.Headers(\"X-C\")" });
+    const box = h("div", { class: "panel" },
+      h("p", { class: "muted small" }, "Déclencheur court dans le chemin, charge utile longue dans un en-tête. Utile quand « / », « [ », « ] », « + » cassent l'injection dans le chemin (RCE path-based IIS/ASP.NET). Charge la requête en mode brut : vérifie-la puis Envoyer."),
+      h("div", { class: "rep-line" }, h("label", {}, "En-tête", hdr), h("label", { class: "grow" }, "Chemin (déclencheur)", trig)),
+      h("label", {}, "Charge utile (une ligne)", pl),
+      h("div", { class: "rep-line" }, h("button", { class: "small", onclick: async () => {
+        try {
+          fill(await api(`/api/workspaces/${S.ws}/repeater/exec-via-header`, { method: "POST",
+            body: { url: REP.cur.url, header: hdr.value.trim(), payload: pl.value, method: REP.cur.method, path: trig.value.trim() } }));
+          box.remove(); toast("Requête « exec via en-tête » chargée (mode brut) : vérifie-la puis Envoyer");
+        } catch (err) { toast(err.message, true); } } }, "Charger"),
+        h("button", { class: "ghost small", onclick: () => box.remove() }, "Annuler")));
+    reqPane.prepend(box); pl.focus();
+  };
   const reqPane = h("div", { class: "rep-pane" },
     h("div", { class: "rep-line" }, method, methods, url),
     h("label", {}, "En-têtes (un par ligne : « Nom: valeur »)", headers),
     h("label", {}, "Corps", body),
     h("div", { class: "rep-line" },
       h("label", { class: "chk" }, follow, " Suivre les redirections (dans le scope)"),
-      h("label", { class: "chk" }, insecure, " Ignorer le certificat")),
+      h("label", { class: "chk" }, insecure, " Ignorer le certificat"),
+      h("label", { class: "chk", title: "Envoi par socket brute : le chemin part octet pour octet (backslashes, « ? » multiples, segments « ... », U+2028…). Pour les exploits path-based IIS/ASP.NET." }, rawck, " Envoi brut (sans réencodage)")),
     h("div", { class: "rep-line" }, sendBtn,
       h("button", { class: "ghost small", onclick: raw }, "Coller une requête brute"),
+      h("button", { class: "ghost small", onclick: execHeader, title: "Préparer une requête RAW avec un déclencheur court dans le chemin et la charge utile longue dans un en-tête (RCE path-based IIS/ASP.NET)" }, "Exec via en-tête"),
       h("button", { class: "ghost small", onclick: () => copyText(repCurl(read()), "Commande curl copiée") }, "Copier en curl"),
       h("button", { class: "ghost small", onclick: () => { REP.sel = null; fill(repDefault()); showResponse(null); drawHistory(); } }, "Nouvelle")),
     h("p", { class: "muted small" }, `Scope : ${S.state.scope.join(", ")}${S.state.exclude && S.state.exclude.length ? ` (exclus : ${S.state.exclude.join(", ")})` : ""}. `
