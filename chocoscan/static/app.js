@@ -2951,17 +2951,63 @@ async function lookupCves(force = false) {
 
 function cveStatusBar() {
   const st = S.state, l = st.cve_lookup || {};
-  const versioned = st.services.filter((s) => s.version).length;
+  const apps = st.webapps || [];
+  const versioned = st.services.filter((s) => s.version).length + apps.length;
   if (!versioned && !l.status) return null;
   const when = l.at ? new Date(l.at * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "";
   const cls = { ok: "ok", running: "run", offline: "warn", partial: "warn" }[l.status] || "";
   const text = l.status === "running" ? `⏳ ${l.message}`
     : l.status ? `${l.status === "ok" ? "✓" : "⚠"} ${l.message}${when ? ` (${when})` : ""}`
-    : `${versioned} service(s) avec une version : CVE pas encore recherchées.`;
-  return h("div", { class: `cve-bar ${cls}` },
+    : `${versioned} service(s) ou appli(s) web avec une version : CVE pas encore recherchées.`;
+  const bar = h("div", { class: `cve-bar ${cls}` },
     h("span", { class: "grow", title: (l.errors || []).join("\n") }, "CVE du ", h("a", { href: "https://nvd.nist.gov/", target: "_blank", rel: "noreferrer" }, "NVD"), " · ", text),
     h("button", { class: "ghost small", disabled: l.status === "running", title: "Ignore le cache de 24 h",
       onclick: () => lookupCves(true) }, l.status ? "Rechercher à nouveau" : "Rechercher les CVE"));
+  if (!apps.length) return bar;
+  // Applis web reconnues (WhatWeb, httpx, « Versions des applis web ») : leurs CVE sont cherchées aussi
+  return h("div", {}, bar, h("div", { class: "webapps small" }, h("span", { class: "muted" }, "Applis web : "),
+    apps.map((a) => h("span", { class: "badge webapp", title: `${a.url} · vu par ${a.source}${a.extra ? ` · ${a.extra}` : ""}` },
+      `${a.name} ${a.version}`, h("span", { class: "muted" }, ` ${a.host}${[80, 443].includes(a.port) ? "" : `:${a.port}`}`)))));
+}
+
+// ── Détails NVD d'une CVE : description, CVSS, CWE, références ───────────────
+const REF_GROUPS = [["Exploits", (t) => t.includes("Exploit")], ["Correctifs", (t) => t.includes("Patch")],
+  ["Avis", (t) => t.some((x) => /Advisory|Mitigation/.test(x))], ["Autres liens", () => true]];
+
+function cvssCalcUrl(vector) {
+  const m = /^CVSS:(3\.[01]|4\.0)\//.exec(vector || "");
+  if (m) return m[1] === "4.0" ? `https://www.first.org/cvss/calculator/4.0#${vector}` : `https://www.first.org/cvss/calculator/${m[1]}#${vector}`;
+  return "";
+}
+
+function cveDetails(f) {
+  const refs = f.refs || [];
+  const left = [...refs];
+  const groups = REF_GROUPS.map(([label, test]) => {
+    const items = left.filter((r) => test(r.tags || []));
+    items.forEach((r) => left.splice(left.indexOf(r), 1));
+    return [label, items];
+  }).filter(([, items]) => items.length);
+  const calc = cvssCalcUrl(f.cvss_vector);
+  $("#xpl-title").textContent = f.cve;
+  const cwes = (f.cwes || []).flatMap((c, i) => [i ? ", " : "",
+    h("a", { href: `https://cwe.mitre.org/data/definitions/${c.replace("CWE-", "")}.html`, target: "_blank", rel: "noreferrer" }, c)]);
+  const blocks = [
+    h("p", { class: "small muted" }, f.target ? `Touché : ${f.target}` : "", f.confidence ? ` · ${f.confidence}` : ""),
+    h("p", { class: "cve-desc" }, f.description || f.title),
+    h("p", { class: "small" },
+      f.score != null ? h("span", { class: `cvss ${f.score >= 9 ? "crit" : f.score >= 7 ? "high" : f.score >= 4 ? "med" : "low"}` }, f.score.toFixed(1)) : "CVSS inconnu",
+      f.cvss_vector ? [" ", calc ? h("a", { href: calc, target: "_blank", rel: "noreferrer", title: "Calculatrice CVSS du FIRST" }, h("code", {}, f.cvss_vector)) : h("code", {}, f.cvss_vector)] : null,
+      f.kev ? h("span", { class: "badge kev" }, "🔥 exploitée (CISA KEV)") : null),
+    cwes.length ? h("p", { class: "small" }, "Faiblesse : ", ...cwes) : null,
+    ...groups.map(([label, items]) => h("div", { class: "cve-refs" }, h("h4", {}, `${label} (${items.length})`),
+      h("ul", {}, items.map((r) => h("li", {},
+        /^https?:\/\//i.test(r.url) ? h("a", { href: r.url, target: "_blank", rel: "noreferrer" }, r.url) : r.url,
+        (r.tags || []).map((t) => h("span", { class: "badge ref-tag" }, t))))))),
+    refs.length ? null : h("p", { class: "small muted" }, "Pas de détail enregistré : relance « Rechercher à nouveau » pour les récupérer."),
+    h("p", { class: "small" }, h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, "Fiche complète sur le NVD"))];
+  $("#xpl-body").replaceChildren(...blocks.filter((x) => x != null));
+  if (!$("#dlg-exploit").open) $("#dlg-exploit").showModal();
 }
 
 // ── Scripts d'une CVE : vérification (.sh) et exploit public (Exploit-DB) ─────
@@ -3071,7 +3117,7 @@ function findingsBlock(sources) {
     let rows = all.filter((f) =>
       (!R.source || f.source === R.source) &&
       (!R.status.size || R.status.has(f.status)) &&
-      (!q || `${f.title} ${f.detail} ${f.url}`.toLowerCase().includes(q)));
+      (!q || `${f.title} ${f.detail} ${f.url} ${f.description || ""} ${(f.cwes || []).join(" ")}`.toLowerCase().includes(q)));
     const { key, dir } = R.sort;
     const val = (f) => key === "confidence" ? (f.confidence ? CONF_ORDER[f.confidence] * 100 - (f.kev ? 20 : 0) - (f.exploit ? 10 : 0) - (f.score || 0) : null)
       : key === "score" ? (f.score == null ? null : -f.score) : f[key];
@@ -3097,6 +3143,9 @@ function findingsBlock(sources) {
         f.severity ? h("span", { class: `badge sev sev-${f.severity}` }, f.severity) : null,
         f.kev ? h("span", { class: "badge kev", title: "Catalogue CISA des vulnérabilités exploitées (KEV)" }, "🔥 exploitée") : null,
         f.exploit ? h("a", { class: "badge xpl", href: f.exploit, target: "_blank", rel: "noreferrer", title: f.exploit }, "exploit public") : null,
+        f.source === "cve" ? h("button", { class: "ghost small", title: "Description complète, vecteur CVSS, CWE et liens du NVD (avis, correctifs, exploits)",
+          onclick: () => cveDetails(f) }, "ⓘ Détails") : null,
+        (f.cwes || []).length ? h("span", { class: "muted small" }, ` ${f.cwes.join(", ")}`) : null,
         scriptButtons(f));
       if (k === "detail") return h("td", { class: "detail" }, linkify(f.detail));
       return h("td", {}, f[k] ?? "");

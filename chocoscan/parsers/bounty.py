@@ -20,6 +20,7 @@ import re
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
+from chocoscan import webapps
 from chocoscan.cloud import AWS_KEY_RE
 from chocoscan.hashes import new_cred
 from chocoscan.parsers import ParseResult
@@ -109,6 +110,7 @@ def parse_httpx(base: Path, console: str, state) -> ParseResult:
         if r.get("final_url") and r.get("final_url") != url:
             bits.append(f"→ {r['final_url']}")
         res.urls.append(base_url(url))
+        res.webapps += webapps.from_httpx(url, tech, str(r.get("webserver") or ""))
         res.findings.append(Finding(source="httpx", title=f"{status} {url}", url=url,
                                     status=status if isinstance(status, int) else None,
                                     size=r.get("content_length", r.get("content-length")),

@@ -1,7 +1,8 @@
 """
 Recherche des CVE en ligne, sur l'API du NVD (National Vulnerability Database).
 
-Pas de base locale : pour chaque service détecté par nmap, on interroge le NVD
+Pas de base locale : pour chaque service détecté par nmap (et chaque application
+web dont la version est connue : voir webapps.py), on interroge le NVD
 avec le CPE du produit (cpe:2.3:a:apache:http_server), puis on compare nous-mêmes
 la version exacte aux plages vulnérables de chaque CVE.
 
@@ -21,12 +22,15 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 
 from chocoscan.workspace import Service, home_dir
 
 API = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 CACHE_TTL = 24 * 3600
+CACHE_FORMAT = 2            # 2 : description complète, vecteur CVSS, CWE, références et leurs tags
+MAX_DESC = 4000
+MAX_REFS = 40
 PAGE = 2000
 USER_AGENT = "ChocoScan/2 (+https://github.com/Mathys-CASTELLA/ChocoScan)"
 
@@ -83,6 +87,11 @@ class NvdCve:
     kev: str = ""               # date d'ajout au catalogue CISA KEV (exploitée dans la nature)
     exploits: list[str] = field(default_factory=list)   # références marquées « Exploit »
     matches: list[dict] = field(default_factory=list)   # critères vulnérables pour ce produit
+    cvss_vector: str = ""       # CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H
+    cvss_version: str = ""      # 3.1 | 3.0 | 4.0 | 2.0
+    cwes: list[str] = field(default_factory=list)       # CWE-94, CWE-306…
+    refs: list[dict] = field(default_factory=list)      # {"url", "tags": [Exploit, Patch, Vendor Advisory…]}
+    published: str = ""         # date de publication (AAAA-MM-JJ)
 
 
 class NvdError(Exception):
@@ -114,25 +123,54 @@ def products_for(svc: Service) -> list[tuple[str, str]]:
 
 # ── Lecture de la réponse du NVD ──────────────────────────────────────────────
 
-def _metric(cve: dict) -> tuple[float | None, str, str]:
+def _cvss(cve: dict) -> tuple[float | None, str, str, str, str]:
+    """(score, sévérité, vecteur d'attaque, chaîne CVSS complète, version CVSS)."""
     metrics = cve.get("metrics") or {}
     for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV40"):
         items = metrics.get(key) or []
         item = next((m for m in items if m.get("type") == "Primary"), items[0] if items else None)
         if item:
             d = item.get("cvssData", {})
-            return d.get("baseScore"), d.get("baseSeverity", ""), d.get("attackVector", "")
+            return (d.get("baseScore"), d.get("baseSeverity", ""), d.get("attackVector", ""),
+                    d.get("vectorString", ""), str(d.get("version", "")))
     items = metrics.get("cvssMetricV2") or []
     if items:
         d = items[0].get("cvssData", {})
-        return d.get("baseScore"), items[0].get("baseSeverity", ""), d.get("accessVector", "")
-    return None, "", ""
+        return (d.get("baseScore"), items[0].get("baseSeverity", ""), d.get("accessVector", ""),
+                d.get("vectorString", ""), str(d.get("version", "2.0")))
+    return None, "", "", "", ""
+
+
+def _cwes(cve: dict) -> list[str]:
+    """CWE de la CVE (Primary d'abord), sans les « NVD-CWE-Other / noinfo »."""
+    out: list[str] = []
+    weak = sorted(cve.get("weaknesses") or [], key=lambda w: w.get("type") != "Primary")
+    for w in weak:
+        for d in w.get("description") or []:
+            v = str(d.get("value", ""))
+            if re.match(r"^CWE-\d+$", v):
+                out.append(v)
+    return list(dict.fromkeys(out))
+
+
+def _refs(cve: dict) -> list[dict]:
+    """Liens de référence (avis, correctifs, exploits) avec leurs tags, exploits en premier."""
+    seen, out = set(), []
+    for r in cve.get("references") or []:
+        url = str(r.get("url", ""))
+        if not url.startswith(("http://", "https://")) or url in seen:
+            continue
+        seen.add(url)
+        out.append({"url": url, "tags": [str(t) for t in (r.get("tags") or [])]})
+    rank = lambda r: (0 if "Exploit" in r["tags"] else 1 if "Patch" in r["tags"] else   # noqa: E731
+                      2 if any("Advisory" in t for t in r["tags"]) else 3)
+    return sorted(out, key=rank)[:MAX_REFS]
 
 
 def parse_cve(item: dict, vendor: str, product: str) -> NvdCve:
     cve = item.get("cve", item)
     desc = next((d.get("value", "") for d in cve.get("descriptions", []) if d.get("lang") == "en"), "")
-    score, severity, vector = _metric(cve)
+    score, severity, vector, cvss_vector, cvss_version = _cvss(cve)
     exploits = [r["url"] for r in cve.get("references", [])
                 if "Exploit" in (r.get("tags") or []) and r.get("url", "").startswith(("http://", "https://"))]
     matches = []
@@ -152,9 +190,10 @@ def parse_cve(item: dict, vendor: str, product: str) -> NvdCve:
                     **{k: m[k] for k in ("versionStartIncluding", "versionStartExcluding",
                                          "versionEndIncluding", "versionEndExcluding") if m.get(k)},
                 })
-    return NvdCve(id=cve.get("id", ""), desc=desc[:400], score=score, severity=severity, vector=vector,
-                  kev=cve.get("cisaExploitAdd", ""), exploits=list(dict.fromkeys(exploits))[:8],
-                  matches=matches)
+    return NvdCve(id=cve.get("id", ""), desc=desc.strip()[:MAX_DESC], score=score, severity=severity,
+                  vector=vector, kev=cve.get("cisaExploitAdd", ""), exploits=list(dict.fromkeys(exploits))[:8],
+                  matches=matches, cvss_vector=cvss_vector, cvss_version=cvss_version, cwes=_cwes(cve),
+                  refs=_refs(cve), published=str(cve.get("published", ""))[:10])
 
 
 # ── Accès réseau + cache ──────────────────────────────────────────────────────
@@ -210,9 +249,11 @@ def cached(vendor: str, product: str, max_age: float | None = None) -> list[NvdC
         data = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if max_age is not None and time.time() - data.get("fetched", 0) > max_age:
-        return None
-    return [NvdCve(**c) for c in data.get("cves", [])]
+    if max_age is not None and (time.time() - data.get("fetched", 0) > max_age
+                                or data.get("format", 1) < CACHE_FORMAT):
+        return None                 # trop vieux, ou ancien format sans les détails : on recharge
+    names = {f.name for f in fields(NvdCve)}
+    return [NvdCve(**{k: v for k, v in c.items() if k in names}) for c in data.get("cves", [])]
 
 
 def fetch(vendor: str, product: str, force: bool = False) -> list[NvdCve]:
@@ -232,6 +273,6 @@ def fetch(vendor: str, product: str, force: bool = False) -> list[NvdCve]:
             break
     f = cache_file(vendor, product)
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps({"fetched": time.time(), "vendor": vendor, "product": product,
+    f.write_text(json.dumps({"format": CACHE_FORMAT, "fetched": time.time(), "vendor": vendor, "product": product,
                              "cves": [asdict(c) for c in out]}), encoding="utf-8")
     return out

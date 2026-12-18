@@ -302,7 +302,10 @@ def finding_text(f) -> str:
     fields = [("Source", f.source), ("Titre", f.title), ("Détail", f.detail), ("URL", f.url),
               ("Hôte", f"{f.host}:{f.port}" if f.host and f.port else f.host), ("Statut HTTP", f.status),
               ("Taille", f.size), ("CVE", f.cve), ("Confiance", f.confidence), ("CVSS", f.score),
-              ("Sévérité", f.severity), ("Exploitée (CISA KEV)", "oui" if f.kev else ""), ("Exploit public", f.exploit)]
+              ("Sévérité", f.severity), ("Exploitée (CISA KEV)", "oui" if f.kev else ""), ("Exploit public", f.exploit),
+              ("Touché", f.target), ("Description (NVD)", f.description[:1500]), ("Vecteur CVSS", f.cvss_vector),
+              ("CWE", ", ".join(f.cwes)),
+              ("Références", " ; ".join(f"{r['url']} [{', '.join(r.get('tags', []))}]" for r in f.refs[:8]))]
     return "\n".join(f"{k} : {v}" for k, v in fields if v not in ("", None))
 
 

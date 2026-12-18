@@ -94,7 +94,7 @@ playbooks:
   - id: recon-complete
     name: Recon complète
     phase: recon
-    help: Nmap, puis WhatWeb et ffuf sur chaque URL HTTP trouvée, vhosts si un domaine est défini, puis searchsploit sur les versions.
+    help: Nmap, puis WhatWeb et ffuf sur chaque URL HTTP trouvée, vhosts si un domaine est défini, version des applis web (Langflow, Grafana…) pour leurs CVE, puis searchsploit sur les versions.
     steps:
       - tool: nmap-quick
       - tool: whatweb
@@ -105,6 +105,7 @@ playbooks:
         for_each: url
         when: domain
         max: 2
+      - tool: webver
       - tool: searchsploit
         for_each: service
 
@@ -402,7 +403,20 @@ tools:
     modes:
       ctf: "-a 3"
       reel: "-a 1"
-    help: Identifie la stack web (CMS, framework, serveur).
+    parser: whatweb
+    help: Identifie la stack web (CMS, framework, serveur). Les applis reconnues avec leur version (WordPress, Grafana, PHP…) passent à la recherche de CVE du NVD.
+
+  - id: webver
+    name: Versions des applis web
+    phase: recon
+    cmd: chocoscan webver --dir {ws_dir} {options} {mode} {header} -o {out}.json
+    parser: webver
+    help: "Demande leur version aux applis web du workspace (Langflow, LiteLLM, Ollama, Open WebUI, Grafana, Gitea, Jenkins, MLflow…), par les routes qu'elles exposent (/api/v1/version, /health/readiness, /openapi.json…). Quelques GET par site, sans charge offensive. Les versions trouvées passent à la recherche de CVE du NVD."
+    options:
+      - {id: insecure, label: "Ignorer les certificats invalides (-k)", args: "-k", default: true}
+    modes:
+      ctf: "--delay 0"
+      reel: "--delay 1"
 
   - id: ffuf-dirs
     name: Ffuf répertoires

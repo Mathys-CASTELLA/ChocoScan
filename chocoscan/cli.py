@@ -214,6 +214,8 @@ def main(argv: list[str] | None = None) -> None:
 
     from chocoscan import webtools
     webtools.add_parsers(sub)              # chocoscan js / chocoscan burp (lancés comme des jobs)
+    from chocoscan import webapps
+    webapps.add_parsers(sub)               # chocoscan webver (version des applis web, pour leurs CVE)
     from chocoscan import manualtests
     manualtests.add_parsers(sub)           # chocoscan ab / chocoscan leads (aides au test manuel)
     from chocoscan import wifitools

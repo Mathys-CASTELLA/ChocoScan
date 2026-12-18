@@ -22,7 +22,8 @@ from pathlib import Path
 from chocoscan import cloud, cves, hashes, journal, osint, wifi
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
-from chocoscan.workspace import Workspace, host_in_scope, merge_hostnames, merge_results, merge_subdomains, merge_users
+from chocoscan.workspace import (Workspace, host_in_scope, merge_hostnames, merge_results, merge_subdomains, merge_users,
+                                 merge_webapps)
 
 JOB_ID_RE = re.compile(r"^[\w.-]{1,120}$")      # « 20261214-0758-nmap-quick-ab12 » : jamais de « / »
 # Les outils gardent leurs couleurs (la console de l'interface les affiche),
@@ -163,6 +164,7 @@ class JobManager:
         self._procs.pop(job.id, None)
 
         found: list = []
+        counts: dict = {}
         if tool.parser:
             try:
                 console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
@@ -178,6 +180,7 @@ class JobManager:
                     counts["creds"] = hashes.merge_creds(st, result.creds)
                     counts["users"] = merge_users(st, result.users)
                     counts["hosts"] = merge_hostnames(st, result.hostnames)
+                    counts["webapps"] = merge_webapps(st, result.webapps) if result.webapps else 0
                     counts["subs"] = merge_subdomains(st, result.subdomains)
                     for cap in result.captures:     # une capture par site : la plus récente
                         st.captures = [c for c in st.captures if c["url"] != cap["url"]] + [{**cap, "ts": time.time()}]
@@ -248,6 +251,10 @@ class JobManager:
                         else "rien de suspect"
                 elif tool.parser == "users":
                     job.parsed = f"{len(result.users)} utilisateur(s), {counts['users']} nouveau(x)"
+                elif tool.parser in ("whatweb", "webver"):
+                    names = ", ".join(dict.fromkeys(f"{a.name} {a.version}" for a in result.webapps))
+                    job.parsed = (f"{len(result.webapps)} appli(s) avec version : {names[:200]}"
+                                  if result.webapps else "aucune version d'application reconnue")
                 elif tool.parser == "airodump":
                     job.parsed = f"{len(result.wifi_networks)} réseau(x), {counts.get('wifi', 0)} nouveau(x)"
                 elif tool.parser in ("hcxcapture", "wpahash") and not result.creds:
@@ -316,7 +323,8 @@ class JobManager:
                                   + (f", {counts['hosts']} nom(s) d'hôte" if counts["hosts"] else ""))
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
                 job.parsed = f"échec du parseur : {exc}"
-        if tool.parser == "nmap" and self.after_scan is not None:
+        # Recherche des CVE du NVD : après nmap, ou quand une appli web (Langflow, Grafana…) a une version
+        if self.after_scan is not None and (tool.parser == "nmap" or counts.get("webapps")):
             try:
                 self.after_scan(ws)
             except Exception:

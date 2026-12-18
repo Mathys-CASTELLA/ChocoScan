@@ -211,8 +211,14 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
     # Trame de rapport de test d'intrusion
     issues = []   # (titre, détail, preuve, recommandation)
     for f in confirmed:
-        issues.append((f"{f.cve} sur {f.host}:{f.port}", f"{f.title} (confiance : {f.confidence})",
-                       f.detail, "Appliquer le correctif de l'éditeur ou mettre à jour le service."))
+        detail = f"{f.description or f.title} (confiance : {f.confidence})"
+        if f.cvss_vector or f.cwes:
+            detail += "\n\n" + " · ".join(x for x in (f.cvss_vector and f"`{f.cvss_vector}`", ", ".join(f.cwes)) if x)
+        fix = "Appliquer le correctif de l'éditeur ou mettre à jour le service."
+        patches = [r["url"] for r in f.refs if "Patch" in r.get("tags", []) or "Vendor Advisory" in r.get("tags", [])][:3]
+        if patches:
+            fix += " Références : " + ", ".join(patches)
+        issues.append((f"{f.cve} sur {f.target or f'{f.host}:{f.port}'}", detail, f.detail, fix))
     for e in entries:
         if e.kind == "vuln" and not e.text.startswith("CVE-"):
             issues.append((e.text, "", e.detail, "_À compléter._"))
@@ -314,6 +320,9 @@ def autopilot_report(state: State, run, jobs: list[dict], dash: dict, hosts: dic
     web = [f for f in state.findings if f.source == "ffuf" and (f.status in WEB_STATUS or f.title.startswith("vhost"))]
     if state.urls or web:
         L += ["## Web", ""] + [f"- {u}" for u in state.urls]
+        if state.webapps:
+            L += ["", "Applis reconnues (CVE cherchées sur le NVD) :", ""]
+            L += [f"- {a.name} {a.version} sur {a.url} ({a.source})" for a in state.webapps]
         if web:
             L += ["", "Résultats ffuf intéressants :", ""] + [f"- {f.title}" for f in web[:15]]
             if len(web) > 15:
@@ -326,7 +335,9 @@ def autopilot_report(state: State, run, jobs: list[dict], dash: dict, hosts: dic
             extra = " · 🔥 exploitée (CISA KEV)" if f.kev else ""
             link = f" · exploit : {f.exploit}" if f.exploit else ""
             score = f" · CVSS {f.score:.1f}" if f.score is not None else ""
-            L.append(f"- **{f.cve}** [{f.confidence}] port {f.port}{score}{extra} : {f.title}{link}")
+            where = f.target or f"port {f.port}"
+            cwe = f" · {', '.join(f.cwes)}" if f.cwes else ""
+            L.append(f"- **{f.cve}** [{f.confidence}] {where}{score}{cwe}{extra} : {f.title}{link}")
         L.append("")
 
     if state.creds or state.users:
