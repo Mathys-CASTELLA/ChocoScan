@@ -1,0 +1,253 @@
+"""Repeater HTTP : envoi manuel dans le scope, réponse lisible, historique rejouable, journal."""
+
+import gzip
+import http.server
+import json
+import threading
+
+import pytest
+from fastapi.testclient import TestClient
+
+from chocoscan import repeater
+from chocoscan.server import create_app
+from chocoscan.workspace import Workspace
+
+H = {"X-Token": "t"}
+
+
+class Echo(http.server.BaseHTTPRequestHandler):
+    """Renvoie ce qu'il reçoit ; /redir redirige, /gz répond en gzip, /bin du binaire."""
+    log: list = []
+
+    def handle_any(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n).decode() if n else ""
+        Echo.log.append({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body})
+        if self.path == "/redir":
+            self.send_response(302)
+            self.send_header("Location", "/landing")
+            self.end_headers()
+            return
+        if self.path == "/redir-out":
+            self.send_response(302)
+            self.send_header("Location", "http://10.9.9.9/ailleurs")
+            self.end_headers()
+            return
+        if self.path == "/gz":
+            data = gzip.compress(b"compressed hello")
+            self.send_response(200)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if self.path == "/bin":
+            data = b"\x89PNG\x00\x01\x02"
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        status = 404 if self.path == "/missing" else 200
+        out = json.dumps({"method": self.command, "path": self.path, "body": body,
+                          "cookie": self.headers.get("Cookie"), "host": self.headers.get("Host")}).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("X-Echo", "1")
+        self.end_headers()
+        self.wfile.write(out)
+
+    do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = handle_any
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture
+def echo():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    Echo.log = []
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+@pytest.fixture
+def client():
+    Workspace("box").create("127.0.0.1", domain="box.htb")
+    return TestClient(create_app(token="t"))
+
+
+def send(client, **kw):
+    return client.post("/api/workspaces/box/repeater/send", headers=H, json=kw)
+
+
+# ── Envoi ─────────────────────────────────────────────────────────────────────
+
+def test_send_get_and_read_response(client, echo):
+    r = send(client, url=f"{echo}/api/users?id=1", headers="Cookie: session=abc\nX-Test: 1")
+    assert r.status_code == 200, r.text
+    e = r.json()
+    resp = e["response"]
+    assert resp["status"] == 200 and not resp["error"]
+    assert ["X-Echo", "1"] in resp["headers"]
+    body = json.loads(resp["body"])
+    assert body["path"] == "/api/users?id=1" and body["cookie"] == "session=abc"
+    assert e["request"]["method"] == "GET" and resp["elapsed_ms"] >= 0 and resp["size"] == len(resp["body"])
+
+
+def test_send_post_body_and_content_length_recomputed(client, echo):
+    r = send(client, method="post", url=f"{echo}/login",
+             headers="Content-Type: application/json\nContent-Length: 3", body='{"user": "admin", "pass": "x"}')
+    assert r.status_code == 200, r.text
+    got = Echo.log[-1]
+    assert got["method"] == "POST" and got["body"] == '{"user": "admin", "pass": "x"}'
+    assert got["headers"]["Content-Length"] == str(len(got["body"]))      # pas l'ancienne valeur
+
+
+def test_http_errors_are_responses_not_failures(client, echo):
+    resp = send(client, url=f"{echo}/missing").json()["response"]
+    assert resp["status"] == 404 and not resp["error"] and "missing" in resp["body"]
+
+
+def test_program_header_is_added(client, echo):
+    Workspace("box").update(lambda st: setattr(st, "header", "X-Bug-Bounty: moi"))
+    send(client, url=f"{echo}/")
+    assert Echo.log[-1]["headers"].get("X-Bug-Bounty") == "moi"
+
+
+def test_redirects_shown_unless_follow(client, echo):
+    resp = send(client, url=f"{echo}/redir").json()["response"]
+    assert resp["status"] == 302 and ["Location", "/landing"] in resp["headers"]
+    assert [x["path"] for x in Echo.log] == ["/redir"]
+    resp = send(client, url=f"{echo}/redir", follow=True).json()["response"]
+    assert resp["status"] == 200 and resp["final_url"].endswith("/landing")
+
+
+def test_follow_never_leaves_scope(client, echo):
+    resp = send(client, url=f"{echo}/redir-out", follow=True).json()["response"]
+    assert resp["status"] == 302                                          # gardée, pas suivie
+    assert [x["path"] for x in Echo.log] == ["/redir-out"]
+
+
+def test_gzip_decoded_and_binary_as_base64(client, echo):
+    resp = send(client, url=f"{echo}/gz", headers="Accept-Encoding: gzip, deflate, br").json()["response"]
+    assert resp["body"] == "compressed hello"
+    assert Echo.log[-1]["headers"]["Accept-Encoding"] == "gzip, deflate"   # br retiré : illisible sans dépendance
+    resp = send(client, url=f"{echo}/bin").json()["response"]
+    assert resp["binary"] and resp["body"] == "iVBORwABAg=="
+
+
+def test_network_error_is_reported(client):
+    resp = send(client, url="http://127.0.0.1:1/").json()["response"]
+    assert resp["status"] == 0 and resp["error"]
+
+
+# ── Scope ─────────────────────────────────────────────────────────────────────
+
+def test_out_of_scope_refused_403_and_nothing_sent(client, echo):
+    r = send(client, url="http://10.9.9.9/admin")
+    assert r.status_code == 403
+    assert repeater.load_history(Workspace("box")) == []
+
+
+def test_excluded_host_refused(client, echo):
+    Workspace("box").update(lambda st: setattr(st, "exclude", ["admin.box.htb"]))
+    assert send(client, url="http://admin.box.htb/").status_code == 403
+
+
+def test_host_header_must_be_in_scope(client, echo):
+    assert send(client, url=f"{echo}/", headers="Host: evil.example.com").status_code == 403
+    assert Echo.log == []
+    r = send(client, url=f"{echo}/", headers="Host: dev.box.htb")         # vhost du scope : ok
+    assert r.status_code == 200 and json.loads(r.json()["response"]["body"])["host"] == "dev.box.htb"
+
+
+@pytest.mark.parametrize("kw", [
+    {"url": "ftp://127.0.0.1/"},
+    {"url": "http://127.0.0.1/a b"},
+    {"url": "http://127.0.0.1/", "method": "GE T"},
+    {"url": "http://127.0.0.1/", "headers": "pas un en-tête"},
+    {"url": "http://127.0.0.1/", "headers": "X-A: b\x00c"},
+])
+def test_malformed_requests_rejected(client, kw):
+    assert send(client, **kw).status_code == 400
+
+
+# ── Requête brute ─────────────────────────────────────────────────────────────
+
+def test_parse_raw_request():
+    raw = ("POST /api/login?x=1 HTTP/1.1\r\nHost: box.htb\r\nCookie: a=b\r\nContent-Length: 13\r\n"
+           "Connection: close\r\n\r\nuser=admin&p=")
+    p = repeater.parse_raw(raw)
+    assert p == {"method": "POST", "url": "http://box.htb/api/login?x=1", "headers": "Cookie: a=b", "body": "user=admin&p="}
+    assert repeater.parse_raw("GET / HTTP/2\nHost: box.htb:443\n")["url"] == "https://box.htb:443/"
+    assert repeater.parse_raw("GET / HTTP/1.1\nHost: box.htb", scheme="https")["url"] == "https://box.htb/"
+    assert repeater.parse_raw("GET http://box.htb/a HTTP/1.1\nHost: dev.box.htb")["headers"] == "Host: dev.box.htb"
+    for bad in ("", "salut", "GET / HTTP/1.1\nAccept: */*"):
+        with pytest.raises(ValueError):
+            repeater.parse_raw(bad)
+
+
+def test_parse_endpoint(client):
+    r = client.post("/api/workspaces/box/repeater/parse", headers=H, json={"raw": "GET /x HTTP/1.1\nHost: box.htb\n"})
+    assert r.status_code == 200 and r.json()["url"] == "http://box.htb/x"
+    assert client.post("/api/workspaces/box/repeater/parse", headers=H, json={"raw": "nope"}).status_code == 400
+
+
+# ── Historique ────────────────────────────────────────────────────────────────
+
+def test_history_replay_note_delete(client, echo):
+    first = send(client, method="PUT", url=f"{echo}/item/1", body="v=1").json()
+    send(client, url=f"{echo}/item/2")
+    items = client.get("/api/workspaces/box/repeater", headers=H).json()["items"]
+    assert [i["url"] for i in items] == [f"{echo}/item/2", f"{echo}/item/1"]     # plus récentes d'abord
+    assert "body" not in items[0]
+    full = client.get(f"/api/workspaces/box/repeater/{first['id']}", headers=H).json()
+    assert full["request"]["body"] == "v=1" and full["request"]["method"] == "PUT"
+    # Rejouer = renvoyer la requête gardée, éventuellement modifiée
+    q = full["request"]
+    again = send(client, method=q["method"], url=q["url"], headers=q["headers"], body="v=2").json()
+    assert Echo.log[-1]["body"] == "v=2" and again["id"] != first["id"]
+    assert client.patch(f"/api/workspaces/box/repeater/{first['id']}", headers=H, json={"note": "IDOR ?"}).status_code == 200
+    items = client.get("/api/workspaces/box/repeater", headers=H).json()["items"]
+    assert next(i for i in items if i["id"] == first["id"])["note"] == "IDOR ?"
+    assert client.delete(f"/api/workspaces/box/repeater/{first['id']}", headers=H).status_code == 200
+    assert client.get(f"/api/workspaces/box/repeater/{first['id']}", headers=H).status_code == 404
+    assert client.delete("/api/workspaces/box/repeater", headers=H).json()["removed"] == 2
+    assert client.get("/api/workspaces/box/repeater", headers=H).json()["items"] == []
+
+
+def test_history_capped_and_bodies_shortened(client, monkeypatch):
+    ws = Workspace("box")
+    monkeypatch.setattr(repeater, "MAX_HISTORY", 3)
+    for i in range(5):
+        repeater.add_history(ws, {"id": f"e{i}", "ts": i, "request": {"method": "GET", "url": "http://box.htb/", "headers": "", "body": ""},
+                                  "response": {"status": 200, "size": 1, "body": "x" * (repeater.KEEP_BODY + 10), "headers": []}})
+    items = repeater.load_history(ws)
+    assert [e["id"] for e in items] == ["e4", "e3", "e2"]
+    assert len(items[0]["response"]["body"]) == repeater.KEEP_BODY and items[0]["response"]["truncated"]
+
+
+def test_history_kept_in_workspace_folder(client, echo):
+    send(client, url=f"{echo}/")
+    assert (Workspace("box").dir / "repeater.json").exists()
+
+
+def test_requires_token(client):
+    assert client.get("/api/workspaces/box/repeater").status_code in (401, 403)
+    assert client.get("/api/workspaces/nope/repeater", headers=H).status_code == 404
+
+
+# ── Journal de bord ───────────────────────────────────────────────────────────
+
+def test_pin_to_journal(client, echo):
+    e = send(client, method="POST", url=f"{echo}/login", headers="Cookie: s=1", body="u=a").json()
+    r = client.post(f"/api/workspaces/box/repeater/{e['id']}/pin", headers=H, json={"kind": "vuln", "text": "Injection SQL sur /login"})
+    assert r.status_code == 201, r.text
+    entry = Workspace("box").load().journal[-1]
+    assert entry.kind == "vuln" and entry.text == "Injection SQL sur /login"
+    assert "POST /login HTTP/1.1" in entry.detail and "Cookie: s=1" in entry.detail and "HTTP/1.1 200" in entry.detail
+    r = client.post(f"/api/workspaces/box/repeater/{e['id']}/pin", headers=H, json={})
+    assert r.status_code == 201 and r.json()["text"].startswith("Repeater : POST")
+    assert client.post(f"/api/workspaces/box/repeater/{e['id']}/pin", headers=H, json={"kind": "flag"}).status_code == 400

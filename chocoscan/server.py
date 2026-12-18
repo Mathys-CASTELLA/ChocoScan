@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi, wordlists
-from chocoscan import clienterrors, cloud, osint, sessions, winsupport
+from chocoscan import clienterrors, cloud, osint, repeater, sessions, winsupport
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -143,6 +143,29 @@ class AbBody(BaseModel):
     b_headers: str = ""
     b_marker: str = ""
     requests: list[str] = []
+
+
+class RepeaterBody(BaseModel):
+    method: str = "GET"
+    url: str
+    headers: str = ""
+    body: str = ""
+    follow: bool = False
+    insecure: bool = True
+
+
+class RepeaterRaw(BaseModel):
+    raw: str
+    scheme: str = ""
+
+
+class RepeaterNote(BaseModel):
+    note: str = ""
+
+
+class RepeaterPin(BaseModel):
+    kind: str = "pin"
+    text: str = ""
 
 
 SUB_STATUSES = ("brouillon", "envoyé", "trié", "doublon", "informatif", "non applicable", "résolu", "payé")
@@ -609,6 +632,79 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             st.ab_requests = reqs
         ws.update(apply)
         return {"ok": True, "requests": len(reqs)}
+
+    # ── Repeater HTTP : une requête à la main, dans le scope ─────────────────
+    @app.post("/api/workspaces/{name}/repeater/send", dependencies=[api])
+    def repeater_send(name: str, body: RepeaterBody):
+        """Envoie la requête (refus 403 hors scope), la range dans l'historique et renvoie la réponse."""
+        ws = ws_or_404(name)
+        try:
+            entry = repeater.send(ws.load(), body.method, body.url, body.headers, body.body,
+                                  follow=body.follow, insecure=body.insecure)
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        repeater.add_history(ws, entry)
+        return entry
+
+    @app.post("/api/workspaces/{name}/repeater/parse", dependencies=[api])
+    def repeater_parse(name: str, body: RepeaterRaw):
+        """Requête brute collée (Burp, navigateur) vers méthode, URL, en-têtes et corps. N'envoie rien."""
+        ws_or_404(name)
+        try:
+            return repeater.parse_raw(body.raw, body.scheme)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/workspaces/{name}/repeater", dependencies=[api])
+    def repeater_history(name: str):
+        return {"items": [repeater.summary(e) for e in repeater.load_history(ws_or_404(name))]}
+
+    def repeater_entry_or_404(ws, entry_id: str) -> dict:
+        e = repeater.get_entry(ws, entry_id)
+        if e is None:
+            raise HTTPException(404, "Requête introuvable dans l'historique")
+        return e
+
+    @app.get("/api/workspaces/{name}/repeater/{entry_id}", dependencies=[api])
+    def repeater_get(name: str, entry_id: str):
+        return repeater_entry_or_404(ws_or_404(name), entry_id)
+
+    @app.patch("/api/workspaces/{name}/repeater/{entry_id}", dependencies=[api])
+    def repeater_note(name: str, entry_id: str, body: RepeaterNote):
+        ws = ws_or_404(name)
+        if not repeater.set_note(ws, entry_id, body.note):
+            raise HTTPException(404, "Requête introuvable dans l'historique")
+        return {"ok": True}
+
+    @app.delete("/api/workspaces/{name}/repeater/{entry_id}", dependencies=[api])
+    def repeater_delete(name: str, entry_id: str):
+        ws = ws_or_404(name)
+        if not repeater.delete_entry(ws, entry_id):
+            raise HTTPException(404, "Requête introuvable dans l'historique")
+        return {"ok": True}
+
+    @app.delete("/api/workspaces/{name}/repeater", dependencies=[api])
+    def repeater_clear(name: str):
+        return {"removed": repeater.delete_entry(ws_or_404(name))}
+
+    @app.post("/api/workspaces/{name}/repeater/{entry_id}/pin", dependencies=[api], status_code=201)
+    def repeater_pin(name: str, entry_id: str, body: RepeaterPin):
+        """Épingle la requête et sa réponse dans le journal de bord (et donc le writeup)."""
+        ws = ws_or_404(name)
+        e = repeater_entry_or_404(ws, entry_id)
+        if body.kind not in ("pin", "vuln", "foothold"):
+            raise HTTPException(400, "Type : pin, vuln ou foothold")
+        q, r = e["request"], e["response"]
+        text = (body.text.strip() or f"Repeater : {q['method']} {q['url']} → {r['status'] or 'erreur'}")[:500]
+        out = {}
+
+        def apply(st):
+            phase = "access" if body.kind == "foothold" else journal_mod.phase_for_pin(st, "exploits", time.time())
+            out["e"] = journal_mod.add_entry(st, body.kind, text, detail=repeater.as_text(e), phase=phase)
+        ws.update(apply)
+        return out["e"]
 
     def clean_submission(body: SubmissionBody) -> dict:
         if body.status not in SUB_STATUSES:

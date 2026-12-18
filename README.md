@@ -398,6 +398,26 @@ SMB (smbclient, NetExec, enum4linux-ng), NFS, SNMP, et les **conteneurs exposés
 
 En bug bounty, l'onglet regroupe aussi les outils de test manuel (voir [Bug bounty](#bug-bounty--recon-pistes-méthodo-et-rapports)).
 
+#### Repeater HTTP
+
+Le bouton **🔁 Repeater** (en haut, disponible dans tous les onglets) ouvre un Repeater à la Burp :
+méthode, URL, en-têtes et corps, puis **Envoyer** (ou Ctrl+Entrée). La réponse s'affiche avec son
+statut, ses en-têtes, sa taille et son temps, avec une recherche surlignée et un affichage JSON lisible.
+Modifie un paramètre et renvoie : chaque envoi est gardé dans l'**historique** de la cible
+(`repeater.json`), où on le recharge d'un clic pour le rejouer, l'annoter ou le retirer.
+
+- **Coller une requête brute** : « Copy request » de Burp ou les en-têtes copiés depuis le navigateur ;
+- **Copier en curl** : la même requête en commande, pour le writeup ;
+- **📌 Épingler au journal** / **⚠ Noter une vulnérabilité** : requête et réponse vont dans le journal de bord ;
+- **🔁 Repeater** sur chaque résultat qui a une URL (ffuf, URLs, nuclei…) pour partir de là.
+
+Même garde-fou que les autres outils : l'URL **et** l'en-tête `Host` (vhost) doivent être dans le
+scope et hors des exclusions, sinon la requête est refusée (403) avant de partir. Les redirections ne
+sont suivies que si tu coches l'option, et jamais hors scope. L'en-tête du programme (bug bounty) est
+ajouté à chaque envoi.
+
+<p align="center"><img src="docs/img/repeater.png" width="820" alt="Repeater HTTP : historique, requête modifiable et réponse avec recherche surlignée"><br><sub><i>Repeater HTTP : historique, requête modifiable et réponse avec recherche surlignée</i></sub></p>
+
 ### Active Directory
 
 Rangé dans l'ordre d'une attaque, avec un rappel en haut de l'onglet :
@@ -826,6 +846,7 @@ Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace
 │   ├── urls.txt         sites web vivants
 │   ├── endpoints.txt    URLs collectées (gau, katana, analyse JavaScript)
 │   ├── nouveautes.jsonl date d'apparition de chaque sous-domaine, site et URL
+│   ├── repeater.json    historique du Repeater HTTP (200 dernières requêtes et leurs réponses)
 │   ├── documents/       documents publiés du client, pour les métadonnées (OSINT)
 │   ├── hashes/          fichiers préparés pour hashcat
 │   ├── exploits/        exploits copiés depuis Exploit-DB (sans droit d'exécution)
@@ -900,6 +921,7 @@ chocoscan/
 ├── wifi.py         scope Wi-Fi, réseaux, captures (chocoscan wifi-pmkid)
 ├── webtools.py     chocoscan js | burp
 ├── manualtests.py  chocoscan ab | leads
+├── repeater.py     Repeater HTTP : envoi manuel dans le scope, historique
 ├── scopeimport.py  import du scope d'un programme de bug bounty
 ├── ai.py           mode IA : fournisseurs, masquage des secrets, pas à pas guidé
 ├── remote.py       « Suivre ailleurs » (accès local temporaire, QR code)
