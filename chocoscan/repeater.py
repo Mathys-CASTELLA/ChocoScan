@@ -138,8 +138,14 @@ def body_view(raw: bytes) -> dict:
 
 
 def send(state, method: str, url: str, headers_text: str = "", body: str = "",
-         follow: bool = False, insecure: bool = True, timeout: float = 20) -> dict:
-    """Envoie la requête et renvoie l'entrée d'historique (requête + réponse), sans lever sur une erreur réseau."""
+         follow: bool = False, insecure: bool = True, timeout: float = 20,
+         socks: dict | None = None) -> dict:
+    """Envoie la requête et renvoie l'entrée d'historique (requête + réponse), sans lever sur une erreur réseau.
+
+    `socks` : `{host, port}` d'un tunnel de pivot. La requête sort alors par le tunnel,
+    ce qui permet de viser une application interne (172.17.0.1, 10.0.0.x…) que ta machine
+    ne joint pas directement.
+    """
     method, headers = validate(state, method, url, headers_text, body)
     names = {k.lower() for k, _ in headers}
     send_headers = [(k, v) for k, v in headers if k.lower() not in DROPPED]
@@ -152,7 +158,7 @@ def send(state, method: str, url: str, headers_text: str = "", body: str = "",
         req.add_header(k.capitalize() if k.lower() == "host" else k, v)
     if data and "content-type" not in names:
         req.add_header("Content-Type", "application/json" if body.lstrip()[:1] in "{[" else "application/x-www-form-urlencoded")
-    op = opener(state.header or "", insecure=insecure, state=state)
+    op = opener(state.header or "", insecure=insecure, state=state, socks=socks)
     if not follow:                       # comme Burp : la 3xx est montrée telle quelle
         for h in op.handlers:
             if isinstance(h, urllib.request.HTTPRedirectHandler):
@@ -185,9 +191,12 @@ def send(state, method: str, url: str, headers_text: str = "", body: str = "",
     raw, resp["note"] = decode_body(raw, enc)
     resp["size"] = len(raw)
     resp.update(body_view(raw))
+    if socks:
+        resp["via"] = f"tunnel SOCKS {socks.get('host', '127.0.0.1')}:{socks.get('port')}"
     return {"id": uuid.uuid4().hex[:10], "ts": time.time(),
             "request": {"method": method, "url": url, "headers": "\n".join(f"{k}: {v}" for k, v in headers),
-                        "body": body or "", "follow": bool(follow), "insecure": bool(insecure)},
+                        "body": body or "", "follow": bool(follow), "insecure": bool(insecure),
+                        "via_tunnel": bool(socks)},
             "response": resp}
 
 
