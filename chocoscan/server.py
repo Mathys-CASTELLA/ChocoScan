@@ -38,6 +38,7 @@ from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi, wordlists
 from chocoscan import clienterrors, cloud, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
+from chocoscan import pivot as pivot_mod
 from chocoscan import shells as shells_mod
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
@@ -46,6 +47,7 @@ from chocoscan import cves as cves_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_known
 from chocoscan.registry import (AUTO_VARS, MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
                                 parse_definitions, quiet, save_user_tool, validate_tool)
+from chocoscan import remote as remote_mod
 from chocoscan.remote import RemoteFollower
 from chocoscan.report import autopilot_report, bounty_report, to_markdown, writeup
 from chocoscan.revshells import build_shells, detect_lhost
@@ -281,6 +283,27 @@ class PostExploitScan(BaseModel):
 
 class LootGrab(BaseModel):
     text: str = ""                        # sortie de console contenant le(s) bloc(s) base64
+
+
+class PivotSelect(BaseModel):
+    job: str = ""                         # tunnel par lequel sortent les outils (vide = aucun)
+
+
+class PivotRoute(BaseModel):
+    on: bool = True                       # router les autres outils à travers le tunnel
+
+
+class PivotPort(BaseModel):
+    job: str
+    port: int = 1080                      # port SOCKS local quand la commande ne le dit pas
+
+
+class PivotSubnets(BaseModel):
+    subnets: list[str] = []               # sous-réseaux internes routés par le tunnel
+
+
+class PivotMap(BaseModel):
+    text: str = ""                        # sortie des commandes réseau collée depuis le shell
 
 
 class ShellSelect(BaseModel):
@@ -662,8 +685,11 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         """Envoie la requête (refus 403 hors scope), la range dans l'historique et renvoie la réponse."""
         ws = ws_or_404(name)
         try:
+            # Pivot actif : la requête sort par le tunnel, donc une appli interne
+            # (172.17.0.1, 10.0.0.x) est atteignable depuis le Repeater.
             entry = repeater.send(ws.load(), body.method, body.url, body.headers, body.body,
-                                  follow=body.follow, insecure=body.insecure)
+                                  follow=body.follow, insecure=body.insecure,
+                                  socks=pivot_mod.active_socks(ws, jobs.list_jobs(ws)))
         except PermissionError as e:
             raise HTTPException(403, str(e))
         except ValueError as e:
@@ -970,11 +996,20 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(403, str(e))
         except ValueError as e:
             raise HTTPException(400, str(e))
+        # Pivot : quand un tunnel est debout et le routage actif, l'outil sort par le
+        # tunnel (proxychains sur la conf du workspace) au lieu de partir en direct.
+        pivot_notes: list[str] = []
+        if pivot_mod.should_route(tool.id, tool.phase):
+            pv = pivot_view(ws)
+            if pv["route_tools"]:
+                argv, pivot_notes = pivot_mod.through_tunnel(
+                    ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
         if req.preview:
             return {"command": shlex.join(argv), "installed": tool.installed,
                     # outil lancé dans Kali (WSL) : ses listes sont dans Kali, on ne peut pas les vérifier d'ici
-                    "warnings": [] if tool.via_wsl else wordlists.check_values(
-                        {k: values.get(k, "") for k in tool.variables}) + peas_warnings(tool, values)}
+                    "warnings": ([] if tool.via_wsl else wordlists.check_values(
+                        {k: values.get(k, "") for k in tool.variables}) + peas_warnings(tool, values))
+                    + pivot_notes}
         if not tool.installed:
             raise HTTPException(400, f"{tool.needs} n'est pas installé")
         try:
@@ -1282,6 +1317,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         values["out"] = str(out_base)
         check_scope({"target": f.host, "url": values["url"] if "url" in tool.variables else ""}, st.scope, st.exclude)
         argv = build_argv(tool, values)
+        # Cible interne atteinte par pivot : la vérification sort par le tunnel elle aussi
+        pv = pivot_view(ws)
+        if pv["route_tools"]:
+            argv, _notes = pivot_mod.through_tunnel(ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
         Path(f"{out_base}.check.json").parent.mkdir(parents=True, exist_ok=True)
         Path(f"{out_base}.check.json").write_text(json.dumps(
             {"cve": vuln.id, "host": f.host, "port": f.port, "confirm": check.confirm}), encoding="utf-8")
@@ -1756,6 +1795,59 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             return build_shells(lhost, lport)
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+    # ── Pivot réseau : tunnel, routage des outils, carte de l'interne ─────────
+    def pivot_view(ws) -> dict:
+        return pivot_mod.tunnels(ws, jobs.list_jobs(ws))
+
+    @app.get("/api/workspaces/{name}/pivot", dependencies=[api])
+    def pivot_state(name: str):
+        """Tunnels de pivot, leur état réel (poignée de main SOCKS) et la carte interne."""
+        ws = ws_or_404(name)
+        view = pivot_view(ws)
+        return {**view, "map": pivot_mod.load_map(ws),
+                "proxychains": pivot_mod.proxychains_binary(shutil.which)}
+
+    @app.post("/api/workspaces/{name}/pivot/active", dependencies=[api])
+    def pivot_select(name: str, body: PivotSelect):
+        ws = ws_or_404(name)
+        try:
+            return pivot_mod.set_active(ws, jobs.list_jobs(ws), body.job)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+
+    @app.post("/api/workspaces/{name}/pivot/route", dependencies=[api])
+    def pivot_route(name: str, body: PivotRoute):
+        """Fait sortir scan, Repeater et vérification des CVE par le tunnel (ou coupe ça)."""
+        ws = ws_or_404(name)
+        return pivot_mod.set_route_tools(ws, jobs.list_jobs(ws), body.on)
+
+    @app.post("/api/workspaces/{name}/pivot/port", dependencies=[api])
+    def pivot_port(name: str, body: PivotPort):
+        ws = ws_or_404(name)
+        try:
+            return pivot_mod.set_socks_port(ws, jobs.list_jobs(ws), body.job, body.port)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/workspaces/{name}/pivot/subnets", dependencies=[api])
+    def pivot_subnets(name: str, body: PivotSubnets):
+        ws = ws_or_404(name)
+        return pivot_mod.set_subnets(ws, jobs.list_jobs(ws), body.subnets)
+
+    @app.get("/api/pivot/commands", dependencies=[api])
+    def pivot_commands(os: str = "linux"):
+        """Commandes de lecture à envoyer dans le shell pour cartographier le réseau interne."""
+        return {"commands": pivot_mod.network_commands(os)}
+
+    @app.post("/api/workspaces/{name}/pivot/map", dependencies=[api])
+    def pivot_map(name: str, body: PivotMap):
+        """Relit la sortie des commandes réseau et en tire la carte vue du point compromis."""
+        ws = ws_or_404(name)
+        reachable = [f"{item['ip']}/24" for item in remote_mod.detect_lan_ips()]
+        data = pivot_mod.parse_network(body.text, reachable)
+        pivot_mod.save_map(ws, data)
+        return data
 
     # ── Shells reçus : plusieurs sessions en parallèle ────────────────────────
     @app.get("/api/workspaces/{name}/shells", dependencies=[api])

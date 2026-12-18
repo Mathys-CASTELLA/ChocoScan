@@ -697,6 +697,12 @@ label.chk.opt code { color: var(--accent-text); }
 .card-head { flex-wrap: wrap; }
 .card-head strong { flex: 1 1 100%; }
 
+/* Pivot : état des tunnels */
+.dot.up { background: var(--ok); }
+.dot.down { background: var(--warn); }
+tr.active-row { background: var(--accent-soft); }
+.badge.ok { background: var(--ok); color: var(--on-status); }
+
 /* Barre des sessions de shell : plusieurs shells reçus en parallèle */
 .shells { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; padding: 0 0 .4rem; }
 .shells[hidden] { display: none; }

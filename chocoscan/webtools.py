@@ -82,11 +82,96 @@ class ForcedProxy(urllib.request.ProxyHandler):
         return self.parent.open(req, timeout=req.timeout)
 
 
-def opener(header: str = "", proxy: str = "", insecure: bool = False, state=None):
+# ── Sortir par un tunnel SOCKS5 (pivot) ───────────────────────────────────────
+# urllib ne sait pas parler SOCKS et PySocks n'est pas une dépendance de ChocoScan :
+# on ouvre donc nous-mêmes la connexion au proxy et on y fait la poignée de main
+# SOCKS5 (RFC 1928, « connexion à un nom d'hôte »), puis http.client parle dedans
+# comme sur une socket normale. Le Repeater peut ainsi viser une IP interne.
+def socks_socket(socks_host: str, socks_port: int, host: str, port: int, timeout=None):
+    """Socket TCP vers host:port **à travers** le SOCKS5, ou ConnectionError expliquée."""
+    import socket as _socket
+    target = host.encode("idna") if isinstance(host, str) else bytes(host)
+    if len(target) > 255:
+        raise ConnectionError("Nom d'hôte trop long pour SOCKS5")
+    try:
+        sock = _socket.create_connection((socks_host, int(socks_port)), timeout=timeout)
+    except OSError as e:
+        raise ConnectionError(f"tunnel SOCKS injoignable sur {socks_host}:{socks_port} ({e})")
+    try:
+        sock.sendall(b"\x05\x01\x00")                       # SOCKS5, « pas d'authentification »
+        hello = sock.recv(2)
+        if len(hello) != 2 or hello[0] != 0x05 or hello[1] == 0xFF:
+            raise ConnectionError("le proxy n'a pas répondu en SOCKS5 (mauvais port ?)")
+        sock.sendall(b"\x05\x01\x00\x03" + bytes([len(target)]) + target
+                     + int(port).to_bytes(2, "big"))         # CONNECT, adresse = nom d'hôte
+        reply = sock.recv(4)
+        if len(reply) < 2 or reply[0] != 0x05:
+            raise ConnectionError("réponse SOCKS5 illisible")
+        if reply[1] != 0x00:
+            raise ConnectionError(SOCKS_ERRORS.get(reply[1], f"refus du proxy (code {reply[1]})")
+                                  + f" pour {host}:{port}")
+        kind = reply[3] if len(reply) > 3 else 0x01
+        rest = {0x01: 4, 0x04: 16}.get(kind)
+        if rest is None:                                      # adresse renvoyée sous forme de nom
+            rest = sock.recv(1)[0] if kind == 0x03 else 0
+        for _ in range(rest + 2):                             # adresse liée + port : on les lit et on jette
+            if not sock.recv(1):
+                break
+        return sock
+    except OSError as e:
+        sock.close()
+        raise ConnectionError(f"tunnel SOCKS : {e}")
+    except ConnectionError:
+        sock.close()
+        raise
+
+
+SOCKS_ERRORS = {
+    0x01: "erreur générale du proxy", 0x02: "connexion interdite par le proxy",
+    0x03: "réseau injoignable depuis le pivot", 0x04: "hôte injoignable depuis le pivot",
+    0x05: "connexion refusée par la cible", 0x06: "TTL expiré",
+    0x07: "commande non gérée par le proxy", 0x08: "type d'adresse non géré",
+}
+
+
+def socks_handlers(socks: dict, ctx):
+    """Handlers urllib (HTTP et HTTPS) dont les connexions passent par le SOCKS5."""
+    import http.client
+    host, port = socks.get("host", "127.0.0.1"), int(socks.get("port") or 1080)
+
+    class SocksHTTP(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = socks_socket(host, port, self.host, self.port, self.timeout)
+
+    class SocksHTTPS(http.client.HTTPSConnection):
+        def connect(self):
+            raw = socks_socket(host, port, self.host, self.port, self.timeout)
+            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+
+    class SocksHTTPHandler(urllib.request.HTTPHandler):
+        def http_open(self, req):
+            return self.do_open(SocksHTTP, req)
+
+    class SocksHTTPSHandler(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return self.do_open(SocksHTTPS, req, context=ctx)
+
+    return [SocksHTTPHandler(), SocksHTTPSHandler(context=ctx)]
+
+
+def opener(header: str = "", proxy: str = "", insecure: bool = False, state=None, socks: dict | None = None):
     ctx = ssl.create_default_context()
     if insecure or proxy:              # derrière Burp, le certificat est celui de Burp
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
+    if socks:                          # pivot : tout sort par le tunnel, Burp n'a pas lieu d'être
+        handlers = [*socks_handlers(socks, ctx), ScopedRedirects(state), urllib.request.ProxyHandler({})]
+        op = urllib.request.build_opener(*handlers)
+        op.addheaders = [("User-Agent", USER_AGENT)]
+        if header:
+            name, _, value = validate_header(header).partition(":")
+            op.addheaders.append((name.strip(), value.strip()))
+        return op
     handlers = [urllib.request.HTTPSHandler(context=ctx), ScopedRedirects(state)]
     handlers.append(ForcedProxy({"http": proxy, "https": proxy}) if proxy else urllib.request.ProxyHandler({}))
     op = urllib.request.build_opener(*handlers)
