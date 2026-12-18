@@ -52,6 +52,35 @@ def strip_ansi(text: str) -> str:
     return ANSI_RE.sub("", text)
 
 
+# Lignes de progression (réécrites sur place par \r ou par les barres d'indicatif) :
+# ffuf « :: Progress: [..] », gobuster « Progress: 120 / 4700 », feroxbuster « [####>---] - 5s »,
+# nuclei -stats « [0:00:05] | Templates: », barres génériques « 45% |█████ ».
+PROGRESS_RE = re.compile(
+    r"^\s*(?::: Progress: \[|Progress: \d+ / \d+|\[[#>=\-\s]*\]\s+-\s+\d+[smh]\s|"
+    r"\[\d+:\d{2}:\d{2}\]\s+\|\s+Templates:|\d{1,3}%\s*\|[█▉▊▋▌▍▎▏#=\s>-]*\|)")
+
+
+def clean_log(text: str) -> str:
+    """
+    Console lisible pour l'API et le mode IA : sans couleurs, chaque ligne réécrite par \r
+    réduite à sa dernière version, et les barres de progression retirées sauf la dernière
+    (rappelée en fin de log). Les hits de ffuf / feroxbuster restent intacts.
+    """
+    out, last_progress = [], ""
+    for raw in strip_ansi(text).split("\n"):
+        line = raw.rstrip("\r")
+        line = line[line.rfind("\r") + 1:]
+        if PROGRESS_RE.match(line):
+            last_progress = line.strip()
+            continue
+        out.append(line)
+    while out and not out[-1].strip():
+        out.pop()
+    if last_progress:
+        out.append(f"[dernière progression] {last_progress}")
+    return "\n".join(out) + ("\n" if out else "")
+
+
 @dataclass
 class Job:
     id: str

@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from chocoscan.jobs import strip_ansi
+from chocoscan.jobs import clean_log
 from chocoscan.workspace import home_dir
 
 PROVIDERS = {
@@ -396,7 +396,7 @@ def build_prompt(kind: str, st, *, finding=None, draft: str = "", question: str 
 
 
 def log_tail(text: str, limit: int = 12_000) -> str:
-    text = strip_ansi(text)
+    text = clean_log(text)
     return text if len(text) <= limit else "[… début coupé]\n" + text[-limit:]
 
 
