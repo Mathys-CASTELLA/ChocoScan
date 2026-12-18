@@ -505,6 +505,16 @@ récupère-les sur [PEASS-ng](https://github.com/peass-ng/PEASS-ng/releases). **
 linpeas/winPEAS avec GTFOBins et LOLBAS. Dans la console, « Importants » lit les couleurs de
 linpeas : les vecteurs à 95 % (rouge sur jaune) remontent en tête.
 
+**Secrets de l'environnement** (onglet Accès) aide à ramasser les secrets du process compromis
+une fois le shell obtenu, sans tout taper à la main : des boutons Linux/Windows donnent les
+commandes de lecture (variables d'environnement, `/proc/*/environ`, fichiers de config `.env`,
+`config.php`, `settings.py`…, bases SQLite type `langflow.db`, historiques de shell) et, quand un
+shell tourne, « Lancer » les envoie directement dans la console. Colle ensuite la sortie dans
+« Analyser une sortie » : ChocoScan en extrait les secrets probables (clés d'API, jetons GitHub/JWT,
+clés AWS, URI avec identifiants, clés privées, affectations `NOM=valeur` parlantes), les affiche
+masqués et les enregistre d'un clic dans les Identifiants. Les commandes ne font que lire et rien
+n'est envoyé dehors.
+
 <div align="center"><img src="docs/img/console-linpeas.png" width="600" alt="Sortie linpeas filtrée sur les lignes importantes"></div>
 
 ### Wi-Fi : du scan à la nouvelle cible

@@ -1264,7 +1264,7 @@ function render() {
         + "ou trouvés : « Qui suis-je » d'abord (il vérifie que le compte est bien dans le scope), puis Prowler, Pacu, AzureHound et ROADrecon."));
     $("#extra").append(cloudBlock());
   }
-  if (S.phase === "access") $("#extra").append(revshellBlock());
+  if (S.phase === "access") $("#extra").append(revshellBlock(), secretsBlock());
   if (S.phase === "workspace") $("#extra").append(workspaceBlock());
   if (S.phase === "dashboard") $("#extra").append(dashboardBlock());
   if (S.phase === "creds") $("#extra").append(credsBlock());
@@ -3318,6 +3318,55 @@ function revshellBlock() {
   gen();
   return h("div", { class: "panel" }, h("h3", {}, "Reverse shells"),
     h("div", { class: "row left" }, h("label", {}, "LHOST", lhost), h("label", {}, "LPORT", lport)), list);
+}
+
+// ── Post-exploit : secrets de l'environnement du process compromis ────────────
+const PE = { os: localStorage.getItem("chocopeos") || "linux" };
+
+function secretsBlock() {
+  const cmds = h("div");
+  const shellLive = () => { const j = S.jobs.find((x) => x.id === S.job); return j && j.status === "running" && SHELL_TOOLS.has(j.tool); };
+  const loadCmds = async () => {
+    try {
+      const { commands } = await api(`/api/postexploit/commands?os=${encodeURIComponent(PE.os)}`);
+      cmds.replaceChildren(...commands.map((c) => h("div", { class: "shell" },
+        h("div", { class: "card-head" }, h("strong", {}, c.label),
+          shellLive() ? h("button", { class: "small", title: "Envoyer dans le shell reçu", onclick: () => { sendStdin(c.cmd + "\n"); toast("Envoyé dans le shell"); } }, "Lancer") : null,
+          h("button", { class: "small ghost", onclick: () => copy(c.cmd) }, "Copier")),
+        h("p", { class: "muted small" }, c.why),
+        h("pre", { class: "preview" }, c.cmd))));
+    } catch (e) { cmds.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+  const osBtn = (os, label) => h("button", { type: "button", class: `seg-btn${PE.os === os ? " active ctf" : ""}`,
+    onclick: () => { PE.os = os; localStorage.setItem("chocopeos", os); loadCmds(); } }, label);
+  loadCmds();
+
+  // Analyse d'une sortie collée : extrait les secrets probables, masqués, enregistrables
+  const input = h("textarea", { rows: 6, placeholder: "Colle ici la sortie de « env », un .env, un dump SQLite… ChocoScan en extrait les secrets." });
+  const out = h("div");
+  const scan = async () => {
+    if (!input.value.trim()) { out.replaceChildren(h("p", { class: "muted" }, "Rien à analyser.")); return; }
+    try {
+      const { findings, creds } = await api("/api/postexploit/scan", { method: "POST", body: { text: input.value } });
+      if (!findings.length) { out.replaceChildren(h("p", { class: "muted" }, "Aucun secret repéré dans ce texte.")); return; }
+      out.replaceChildren(
+        h("p", { class: "hint small" }, `${findings.length} secret(s) probable(s). Masqués ici ; vérifie avant d'enregistrer.`),
+        h("table", { class: "creds" }, h("tbody", {}, ...findings.map((f, i) => h("tr", {},
+          h("td", {}, h("span", { class: "badge" }, f.kind)),
+          h("td", {}, f.name ? h("code", {}, f.name) : h("span", { class: "muted" }, "—")),
+          h("td", { class: "secret" }, h("code", { title: "Copier le secret en clair", onclick: () => copy(f.value) }, f.masked)),
+          h("td", {}, h("button", { class: "ghost small", title: "Enregistrer dans les identifiants", onclick: () => saveCred(creds[i]).then(() => toast("Identifiant enregistré")) }, "Enregistrer")))))));
+    } catch (e) { out.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+
+  return h("div", { class: "panel" }, h("h3", {}, "Secrets de l'environnement"),
+    h("p", { class: "hint small" }, "Après un shell : lis l'environnement du process, les fichiers de config (.env, config.php…) et les bases SQLite (type langflow.db). Les commandes ne font que lire. « Lancer » les envoie dans le shell reçu sélectionné dans la console."),
+    h("div", { class: "seg" }, osBtn("linux", "Linux"), osBtn("windows", "Windows")),
+    cmds,
+    h("h4", {}, "Analyser une sortie"),
+    input,
+    h("div", { class: "row left" }, h("button", { onclick: scan }, "Chercher les secrets")),
+    out);
 }
 
 function workspaceBlock() {

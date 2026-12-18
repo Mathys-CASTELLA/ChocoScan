@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi, wordlists
-from chocoscan import clienterrors, cloud, osint, repeater, sessions, winsupport
+from chocoscan import clienterrors, cloud, osint, postexploit, repeater, sessions, winsupport
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -272,6 +272,10 @@ class OsintUsers(BaseModel):
     names: list[str] | None = None        # « Prénom Nom », une personne par ligne (LinkedIn, site, organigramme)
     format: str = "prenom.nom"
     from_emails: bool = False             # ou : les adresses trouvées (partie avant @)
+
+
+class PostExploitScan(BaseModel):
+    text: str = ""                        # sortie collée (env, fichier de config, dump SQLite…)
 
 
 def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int = 8000) -> FastAPI:
@@ -1733,6 +1737,18 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             return build_shells(lhost, lport)
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+    # ── Post-exploitation : secrets de l'environnement ───────────────────────────
+    @app.get("/api/postexploit/commands", dependencies=[api])
+    def postexploit_commands(os: str = "linux"):
+        """Commandes de lecture à coller dans le shell reçu pour ramasser les secrets."""
+        return {"commands": postexploit.harvest_commands(os)}
+
+    @app.post("/api/postexploit/scan", dependencies=[api])
+    def postexploit_scan(body: PostExploitScan):
+        """Extrait les secrets probables d'une sortie collée (env, config, dump SQLite)."""
+        findings = postexploit.scan_secrets(body.text)
+        return {"findings": findings, "creds": postexploit.findings_to_creds(findings)}
 
     @app.get("/api/workspaces/{name}/report.md", dependencies=[api],
              response_class=PlainTextResponse)
