@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from chocoscan.workspace import State
+from chocoscan.workspace import State, host_in_scope
 
 WINDOWS = os.name == "nt"
 HOSTS_PATH = Path(r"C:\Windows\System32\drivers\etc\hosts") if WINDOWS else Path("/etc/hosts")
@@ -48,7 +48,8 @@ def check(state: State, path: Path | None = None) -> dict:
         ips = known.get(h.name, set())
         status = "ok" if h.ip in ips else ("autre-ip" if ips else "manquant")
         names.append({"name": h.name, "ip": h.ip, "source": h.source, "kind": h.kind,
-                      "status": status, "current": sorted(ips)})
+                      "status": status, "current": sorted(ips),
+                      "in_scope": host_in_scope(h.name, state.scope, state.exclude)})
 
     # Une ligne par IP, domaine en premier (convention : « IP domaine dc01.domaine … »)
     missing: dict[str, list[str]] = {}
@@ -69,5 +70,28 @@ def check(state: State, path: Path | None = None) -> dict:
         "command": command,
         "stale": [f"{n['name']} pointe vers {', '.join(n['current'])} au lieu de {n['ip']}" for n in wrong],
         "domain": best_domain(state),
+        "scope_missing": scope_candidates(state),
         "admin": "PowerShell en administrateur" if WINDOWS else "sudo",
     }
+
+
+def scope_candidates(state: State) -> list[str]:
+    """
+    Noms trouvés sur une IP du scope mais absents du scope : le repeater et les outils
+    refuseraient « Host: darktrust ». Un nom vu sur une IP hors scope n'est jamais proposé.
+    """
+    out = []
+    for h in state.hostnames:
+        if (host_in_scope(h.ip, state.scope, state.exclude)
+                and not host_in_scope(h.name, state.scope, state.exclude)
+                and not (state.exclude and host_in_scope(h.name, state.exclude))):
+            out.append(h.name)
+    return list(dict.fromkeys(out))
+
+
+def add_to_scope(state: State, names=None) -> list[str]:
+    """Ajoute au scope les noms proposés (tous, ou ceux demandés parmi eux). Renvoie ceux ajoutés."""
+    allowed = scope_candidates(state)
+    pick = [n for n in allowed if names is None or n in {x.lower() for x in names}]
+    state.scope += [n for n in pick if n not in state.scope]
+    return pick

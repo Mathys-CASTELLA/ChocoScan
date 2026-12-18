@@ -19,6 +19,10 @@ DNS_HOST_RE = re.compile(r"^\s*(?:DNS_Computer_Name|FQDN):\s*([A-Za-z0-9.-]+)\s*
 # ssl-cert : « Subject: commonName=dc01.htb.local » et « Subject Alternative Name: DNS:a, DNS:b »
 CERT_CN_RE = re.compile(r"Subject: commonName=([A-Za-z0-9.-]+)")
 CERT_SAN_RE = re.compile(r"DNS:([A-Za-z0-9.*-]+)")
+# Machine seule (box HTB sans domaine : « DNS_Domain_Name: DarkTrust ») : NetBIOS en dernier recours
+NETBIOS_HOST_RE = re.compile(r"^\s*(?:NetBIOS_Computer_Name|Computer name):\s*([A-Za-z0-9-]+)\s*$", re.M)
+# Scripts qui donnent le vrai nom de la machine : un nom sans point y est fiable
+NAME_SCRIPTS = ("rdp-ntlm-info", "http-ntlm-info", "smb-os-discovery", "ssl-cert")
 
 
 def script_names(script_id: str, out: str, ip: str, where: str) -> list[HostName]:
@@ -27,13 +31,24 @@ def script_names(script_id: str, out: str, ip: str, where: str) -> list[HostName
     m = REDIRECT_RE.search(out)
     if m:
         names.append(HostName(m.group(1), ip, f"redirection HTTP {where}", "domain"))
+    found = []
     if script_id.endswith("ntlm-info") or script_id == "smb-os-discovery":
-        names += [HostName(d, ip, f"{script_id} {where}", "domain") for d in DNS_DOMAIN_RE.findall(out)]
-        names += [HostName(d, ip, f"{script_id} {where}", "host") for d in DNS_HOST_RE.findall(out)]
+        found += [HostName(d, ip, f"{script_id} {where}", "domain") for d in DNS_DOMAIN_RE.findall(out)]
+        found += [HostName(d, ip, f"{script_id} {where}", "host") for d in DNS_HOST_RE.findall(out)]
     if script_id == "ssl-cert":
         for d in CERT_CN_RE.findall(out) + CERT_SAN_RE.findall(out):
-            names.append(HostName(d, ip, f"certificat TLS {where}", "host"))
-    return names
+            found.append(HostName(d, ip, f"certificat TLS {where}", "host"))
+    if script_id.endswith("ntlm-info") or script_id in NAME_SCRIPTS:
+        dotted = [n for n in found if "." in n.name.strip(".")]
+        if dotted:
+            found = dotted                  # un FQDN existe : « FOREST » seul n'apporte rien
+        else:
+            # Machine hors domaine (Windows en workgroup) : son nom seul est le seul vhost possible
+            if script_id != "ssl-cert" and not found:
+                found = [HostName(d, ip, f"{script_id} {where}", "host") for d in NETBIOS_HOST_RE.findall(out)]
+            for n in found:
+                n.single = True
+    return names + found
 
 
 def is_http(svc: Service, tunnel: str = "") -> bool:
