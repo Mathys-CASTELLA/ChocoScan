@@ -1,0 +1,275 @@
+"""
+Plusieurs shells reçus en parallèle dans la console.
+
+Jusqu'ici un seul shell à la fois était utilisable : le listener était un job comme
+un autre et les panneaux « Lancer » (secrets post-exploit, rapatriement de fichier)
+envoyaient leurs commandes au job sélectionné, quel qu'il soit. Dès qu'on a deux
+machines compromises (très courant : un conteneur **et** l'hôte, ou deux hôtes d'un
+même domaine), on perd le fil.
+
+Ce module ajoute une couche de **sessions** par-dessus les jobs de shell existants :
+
+- chaque job de shell (listener netcat, evil-winrm…) devient une session nommée,
+  nommable à la main (« conteneur web », « DC01 ») et étiquetable par OS ;
+- une session est **active** : c'est elle que visent les boutons « Lancer » des
+  panneaux, et la bascule d'une session à l'autre se fait d'un clic ;
+- quand une session tombe (shell perdu, cible redémarrée), elle passe en « fermée »
+  et l'active bascule toute seule sur une autre session encore en vie, sans toucher
+  aux autres ni au listener qui attend encore ;
+- un port libre est proposé pour chaque nouveau listener, pour qu'un deuxième
+  listener ne vienne pas se cogner au port du premier.
+
+Rien n'est lancé ici : le module ne fait que **décrire** les jobs de shell du
+workspace et retenir leurs noms (fichier `shells.json` du workspace). Le moteur de
+jobs reste seul à parler aux processus.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import socket
+from typing import Any, Iterable
+
+# Outils dont le job est un shell interactif (l'interface a la même liste).
+SHELL_TOOLS = ("listener", "evil-winrm")
+
+MAX_NAME = 60
+NAME_BAD = re.compile(r"[\x00-\x1f\x7f]")
+RUNNING = "running"
+
+
+def is_shell_job(job: dict) -> bool:
+    """Vrai si ce job est un shell interactif (et pas un scan)."""
+    return isinstance(job, dict) and job.get("tool") in SHELL_TOOLS
+
+
+def clean_name(name: str) -> str:
+    """Nom de session lisible : pas de caractère de contrôle, longueur bornée."""
+    out = NAME_BAD.sub(" ", str(name or "")).strip()
+    return out[:MAX_NAME]
+
+
+def job_port(job: dict) -> int | None:
+    """Port d'écoute d'un job de shell, lu dans ses arguments (`nc -lvnp 4444`)."""
+    argv = job.get("argv") or []
+    for arg in reversed([str(a) for a in argv]):
+        if arg.isdigit() and 0 < int(arg) < 65536:
+            return int(arg)
+    return None
+
+
+def job_host(job: dict) -> str:
+    """Hôte visé quand le shell en vise un (evil-winrm -i 10.10.11.5)."""
+    argv = [str(a) for a in (job.get("argv") or [])]
+    for flag in ("-i", "--ip", "-t", "--target"):
+        if flag in argv:
+            idx = argv.index(flag) + 1
+            if idx < len(argv):
+                return argv[idx]
+    return ""
+
+
+def guess_os(job: dict) -> str:
+    """« windows » pour evil-winrm, « linux » par défaut (modifiable à la main)."""
+    return "windows" if job.get("tool") == "evil-winrm" else "linux"
+
+
+# ── Noms et session active, retenus dans le workspace ─────────────────────────
+
+def _path(ws):
+    return ws.dir / "shells.json"
+
+
+def load_meta(ws) -> dict:
+    """{'names': {job_id: nom}, 'os': {job_id: linux|windows}, 'active': job_id}."""
+    try:
+        data = json.loads(_path(ws).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    names = data.get("names") if isinstance(data.get("names"), dict) else {}
+    oses = data.get("os") if isinstance(data.get("os"), dict) else {}
+    return {
+        "names": {str(k): clean_name(v) for k, v in names.items() if clean_name(v)},
+        "os": {str(k): ("windows" if str(v).lower().startswith("win") else "linux") for k, v in oses.items()},
+        "active": str(data.get("active") or ""),
+    }
+
+
+def save_meta(ws, meta: dict) -> dict:
+    """Écriture atomique : un arrêt brutal ne laisse jamais un shells.json à moitié écrit."""
+    ws.dir.mkdir(parents=True, exist_ok=True)
+    path = _path(ws)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+    return meta
+
+
+# ── Vue des sessions ──────────────────────────────────────────────────────────
+
+def sessions(ws, jobs: Iterable[dict]) -> dict:
+    """Décrit les shells du workspace : sessions (vivantes d'abord) et session active.
+
+    Renvoie `{"sessions": [...], "active": job_id, "alive": n, "next_port": p}`.
+    Chaque session : `id, name, auto_name, tool, tool_name, os, port, host, status,
+    alive, active, started, command`.
+    """
+    meta = load_meta(ws)
+    shells = [j for j in jobs if is_shell_job(j)]
+    # Les plus anciennes d'abord pour que « shell 1 » reste « shell 1 » d'un appel à l'autre
+    shells.sort(key=lambda j: (float(j.get("started") or 0), str(j.get("id"))))
+
+    out: list[dict] = []
+    for i, job in enumerate(shells, start=1):
+        jid = str(job.get("id") or "")
+        port = job_port(job)
+        auto = f"shell {i}" + (f" (port {port})" if port else "")
+        alive = job.get("status") == RUNNING
+        out.append({
+            "id": jid,
+            "name": meta["names"].get(jid) or auto,
+            "auto_name": auto,
+            "named": jid in meta["names"],
+            "tool": job.get("tool", ""),
+            "tool_name": job.get("tool_name", ""),
+            "os": meta["os"].get(jid) or guess_os(job),
+            "port": port,
+            "host": job_host(job),
+            "status": job.get("status", ""),
+            "alive": alive,
+            "started": float(job.get("started") or 0),
+            "command": job.get("command", ""),
+        })
+
+    # Vivantes en premier, puis les plus récentes : la liste reste lisible après
+    # une longue session où des shells sont tombés.
+    out.sort(key=lambda s: (not s["alive"], -s["started"]))
+
+    active = resolve_active(out, meta["active"])
+    for s in out:
+        s["active"] = s["id"] == active
+    if active != meta["active"]:
+        save_meta(ws, {**meta, "active": active})
+
+    alive_ids = [s["id"] for s in out if s["alive"]]
+    return {
+        "sessions": out,
+        "active": active,
+        "alive": len(alive_ids),
+        "next_port": next_port(out),
+    }
+
+
+def resolve_active(session_list: list[dict], wanted: str) -> str:
+    """Session active, avec repli : si celle demandée est tombée, on prend une vivante.
+
+    C'est la « survie propre » quand un shell meurt : les boutons « Lancer » ne
+    continuent jamais d'envoyer des commandes dans un shell mort.
+    """
+    by_id = {s["id"]: s for s in session_list}
+    if wanted and wanted in by_id and by_id[wanted]["alive"]:
+        return wanted
+    for s in session_list:            # déjà triées : vivantes d'abord, plus récente en tête
+        if s["alive"]:
+            return s["id"]
+    return wanted if wanted in by_id else ""
+
+
+def set_active(ws, jobs: Iterable[dict], job_id: str) -> dict:
+    """Bascule sur une session (refuse un job inconnu ou qui n'est pas un shell)."""
+    job_id = str(job_id or "")
+    view = sessions(ws, jobs)
+    if job_id and job_id not in {s["id"] for s in view["sessions"]}:
+        raise ValueError("Session de shell inconnue")
+    meta = load_meta(ws)
+    save_meta(ws, {**meta, "active": job_id})
+    return sessions(ws, jobs)
+
+
+def rename(ws, jobs: Iterable[dict], job_id: str, name: str) -> dict:
+    """Nomme une session (« conteneur web », « DC01 »). Nom vide = retour au nom auto."""
+    job_id = str(job_id or "")
+    view = sessions(ws, jobs)
+    if job_id not in {s["id"] for s in view["sessions"]}:
+        raise ValueError("Session de shell inconnue")
+    meta = load_meta(ws)
+    names = dict(meta["names"])
+    clean = clean_name(name)
+    if clean:
+        names[job_id] = clean
+    else:
+        names.pop(job_id, None)
+    save_meta(ws, {**meta, "names": names})
+    return sessions(ws, jobs)
+
+
+def set_os(ws, jobs: Iterable[dict], job_id: str, os_name: str) -> dict:
+    """Étiquette l'OS d'une session : décide des commandes proposées dans la console."""
+    job_id = str(job_id or "")
+    view = sessions(ws, jobs)
+    if job_id not in {s["id"] for s in view["sessions"]}:
+        raise ValueError("Session de shell inconnue")
+    meta = load_meta(ws)
+    oses = dict(meta["os"])
+    oses[job_id] = "windows" if str(os_name).lower().startswith("win") else "linux"
+    save_meta(ws, {**meta, "os": oses})
+    return sessions(ws, jobs)
+
+
+def active_session(ws, jobs: Iterable[dict]) -> dict | None:
+    """Session active **vivante**, ou None : c'est elle que visent les boutons « Lancer »."""
+    view = sessions(ws, jobs)
+    for s in view["sessions"]:
+        if s["active"] and s["alive"]:
+            return s
+    return None
+
+
+def forget(ws, keep_ids: Iterable[str]) -> dict:
+    """Oublie les noms des jobs disparus (log supprimé, workspace nettoyé)."""
+    keep = {str(x) for x in keep_ids}
+    meta = load_meta(ws)
+    return save_meta(ws, {
+        "names": {k: v for k, v in meta["names"].items() if k in keep},
+        "os": {k: v for k, v in meta["os"].items() if k in keep},
+        "active": meta["active"] if meta["active"] in keep else "",
+    })
+
+
+# ── Ports ─────────────────────────────────────────────────────────────────────
+
+def port_is_free(port: int, host: str = "0.0.0.0") -> bool:
+    """Vrai si on peut écouter sur ce port maintenant (aucun paquet envoyé)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind((host, int(port)))
+        return True
+    except (OSError, ValueError, OverflowError):
+        return False
+
+
+def next_port(session_list: list[dict], preferred: int = 4444) -> int:
+    """Port à proposer pour un nouveau listener : libre et pas déjà pris par un shell.
+
+    Un deuxième shell sur le port d'un listener déjà en écoute échouerait tout de
+    suite (« Address already in use ») : l'interface propose donc 4445, 4446…
+    """
+    taken = {s["port"] for s in session_list if s["alive"] and s["port"]}
+    start = max(1024, min(65000, int(preferred)))
+    for port in range(start, min(65536, start + 60)):
+        if port not in taken and port_is_free(port):
+            return port
+    return start
+
+
+def summary(view: dict[str, Any]) -> str:
+    """Phrase courte pour le journal / les toasts : « 2 shells en vie, actif : DC01 »."""
+    alive = view.get("alive", 0)
+    name = next((s["name"] for s in view.get("sessions", []) if s.get("active")), "")
+    if not alive:
+        return "aucun shell en vie"
+    return f"{alive} shell(s) en vie" + (f", actif : {name}" if name else "")

@@ -697,6 +697,18 @@ label.chk.opt code { color: var(--accent-text); }
 .card-head { flex-wrap: wrap; }
 .card-head strong { flex: 1 1 100%; }
 
+/* Barre des sessions de shell : plusieurs shells reçus en parallèle */
+.shells { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; padding: 0 0 .4rem; }
+.shells[hidden] { display: none; }
+.shells .seg-btn { padding: .2rem .55rem; font-size: .75rem; }
+.shell-chip { display: inline-flex; align-items: center; gap: .35rem; background: var(--panel2); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-pill); padding: .15rem .6rem; font-size: .78rem; }
+.shell-chip .dot { background: var(--run); animation: pulse 1s infinite alternate; }
+.shell-chip.viewed { box-shadow: inset 0 -2px 0 var(--accent); }
+.shell-chip.target { border-color: var(--accent); background: var(--accent-soft); }
+.shell-chip.dead { opacity: .55; }
+.shell-chip.dead .dot { background: var(--warn); animation: none; }
+
 /* Boutons des shells et cassage */
 #shell-tools { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; padding: .4rem 0 0; }
 #shell-tools[hidden] { display: none; }

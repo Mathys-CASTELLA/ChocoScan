@@ -38,6 +38,7 @@ from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi, wordlists
 from chocoscan import clienterrors, cloud, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
+from chocoscan import shells as shells_mod
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import hashes as hashes_mod
@@ -280,6 +281,20 @@ class PostExploitScan(BaseModel):
 
 class LootGrab(BaseModel):
     text: str = ""                        # sortie de console contenant le(s) bloc(s) base64
+
+
+class ShellSelect(BaseModel):
+    job: str = ""                         # session de shell à rendre active (vide = aucune)
+
+
+class ShellName(BaseModel):
+    job: str
+    name: str = ""                        # vide : retour au nom automatique (« shell 2 »)
+
+
+class ShellOs(BaseModel):
+    job: str
+    os: str = "linux"                     # linux | windows : décide des commandes proposées
 
 
 def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int = 8000) -> FastAPI:
@@ -1741,6 +1756,40 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             return build_shells(lhost, lport)
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+    # ── Shells reçus : plusieurs sessions en parallèle ────────────────────────
+    @app.get("/api/workspaces/{name}/shells", dependencies=[api])
+    def shells_list(name: str):
+        """Sessions de shell du workspace (vivantes d'abord) et session active."""
+        ws = ws_or_404(name)
+        return shells_mod.sessions(ws, jobs.list_jobs(ws))
+
+    @app.post("/api/workspaces/{name}/shells/active", dependencies=[api])
+    def shells_select(name: str, body: ShellSelect):
+        """Bascule sur une autre session : c'est elle que visent les boutons « Lancer »."""
+        ws = ws_or_404(name)
+        try:
+            return shells_mod.set_active(ws, jobs.list_jobs(ws), body.job)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+
+    @app.post("/api/workspaces/{name}/shells/name", dependencies=[api])
+    def shells_rename(name: str, body: ShellName):
+        """Nomme une session (« conteneur web », « DC01 ») pour s'y retrouver."""
+        ws = ws_or_404(name)
+        try:
+            return shells_mod.rename(ws, jobs.list_jobs(ws), body.job, body.name)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+
+    @app.post("/api/workspaces/{name}/shells/os", dependencies=[api])
+    def shells_os(name: str, body: ShellOs):
+        """Étiquette l'OS d'une session (commandes Linux ou Windows dans la console)."""
+        ws = ws_or_404(name)
+        try:
+            return shells_mod.set_os(ws, jobs.list_jobs(ws), body.job, body.os)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
 
     # ── Post-exploitation : secrets de l'environnement ───────────────────────────
     @app.get("/api/postexploit/commands", dependencies=[api])
