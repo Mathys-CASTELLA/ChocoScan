@@ -182,6 +182,69 @@ def cmd_session(args) -> None:
         raise SystemExit(str(e))
 
 
+def cmd_shell(args) -> None:
+    """Attache un REPL interactif (ou exécute --cmd) sur un job de shell ChocoScan via l'API."""
+    import json
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    base = (args.url or os.environ.get("CHOCOSCAN_URL") or "http://127.0.0.1:8000").rstrip("/")
+    token = args.token or os.environ.get("CHOCOSCAN_TOKEN") or ""
+    if not token:
+        raise SystemExit("Jeton requis : passe --token <T> ou exporte CHOCOSCAN_TOKEN")
+    ws = urllib.parse.quote(args.ws, safe="")
+    job = urllib.parse.quote(args.job, safe="")
+    endpoint = f"{base}/api/workspaces/{ws}/shells/{job}/exec"
+
+    def run_one(cmd: str) -> dict:
+        req = urllib.request.Request(
+            endpoint,
+            data=json.dumps({"cmd": cmd, "timeout": args.timeout}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-Token": token},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=args.timeout + 10) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            msg = e.read().decode("utf-8", errors="replace")
+            raise SystemExit(f"Erreur API ({e.code}) : {msg}")
+        except urllib.error.URLError as e:
+            raise SystemExit(f"Serveur ChocoScan injoignable ({base}) : {e.reason}")
+
+    if args.cmd_text:
+        res = run_one(args.cmd_text)
+        if res.get("stdout"):
+            print(res["stdout"])
+        if res.get("timed_out"):
+            console.print(f"[yellow]Timeout après {args.timeout}s (sortie partielle ci-dessus).[/]")
+            sys.exit(124)
+        if not res.get("ok"):
+            sys.exit(1)
+        return
+
+    console.print(f"[bold #5b8bd6]Attaché au shell {args.job}[/] (workspace {args.ws}) — tape [bold]exit[/] ou Ctrl+D pour détacher.")
+    while True:
+        try:
+            line = input(f"chocoscan:{args.job}> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if not line:
+            continue
+        if line in ("exit", "quit", ":q"):
+            break
+        res = run_one(line)
+        if res.get("stdout"):
+            print(res["stdout"])
+        if res.get("timed_out"):
+            console.print(f"[yellow]Timeout ({args.timeout}s)[/]")
+        if res.get("closed"):
+            console.print("[red]Session fermée.[/]")
+            break
+
+
 def main(argv: list[str] | None = None) -> None:
     if os.name == "nt":   # Windows : sortie redirigée en cp1252, les accents et les tableaux y plantent
         for stream in (sys.stdout, sys.stderr):
@@ -211,6 +274,15 @@ def main(argv: list[str] | None = None) -> None:
     se.add_argument("-m", "--nom", help="nom de la sauvegarde (« avant le privesc »)")
     se.add_argument("--vers", help="restaurer / importer dans une nouvelle cible de ce nom")
     se.set_defaults(func=cmd_session)
+
+    sh = sub.add_parser("shell", help="Attache un REPL interactif (ou exécute --cmd) sur un job de shell actif")
+    sh.add_argument("job", help="identifiant du job de shell (ex : 20261218-...-listener-ab12)")
+    sh.add_argument("--ws", required=True, help="nom du workspace")
+    sh.add_argument("--url", default="", help="URL du serveur ChocoScan (défaut : $CHOCOSCAN_URL ou http://127.0.0.1:8000)")
+    sh.add_argument("--token", default="", help="jeton API (défaut : $CHOCOSCAN_TOKEN)")
+    sh.add_argument("--cmd", dest="cmd_text", default="", help="exécute une commande unique et affiche sa sortie")
+    sh.add_argument("--timeout", type=float, default=15.0, help="délai max par commande en secondes (défaut : 15)")
+    sh.set_defaults(func=cmd_shell)
 
     from chocoscan import webtools
     webtools.add_parsers(sub)              # chocoscan js / chocoscan burp (lancés comme des jobs)

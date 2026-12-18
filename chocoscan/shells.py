@@ -81,8 +81,11 @@ def _path(ws):
     return ws.dir / "shells.json"
 
 
+MAX_HISTORY = 100
+
+
 def load_meta(ws) -> dict:
-    """{'names': {job_id: nom}, 'os': {job_id: linux|windows}, 'active': job_id}."""
+    """{'names': {job_id: nom}, 'os': {job_id: linux|windows}, 'active': job_id, 'history': {job_id: [...]}}."""
     try:
         data = json.loads(_path(ws).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -91,10 +94,12 @@ def load_meta(ws) -> dict:
         data = {}
     names = data.get("names") if isinstance(data.get("names"), dict) else {}
     oses = data.get("os") if isinstance(data.get("os"), dict) else {}
+    hist = data.get("history") if isinstance(data.get("history"), dict) else {}
     return {
         "names": {str(k): clean_name(v) for k, v in names.items() if clean_name(v)},
         "os": {str(k): ("windows" if str(v).lower().startswith("win") else "linux") for k, v in oses.items()},
         "active": str(data.get("active") or ""),
+        "history": {str(k): v[-MAX_HISTORY:] for k, v in hist.items() if isinstance(v, list)},
     }
 
 
@@ -115,7 +120,7 @@ def sessions(ws, jobs: Iterable[dict]) -> dict:
 
     Renvoie `{"sessions": [...], "active": job_id, "alive": n, "next_port": p}`.
     Chaque session : `id, name, auto_name, tool, tool_name, os, port, host, status,
-    alive, active, started, command`.
+    alive, connected, active, started, command`.
     """
     meta = load_meta(ws)
     shells = [j for j in jobs if is_shell_job(j)]
@@ -140,6 +145,8 @@ def sessions(ws, jobs: Iterable[dict]) -> dict:
             "host": job_host(job),
             "status": job.get("status", ""),
             "alive": alive,
+            "connected": bool(job.get("shell_connected")),
+            "active": False,
             "started": float(job.get("started") or 0),
             "command": job.get("command", ""),
         })
@@ -236,7 +243,45 @@ def forget(ws, keep_ids: Iterable[str]) -> dict:
         "names": {k: v for k, v in meta["names"].items() if k in keep},
         "os": {k: v for k, v in meta["os"].items() if k in keep},
         "active": meta["active"] if meta["active"] in keep else "",
+        "history": {k: v for k, v in meta["history"].items() if k in keep},
     })
+
+
+def record_command(ws, job_id: str, cmd: str, result: dict) -> list[dict]:
+    """Ajoute une commande exécutée à l'historique de cette session (100 au plus)."""
+    import time
+    meta = load_meta(ws)
+    hist = dict(meta["history"])
+    entries = list(hist.get(job_id) or [])
+    entries.append({
+        "ts": time.time(),
+        "cmd": str(cmd)[:500],
+        "ok": bool(result.get("ok")),
+        "timed_out": bool(result.get("timed_out")),
+        "elapsed_ms": int(result.get("elapsed_ms") or 0),
+        "preview": str(result.get("stdout") or "")[:300],
+    })
+    hist[job_id] = entries[-MAX_HISTORY:]
+    save_meta(ws, {**meta, "history": hist})
+    return hist[job_id]
+
+
+def get_history(ws, job_id: str) -> list[dict]:
+    return list(load_meta(ws)["history"].get(str(job_id), []))
+
+
+def upgrade_commands(os_name: str = "linux") -> list[dict]:
+    """Commandes standards pour stabiliser le terminal interactif d'une session."""
+    if str(os_name).lower().startswith("win"):
+        return [
+            {"label": "Encodage UTF-8 (chcp)", "cmd": "chcp 65001"},
+            {"label": "Contexte PowerShell", "cmd": "$PSVersionTable.PSVersion; whoami /all"},
+        ]
+    return [
+        {"label": "PTY Python 3", "cmd": "python3 -c 'import pty; pty.spawn(\"/bin/bash\")'"},
+        {"label": "PTY script", "cmd": "script -qc /bin/bash /dev/null"},
+        {"label": "Variables terminal", "cmd": "export TERM=xterm-256color; stty rows 40 cols 140"},
+    ]
 
 
 # ── Ports ─────────────────────────────────────────────────────────────────────
