@@ -1,6 +1,7 @@
 """Butin : rapatrier un fichier de la cible par la console (base64 entre marqueurs)."""
 
 import base64
+import os
 
 import pytest
 from fastapi.testclient import TestClient
@@ -113,7 +114,8 @@ def test_save_no_overwrite_and_perms():
     p2 = loot.save(ws, "x.db", b"two")
     assert p1.name == "x.db" and p2.name == "x-2.db"
     assert p1.read_bytes() == b"one" and p2.read_bytes() == b"two"
-    assert (p1.stat().st_mode & 0o777) == 0o600
+    if os.name == "posix":              # Windows n'honore pas les bits POSIX ; chmod y est sans effet
+        assert (p1.stat().st_mode & 0o777) == 0o600
 
 
 def test_path_in_loot_blocks_traversal():
