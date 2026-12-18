@@ -110,6 +110,7 @@ class HostName:
     ip: str
     source: str = ""             # d'où il vient (redirection HTTP port 80, LDAP, vhost…)
     kind: str = "host"           # domain (domaine du site ou de l'AD) | host (machine, vhost)
+    single: bool = False         # nom sans point accepté (NTLM / certificat d'une machine hors domaine)
 
 
 @dataclass
@@ -522,13 +523,13 @@ def merge_hostnames(state: State, names) -> int:
     added = 0
     for n in names:
         name = n.name.strip().rstrip(".").lower()
-        if (not name or not HOST_RE.match(name) or "." not in name or name.startswith("*")
+        if (not name or not HOST_RE.match(name) or ("." not in name and not n.single) or name.startswith("*")
                 or name == "localhost" or name.endswith(".localdomain") or _is_ip(name)
                 or not _is_ip(n.ip)):
             continue
         cur = index.get((name, n.ip))
         if cur is None:
-            cur = HostName(name=name, ip=n.ip, source=n.source, kind=n.kind)
+            cur = HostName(name=name, ip=n.ip, source=n.source, kind=n.kind, single="." not in name)
             state.hostnames.append(cur)
             index[(name, n.ip)] = cur
             added += 1

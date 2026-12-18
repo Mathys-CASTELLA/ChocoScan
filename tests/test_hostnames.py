@@ -100,3 +100,48 @@ def test_hosts_endpoint_and_domain_patch():
         d = c.get("/api/workspaces/box/dashboard", headers=H).json()
         assert not any(a["kind"] == "domain" for a in d["actions"])
         assert c.get("/api/workspaces/nope/hosts", headers=H).status_code == 404
+
+
+# Box Windows hors domaine (HTB DarkTrust) : aucun nom avec un point, mais le nom de la machine compte
+WORKGROUP_XML = """<nmaprun><host><address addr="10.10.11.90" addrtype="ipv4"/><ports>
+  <port protocol="tcp" portid="443"><state state="open"/><service name="https" tunnel="ssl"/>
+    <script id="ssl-cert" output="Subject: commonName=DarkTrust&#xa;Issuer: commonName=DarkTrust"/></port>
+  <port protocol="tcp" portid="3389"><state state="open"/><service name="ms-wbt-server"/>
+    <script id="rdp-ntlm-info" output="&#xa;  Target_Name: DARKTRUST&#xa;  NetBIOS_Domain_Name: DARKTRUST&#xa;  NetBIOS_Computer_Name: DARKTRUST&#xa;  DNS_Domain_Name: DarkTrust&#xa;  DNS_Computer_Name: DarkTrust&#xa;  Product_Version: 10.0.26100"/></port>
+</ports></host></nmaprun>"""
+
+
+def test_workgroup_machine_name_kept():
+    res = parse_xml(WORKGROUP_XML)
+    st = State(name="d", target="10.10.11.90", scope=["10.10.11.90"])
+    assert merge_hostnames(st, res.hostnames) == 1
+    h = st.hostnames[0]
+    assert (h.name, h.kind, h.single) == ("darktrust", "domain", True)
+    assert hostsfile.best_domain(st) == "darktrust"
+    assert hostsfile.check(st)["scope_missing"] == ["darktrust"]
+
+
+def test_netbios_only_when_no_dns_name():
+    xml = WORKGROUP_XML.replace("DNS_Domain_Name: DarkTrust&#xa;  DNS_Computer_Name: DarkTrust&#xa;  ", "")
+    xml = xml.replace('<script id="ssl-cert" output="Subject: commonName=DarkTrust&#xa;Issuer: commonName=DarkTrust"/>', "")
+    st = State(name="d", target="10.10.11.90")
+    merge_hostnames(st, parse_xml(xml).hostnames)
+    assert [h.name for h in st.hostnames] == ["darktrust"]
+    # Un FQDN existe : le nom NetBIOS seul n'est pas ajouté
+    st2 = State(name="f", target="10.10.10.161")
+    merge_hostnames(st2, parse_xml(DC_XML).hostnames)
+    assert "forest" not in [h.name for h in st2.hostnames]
+
+
+def test_hosts_to_scope_endpoint():
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", json={"name": "dt", "target": "10.10.11.90"}, headers=H)
+        ws = Workspace("dt")
+        ws.update(lambda st: merge_hostnames(st, parse_xml(WORKGROUP_XML).hostnames + [
+            HostName("evil.htb", "10.10.99.99", "redirection HTTP port 80", "domain")]))
+        r = c.get("/api/workspaces/dt/hosts", headers=H).json()
+        assert r["scope_missing"] == ["darktrust"]          # evil.htb : vu sur une IP hors scope, jamais proposé
+        assert c.get("/api/workspaces/dt", headers=H).json()["scope_missing"] == 1
+        r = c.post("/api/workspaces/dt/hosts/scope", json={}, headers=H).json()
+        assert r["added"] == ["darktrust"] and "darktrust" in r["scope"]
+        assert c.get("/api/workspaces/dt/hosts", headers=H).json()["scope_missing"] == []

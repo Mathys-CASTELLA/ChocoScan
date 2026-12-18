@@ -88,6 +88,10 @@ class RestoreBody(BaseModel):
     into: str = ""                        # vide : remplace la cible ; sinon nouvelle cible (copie)
 
 
+class HostsScope(BaseModel):
+    names: list[str] | None = None      # None = tous les noms proposés
+
+
 class WorkspacePatch(BaseModel):
     notes: str | None = None
     domain: str | None = None
@@ -567,9 +571,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
 
     def hosts_summary(st) -> dict:
         if not st.hostnames:
-            return {"hosts_missing": 0, "domain_hint": ""}
+            return {"hosts_missing": 0, "domain_hint": "", "scope_missing": 0}
         etc = hostsfile.check(st)
-        return {"hosts_missing": etc["missing"], "domain_hint": etc["domain"] if etc["domain"] != st.domain else ""}
+        return {"hosts_missing": etc["missing"], "domain_hint": etc["domain"] if etc["domain"] != st.domain else "",
+                "scope_missing": len(etc["scope_missing"])}
 
     @app.get("/api/workspaces/{name}/endpoints", dependencies=[api])
     def list_endpoints(name: str, q: str = "", limit: int = Query(300, ge=1, le=5000)):
@@ -820,6 +825,20 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def etc_hosts(name: str):
         """Noms trouvés (domaine, DC, vhosts) et ce qui manque dans /etc/hosts."""
         return hostsfile.check(ws_or_404(name).load())
+
+    @app.post("/api/workspaces/{name}/hosts/scope", dependencies=[api])
+    def hosts_to_scope(name: str, body: HostsScope):
+        """Met dans le scope les noms trouvés sur une IP du scope (DarkTrust vu par rdp-ntlm-info…)."""
+        ws = ws_or_404(name)
+        added: list[str] = []
+
+        def apply(st):
+            added.extend(hostsfile.add_to_scope(st, body.names))
+            if added:
+                journal_mod.add_entry(st, "note", f"Scope : {', '.join(added)} ajouté(s) (noms trouvés par les scans)",
+                                      phase="recon")
+        ws.update(apply)
+        return {"added": added, "scope": ws.load().scope}
 
     @app.patch("/api/workspaces/{name}", dependencies=[api])
     def patch_ws(name: str, body: WorkspacePatch):

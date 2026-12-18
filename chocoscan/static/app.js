@@ -144,8 +144,9 @@ async function refreshState() {
   renderModeSwitch(); renderAiToggle();
   $("#ws-info").textContent = `${st.target}${st.domain ? " · " + st.domain : ""} · ${st.services.length} services · ${st.findings.length} résultats`;
   const chip = $("#hosts-chip");
-  chip.hidden = !(st.domain_hint && !st.domain) && !st.hosts_missing;
-  chip.textContent = st.domain_hint && !st.domain ? `Domaine détecté : ${st.domain_hint}` : `/etc/hosts : ${st.hosts_missing} nom(s) à ajouter`;
+  chip.hidden = !(st.domain_hint && !st.domain) && !st.hosts_missing && !st.scope_missing;
+  chip.textContent = st.domain_hint && !st.domain ? `Domaine détecté : ${st.domain_hint}`
+    : st.hosts_missing ? `/etc/hosts : ${st.hosts_missing} nom(s) à ajouter` : `${st.scope_missing} nom(s) hors scope`;
   render();
 }
 
@@ -1052,6 +1053,14 @@ async function hostsDialog() {
         h("td", { class: "muted small" }, n.source),
         h("td", {}, h("span", { class: `hstat ${HOST_STATUS[n.status][1]}` }, HOST_STATUS[n.status][0])),
         h("td", {}, n.kind === "domain" && n.name !== st.domain && n.name !== r.domain ? use(n.name) : null)))) : null,
+    r.scope_missing && r.scope_missing.length ? h("div", { class: "hosts-best" },
+      h("div", { class: "grow" }, h("strong", {}, `Hors scope : ${r.scope_missing.join(", ")}`),
+        h("div", { class: "muted small" }, "Trouvés sur une IP du scope. Sans eux, le repeater et les outils refusent ces noms (en-tête Host compris).")),
+      h("button", { class: "small", onclick: async () => {
+        try {
+          const x = await api(`/api/workspaces/${S.ws}/hosts/scope`, { method: "POST", body: {} });
+          toast(`Ajouté au scope : ${x.added.join(", ")}`); await hostsDialog(); await refreshState();
+        } catch (e) { toast(e.message, true); } } }, "Ajouter au scope")) : null,
     ...r.stale.map((x) => h("p", { class: "error small" }, `${x} : supprime d'abord l'ancienne ligne (sudo nano ${r.path}).`)),
     r.missing ? h("div", {},
       h("p", { class: "small" }, `À ajouter dans ${r.path}. Il faut ${r.admin}, donc ChocoScan ne le fait pas lui-même : copie la commande dans ton terminal.`),
