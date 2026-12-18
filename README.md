@@ -94,6 +94,7 @@ Variables d'environnement utiles (toutes facultatives) :
 |---|---|
 | `CHOCOSCAN_HOME=/chemin` | Dossier des données (par défaut `~/.chocoscan`) |
 | `CHOCOSCAN_WSL_DISTRO=…` | Windows : distribution WSL où lancer les outils sans version Windows (par défaut `kali-linux`) |
+| `CHOCOSCAN_KEV_DAYS=92` | Fenêtre des CVE KEV récentes reliées aux technos Microsoft courantes (IIS, Exchange…), en jours |
 | `NVD_API_KEY=…` | Clé gratuite du NVD ([demande ici](https://nvd.nist.gov/developers/request-an-api-key)) : recherche de CVE environ 10 fois plus rapide |
 | `GITHUB_TOKEN=ghp_…` | Lève la limite de l'API GitHub (installation d'outils, trufflehog) |
 | `IPINFO_TOKEN=…` | Plus de requêtes pour la géolocalisation de l'infrastructure (OSINT) |
@@ -438,7 +439,7 @@ d'utilisateurs (kerbrute, rpcclient, OSINT) pour ne pas verrouiller des comptes 
 
 ### Recherche d'exploits et CVE
 
-Il n'y a pas de base de CVE locale. Après chaque scan nmap, ChocoScan interroge
+Il n'y a pas de base de CVE locale (sauf le catalogue KEV, voir plus bas). Après chaque scan nmap, ChocoScan interroge
 l'[API du NVD](https://nvd.nist.gov/developers/vulnerabilities) pour chaque produit (grâce au CPE de
 nmap) et compare lui-même la **version exacte** aux plages vulnérables.
 
@@ -459,7 +460,16 @@ chaque appli par les routes qu'elle expose (`/api/v1/version`, `/health/readines
 - **⬇ Exploit EDB-xxxxx** copie l'exploit public depuis la copie locale d'Exploit-DB dans
   `workspaces/<cible>/exploits/`, **sans droit d'exécution** : ChocoScan ne le lance jamais.
 
-Les réponses du NVD restent 24 h en cache. L'onglet a aussi searchsploit, nmap `--script vuln` et
+**Technos courantes ↔ CVE KEV récentes.** Pour IIS / ASP.NET, Exchange, SharePoint et RDP, la version
+visible ne dit rien du niveau de correctifs (« IIS 10.0 » couvre tous les Windows Server depuis 2016,
+`X-AspNet-Version: 4.0.30319` ne donne pas le build de System.Web.dll). ChocoScan garde donc une copie
+locale du [catalogue KEV de la CISA](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
+(miroir GitHub `cisagov/kev-data` en secours) et, dès que l'une de ces technos est détectée, même sans
+version, remonte les CVE **ajoutées au KEV ces trois derniers mois** : en *à vérifier*, avec le badge
+**KEV récente · vérifier le build**, toujours visibles et notées dans le journal. Exemple : IIS 10 sur
+HTB DarkTrust → CVE-2026-142748 (.NET Framework, KEV du 2026-12-09).
+
+Les réponses du NVD restent 24 h en cache, le catalogue KEV 12 h. L'onglet a aussi searchsploit, nmap `--script vuln` et
 nuclei (dont `-tags takeover`).
 
 <p align="center"><img src="docs/img/recherche-exploits.png" width="820" alt="CVE du NVD triées par confiance : CVSS, 🔥 exploitée (CISA KEV), exploit public, boutons Vérifier, Analyser et Exploit EDB"><br><sub><i>CVE du NVD triées par confiance : CVSS, 🔥 exploitée (CISA KEV), exploit public, boutons Vérifier, Analyser et Exploit EDB</i></sub></p>
@@ -882,6 +892,7 @@ Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace
 ├── checks.d/            tes commandes de vérification de CVE
 ├── docs/                tes pense-bêtes
 ├── cache/nvd/           réponses du NVD (gardées 24 h)
+├── cache/kev/           catalogue CISA KEV (gardé 12 h)
 ├── wordlists/           wordlists téléchargées (chocoscan wordlists)
 ├── logs/interface.log   erreurs JavaScript de l'interface (une ligne JSON par erreur)
 └── bin/  opt/           outils installés depuis GitHub
@@ -935,6 +946,7 @@ chocoscan/
 ├── dashboard.py    carte de la cible, avancement, prochaines actions
 ├── overview.py     vue d'ensemble de toutes les cibles
 ├── nvd.py, cves.py recherche NVD (CPE, cache, débit) et comparaison des versions
+├── kev.py          catalogue CISA KEV local : techno courante ↔ CVE exploitées récemment
 ├── webapps.py      applis web avec version (WhatWeb, httpx, chocoscan webver) pour leurs CVE
 ├── checks.yaml     commandes de vérification des CVE connues
 ├── exploits.py     script de vérification, copie des exploits Exploit-DB

@@ -340,6 +340,15 @@ def autopilot_report(state: State, run, jobs: list[dict], dash: dict, hosts: dic
             L.append(f"- **{f.cve}** [{f.confidence}] {where}{score}{cwe}{extra} : {f.title}{link}")
         L.append("")
 
+    kev_recent = [f for f in state.findings if f.source == "cve" and f.kev_recent and f.confidence == "à vérifier"]
+    if kev_recent:
+        L += ["## CVE exploitées récemment (CISA KEV) à vérifier", "",
+              "_Techno détectée, mais la version visible ne dit pas si le correctif est appliqué : vérifie le build._", ""]
+        for f in sorted(kev_recent, key=lambda f: f.kev_recent, reverse=True)[:10]:
+            score = f" · CVSS {f.score:.1f}" if f.score is not None else ""
+            L.append(f"- **{f.cve}** {f.target or f'port {f.port}'}{score} · KEV du {f.kev_recent} : {f.title}")
+        L.append("")
+
     if state.creds or state.users:
         L += ["## Identifiants et utilisateurs", ""]
         for cr in state.creds:
