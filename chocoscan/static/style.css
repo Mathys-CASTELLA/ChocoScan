@@ -194,8 +194,8 @@ label input { color: var(--text); font-size: .9rem; }
 
 main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(24rem, 42%); min-height: 0; }
 main[hidden] { display: none; }
-.left { padding: 1rem; overflow-y: auto; }
-.right { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.left { padding: 1rem; overflow-y: auto; min-width: 0; }
+.right { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 
 nav { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .85rem; }
 .tab { display: inline-flex; align-items: center; gap: .45rem; background: var(--panel2); color: var(--muted); }
@@ -538,7 +538,7 @@ dialog label input { width: 100%; }
 #toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--accent-border); box-shadow: 0 4px 18px var(--accent-glow); padding: .5rem 1rem; border-radius: var(--radius-md); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
 #toast.show { opacity: 1; } #toast.bad { border-color: var(--bad); box-shadow: none; }
 
-@media (max-width: 900px) { body { height: auto; min-height: 100vh; } main { grid-template-columns: 1fr; } .left { overflow-y: visible; } .right { border-left: 0; border-top: 1px solid var(--line); min-height: 60vh; } }
+@media (max-width: 900px) { body { height: auto; min-height: 100vh; } main { grid-template-columns: minmax(0, 1fr); } .left { overflow-y: visible; } .right { border-left: 0; border-top: 1px solid var(--line); min-height: 60vh; } .panel { overflow-x: auto; } .panel .row { flex-wrap: wrap; } }
 
 dialog.wide { width: min(52rem, 94vw); }
 .dlg-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .6rem; }
@@ -1165,4 +1165,4 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 .rep-status { font-weight: 600; }
 .rep-warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent);
   border-left: 3px solid var(--warn); border-radius: var(--radius-md); padding: .3rem .5rem; }
-@media (max-width: 1100px) { .rep { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .rep { grid-template-columns: minmax(0, 1fr); } }

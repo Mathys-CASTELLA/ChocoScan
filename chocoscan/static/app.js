@@ -2660,7 +2660,7 @@ function renderJobs() {
   $("#jobs").replaceChildren(...S.jobs.map((j) =>
     h("li", { class: `job ${j.status}${j.id === S.job ? " active" : ""}`, onclick: () => selectJob(j.id) },
       h("span", { class: "dot" }), h("span", {}, j.tool_name), h("span", { class: "muted small" }, fmt(j.started)),
-      j.parsed ? h("span", { class: "muted small parsed" }, j.parsed) : null)));
+      j.parsed ? h("span", { class: "muted small parsed", title: j.diagnostic || "" }, j.parsed) : null)));
   if (!S.jobs.length) $("#jobs").append(h("li", { class: "muted small" }, "Aucun job lancé"));
 }
 
@@ -3042,6 +3042,9 @@ function connect() {
       upsertRun(msg.run);
       if (wasRunning !== !!running()) render();
       else scheduleDash();
+    } else if (msg.type === "shell_connected" && msg.workspace === S.ws) {
+      toast(`Shell connecté : ${msg.info || msg.job}`);
+      refreshShells();
     } else if (msg.type === "state" && msg.workspace === S.ws) {
       await refreshState();
     }
@@ -4378,11 +4381,12 @@ async function repeaterDialog(prefill = null) {
   // En mode brut, les redirections ne sont jamais suivies : on grise la case.
   const syncRaw = () => { follow.disabled = rawck.checked; };
   rawck.addEventListener("change", syncRaw);
+  syncRaw();
   const fill = (r) => {
     method.value = r.method; url.value = r.url; headers.value = r.headers || ""; body.value = r.body || "";
     if (r.follow != null) follow.checked = r.follow;
     if (r.insecure != null) insecure.checked = r.insecure;
-    if (r.raw != null) rawck.checked = r.raw;
+    if (r.raw != null || "follow" in r) rawck.checked = Boolean(r.raw);
     syncRaw(); read();
   };
 
@@ -4484,23 +4488,27 @@ async function repeaterDialog(prefill = null) {
     finally { sendBtn.disabled = false; sendBtn.textContent = "Envoyer ▶"; }
   };
   sendBtn.onclick = send;
+  const openInline = (box) => {
+    reqPane.querySelectorAll(".rep-inline").forEach((el) => el.remove());
+    reqPane.prepend(box);
+  };
   const raw = async () => {
     const ta = h("textarea", { rows: 12, spellcheck: "false", placeholder: "GET /api/users?id=1 HTTP/1.1\nHost: box.htb\nCookie: session=…\n\n(corps éventuel)" });
     const scheme = h("select", {}, h("option", { value: "" }, "http ou https : deviné"), h("option", { value: "https" }, "https"), h("option", { value: "http" }, "http"));
-    const box = h("div", { class: "panel" }, h("p", { class: "muted small" }, "Colle une requête brute (Burp : clic droit > Copy request ; navigateur : onglet Réseau > Copier les en-têtes de la requête)."),
+    const box = h("div", { class: "panel rep-inline" }, h("p", { class: "muted small" }, "Colle une requête brute (Burp : clic droit > Copy request ; navigateur : onglet Réseau > Copier les en-têtes de la requête)."),
       ta, h("div", { class: "rep-line" }, scheme, h("button", { class: "small", onclick: async () => {
         try { fill(await api(`/api/workspaces/${S.ws}/repeater/parse`, { method: "POST", body: { raw: ta.value, scheme: scheme.value } }));
           box.remove(); toast("Requête chargée : vérifie-la puis Envoyer"); }
         catch (err) { toast(err.message, true); } } }, "Charger"),
         h("button", { class: "ghost small", onclick: () => box.remove() }, "Annuler")));
-    reqPane.prepend(box); ta.focus();
+    openInline(box); ta.focus();
   };
   const execHeader = async () => {
     read();
     const hdr = h("input", { class: "mono", value: "X-C", spellcheck: "false", placeholder: "X-C" });
     const trig = h("input", { class: "mono grow", value: urlPath(REP.cur.url), spellcheck: "false", placeholder: "/trigger.aspx" });
     const pl = h("textarea", { rows: 4, spellcheck: "false", placeholder: "powershell -c IEX(...)  — lu côté cible via Request.Headers(\"X-C\")" });
-    const box = h("div", { class: "panel" },
+    const box = h("div", { class: "panel rep-inline" },
       h("p", { class: "muted small" }, "Déclencheur court dans le chemin, charge utile longue dans un en-tête. Utile quand « / », « [ », « ] », « + » cassent l'injection dans le chemin (RCE path-based IIS/ASP.NET). Charge la requête en mode brut : vérifie-la puis Envoyer."),
       h("div", { class: "rep-line" }, h("label", {}, "En-tête", hdr), h("label", { class: "grow" }, "Chemin (déclencheur)", trig)),
       h("label", {}, "Charge utile (une ligne)", pl),
@@ -4511,7 +4519,7 @@ async function repeaterDialog(prefill = null) {
           box.remove(); toast("Requête « exec via en-tête » chargée (mode brut) : vérifie-la puis Envoyer");
         } catch (err) { toast(err.message, true); } } }, "Charger"),
         h("button", { class: "ghost small", onclick: () => box.remove() }, "Annuler")));
-    reqPane.prepend(box); pl.focus();
+    openInline(box); pl.focus();
   };
   const reqPane = h("div", { class: "rep-pane" },
     h("div", { class: "rep-line" }, method, methods, url),

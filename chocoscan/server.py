@@ -1209,8 +1209,13 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if not tool.via_wsl:
             wordlists.check_or_refuse({k: values.get(k, "") for k in tool.variables})
         options = fuzzext.auto_options(tool, st, values.get("url", ""), options)
-        return await jobs.start(ws, tool, build_argv(tool, values, options, st.mode, st.header, st.rate_limit),
-                                out_base)
+        argv = build_argv(tool, values, options, st.mode, st.header, st.rate_limit)
+        if pivot_mod.should_route(tool.id, tool.phase):
+            pv = pivot_view(ws)
+            if pv["route_tools"]:
+                argv, _notes = pivot_mod.through_tunnel(
+                    ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
+        return await jobs.start(ws, tool, argv, out_base)
 
     runner = PlaybookRunner(jobs, launch)
     app.state.runner = runner
@@ -1324,11 +1329,16 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             loop.call_soon_threadsafe(jobs.publish, {"type": "state", "workspace": ws.name})
 
         loop = asyncio.get_running_loop()
-        status = await asyncio.to_thread(cves_mod.lookup_online, products, force, progress)
-        kev_status = await asyncio.to_thread(cves_mod.lookup_kev, ws.load(), force)
-        if kev_status["status"] != "skip":
-            status = {**status, "kev": kev_status,
-                      "message": f"{status['message']} · {kev_status['message']}"}
+        try:
+            status = await asyncio.to_thread(cves_mod.lookup_online, products, force, progress)
+            kev_status = await asyncio.to_thread(cves_mod.lookup_kev, ws.load(), force)
+            if kev_status["status"] != "skip":
+                merged_status = "offline" if status["status"] == "ok" and kev_status["status"] == "offline" else status["status"]
+                status = {**status, "status": merged_status, "kev": kev_status,
+                          "message": f"{status['message']} · {kev_status['message']}"}
+        except Exception as e:
+            status = {"status": "offline", "at": time.time(), "products": len(products), "done": 0,
+                      "message": f"échec de la recherche CVE : {e}", "errors": [str(e)]}
 
         def apply(st):
             probable_before = {(f.cve, f.host, f.port) for f in st.findings
@@ -1349,8 +1359,9 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                                       + ", ".join(sorted({f.cve for f in new_kev}))[:300],
                                       detail="La version visible ne suffit pas : vérifie le build ou le niveau "
                                       "de correctifs avant de tenter l'exploit.", phase="exploits")
-        ws.update(apply)
-        jobs.publish({"type": "state", "workspace": ws.name})
+        if ws.exists():
+            ws.update(apply)
+            jobs.publish({"type": "state", "workspace": ws.name})
 
     def schedule_lookup(ws: Workspace, force: bool = False) -> bool:
         task = lookups.get(ws.name)
@@ -1373,6 +1384,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     async def start_check(ws: Workspace, st, vuln, f):
         """Lance la commande de vérification d'une CVE comme un job normal."""
         check = vuln.check
+        if check is None:
+            raise ValueError("Pas de vérification connue pour cette CVE")
         svc = next((s for s in st.services if s.host == f.host and s.port == f.port), None)
         if svc is None:
             raise ValueError("Service introuvable")
@@ -1411,7 +1424,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         for f in targets:
             try:
                 started.append((await start_check(ws, st, vulns[f.cve], f)).to_dict())
-            except (ValueError, PermissionError, KeyError) as e:
+            except (ValueError, PermissionError, KeyError, RuntimeError) as e:
                 errors.append(f"{f.cve} : {e}")
         if not started:
             raise HTTPException(400, " ; ".join(errors))
@@ -1752,14 +1765,22 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             meta = next((j for j in jobs.list_jobs(ws) if j["id"] == body.job), None)
             if meta is None:
                 raise HTTPException(404, "Job introuvable")
-            kw["job"], kw["log"] = meta, ai_mod.log_tail(jobs.read_log(ws, body.job))
+            try:
+                raw_log = jobs.read_log(ws, body.job)
+            except KeyError:
+                raise HTTPException(404, "Log du job introuvable")
+            kw["job"], kw["log"] = meta, ai_mod.log_tail(raw_log)
             title += f" : {meta.get('tool_name', meta.get('tool', ''))}"
         elif body.kind == "triage":
             if body.job:
                 meta = next((j for j in jobs.list_jobs(ws) if j["id"] == body.job), None)
                 if meta is None:
                     raise HTTPException(404, "Job introuvable")
-                kw["job"], kw["log"] = meta, ai_mod.log_tail(jobs.read_log(ws, body.job), 15_000)
+                try:
+                    raw_log = jobs.read_log(ws, body.job)
+                except KeyError:
+                    raise HTTPException(404, "Log du job introuvable")
+                kw["job"], kw["log"] = meta, ai_mod.log_tail(raw_log, 15_000)
                 title += f" : {meta.get('tool_name', meta.get('tool', ''))}"
             elif body.text.strip():
                 if len(body.text) > 200_000:
@@ -2154,8 +2175,11 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         q = jobs.subscribe()
 
         async def sender():
-            while True:
-                await websocket.send_json(await q.get())
+            try:
+                while True:
+                    await websocket.send_json(await q.get())
+            except (WebSocketDisconnect, RuntimeError, ConnectionError):
+                pass
 
         send_task = asyncio.create_task(sender())
         try:

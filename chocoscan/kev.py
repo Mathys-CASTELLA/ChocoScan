@@ -170,7 +170,8 @@ def cached(max_age: float | None = None) -> list[KevEntry] | None:
     """Catalogue en cache, ou None. max_age=None : peu importe l'âge."""
     f = cache_file()
     try:
-        key = (str(f), f.stat().st_mtime_ns)
+        st = f.stat()
+        key = (str(f), st.st_mtime_ns, st.st_size)
     except OSError:
         return None
     if _memo.get("key") != key:                      # relu à chaque fin de job : on garde la dernière lecture
@@ -178,9 +179,15 @@ def cached(max_age: float | None = None) -> list[KevEntry] | None:
             data = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
+        if not isinstance(data, dict):
+            return None
         names = {x.name for x in fields(KevEntry)}
+        raw_entries = data.get("entries")
+        if not isinstance(raw_entries, list):
+            return None
         _memo.update(key=key, fetched=data.get("fetched", 0),
-                     entries=[KevEntry(**{k: v for k, v in e.items() if k in names}) for e in data.get("entries", [])])
+                     entries=[KevEntry(**{k: v for k, v in e.items() if k in names})
+                              for e in raw_entries if isinstance(e, dict)])
     if max_age is not None and time.time() - _memo["fetched"] > max_age:
         return None
     return list(_memo["entries"])
@@ -191,7 +198,11 @@ def catalog_info() -> dict:
         data = json.loads(cache_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {"version": data.get("version", ""), "fetched": data.get("fetched", 0), "count": len(data.get("entries", []))}
+    if not isinstance(data, dict):
+        return {}
+    entries = data.get("entries")
+    return {"version": data.get("version", ""), "fetched": data.get("fetched", 0),
+            "count": len(entries) if isinstance(entries, list) else 0}
 
 
 def fetch(force: bool = False) -> list[KevEntry]:
@@ -213,7 +224,9 @@ def fetch(force: bool = False) -> list[KevEntry]:
             continue
         f = cache_file()
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({"fetched": time.time(), "version": str(data.get("catalogVersion", "")),
-                                 "entries": [asdict(e) for e in entries]}), encoding="utf-8")
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(json.dumps({"fetched": time.time(), "version": str(data.get("catalogVersion", "")),
+                                   "entries": [asdict(e) for e in entries]}), encoding="utf-8")
+        tmp.replace(f)
         return entries
     raise KevError(" ; ".join(errors) or "catalogue KEV introuvable")

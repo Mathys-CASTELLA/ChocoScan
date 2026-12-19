@@ -59,7 +59,8 @@ def service_url(svc: Service, host: str, tunnel: str = "") -> str:
     secure = tunnel == "ssl" or "ssl" in svc.name or "https" in svc.name or svc.port == 443
     scheme = "https" if secure else "http"
     default = 443 if secure else 80
-    return f"{scheme}://{host}" + ("" if svc.port == default else f":{svc.port}")
+    host_part = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    return f"{scheme}://{host_part}" + ("" if svc.port == default else f":{svc.port}")
 
 
 def parse_xml(xml_text: str, domain: str = "") -> ParseResult:

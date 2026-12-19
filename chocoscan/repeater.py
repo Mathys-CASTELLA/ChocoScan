@@ -201,7 +201,7 @@ def send(state, method: str, url: str, headers_text: str = "", body: str = "",
     return {"id": uuid.uuid4().hex[:10], "ts": time.time(),
             "request": {"method": method, "url": url, "headers": "\n".join(f"{k}: {v}" for k, v in headers),
                         "body": body or "", "follow": bool(follow), "insecure": bool(insecure),
-                        "via_tunnel": bool(socks)},
+                        "via_tunnel": bool(socks), "raw": False},
             "response": resp}
 
 
@@ -273,19 +273,41 @@ def _dechunk(body: bytes) -> bytes:
 
 def parse_response_bytes(raw: bytes) -> tuple[int, str, list[list[str]], bytes]:
     """Réponse HTTP brute -> (statut, raison, en-têtes, corps)."""
-    head, _sep, body = raw.partition(b"\r\n\r\n")
-    lines = head.split(b"\r\n")
-    status, reason, headers = 0, "", []
-    m = re.match(rb"HTTP/[\d.]+\s+(\d{3})\s*(.*)$", lines[0] if lines else b"")
-    if m:
-        status, reason = int(m.group(1)), m.group(2).decode("latin-1", "replace").strip()
-    for line in lines[1:]:
-        k, sep, v = line.partition(b":")
-        if sep:
-            headers.append([k.decode("latin-1", "replace").strip(), v.decode("latin-1", "replace").strip()])
+    rest = raw
+    status, reason, headers, body = 0, "", [], b""
+    while True:
+        head, sep, body = rest.partition(b"\r\n\r\n")
+        lines = head.split(b"\r\n")
+        status, reason, headers = 0, "", []
+        m = re.match(rb"HTTP/[\d.]+\s+(\d{3})\s*(.*)$", lines[0] if lines else b"")
+        if m:
+            status, reason = int(m.group(1)), m.group(2).decode("latin-1", "replace").strip()
+        for line in lines[1:]:
+            k, csep, v = line.partition(b":")
+            if csep:
+                headers.append([k.decode("latin-1", "replace").strip(), v.decode("latin-1", "replace").strip()])
+        # Réponse intermédiaire 100 Continue (fréquente sur IIS/ASP.NET en POST) : passer à la réponse finale
+        if sep and 100 <= status < 200 and status != 101 and body.startswith(b"HTTP/"):
+            rest = body
+            continue
+        break
     if any(k.lower() == "transfer-encoding" and "chunked" in v.lower() for k, v in headers):
         body = _dechunk(body)
     return status, reason, headers, body
+
+
+def _sni_hostname(host: str, headers: list[tuple[str, str]]) -> str:
+    """SNI TLS : si l'URL vise une IP mais qu'un en-tête Host porte un nom de domaine, on l'utilise."""
+    import ipaddress
+    for k, v in headers:
+        if k.lower() == "host":
+            vhost = urlsplit("//" + v).hostname or ""
+            if vhost:
+                try:
+                    ipaddress.ip_address(vhost)
+                except ValueError:
+                    return vhost
+    return host
 
 
 def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "",
@@ -349,7 +371,7 @@ def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "
             if insecure:
                 ctx.check_hostname = False
                 ctx.verify_mode = ssl.CERT_NONE
-            sock = ctx.wrap_socket(sock, server_hostname=host)
+            sock = ctx.wrap_socket(sock, server_hostname=_sni_hostname(host, headers))
         sock.settimeout(timeout)
         sock.sendall(raw_req)
         chunks, total = [], 0
@@ -357,6 +379,8 @@ def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "
             try:
                 b = sock.recv(65536)
             except socket.timeout:
+                if not chunks:
+                    raise
                 break
             if not b:
                 break
@@ -405,6 +429,9 @@ def exec_via_header(url: str, header_name: str, payload: str,
     en-tête lu côté cible (ex. `Request.Headers("X-C")`). Renvoie un préremplissage pour le
     Repeater (mode RAW coché) ; n'envoie rien.
     """
+    method = (method or "GET").strip().upper() or "GET"
+    if not METHOD_RE.match(method):
+        raise ValueError("Méthode invalide (ex : GET, POST, PUT, PATCH, DELETE, OPTIONS)")
     name = (header_name or "").strip()
     if not HEADER_NAME_RE.match(name):
         raise ValueError("Nom d'en-tête invalide (ex : X-C)")
@@ -417,7 +444,7 @@ def exec_via_header(url: str, header_name: str, payload: str,
         if any(c in path for c in "\r\n\x00 "):
             raise ValueError("Chemin invalide (espaces ou retours à la ligne)")
         target = path if path.startswith("/") else "/" + path
-    return {"method": (method or "GET").strip().upper() or "GET",
+    return {"method": method,
             "url": f"{scheme}://{authority}{target}",
             "headers": f"{name}: {payload}", "body": "", "raw": True, "insecure": True}
 
@@ -492,16 +519,18 @@ def set_note(ws, entry_id: str, note: str) -> bool:
 def as_text(entry: dict, limit: int = 4000) -> str:
     """Requête et début de réponse en texte brut (pour le journal de bord et le writeup)."""
     q, r = entry["request"], entry["response"]
+    hdr_lines = [x for x in q["headers"].splitlines() if x.strip()]
+    has_host = any(x.partition(":")[0].strip().lower() == "host" for x in hdr_lines)
     if q.get("raw"):                     # mode brut : on garde le request-target octet pour octet
         try:
             _h, _p, _s, target, authority = split_target(q["url"])
         except ValueError:
             target, authority = q["url"], ""
-        lines = [f"{q['method']} {target} HTTP/1.1", f"Host: {authority}"] + [x for x in q["headers"].splitlines() if x.strip()]
+        lines = [f"{q['method']} {target} HTTP/1.1"] + ([] if has_host or not authority else [f"Host: {authority}"]) + hdr_lines
     else:
         p = urlsplit(q["url"])
         path = (p.path or "/") + (f"?{p.query}" if p.query else "")
-        lines = [f"{q['method']} {path} HTTP/1.1", f"Host: {p.netloc}"] + [x for x in q["headers"].splitlines() if x.strip()]
+        lines = [f"{q['method']} {path} HTTP/1.1"] + ([] if has_host or not p.netloc else [f"Host: {p.netloc}"]) + hdr_lines
     req = "\n".join(lines) + ("\n\n" + q["body"] if q["body"] else "")
     if r.get("error"):
         resp = f"(pas de réponse : {r['error']})"

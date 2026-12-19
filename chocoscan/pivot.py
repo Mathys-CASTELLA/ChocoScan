@@ -35,7 +35,6 @@ import ipaddress
 import json
 import re
 import socket
-import struct
 from pathlib import Path
 
 # Outils de l'onglet Pivot qui montent un tunnel (tools.yaml, phase « pivot »).
@@ -381,9 +380,9 @@ _RE_WIN_ROUTE = re.compile(rf"^\s*({_IP})\s+({_IP})\s+(?:({_IP})|On-link)\s+({_I
 _RE_NEIGH = re.compile(rf"^({_IP})\s+dev\s+(\S+).*?(?:lladdr\s+([0-9a-f:]{{17}}))?\s*(\w+)?\s*$", re.M | re.I)
 _RE_ARP = re.compile(rf"\(?({_IP})\)?\s+at\s+([0-9a-f:]{{17}})", re.I)
 _RE_ARP_WIN = re.compile(rf"^\s*({_IP})\s+([0-9a-f]{{2}}(?:-[0-9a-f]{{2}}){{5}})\s+(\w+)", re.M | re.I)
-_RE_LISTEN = re.compile(rf"(?:LISTEN|LISTENING)\s*.*?|^\S*\s+LISTEN\s+", re.M)
-_RE_SS_LISTEN = re.compile(rf"^(tcp|udp)\s+\S*LISTEN\S*\s+\S+\s+\S+\s+(\S+):(\d{{1,5}})", re.M | re.I)
-_RE_NETSTAT_LISTEN = re.compile(rf"^(tcp|udp)\S*\s+\d+\s+\d+\s+(\S+):(\d{{1,5}})\s+\S+\s+(?:LISTEN|LISTENING)", re.M | re.I)
+_RE_LISTEN = re.compile(r"(?:LISTEN|LISTENING)\s*.*?|^\S*\s+LISTEN\s+", re.M)
+_RE_SS_LISTEN = re.compile(r"^(tcp|udp)\s+\S*LISTEN\S*\s+\S+\s+\S+\s+(\S+):(\d{1,5})", re.M | re.I)
+_RE_NETSTAT_LISTEN = re.compile(r"^(tcp|udp)\S*\s+\d+\s+\d+\s+(\S+):(\d{1,5})\s+\S+\s+(?:LISTEN|LISTENING)", re.M | re.I)
 _RE_ESTAB = re.compile(rf"({_IP}):(\d{{1,5}})\s+({_IP}):(\d{{1,5}})")
 _RE_DNS = re.compile(rf"^\s*nameserver\s+({_IP})", re.M)
 _RE_HOSTS = re.compile(rf"^\s*({_IP})\s+([^\s#][^\n#]*)", re.M)
