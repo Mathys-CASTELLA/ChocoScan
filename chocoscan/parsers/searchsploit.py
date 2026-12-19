@@ -11,12 +11,22 @@ from chocoscan.workspace import Finding
 
 def parse_text(console: str) -> ParseResult:
     res = ParseResult()
-    start = console.find("{")
-    if start < 0:
-        return res
-    try:
-        data, _ = json.JSONDecoder().raw_decode(console[start:])
-    except json.JSONDecodeError:
+    text = console or ""
+    if text.startswith("$ "):
+        text = text.partition("\n")[2]
+    data = None
+    pos = text.find("{")
+    decoder = json.JSONDecoder()
+    while pos >= 0:
+        try:
+            obj, _ = decoder.raw_decode(text[pos:])
+            if isinstance(obj, dict):
+                data = obj
+                break
+        except json.JSONDecodeError:
+            pass
+        pos = text.find("{", pos + 1)
+    if data is None:
         return res
     query = data.get("SEARCH", "")
     for e in data.get("RESULTS_EXPLOIT", []):

@@ -217,14 +217,14 @@ class PlaybookRunner:
             run.log.append(f"▶ {tool.name}" + (f" × {len(items)}" if len(items) > 1 else ""))
             self._emit(run)
 
-            async def one(values: dict):
+            async def one(values: dict, _tool=tool, _step=step):
                 async with sem:
                     if run.status != "running":
                         return
                     try:
-                        job = await self.launch(ws, tool, values, step.options)
+                        job = await self.launch(ws, _tool, values, _step.options)
                     except Exception as e:
-                        run.log.append(f"  ✗ {tool.name} : {e}")
+                        run.log.append(f"  ✗ {_tool.name} : {e}")
                         self._emit(run)
                         return
                     run.jobs.append(job.id)

@@ -34,12 +34,26 @@ def profile(state, url: str) -> tuple[str, str]:
         return "", ""
     host, port = host_port(url)
     seen: list[tuple[str, str]] = []           # (texte à tester, source lisible)
-    same = {state.domain, state.target} - {""}      # box.htb et son IP : le même site
+    # box.htb, son IP et les noms d'hôte (rdp-ntlm-info, ssl-cert, vhosts…) liés à la même IP
+    same = {x.lower() for x in (getattr(state, "domain", ""), getattr(state, "target", "")) if x}
+    hostnames = getattr(state, "hostnames", []) or []
+    host_ips = {h.ip.lower() for h in hostnames if h.name.lower() == host}
+    if host in same:
+        same |= {h.name.lower() for h in hostnames if h.ip.lower() in same}
+        same |= {h.ip.lower() for h in hostnames if h.name.lower() in same}
+    same_for_host = {host} | host_ips | {h.name.lower() for h in hostnames if h.ip.lower() in host_ips or h.ip.lower() == host}
+    if host in same or (host_ips & same):
+        same_for_host |= same
+
+    def matches_host(other: str) -> bool:
+        o = (other or "").lower()
+        return not o or o in same_for_host
+
     for a in getattr(state, "webapps", []):
-        if a.port == port and (a.host == host or {a.host, host} <= same):
+        if a.port == port and matches_host(a.host):
             seen.append((a.name, f"{a.name} ({a.source or 'web'})"))
     for s in getattr(state, "services", []):
-        if s.port == port and s.product:
+        if s.port == port and s.product and matches_host(s.host):
             seen.append((s.product, f"{s.product} (nmap port {s.port})"))
     for prof, rx in SIGNS:
         for text, source in seen:

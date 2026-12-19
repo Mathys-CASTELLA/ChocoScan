@@ -119,7 +119,14 @@ DIAG_ERR_RE = re.compile(
 
 def extract_failure_hint(console: str, limit: int = 1200) -> tuple[str, str]:
     """(résumé court pour job.parsed, extrait de diagnostic pour job.diagnostic) d'un job en échec."""
-    lines = [l.rstrip() for l in strip_ansi(console or "").replace("\r\n", "\n").replace("\r", "\n").splitlines() if l.strip()]
+    lines: list[str] = []
+    for raw in strip_ansi(console or "").replace("\r\n", "\n").splitlines():
+        line = raw.rstrip("\r")
+        if "\r" in line:
+            line = line[line.rfind("\r") + 1:]
+        line = line.rstrip()
+        if line.strip() and not PROGRESS_RE.match(line):
+            lines.append(line)
     if lines and lines[0].startswith("$ "):
         lines = lines[1:]
     if not lines:
@@ -456,7 +463,10 @@ class JobManager:
         timed_out = False
         closed = False
         try:
-            await self.write(job_id, f"echo {start_m}\n{cmd_clean}\necho {end_m}\n")
+            try:
+                await self.write(job_id, f"echo {start_m}\n{cmd_clean}\necho {end_m}\n")
+            except (BrokenPipeError, ConnectionResetError):
+                raise KeyError("Ce shell n'est plus en cours")
             deadline = t0 + timeout
             while True:
                 plain = strip_ansi(buf).replace("\r\n", "\n").replace("\r", "\n")
@@ -551,7 +561,8 @@ class JobManager:
                     continue
                 # .job.json incomplet (autre version, sauvegarde importée) : le tableau de bord lit ces clés
                 for key, default in (("tool", ""), ("tool_name", ""), ("argv", []), ("command", ""),
-                                     ("status", "interrupted"), ("started", 0.0), ("workspace", ws.name)):
+                                     ("status", "interrupted"), ("started", 0.0), ("workspace", ws.name),
+                                     ("parsed", ""), ("shell_connected", False), ("diagnostic", "")):
                     d.setdefault(key, default)
                 if d.get("status") == "running":   # serveur redémarré pendant le job
                     d["status"] = "interrupted"
