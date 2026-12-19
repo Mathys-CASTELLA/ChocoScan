@@ -324,6 +324,11 @@ class ShellOs(BaseModel):
     os: str = "linux"                     # linux | windows : décide des commandes proposées
 
 
+class ShellExec(BaseModel):
+    cmd: str
+    timeout: float = 15.0
+
+
 def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int = 8000) -> FastAPI:
     token = token or secrets.token_urlsafe(24)
     jobs = JobManager()
@@ -1915,6 +1920,32 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         except ValueError as e:
             raise HTTPException(404, str(e))
 
+    @app.post("/api/workspaces/{name}/shells/{job_id}/exec", dependencies=[api])
+    async def shells_exec(name: str, job_id: str, body: ShellExec):
+        """Exécute une commande sur un job de shell actif et renvoie sa sortie isolée entre marqueurs."""
+        ws = ws_or_404(name)
+        job = jobs.jobs.get(job_id)
+        if job is None or job.workspace != name:
+            raise HTTPException(404, "Session de shell introuvable ou arrêtée")
+        try:
+            res = await jobs.exec_shell(job_id, body.cmd, timeout=body.timeout)
+        except KeyError as e:
+            raise HTTPException(409, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        shells_mod.record_command(ws, job_id, body.cmd, res)
+        return res
+
+    @app.get("/api/workspaces/{name}/shells/{job_id}/history", dependencies=[api])
+    def shells_history(name: str, job_id: str):
+        """Historique des commandes exécutées sur une session de shell + aides d'upgrade TTY."""
+        ws = ws_or_404(name)
+        view = shells_mod.sessions(ws, jobs.list_jobs(ws))
+        sess = next((s for s in view["sessions"] if s["id"] == job_id), None)
+        os_name = sess["os"] if sess else "linux"
+        return {"history": shells_mod.get_history(ws, job_id),
+                "upgrade": shells_mod.upgrade_commands(os_name)}
+
     # ── Post-exploitation : secrets de l'environnement ───────────────────────────
     @app.get("/api/postexploit/commands", dependencies=[api])
     def postexploit_commands(os: str = "linux"):
@@ -1926,6 +1957,11 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         """Extrait les secrets probables d'une sortie collée (env, config, dump SQLite)."""
         findings = postexploit.scan_secrets(body.text)
         return {"findings": findings, "creds": postexploit.findings_to_creds(findings)}
+
+    @app.post("/api/postexploit/winpriv", dependencies=[api])
+    def postexploit_winpriv(body: PostExploitScan):
+        """Analyse une sortie whoami /all, whoami /priv ou winPEAS et priorise les pistes Windows."""
+        return postexploit.analyze_windows_priv(body.text)
 
     # ── Butin : rapatrier un fichier de la cible par la console du shell ──────────
     @app.get("/api/postexploit/grab-command", dependencies=[api])

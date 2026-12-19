@@ -19,7 +19,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from chocoscan import cloud, cves, hashes, journal, osint, wifi
+from chocoscan import cloud, cves, hashes, journal, osint, shells, wifi
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import (Workspace, host_in_scope, merge_hostnames, merge_results, merge_subdomains, merge_users,
@@ -64,6 +64,8 @@ class Job:
     started: float = 0.0
     ended: float | None = None
     parsed: str = ""
+    shell_connected: bool = False
+    diagnostic: str = ""
 
     @property
     def command(self) -> str:
@@ -72,6 +74,35 @@ class Job:
 
     def to_dict(self) -> dict:
         return {**asdict(self), "command": self.command}
+
+
+SHELL_CONNECT_RE = re.compile(
+    r"(?i)(?:connect(?:ion)?\s+(?:received|from)|connect to \[|Microsoft Windows \[Version|"
+    r"Windows PowerShell|PS [A-Za-z]:\\|uid=\d+\(|^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+:[^$#]*[$#])",
+    re.M,
+)
+DIAG_ERR_RE = re.compile(
+    r"(?i)(HTTP/1\.[01]\s+[45]\d\d|Invalid URL|Bad Request|Runtime Error|Server Error in|"
+    r"Compilation Error|Traceback \(most recent call last\)|Exception:|Error:|FATAL|"
+    r"no such file|wordlist.*not found|permission denied|connection refused|timed? ?out)"
+)
+
+
+def extract_failure_hint(console: str, limit: int = 1200) -> tuple[str, str]:
+    """(résumé court pour job.parsed, extrait de diagnostic pour job.diagnostic) d'un job en échec."""
+    lines = [l.rstrip() for l in strip_ansi(console or "").replace("\r\n", "\n").replace("\r", "\n").splitlines() if l.strip()]
+    if lines and lines[0].startswith("$ "):
+        lines = lines[1:]
+    if not lines:
+        return "", ""
+    hits = [i for i, l in enumerate(lines) if DIAG_ERR_RE.search(l)]
+    if hits:
+        idx = hits[-1]
+        summary = lines[idx].strip()[:180]
+        lo = max(0, idx - 3)
+        hi = min(len(lines), idx + 10)
+        return summary, "\n".join(lines[lo:hi])[:limit]
+    return lines[-1].strip()[:180], "\n".join(lines[-8:])[:limit]
 
 
 class JobManager:
@@ -143,6 +174,7 @@ class JobManager:
         # Décodeur incrémental : un caractère accentué (é, ─, ✓…) coupé entre deux
         # blocs de 4096 octets ne devient pas « �� » dans la console en direct.
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        is_shell = shells.is_shell_job({"tool": tool.id})
         with log_path.open("ab") as log:
             log.write(f"$ {job.command}\n".encode())
             while True:
@@ -154,6 +186,16 @@ class JobManager:
                 text = decoder.decode(chunk)
                 if text:
                     self.publish({"type": "output", "job": job.id, "data": text})
+                    if is_shell and not job.shell_connected:
+                        plain = strip_ansi(text)
+                        m = SHELL_CONNECT_RE.search(plain)
+                        if m:
+                            job.shell_connected = True
+                            line = next((l.strip() for l in plain.splitlines() if m.group(0) in l), m.group(0))
+                            self._save_meta(ws, job)
+                            self.publish({"type": "shell_connected", "job": job.id, "workspace": ws.name,
+                                          "info": line[:160]})
+                            self.publish({"type": "job", "job": job.to_dict()})
             tail = decoder.decode(b"", final=True)
             if tail:
                 self.publish({"type": "output", "job": job.id, "data": tail})
@@ -329,6 +371,16 @@ class JobManager:
                 self.after_scan(ws)
             except Exception:
                 pass
+        if job.status == "failed":
+            try:
+                raw_console = log_path.read_text(encoding="utf-8", errors="replace")
+                hint, excerpt = extract_failure_hint(raw_console)
+                if excerpt:
+                    job.diagnostic = excerpt
+                if hint and not job.parsed:
+                    job.parsed = f"échec (rc={job.returncode}) : {hint}"
+            except OSError:
+                pass
         try:
             ws.update(lambda st: journal.record_job(st, job, tool.phase, found))
             self.publish({"type": "state", "workspace": ws.name})
@@ -351,6 +403,77 @@ class JobManager:
             raise KeyError("Ce job n'est plus en cours")
         proc.stdin.write(data.encode())
         await proc.stdin.drain()
+
+    async def exec_shell(self, job_id: str, cmd: str, *, timeout: float = 15.0) -> dict:
+        """Envoie une ligne sur stdin d'un job interactif et isole stdout entre deux marqueurs."""
+        cmd_clean = (cmd or "").strip()
+        if not cmd_clean:
+            raise ValueError("Commande vide")
+        if any(c in cmd_clean for c in "\r\n\x00"):
+            raise ValueError("Une seule ligne par commande")
+        timeout = max(0.5, min(120.0, float(timeout)))
+        if job_id not in self._procs:
+            raise KeyError("Ce shell n'est plus en cours")
+
+        tok = uuid.uuid4().hex[:10]
+        start_m = f"__CS_{tok}_S__"
+        end_m = f"__CS_{tok}_E__"
+        start_re = re.compile(rf"(?m)^(?![^\n]*echo\s+{re.escape(start_m)})[^\n]*{re.escape(start_m)}[^\n]*$")
+        end_re = re.compile(rf"(?m)^(?![^\n]*echo\s+{re.escape(end_m)})[^\n]*{re.escape(end_m)}[^\n]*$")
+
+        q = self.subscribe()
+        t0 = time.monotonic()
+        buf = ""
+        timed_out = False
+        closed = False
+        try:
+            await self.write(job_id, f"echo {start_m}\n{cmd_clean}\necho {end_m}\n")
+            deadline = t0 + timeout
+            while True:
+                plain = strip_ansi(buf).replace("\r\n", "\n").replace("\r", "\n")
+                sm = start_re.search(plain)
+                if sm and end_re.search(plain, sm.end()):
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    break
+                try:
+                    ev = await asyncio.wait_for(q.get(), timeout=remaining)
+                except asyncio.TimeoutError:
+                    timed_out = True
+                    break
+                if ev.get("type") == "output" and ev.get("job") == job_id:
+                    buf += str(ev.get("data") or "")
+                elif ev.get("type") == "job" and isinstance(ev.get("job"), dict):
+                    j = ev["job"]
+                    if j.get("id") == job_id and j.get("status") != "running":
+                        closed = True
+                        break
+        finally:
+            self.unsubscribe(q)
+
+        plain = strip_ansi(buf).replace("\r\n", "\n").replace("\r", "\n")
+        sm = start_re.search(plain)
+        if sm:
+            em = end_re.search(plain, sm.end())
+            body = plain[sm.end():em.start()] if em else plain[sm.end():]
+        else:
+            body = plain
+        lines = body.strip("\n").splitlines()
+        if lines and lines[0].strip() == cmd_clean:
+            lines = lines[1:]
+        if lines and lines[-1].strip().endswith(f"echo {end_m}"):
+            lines = lines[:-1]
+        stdout = "\n".join(lines).strip("\n")
+        return {
+            "ok": not timed_out and not closed and sm is not None,
+            "stdout": stdout,
+            "timed_out": timed_out,
+            "closed": closed or job_id not in self._procs,
+            "elapsed_ms": round((time.monotonic() - t0) * 1000),
+            "cmd": cmd_clean,
+        }
 
     async def cancel(self, job_id: str) -> None:
         proc = self._procs.get(job_id)

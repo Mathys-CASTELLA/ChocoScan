@@ -1,0 +1,118 @@
+"""Tests des améliorations complémentaires DarkTrust (points 3, 9, 10, 14, 15)."""
+
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from chocoscan import jobs, postexploit, shells, toolinstall
+from chocoscan.registry import build_argv, load_registry
+from chocoscan.server import create_app
+
+H = {"X-Token": "t"}
+
+
+# ── 3 & 9. badsecrets (ViewState / machineKey) et nmap-windows (RDP/SMB/TLS) ─
+
+def test_badsecrets_and_nmap_windows_tools():
+    reg = load_registry()
+    bs = reg.get("badsecrets")
+    assert bs.phase == "exploits" and bs.needs == "badsecrets"
+    assert toolinstall.load_specs()["badsecrets"]["pipx"] == "badsecrets"
+    argv_bs = build_argv(bs, {"url": "https://10.10.11.99/"})
+    assert "badsecrets" in argv_bs[0] and "--skip-tls-verify" in argv_bs
+
+    nw = reg.get("nmap-windows")
+    assert nw.phase == "enum" and nw.parser == "nmap"
+    argv_nw = build_argv(nw, {"target": "10.10.11.99", "out": "/tmp/nw"})
+    assert any("rdp-ntlm-info" in a for a in argv_nw)
+    assert any("ssl-enum-ciphers" in a for a in argv_nw)
+
+
+# ── 10. Shell interactif cadré par marqueurs + historique + helpers TTY ──────
+
+def test_interactive_shell_exec_history_and_upgrade():
+    assert shells.upgrade_commands("linux")
+    assert shells.upgrade_commands("windows")
+
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "sh", "target": "10.10.11.5"})
+        c.post("/api/tools", headers=H, json={
+            "id": "sh-test", "name": "SH test", "phase": "access", "cmd": "sh", "help": "shell test",
+        })
+        job = c.post("/api/workspaces/sh/jobs", headers=H, json={"tool": "sh-test"}).json()
+        jid = job["id"]
+        try:
+            r = c.post(f"/api/workspaces/sh/shells/{jid}/exec", headers=H,
+                       json={"cmd": "echo BONJOUR_DARKTRUST", "timeout": 5})
+            assert r.status_code == 200, r.text
+            data = r.json()
+            assert data["ok"] is True
+            assert data["stdout"].strip() == "BONJOUR_DARKTRUST"
+
+            # Refus d'une commande multi-ligne ou vide
+            assert c.post(f"/api/workspaces/sh/shells/{jid}/exec", headers=H,
+                          json={"cmd": "echo a\necho b"}).status_code == 400
+            assert c.post(f"/api/workspaces/sh/shells/{jid}/exec", headers=H,
+                          json={"cmd": "   "}).status_code == 400
+
+            hist = c.get(f"/api/workspaces/sh/shells/{jid}/history", headers=H).json()
+            assert len(hist["history"]) == 1
+            assert hist["history"][0]["cmd"] == "echo BONJOUR_DARKTRUST"
+            assert hist["upgrade"]
+        finally:
+            c.delete(f"/api/workspaces/sh/jobs/{jid}", headers=H)
+
+
+# ── 14. Diagnostic d'échec automatique sur un job failed ─────────────────────
+
+def test_failure_diagnostic_extraction_and_failed_job():
+    err_log = "$ python3 poc.py\nHTTP/1.1 400 Bad Request\n<h1>Bad Request (Invalid URL)</h1>\n"
+    hint, excerpt = jobs.extract_failure_hint(err_log)
+    assert "Invalid URL" in hint or "400 Bad Request" in hint
+    assert "Invalid URL" in excerpt
+
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "diag", "target": "10.10.11.5"})
+        c.post("/api/tools", headers=H, json={
+            "id": "fail-http", "name": "Fail HTTP", "phase": "exploits",
+            "cmd": "python3 -c 'import sys; print(\"HTTP/1.1 400 Bad Request\\nBad Request (Invalid URL)\"); sys.exit(1)'",
+            "help": "test diagnostic",
+        })
+        job = c.post("/api/workspaces/diag/jobs", headers=H, json={"tool": "fail-http"}).json()
+        import time
+        for _ in range(50):
+            cur = next(j for j in c.get("/api/workspaces/diag/jobs", headers=H).json() if j["id"] == job["id"])
+            if cur["status"] != "running":
+                break
+            time.sleep(0.05)
+        assert cur["status"] == "failed"
+        assert "Invalid URL" in cur["diagnostic"]
+        assert "échec (rc=1)" in cur["parsed"]
+
+
+# ── 15. Triage post-exploitation Windows (whoami /all & winPEAS) ─────────────
+
+def test_windows_privilege_triage():
+    assert any("whoami /all" in cmd["cmd"] for cmd in postexploit.harvest_commands("windows"))
+
+    limited = """
+    PRIVILEGES INFORMATION
+    ----------------------
+    SeChangeNotifyPrivilege       Bypass traverse checking             Enabled
+    SeIncreaseWorkingSetPrivilege Increase a process working set       Disabled
+    """
+    r1 = postexploit.analyze_windows_priv(limited)
+    assert r1["privileges"] == []
+    assert r1["impersonate_available"] is False
+    assert "GodPotato" in r1["summary"]
+
+    rich = """
+    SeImpersonatePrivilege        Impersonate a client after auth      Enabled
+    SeBackupPrivilege             Back up files and directories        Disabled
+    AlwaysInstallElevated: 1
+    """
+    with TestClient(create_app("t")) as c:
+        r2 = c.post("/api/postexploit/winpriv", headers=H, json={"text": rich}).json()
+    assert r2["impersonate_available"] is True
+    assert {p["name"] for p in r2["privileges"]} == {"SeImpersonatePrivilege", "SeBackupPrivilege"}
+    assert any(ch["title"] == "AlwaysInstallElevated" for ch in r2["checks"])

@@ -668,6 +668,25 @@ tools:
       reel: "--delay 1 --max 100"
 
   # ── Énumération ────────────────────────────────────────────────────────────
+  - id: nmap-windows
+    name: Nmap NSE Windows / RDP / TLS
+    phase: enum
+    needs: nmap
+    cmd: nmap -sV {options} {mode} -oX {out}.xml {target}
+    parser: nmap
+    help: Scripts NSE ciblés Windows (NLA/chiffrement RDP, signature SMB, certificats et suites TLS). Alimente les noms d'hôtes du workspace.
+    options:
+      - {id: winscripts, label: "RDP + SMB + TLS (rdp-ntlm-info, rdp-enum-encryption, smb2-security-mode, ssl-cert, ssl-enum-ciphers)", args: "--script rdp-ntlm-info,rdp-enum-encryption,smb2-security-mode,ssl-cert,ssl-enum-ciphers", default: true}
+      - {id: winports, label: "Ports Windows courants (-p 80,135,139,389,443,445,636,3389,5985,5986,8443)", args: "-p 80,135,139,389,443,445,636,3389,5985,5986,8443", default: true}
+      - {id: pn, label: "Sans ping (-Pn)", args: "-Pn"}
+    modes:
+      ctf: "-T4"
+      reel: "-T3 --max-rate 80"
+    highlight:
+      - 'Target_Name|DNS_Domain_Name|DNS_Computer_Name|commonName'
+      - 'CredSSP|NLA|SUCCESS'
+      - 'Message signing'
+
   - id: smb-null
     name: SMB partages (anonyme)
     phase: enum
@@ -1092,6 +1111,18 @@ tools:
     modes:
       ctf: "-c 25"
       reel: "-c 5 -bs 5 -rl 10"
+
+  - id: badsecrets
+    name: Badsecrets (ViewState / machineKey)
+    phase: exploits
+    needs: badsecrets
+    cmd: badsecrets --url {url} {options}
+    help: "Analyse les jetons cryptographiques d'une page web (ASP.NET __VIEWSTATE / machineKey connue, Flask, Django, JWT…) pour détecter des clés faibles ou publiques."
+    options:
+      - {id: noverify, label: "Ignorer le certificat TLS (--skip-tls-verify)", args: "--skip-tls-verify", default: true}
+      - {id: checkall, label: "Vérifier tous les modules (--check-all)", args: "--check-all"}
+    highlight:
+      - 'Carve|SECRET|MATCH|ViewState|machineKey|CRITICAL|HIGH'
 
   # ── Accès initial ──────────────────────────────────────────────────────────
   - id: listener
