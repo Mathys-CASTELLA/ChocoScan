@@ -94,7 +94,7 @@ playbooks:
   - id: recon-complete
     name: Recon complète
     phase: recon
-    help: Nmap, puis WhatWeb et ffuf sur chaque URL HTTP trouvée, vhosts si un domaine est défini, version des applis web (Langflow, Grafana…) pour leurs CVE, puis searchsploit sur les versions.
+    help: Nmap, puis WhatWeb et ffuf sur chaque URL HTTP trouvée (extensions choisies selon la techno vue, .aspx sur IIS), vhosts si un domaine est défini, version des applis web (Langflow, Grafana…) pour leurs CVE, puis searchsploit sur les versions.
     steps:
       - tool: nmap-quick
       - tool: whatweb
@@ -424,17 +424,19 @@ tools:
     needs: ffuf
     cmd: ffuf -u {url}/FUZZ -w {wordlist_dirs} -ac {options} {mode} {header} -of json -o {out}.json
     options:
-      - {id: ext, label: "Extensions .php .txt .html (-e)", args: "-e .php,.txt,.html"}
+      - {id: ext, label: "Extensions PHP .php .txt .html (-e)", args: "-e .php,.txt,.html", group: ext}
+      - {id: ext_aspx, label: "Extensions IIS / ASP.NET .aspx .asmx .ashx .asp .config .axd (-e)", args: "-e .aspx,.asmx,.ashx,.asp,.config,.axd,.txt", group: ext}
+      - {id: ext_java, label: "Extensions Java .jsp .do .action (-e)", args: "-e .jsp,.do,.action,.txt", group: ext}
       - {id: recursion, label: "Récursif, profondeur 2", args: "-recursion -recursion-depth 2"}
       - {id: follow, label: "Suivre les redirections (-r)", args: "-r"}
       - {id: mcall, label: "Tous les codes sauf 404 (-mc all -fc 404)", args: "-mc all -fc 404"}
-      - {id: ic, label: "Ignorer les commentaires de la wordlist (-ic)", args: "-ic"}
+      - {id: ic, label: "Ignorer les commentaires de la wordlist (-ic)", args: "-ic", default: true}
       - {id: verbose, label: "URL complète et redirections (-v)", args: "-v"}
     modes:
       ctf: "-t 50"
       reel: "-t 5 -rate 20"
     parser: ffuf
-    help: Fuzzing de répertoires et fichiers, filtrage automatique (-ac).
+    help: Fuzzing de répertoires et fichiers, filtrage automatique (-ac). Les extensions se cochent seules selon la techno vue par nmap / WhatWeb (IIS → .aspx, Tomcat → .jsp, PHP → .php).
     highlight:
       - '\[Status: (2\d\d|3\d\d|401|403)'
 
@@ -446,7 +448,7 @@ tools:
     options:
       - {id: mcall, label: "Tous les codes sauf 404 (-mc all -fc 404)", args: "-mc all -fc 404"}
       - {id: follow, label: "Suivre les redirections (-r)", args: "-r"}
-      - {id: ic, label: "Ignorer les commentaires de la wordlist (-ic)", args: "-ic"}
+      - {id: ic, label: "Ignorer les commentaires de la wordlist (-ic)", args: "-ic", default: true}
       - {id: verbose, label: "Détail des réponses (-v)", args: "-v"}
     modes:
       ctf: "-t 50"
@@ -462,7 +464,9 @@ tools:
     needs: gobuster
     cmd: gobuster dir -u {url} -w {wordlist_dirs} -q {options} {mode} {header}
     options:
-      - {id: ext, label: "Extensions php, txt, html (-x)", args: "-x php,txt,html"}
+      - {id: ext, label: "Extensions PHP php, txt, html (-x)", args: "-x php,txt,html", group: ext}
+      - {id: ext_aspx, label: "Extensions IIS / ASP.NET aspx, asmx, ashx, asp, config, axd (-x)", args: "-x aspx,asmx,ashx,asp,config,axd,txt", group: ext}
+      - {id: ext_java, label: "Extensions Java jsp, do, action (-x)", args: "-x jsp,do,action,txt", group: ext}
       - {id: insecure, label: "Ignorer le certificat TLS (-k)", args: "-k"}
       - {id: follow, label: "Suivre les redirections (-r)", args: "-r"}
       - {id: expanded, label: "Afficher les URL complètes (-e)", args: "-e"}
@@ -480,7 +484,9 @@ tools:
     needs: feroxbuster
     cmd: feroxbuster -u {url} -w {wordlist_dirs} -q --no-state {options} {mode} {header}
     options:
-      - {id: ext, label: "Extensions php, txt, html (-x)", args: "-x php,txt,html"}
+      - {id: ext, label: "Extensions PHP php, txt, html (-x)", args: "-x php,txt,html", group: ext}
+      - {id: ext_aspx, label: "Extensions IIS / ASP.NET aspx, asmx, ashx, asp, config, axd (-x)", args: "-x aspx,asmx,ashx,asp,config,axd,txt", group: ext}
+      - {id: ext_java, label: "Extensions Java jsp, do, action (-x)", args: "-x jsp,do,action,txt", group: ext}
       - {id: norecurse, label: "Pas de récursion (-n)", args: "-n", group: depth}
       - {id: depth2, label: "Récursion limitée à 2 niveaux (-d 2)", args: "-d 2", group: depth}
       - {id: insecure, label: "Ignorer le certificat TLS (-k)", args: "-k"}

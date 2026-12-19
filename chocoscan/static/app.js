@@ -2583,6 +2583,7 @@ function runDialog(tool, prefill = {}) {
     const cb = h("input", { type: "checkbox", checked: run.opts.has(o.id) });
     boxes[o.id] = cb;
     cb.onchange = () => {
+      if (o.group === "ext") run.extTouched = true;      // choix à la main : plus de case cochée d'office
       if (cb.checked) {
         for (const x of tool.options) if (o.group && x.group === o.group && x.id !== o.id) { run.opts.delete(x.id); boxes[x.id].checked = false; }
         run.opts.add(o.id);
@@ -2593,6 +2594,7 @@ function runDialog(tool, prefill = {}) {
       h("span", { class: "grow" }, o.label), o.root ? h("span", { class: "badge warn" }, "root") : null,
       h("code", { class: "small" }, o.args));
   });
+  const extHint = h("p", { class: "muted small" });   // « Techno détectée : Microsoft IIS → extensions ASP.NET »
   const modeBox = h("div", { class: "seg" });
   const confirm = h("label", { class: "chk noisy-confirm" }, h("input", { type: "checkbox", onchange: (e) => { run.force = e.target.checked; updateGo(); } }),
     `${tool.name} est bruyant (IDS, logs, blocage possible). Je confirme le lancer dans ce mode.`);
@@ -2603,7 +2605,7 @@ function runDialog(tool, prefill = {}) {
     updateGo();
   };
   $("#run-opts").replaceChildren(
-    tool.options.length ? h("fieldset", { class: "opts" }, h("legend", {}, "Options"), optList) : "",
+    tool.options.length ? h("fieldset", { class: "opts" }, h("legend", {}, "Options"), optList, extHint) : "",
     h("div", { class: "row left mode-row" }, h("span", { class: "muted small" }, "Mode"), modeBox,
       h("span", { class: "muted small grow" }, Object.keys(tool.modes).length ? "" : "(aucun réglage de vitesse pour cet outil)")),
     confirm);
@@ -2622,6 +2624,14 @@ function runDialog(tool, prefill = {}) {
     try {
       const r = await api(`/api/workspaces/${S.ws}/jobs`, { method: "POST", body: body({ preview: true }) });
       if (seq !== RUN_PREVIEW.seq) return;
+      const sg = r.suggest;
+      if (sg && !run.extTouched && boxes[sg.option] && !run.opts.has(sg.option)) {
+        for (const x of tool.options) if (x.group === sg.group) { run.opts.delete(x.id); boxes[x.id].checked = false; }
+        run.opts.add(sg.option); boxes[sg.option].checked = true;
+        extHint.textContent = sg.reason;
+        return preview();                 // la commande affichée doit avoir les bonnes extensions
+      }
+      extHint.textContent = sg && run.opts.has(sg.option) ? sg.reason : "";
       $("#run-preview").textContent = r.command; run.ok = true;
       // une wordlist connue absente est déjà signalée sous son champ, avec le bouton ⬇
       $("#run-error").textContent = $("#dlg-run .wl-hint.warn-text, #dlg-run .wl-busy") ? "" : (r.warnings || []).join(" ");
@@ -2993,7 +3003,7 @@ async function selectJob(id) {
   renderShellTools(job);
   renderShells();
   C.imp = jobImportant(job);
-  try { consoleReset(await api(`/api/workspaces/${S.ws}/jobs/${id}/log`)); }
+  try { consoleReset(await api(`/api/workspaces/${S.ws}/jobs/${id}/log?raw=1`)); }
   catch { consoleReset(); }
   renderConsole(); scrollConsole(true);
 }

@@ -65,7 +65,8 @@ CATALOG: list[dict] = [
      "url": SECLISTS + "Discovery/Web-Content/DirBuster-2007_directory-list-2.3-medium.txt",
      "paths": ["/usr/share/seclists/Discovery/Web-Content/DirBuster-2007_directory-list-2.3-medium.txt",
                "/usr/share/seclists/Discovery/Web-Content/directory-list-2.3-medium.txt",
-               "/usr/share/wordlists/dirbuster/directory-list-2.3-medium.txt"]},
+               "/usr/share/wordlists/dirbuster/directory-list-2.3-medium.txt",
+               "/usr/share/dirbuster/wordlists/directory-list-2.3-medium.txt"]},
     # ── Sous-domaines et vhosts ──
     {"id": "subdomains-5000", "kind": "vhosts", "file": "subdomains-top1million-5000.txt", "size": 30_075,
      "label": "subdomains-top1million-5000", "desc": "5 000 noms : suffit pour la plupart des box, par défaut",
@@ -151,7 +152,9 @@ def entry_for_path(value: str) -> dict | None:
 
 def exists(value: str) -> bool:
     # « ~/listes/x.txt » tapé à la main : l'outil le reçoit déplié (build_argv), on vérifie pareil
-    return bool(value) and _host_path(os.path.expanduser(value)).is_file()
+    # /dev/null, un tube nommé, /dev/stdin : acceptés (pas un dossier, et ça existe)
+    p = _host_path(os.path.expanduser(value)) if value else None
+    return bool(p) and p.exists() and not p.is_dir()
 
 
 def resolve(value: str) -> str:
@@ -193,10 +196,25 @@ def check_values(values: dict[str, str]) -> list[str]:
     for var, value in values.items():
         if var in VARIABLES and value and not exists(value):
             entry = entry_for_path(value)
-            out.append(f"Wordlist introuvable : {value}"
-                       + (f". Télécharge « {entry['label']} » avec le bouton ⬇ à côté du champ." if entry
-                          else ". Choisis-en une autre dans la liste du champ."))
+            here = locate(entry) if entry else None
+            if here:
+                hint = f". La même liste est sur ta machine : {here}"
+            elif entry:
+                hint = f". Télécharge « {entry['label']} » avec le bouton ⬇ à côté du champ."
+            else:
+                hint = ". Choisis-en une autre dans la liste du champ."
+            out.append(f"Wordlist introuvable : {value}{hint}")
     return out
+
+
+def check_or_refuse(values: dict[str, str]) -> None:
+    """
+    Avant de lancer : une wordlist absente fait sortir ffuf / gobuster avec leur aide
+    (rc=1, message noyé). On refuse plutôt le job avec la raison et le bon chemin.
+    """
+    problems = check_values(values)
+    if problems:
+        raise ValueError(" ".join(problems))
 
 
 # ── Téléchargement (exécuté comme un job) ─────────────────────────────────────

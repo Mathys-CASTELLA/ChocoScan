@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from chocoscan import __version__
-from chocoscan.jobs import JobManager
+from chocoscan.jobs import JobManager, clean_log
 from chocoscan.parsers.nmap import service_url
 from chocoscan.playbooks import PlaybookRunner
 import json
@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi, wordlists
-from chocoscan import clienterrors, cloud, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
+from chocoscan import clienterrors, cloud, fuzzext, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
 from chocoscan import pivot as pivot_mod
 from chocoscan import shells as shells_mod
 from chocoscan import docs as docs_mod
@@ -1015,7 +1015,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 cloud.check_values(tool, values, st, mode)
             if tool.phase == "osint" or tool.nobounty:
                 osint.check_values(tool, values, st, mode)
-            argv = build_argv(tool, values, req.options, mode, st.header, st.rate_limit)
+            options = fuzzext.auto_options(tool, st, values.get("url", ""), req.options)
+            argv = build_argv(tool, values, options, mode, st.header, st.rate_limit)
         except PermissionError as e:
             raise HTTPException(403, str(e))
         except ValueError as e:
@@ -1033,7 +1034,14 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                     # outil lancé dans Kali (WSL) : ses listes sont dans Kali, on ne peut pas les vérifier d'ici
                     "warnings": ([] if tool.via_wsl else wordlists.check_values(
                         {k: values.get(k, "") for k in tool.variables}) + peas_warnings(tool, values))
-                    + pivot_notes}
+                    + pivot_notes,
+                    # Fuzzing : extensions qui collent à la techno du site (la fenêtre coche la case)
+                    "suggest": fuzzext.suggest(tool, st, values.get("url", "")) if "url" in tool.variables else None}
+        if not tool.via_wsl:              # Kali (WSL) : ses listes sont dans Kali, invisibles d'ici
+            try:
+                wordlists.check_or_refuse({k: values.get(k, "") for k in tool.variables})
+            except ValueError as e:
+                raise HTTPException(400, str(e))
         if not tool.installed:
             raise HTTPException(400, f"{tool.needs} n'est pas installé")
         try:
@@ -1175,6 +1183,9 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             cloud.check_values(tool, values, st, st.mode)
         if tool.phase == "osint" or tool.nobounty:
             osint.check_values(tool, values, st, st.mode)
+        if not tool.via_wsl:
+            wordlists.check_or_refuse({k: values.get(k, "") for k in tool.variables})
+        options = fuzzext.auto_options(tool, st, values.get("url", ""), options)
         return await jobs.start(ws, tool, build_argv(tool, values, options, st.mode, st.header, st.rate_limit),
                                 out_base)
 
@@ -1642,9 +1653,11 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
 
     @app.get("/api/workspaces/{name}/jobs/{job_id}/log", dependencies=[api],
              response_class=PlainTextResponse)
-    def job_log(name: str, job_id: str):
+    def job_log(name: str, job_id: str, raw: bool = False):
+        """Console du job. Par défaut nettoyée (sans couleurs ni barres de progression) ; raw=1 : brute."""
         try:
-            return jobs.read_log(ws_or_404(name), job_id)
+            text = jobs.read_log(ws_or_404(name), job_id)
+            return text if raw else clean_log(text)
         except KeyError:
             raise HTTPException(404, "Log introuvable")
 
