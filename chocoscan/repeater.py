@@ -17,15 +17,17 @@ import gzip
 import http.client
 import json
 import re
+import socket
+import ssl
 import time
 import urllib.error
 import urllib.request
 import uuid
 import zlib
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
-from chocoscan.webtools import opener
-from chocoscan.workspace import check_scope, host_in_scope
+from chocoscan.webtools import USER_AGENT, opener, socks_socket
+from chocoscan.workspace import check_scope, host_in_scope, validate_header
 
 METHOD_RE = re.compile(r"^[A-Z][A-Z0-9_-]{0,19}$")
 HEADER_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$")
@@ -36,6 +38,9 @@ KEEP_BODY = 256 * 1024                # gardé dans l'historique
 MAX_HISTORY = 200
 # Gérés par ChocoScan : recalculés à chaque envoi (le corps change quand on l'édite)
 DROPPED = {"content-length", "connection", "proxy-connection", "keep-alive", "transfer-encoding", "upgrade", "te"}
+# http.sys (IIS) refuse un segment d'URL dont la forme DÉCODÉE dépasse ~260 caractères
+# (« Invalid URL », 400). On prévient avant d'envoyer plutôt que de laisser un échec opaque.
+HTTP_SYS_SEGMENT_LIMIT = 260
 
 
 def parse_headers(text: str) -> list[tuple[str, str]]:
@@ -200,6 +205,223 @@ def send(state, method: str, url: str, headers_text: str = "", body: str = "",
             "response": resp}
 
 
+# ── Envoi RAW : octets exacts du chemin, sans réencodage urllib ───────────────
+# Certains exploits (RCE path-based IIS/ASP.NET type NemesIIS) ont besoin d'octets
+# bruts dans le request-target : backslashes, « ? » multiples, segments « ... »,
+# U+2028… urllib réencode tout ça. En mode RAW on parle la socket nous-mêmes (à la
+# Burp) : la ligne de requête part telle quelle. Le scope reste appliqué comme ailleurs.
+
+def split_target(url: str) -> tuple[str, int, str, str, str]:
+    """De l'URL -> (hôte, port, schéma, request-target BRUT, authority), sans toucher au chemin.
+
+    Le request-target est extrait à la main de la chaîne (et non via urlsplit, qui
+    normaliserait), pour que les octets voulus par l'exploit partent intacts.
+    """
+    m = re.match(r"^(https?)://([^/?#]+)(.*)$", (url or "").strip(), re.I)
+    if not m:
+        raise ValueError("URL attendue : http(s)://hôte/chemin")
+    scheme, authority, target = m.group(1).lower(), m.group(2), m.group(3)
+    if any(c in target for c in "\r\n\x00"):
+        raise ValueError("Retour à la ligne ou octet nul dans le chemin")
+    if not target.startswith("/"):       # http://hôte, http://hôte?x -> request-target commence par /
+        target = "/" + target
+    p = urlsplit(f"//{authority}")
+    host = p.hostname or ""
+    if not host:
+        raise ValueError("Hôte absent dans l'URL")
+    try:
+        port = p.port or (443 if scheme == "https" else 80)
+    except ValueError:
+        raise ValueError("Port invalide dans l'URL")
+    return host, port, scheme, target, authority
+
+
+def segment_warnings(target: str) -> list[str]:
+    """Avertit sur chaque segment du chemin dont la forme DÉCODÉE dépasse la limite http.sys."""
+    path = target.split("?", 1)[0].split("#", 1)[0]
+    out = []
+    for seg in path.split("/"):
+        if not seg:
+            continue
+        dec = len(unquote(seg))
+        if dec > HTTP_SYS_SEGMENT_LIMIT:
+            short = seg if len(seg) <= 40 else seg[:40] + "…"
+            out.append(f"segment « {short} » : {dec} caractères décodés (> {HTTP_SYS_SEGMENT_LIMIT}) "
+                       f"— http.sys (IIS) répond « 400 Invalid URL ». Raccourcis le chemin "
+                       f"(mets la charge utile longue dans un en-tête).")
+    return out
+
+
+def _dechunk(body: bytes) -> bytes:
+    """Décode un corps « Transfer-Encoding: chunked » (au mieux ; renvoie tel quel si cassé)."""
+    out, i, n = bytearray(), 0, len(body)
+    while i < n:
+        j = body.find(b"\r\n", i)
+        if j < 0:
+            break
+        try:
+            size = int(body[i:j].split(b";", 1)[0].strip(), 16)
+        except ValueError:
+            return bytes(body)
+        if size == 0:
+            return bytes(out)
+        start = j + 2
+        out += body[start:start + size]
+        i = start + size + 2
+    return bytes(out)
+
+
+def parse_response_bytes(raw: bytes) -> tuple[int, str, list[list[str]], bytes]:
+    """Réponse HTTP brute -> (statut, raison, en-têtes, corps)."""
+    head, _sep, body = raw.partition(b"\r\n\r\n")
+    lines = head.split(b"\r\n")
+    status, reason, headers = 0, "", []
+    m = re.match(rb"HTTP/[\d.]+\s+(\d{3})\s*(.*)$", lines[0] if lines else b"")
+    if m:
+        status, reason = int(m.group(1)), m.group(2).decode("latin-1", "replace").strip()
+    for line in lines[1:]:
+        k, sep, v = line.partition(b":")
+        if sep:
+            headers.append([k.decode("latin-1", "replace").strip(), v.decode("latin-1", "replace").strip()])
+    if any(k.lower() == "transfer-encoding" and "chunked" in v.lower() for k, v in headers):
+        body = _dechunk(body)
+    return status, reason, headers, body
+
+
+def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "",
+             insecure: bool = True, timeout: float = 20, socks: dict | None = None) -> dict:
+    """Comme `send`, mais parle la socket directement : le chemin part octet pour octet.
+
+    Les redirections ne sont jamais suivies (on montre la réponse brute). Le scope est
+    appliqué comme ailleurs (URL + en-tête Host). `socks` fait sortir par un tunnel de pivot.
+    """
+    method = (method or "GET").strip().upper()
+    if not METHOD_RE.match(method):
+        raise ValueError("Méthode invalide (ex : GET, POST, PUT, PATCH, DELETE, OPTIONS)")
+    host, port, scheme, target, authority = split_target(url)
+    if len((body or "").encode("utf-8", "surrogatepass")) > MAX_REQ_BODY:
+        raise ValueError("Corps trop gros (1 Mo max)")
+    headers = parse_headers(headers_text)
+    try:
+        check_scope({"url": f"{scheme}://{authority}/"}, state.scope, state.exclude)
+    except ValueError as e:
+        raise PermissionError(str(e))
+    for k, v in headers:                 # vhost : le Host envoyé doit aussi être dans le scope
+        if k.lower() == "host":
+            vhost = urlsplit("//" + v).hostname or ""
+            if not vhost or not host_in_scope(vhost, state.scope, state.exclude):
+                raise PermissionError(f"En-tête Host hors scope ou exclu : {v}")
+
+    names = {k.lower() for k, _ in headers}
+    out_headers = [(k, v) for k, v in headers if k.lower() not in DROPPED]
+    if "host" not in names:
+        out_headers.insert(0, ("Host", authority))
+    if "user-agent" not in names:
+        out_headers.append(("User-Agent", USER_AGENT))
+    if state.header:                     # en-tête imposé par le programme (bug bounty)
+        try:
+            nm, _, val = validate_header(state.header).partition(":")
+            if nm.strip().lower() not in names:
+                out_headers.append((nm.strip(), val.strip()))
+        except ValueError:
+            pass
+    data = body.encode("utf-8", "surrogatepass") if body else b""
+    if data:
+        out_headers.append(("Content-Length", str(len(data))))
+    out_headers.append(("Connection", "close"))
+    req_line = f"{method} {target} HTTP/1.1"
+    head = req_line + "\r\n" + "".join(f"{k}: {v}\r\n" for k, v in out_headers) + "\r\n"
+    raw_req = head.encode("utf-8", "surrogatepass") + data
+
+    resp: dict = {"status": 0, "reason": "", "headers": [], "body": "", "binary": False,
+                  "size": 0, "truncated": False, "note": "", "error": "", "final_url": url,
+                  "raw": True, "request_line": req_line, "warnings": segment_warnings(target)}
+    t0 = time.monotonic()
+    raw = b""
+    sock = None
+    try:
+        if socks:
+            sock = socks_socket(socks.get("host", "127.0.0.1"), int(socks.get("port") or 1080), host, port, timeout)
+        else:
+            sock = socket.create_connection((host, port), timeout=timeout)
+        if scheme == "https":
+            ctx = ssl.create_default_context()
+            if insecure:
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+            sock = ctx.wrap_socket(sock, server_hostname=host)
+        sock.settimeout(timeout)
+        sock.sendall(raw_req)
+        chunks, total = [], 0
+        while total <= MAX_RESP_BODY:
+            try:
+                b = sock.recv(65536)
+            except socket.timeout:
+                break
+            if not b:
+                break
+            chunks.append(b)
+            total += len(b)
+        raw = b"".join(chunks)
+    except (OSError, ConnectionError, ssl.SSLError, ValueError) as e:
+        err = str(getattr(e, "reason", e)) or type(e).__name__
+        hint = " (certificat invalide ? coche « Ignorer le certificat »)" if re.search(r"(?i)certificate|ssl|tls", err) else ""
+        resp["error"] = err + hint
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+    resp["elapsed_ms"] = round((time.monotonic() - t0) * 1000)
+    if not resp["error"]:
+        status, reason, rheaders, rbody = parse_response_bytes(raw)
+        if len(rbody) > MAX_RESP_BODY:
+            rbody, resp["truncated"] = rbody[:MAX_RESP_BODY], True
+        enc = next((v for k, v in rheaders if k.lower() == "content-encoding"), "")
+        rbody, resp["note"] = decode_body(rbody, enc)
+        resp["status"], resp["reason"], resp["headers"] = status, reason, rheaders
+        resp["size"] = len(rbody)
+        resp.update(body_view(rbody))
+        if not status:
+            resp["error"] = "réponse HTTP illisible (pas de ligne de statut)"
+    if socks:
+        resp["via"] = f"tunnel SOCKS {socks.get('host', '127.0.0.1')}:{socks.get('port')}"
+    return {"id": uuid.uuid4().hex[:10], "ts": time.time(),
+            "request": {"method": method, "url": url,
+                        "headers": "\n".join(f"{k}: {v}" for k, v in headers),
+                        "body": body or "", "follow": False, "insecure": bool(insecure),
+                        "via_tunnel": bool(socks), "raw": True},
+            "response": resp}
+
+
+def exec_via_header(url: str, header_name: str, payload: str,
+                    method: str = "GET", path: str | None = None) -> dict:
+    """Prépare une requête RAW « exec via header » : déclencheur court dans le chemin,
+    charge utile longue dans un en-tête HTTP.
+
+    Motif réutilisable pour les RCE path-based IIS/ASP.NET : quand « / », « [ », « ] », « + »
+    (même encodés) cassent l'injection dans le chemin, on met l'argument complet dans un
+    en-tête lu côté cible (ex. `Request.Headers("X-C")`). Renvoie un préremplissage pour le
+    Repeater (mode RAW coché) ; n'envoie rien.
+    """
+    name = (header_name or "").strip()
+    if not HEADER_NAME_RE.match(name):
+        raise ValueError("Nom d'en-tête invalide (ex : X-C)")
+    if any(c in (payload or "") for c in "\r\n\x00"):
+        raise ValueError("La charge utile doit tenir sur une seule ligne (pas de retour à la ligne)")
+    if len(payload or "") > 8192:
+        raise ValueError("Charge utile trop longue pour un en-tête (8192 max)")
+    host, port, scheme, target, authority = split_target(url)
+    if path:
+        if any(c in path for c in "\r\n\x00 "):
+            raise ValueError("Chemin invalide (espaces ou retours à la ligne)")
+        target = path if path.startswith("/") else "/" + path
+    return {"method": (method or "GET").strip().upper() or "GET",
+            "url": f"{scheme}://{authority}{target}",
+            "headers": f"{name}: {payload}", "body": "", "raw": True, "insecure": True}
+
+
 # ── Historique (repeater.json dans le dossier du workspace) ───────────────────
 
 def history_file(ws):
@@ -270,9 +492,16 @@ def set_note(ws, entry_id: str, note: str) -> bool:
 def as_text(entry: dict, limit: int = 4000) -> str:
     """Requête et début de réponse en texte brut (pour le journal de bord et le writeup)."""
     q, r = entry["request"], entry["response"]
-    p = urlsplit(q["url"])
-    path = (p.path or "/") + (f"?{p.query}" if p.query else "")
-    lines = [f"{q['method']} {path} HTTP/1.1", f"Host: {p.netloc}"] + [x for x in q["headers"].splitlines() if x.strip()]
+    if q.get("raw"):                     # mode brut : on garde le request-target octet pour octet
+        try:
+            _h, _p, _s, target, authority = split_target(q["url"])
+        except ValueError:
+            target, authority = q["url"], ""
+        lines = [f"{q['method']} {target} HTTP/1.1", f"Host: {authority}"] + [x for x in q["headers"].splitlines() if x.strip()]
+    else:
+        p = urlsplit(q["url"])
+        path = (p.path or "/") + (f"?{p.query}" if p.query else "")
+        lines = [f"{q['method']} {path} HTTP/1.1", f"Host: {p.netloc}"] + [x for x in q["headers"].splitlines() if x.strip()]
     req = "\n".join(lines) + ("\n\n" + q["body"] if q["body"] else "")
     if r.get("error"):
         resp = f"(pas de réponse : {r['error']})"

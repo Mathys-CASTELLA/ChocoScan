@@ -195,6 +195,109 @@ def test_parse_endpoint(client):
     assert client.post("/api/workspaces/box/repeater/parse", headers=H, json={"raw": "nope"}).status_code == 400
 
 
+# ── Envoi brut (RAW) ────────────────────────────────────────────────────────
+
+def test_raw_send_preserves_exact_path(client, echo):
+    # Un chemin que urllib normaliserait/réencoderait : backslashes, « ? » multiples,
+    # segments « .. ». En mode brut, il doit arriver octet pour octet côté serveur.
+    target = "/api/..\\admin?x=1?y=2"
+    r = send(client, url=f"{echo}{target}", raw=True)
+    assert r.status_code == 200, r.text
+    resp = r.json()["response"]
+    assert resp["raw"] is True and resp["status"] == 200
+    assert resp["request_line"] == f"GET {target} HTTP/1.1"
+    assert Echo.log[-1]["path"] == target            # reçu tel quel, sans réencodage
+
+
+def test_raw_default_host_and_program_header(client, echo):
+    Workspace("box").update(lambda st: setattr(st, "header", "X-Bug-Bounty: moi"))
+    send(client, url=f"{echo}/", raw=True)
+    got = Echo.log[-1]
+    assert got["headers"]["Host"] == echo.replace("http://", "")   # Host déduit de l'URL
+    assert got["headers"]["X-Bug-Bounty"] == "moi"
+
+
+def test_raw_post_body_and_content_length(client, echo):
+    r = send(client, method="post", url=f"{echo}/login", raw=True,
+             headers="Content-Type: application/json\nContent-Length: 3", body='{"u":"admin"}')
+    assert r.status_code == 200, r.text
+    got = Echo.log[-1]
+    assert got["method"] == "POST" and got["body"] == '{"u":"admin"}'
+    assert got["headers"]["Content-Length"] == "13"     # recalculé
+
+
+def test_raw_scope_enforced(client, echo):
+    r = send(client, url="http://10.9.9.9/admin", raw=True)
+    assert r.status_code == 403
+    assert repeater.load_history(Workspace("box")) == []
+    assert send(client, url=f"{echo}/", headers="Host: evil.example.com", raw=True).status_code == 403
+
+
+def test_raw_shows_error_response_body(client, echo):
+    # Même un 404 (ou un 400 http.sys) doit remonter comme une réponse lisible, pas un « failed ».
+    resp = send(client, url=f"{echo}/missing", raw=True).json()["response"]
+    assert resp["status"] == 404 and not resp["error"] and "missing" in resp["body"]
+
+
+def test_raw_network_error_reported(client):
+    resp = send(client, url="http://127.0.0.1:1/", raw=True).json()["response"]
+    assert resp["status"] == 0 and resp["error"]
+
+
+def test_raw_gzip_decoded(client, echo):
+    resp = send(client, url=f"{echo}/gz", raw=True).json()["response"]
+    assert resp["body"] == "compressed hello"
+
+
+def test_segment_warnings():
+    assert repeater.segment_warnings("/a/b") == []
+    long = "/" + "A" * (repeater.HTTP_SYS_SEGMENT_LIMIT + 1)
+    warns = repeater.segment_warnings(long)
+    assert len(warns) == 1 and "400" in warns[0]
+    # La longueur mesurée est celle DÉCODÉE : %41 = 1 caractère « A ».
+    assert repeater.segment_warnings("/" + "%41" * 100) == []
+    assert len(repeater.segment_warnings("/" + "%41" * (repeater.HTTP_SYS_SEGMENT_LIMIT + 1))) == 1
+
+
+def test_raw_send_warns_on_long_segment(client, echo):
+    resp = send(client, url=f"{echo}/{'A' * 300}", raw=True).json()["response"]
+    assert resp["warnings"] and "400" in resp["warnings"][0]
+
+
+def test_split_target_keeps_bytes():
+    assert repeater.split_target("http://box.htb/a\\b?x=1?y") == ("box.htb", 80, "http", "/a\\b?x=1?y", "box.htb")
+    assert repeater.split_target("https://box.htb:8443")[:4] == ("box.htb", 8443, "https", "/")
+    for bad in ("ftp://x/", "nope", "http:///"):
+        with pytest.raises(ValueError):
+            repeater.split_target(bad)
+
+
+# ── Exec via en-tête (RCE path-based) ─────────────────────────────────────────
+
+def test_exec_via_header_builds_raw_prefill(client):
+    r = client.post("/api/workspaces/box/repeater/exec-via-header", headers=H,
+                    json={"url": "http://box.htb/x.aspx", "header": "X-C", "payload": "whoami", "path": "/trigger.aspx"})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p == {"method": "GET", "url": "http://box.htb/trigger.aspx",
+                 "headers": "X-C: whoami", "body": "", "raw": True, "insecure": True}
+
+
+def test_exec_via_header_rejects_bad_input(client):
+    assert client.post("/api/workspaces/box/repeater/exec-via-header", headers=H,
+                       json={"url": "http://box.htb/", "header": "bad header", "payload": "x"}).status_code == 400
+    assert client.post("/api/workspaces/box/repeater/exec-via-header", headers=H,
+                       json={"url": "http://box.htb/", "header": "X-C", "payload": "a\nb"}).status_code == 400
+
+
+def test_raw_entry_as_text_keeps_exact_path():
+    entry = {"id": "x", "ts": 0,
+             "request": {"method": "GET", "url": "http://box.htb/a\\b?p=1?q=2", "headers": "X-C: whoami", "body": "", "raw": True},
+             "response": {"status": 400, "reason": "Bad Request", "headers": [], "body": "Invalid URL", "size": 11, "elapsed_ms": 2}}
+    text = repeater.as_text(entry)
+    assert "GET /a\\b?p=1?q=2 HTTP/1.1" in text and "Host: box.htb" in text and "HTTP/1.1 400" in text
+
+
 # ── Historique ────────────────────────────────────────────────────────────────
 
 def test_history_replay_note_delete(client, echo):

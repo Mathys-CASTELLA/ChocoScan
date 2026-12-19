@@ -47,6 +47,9 @@ La console à droite affiche la sortie en direct, en couleurs. Clique sur un job
 - [ ] Garder l'essentiel >> « Importants » ne montre que les lignes utiles de l'outil (ports ouverts, [+], VULNERABLE, mots de passe…). Sur linpeas/winPEAS : les vecteurs à 95 % (rouge sur jaune) d'abord, puis les lignes rouges.
 - [ ] Trier les résultats >> Les tableaux de résultats (ffuf, searchsploit, CVE…) se trient par colonne et se filtrent par source et par statut.
 - [ ] Vérifier une CVE >> Les CVE sont recherchées sur le NVD après chaque scan, pour la version exacte ; seules celles avec un exploit public ou exploitées (🔥) sont « probables ». « Vérifier » lance une preuve sans danger : la CVE passe en « confirmé » ou « écarté ». Le lien ouvre la fiche NVD.
+- [ ] Rejouer une requête >> Le Repeater HTTP (bouton « 🔁 Repeater ») envoie une requête à la main, dans le scope, et garde chaque envoi dans un historique rejouable. « Coller une requête brute » importe une requête copiée depuis Burp ou le navigateur.
+- [ ] Envoi brut (sans réencodage) >> Coche « Envoi brut » pour que le chemin parte octet pour octet (backslashes, « ? » multiples, segments « ... », U+2028) : indispensable pour les exploits path-based IIS/ASP.NET (type NemesIIS) que urllib casserait en réencodant. ChocoScan parle alors la socket directement (comme Burp), montre la ligne de requête envoyée telle quelle et affiche la réponse brute, même un « 400 Invalid URL » de http.sys, au lieu d'un échec muet. Il avertit aussi quand un segment dépasse ~260 caractères décodés (limite http.sys).
+- [ ] Exec via en-tête >> Quand « / », « [ », « ] », « + » (même encodés) cassent une injection dans le chemin, le bouton « Exec via en-tête » prépare une requête brute avec un déclencheur court dans le chemin et la charge utile longue dans un en-tête HTTP (ex. lu côté cible par `Request.Headers("X-C")`). Motif réutilisable pour les RCE path-based IIS/ASP.NET.
 
 ## 6. Identifiants et utilisateurs
 
