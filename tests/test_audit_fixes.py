@@ -219,7 +219,7 @@ def test_playbook_launch_routes_through_active_pivot(tmp_path, monkeypatch):
         return j
 
     monkeypatch.setattr(app.state.jobs, "start", fake_start)
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/proxychains4" if name == "proxychains4" else None)
+    monkeypatch.setattr("shutil.which", lambda name, *a, **kw: "/usr/bin/proxychains4" if name == "proxychains4" else None)
     # Simuler un tunnel SOCKS actif et routage activé
     monkeypatch.setattr(pivot, "tunnels", lambda w, j: {
         "tunnels": [], "active": "piv1", "up": 1, "route_tools": True, "route_requested": True,
