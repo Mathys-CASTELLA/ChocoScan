@@ -36,6 +36,7 @@
       <button id="overview-btn" class="ghost" title="Toutes tes cibles sur une carte : avancement, flags, résultats, rapports">🗺 Vue d'ensemble</button>
       <button id="sessions-btn" class="ghost" title="Sauvegarder la session (scope, résultats, identifiants, notes, jobs) et reprendre une sauvegarde plus tard">💾 Sessions</button>
       <button id="repeater-btn" class="ghost" title="Repeater HTTP : envoyer une requête à la main, lire la réponse, modifier et renvoyer (dans le scope)">🔁 Repeater</button>
+      <button id="codec-btn" class="ghost" title="Décodeur / Encodeur rapide : Base64, PowerShell UTF-16LE, URL, Hex, JWT, ViewState, hash, timestamp">🧪 Décodeur</button>
       <span id="ws-info" class="muted"></span>
       <button id="hosts-chip" class="ghost small chip-warn" hidden title="Noms d'hôte trouvés et /etc/hosts"></button>
       <div id="mode-switch" class="seg" title="Vitesse et discrétion des outils pour cette cible"></div>
@@ -75,10 +76,19 @@
           <button id="flt-pin" class="ghost small" title="Épingler la sélection (ou les lignes filtrées) dans le journal de bord">📌 Épingler</button>
         </div>
         <div id="shells" class="shells" hidden></div>
-        <pre id="console"></pre>
+        <div id="flag-banner" class="flag-banner" hidden></div>
+        <pre id="console" tabindex="0"></pre>
         <div id="shell-tools" hidden></div>
         <form id="stdin-form" hidden>
-          <input id="stdin" placeholder="Envoyer sur l'entrée du job (ex : commande dans un shell reçu)" autocomplete="off">
+          <div id="pty-bar" class="pty-bar">
+            <button type="button" class="ghost small" data-pty-key="tab" title="Envoyer Tab (complétion)">Tab</button>
+            <button type="button" class="ghost small" data-pty-key="ctrlc" title="Envoyer Ctrl+C">^C</button>
+            <button type="button" class="ghost small" data-pty-key="ctrld" title="Envoyer Ctrl+D (EOF)">^D</button>
+            <button type="button" class="ghost small" data-pty-key="ctrlz" title="Envoyer Ctrl+Z">^Z</button>
+            <button type="button" class="ghost small" data-pty-key="clear" title="Effacer l'écran (Ctrl+L)">Clear</button>
+            <label class="chk small" title="Capture les frappes clavier directement dans la console (flèches, Tab, Ctrl+C, mots de passe SSH/sudo)"><input type="checkbox" id="pty-direct"> Clavier direct (PTY)</label>
+          </div>
+          <input id="stdin" placeholder="Envoyer sur l'entrée du job (↑/↓ historique, Tab/Ctrl+C ci-dessus)" autocomplete="off">
         </form>
       </div>
     </section>
@@ -158,6 +168,18 @@
     <div class="dlg-head"><h3>🔁 Repeater HTTP</h3>
       <button class="ghost small" onclick="document.getElementById('dlg-repeater').close()">Fermer</button></div>
     <div id="rep-body"></div>
+  </dialog>
+
+  <dialog id="dlg-codec" class="wide">
+    <div class="dlg-head"><h3>🧪 Décodeur / Encodeur</h3>
+      <button class="ghost small" onclick="document.getElementById('dlg-codec').close()">Fermer</button></div>
+    <div id="codec-body"></div>
+  </dialog>
+
+  <dialog id="dlg-shell-hist" class="wide">
+    <div class="dlg-head"><h3>📜 Historique &amp; upgrade TTY</h3>
+      <button class="ghost small" onclick="document.getElementById('dlg-shell-hist').close()">Fermer</button></div>
+    <div id="shell-hist-body"></div>
   </dialog>
 
   <dialog id="dlg-sessions" class="wide">

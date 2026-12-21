@@ -10,7 +10,8 @@ from chocoscan.workspace import Service, State, Workspace
 
 AD_ORDER = ["ldap-base", "rpcclient", "nxc-users", "kerbrute-users", "asrep-roast", "nxc-spray",
             "nxc-ldap", "bloodhound", "kerberoast", "certipy-find", "find-delegation", "bloodyad-writable",
-            "adidnsdump", "ldapdomaindump", "secretsdump"]
+            "adidnsdump", "ldapdomaindump", "secretsdump",
+            "get-tgt", "certipy-req", "certipy-auth", "impacket-psexec", "impacket-wmiexec", "impacket-smbexec"]
 
 
 def test_ad_phase_after_enum_with_tools_in_attack_order():

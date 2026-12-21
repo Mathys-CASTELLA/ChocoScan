@@ -539,3 +539,64 @@ def as_text(entry: dict, limit: int = 4000) -> str:
         resp = "\n".join([f"HTTP/1.1 {r['status']} {r.get('reason', '')}".rstrip()]
                          + [f"{k}: {v}" for k, v in r["headers"]]) + "\n\n" + body
     return f"{req}\n\n──────── réponse ({r.get('elapsed_ms', 0)} ms, {r['size']} octets) ────────\n{resp}"
+
+
+# ── Mini-Intruder (§FUZZ§) : série bornée de variations dans le scope ─────────
+
+FUZZ_MARKER = "§FUZZ§"
+MAX_FUZZ = 200
+
+
+def parse_fuzz_values(raw: str, limit: int = MAX_FUZZ) -> list[str]:
+    """Développe une liste de valeurs (une par ligne) ou une plage numérique « 1..50 » / « 01..20 »."""
+    text = (raw or "").strip()
+    if not text:
+        raise ValueError("Indique des valeurs à tester (une par ligne, ou une plage ex : 1..50)")
+    m = re.fullmatch(r"(\d+)\.\.(\d+)", text)
+    if m:
+        lo, hi = int(m.group(1)), int(m.group(2))
+        if hi < lo:
+            lo, hi = hi, lo
+        if hi - lo + 1 > limit:
+            raise ValueError(f"Plage trop grande ({limit} requêtes maximum)")
+        width = len(m.group(1)) if m.group(1).startswith("0") and len(m.group(1)) > 1 else 0
+        return [str(i).zfill(width) if width else str(i) for i in range(lo, hi + 1)]
+    vals = [line.strip() for line in text.splitlines() if line.strip()]
+    if not vals:
+        raise ValueError("Aucune valeur à tester")
+    if len(vals) > limit:
+        raise ValueError(f"Trop de valeurs ({limit} maximum par série)")
+    return vals
+
+
+def fuzz(state, method: str, url: str, headers_text: str = "", body: str = "",
+         values_text: str = "", *, follow: bool = False, insecure: bool = True,
+         raw: bool = False, timeout: float = 10, socks: dict | None = None) -> dict:
+    """Remplace §FUZZ§ dans l'URL, les en-têtes ou le corps par chaque valeur (dans le scope)."""
+    if FUZZ_MARKER not in (url or "") and FUZZ_MARKER not in (headers_text or "") and FUZZ_MARKER not in (body or ""):
+        raise ValueError(f"Place le marqueur {FUZZ_MARKER} dans l'URL, un en-tête ou le corps")
+    values = parse_fuzz_values(values_text)
+    rows: list[dict] = []
+    for val in values:
+        u = (url or "").replace(FUZZ_MARKER, val)
+        hdrs = (headers_text or "").replace(FUZZ_MARKER, val)
+        b = (body or "").replace(FUZZ_MARKER, val)
+        if raw:
+            entry = send_raw(state, method, u, hdrs, b, insecure=insecure, timeout=timeout, socks=socks)
+        else:
+            entry = send(state, method, u, hdrs, b, follow=follow, insecure=insecure, timeout=timeout, socks=socks)
+        r = entry["response"]
+        loc = next((v for k, v in r.get("headers", []) if k.lower() == "location"), "")
+        rows.append({
+            "value": val,
+            "url": u,
+            "headers": hdrs,
+            "body": b,
+            "status": r.get("status", 0),
+            "size": r.get("size", 0),
+            "elapsed_ms": r.get("elapsed_ms", 0),
+            "location": loc,
+            "error": r.get("error", ""),
+        })
+    return {"count": len(rows), "items": rows}
+

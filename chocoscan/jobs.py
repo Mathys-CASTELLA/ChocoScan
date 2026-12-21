@@ -95,6 +95,7 @@ class Job:
     parsed: str = ""
     shell_connected: bool = False
     diagnostic: str = ""
+    pty: bool = False
 
     @property
     def command(self) -> str:
@@ -115,6 +116,21 @@ DIAG_ERR_RE = re.compile(
     r"Compilation Error|Traceback \(most recent call last\)|Exception:|Error:|FATAL|"
     r"no such file|wordlist.*not found|permission denied|connection refused|timed? ?out)"
 )
+
+
+def _set_pty_winsize(fd: int, rows: int, cols: int) -> None:
+    """Met à jour la taille fenêtre d'un PTY POSIX (TIOCSWINSZ)."""
+    if WINDOWS:
+        return
+    try:
+        import fcntl
+        import struct
+        import termios
+        rows = max(10, min(200, int(rows)))
+        cols = max(40, min(400, int(cols)))
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    except OSError:
+        pass
 
 
 def extract_failure_hint(console: str, limit: int = 1200) -> tuple[str, str]:
@@ -145,6 +161,7 @@ class JobManager:
     def __init__(self) -> None:
         self.jobs: dict[str, Job] = {}
         self._procs: dict[str, asyncio.subprocess.Process] = {}
+        self._ptys: dict[str, int] = {}             # job_id -> master_fd (POSIX PTY)
         self._subscribers: set[asyncio.Queue] = set()
         self._done: dict[str, asyncio.Event] = {}
         self._pumps: set[asyncio.Task] = set()    # asyncio ne garde qu'une référence faible aux tâches
@@ -167,63 +184,167 @@ class JobManager:
                 pass  # navigateur trop lent : il relira le log complet
 
     # ── Cycle de vie ──────────────────────────────────────────────────────────
-    async def start(self, ws: Workspace, tool: Tool, argv: list[str], out_base: Path) -> Job:
+    async def start(self, ws: Workspace, tool: Tool, argv: list[str], out_base: Path, *,
+                    extra_env: dict[str, str] | None = None, use_pty: bool | None = None) -> Job:
+        want_pty = (bool(getattr(tool, "pty", False)) if use_pty is None else bool(use_pty)) and not WINDOWS
         job = Job(id=out_base.name, workspace=ws.name, tool=tool.id,
-                  tool_name=tool.name, argv=argv, started=time.time())
+                  tool_name=tool.name, argv=argv, started=time.time(), pty=want_pty)
         ws.jobs_dir.mkdir(parents=True, exist_ok=True)
         log_path = Path(f"{out_base}.log")
+        env = {**os.environ, "PATH": extra_path(), "PYTHONUNBUFFERED": "1",
+               "PYTHONIOENCODING": "utf-8", **COLOR_ENV, **(extra_env or {})}
+        master_fd: int | None = None
+        slave_fd: int | None = None
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *argv,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-                **GROUP,                  # groupe de processus -> arrêt propre
-                cwd=ws.jobs_dir,          # fichiers écrits par l'outil (zip BloodHound…) rangés avec le job
-                env={**os.environ, "PATH": extra_path(), "PYTHONUNBUFFERED": "1",
-                     "PYTHONIOENCODING": "utf-8", **COLOR_ENV},   # Windows : sinon cp1252 quand la sortie est un tube,
-            )
+            if want_pty:
+                import pty as _pty
+                master_fd, slave_fd = _pty.openpty()
+                _set_pty_winsize(slave_fd, 36, 120)
+                proc = await asyncio.create_subprocess_exec(
+                    *argv,
+                    stdin=slave_fd,
+                    stdout=slave_fd,
+                    stderr=slave_fd,
+                    **GROUP,
+                    cwd=ws.jobs_dir,
+                    env=env,
+                )
+                os.close(slave_fd)
+                slave_fd = None
+                os.set_blocking(master_fd, False)
+            else:
+                proc = await asyncio.create_subprocess_exec(
+                    *argv,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                    **GROUP,                  # groupe de processus -> arrêt propre
+                    cwd=ws.jobs_dir,          # fichiers écrits par l'outil (zip BloodHound…) rangés avec le job
+                    env=env,                  # Windows : sinon cp1252 quand la sortie est un tube,
+                )
         except FileNotFoundError:
+            for fd in (slave_fd, master_fd):
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
             raise RuntimeError(f"{argv[0]} n'est pas installé")
+        except Exception:
+            for fd in (slave_fd, master_fd):
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+            raise
         self.jobs[job.id] = job
         self._procs[job.id] = proc
+        if master_fd is not None:
+            self._ptys[job.id] = master_fd
         self._done[job.id] = asyncio.Event()
         self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
-        task = asyncio.create_task(self._pump(ws, tool, job, proc, log_path, out_base))
+        task = asyncio.create_task(self._pump(ws, tool, job, proc, log_path, out_base, master_fd))
         self._pumps.add(task)                     # sinon la tâche peut être ramassée en cours de job
         task.add_done_callback(self._pumps.discard)
         return job
 
-    async def _pump(self, ws, tool, job, proc, log_path: Path, out_base: Path) -> None:
+    async def _pump(self, ws, tool, job, proc, log_path: Path, out_base: Path,
+                    master_fd: int | None = None) -> None:
         try:
-            await self._pump_body(ws, tool, job, proc, log_path, out_base)
+            await self._pump_body(ws, tool, job, proc, log_path, out_base, master_fd)
         finally:
             # Quoi qu'il arrive (disque plein, log illisible…), les playbooks qui
             # attendent ce job ne doivent jamais rester bloqués.
             self._procs.pop(job.id, None)
+            fd = self._ptys.pop(job.id, None)
+            if fd is not None:
+                try:
+                    asyncio.get_running_loop().remove_reader(fd)
+                except Exception:
+                    pass
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
             event = self._done.pop(job.id, None)
             if event is not None:
                 event.set()
 
-    async def _pump_body(self, ws, tool, job, proc, log_path: Path, out_base: Path) -> None:
-        # Décodeur incrémental : un caractère accentué (é, ─, ✓…) coupé entre deux
-        # blocs de 4096 octets ne devient pas « �� » dans la console en direct.
-        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        is_shell = shells.is_shell_job({"tool": tool.id})
-        with log_path.open("ab") as log:
-            log.write(f"$ {job.command}\n".encode())
+    async def _iter_chunks(self, proc, master_fd: int | None):
+        if master_fd is None:
             while True:
                 chunk = await proc.stdout.read(4096)
                 if not chunk:
                     break
+                yield chunk
+            return
+        loop = asyncio.get_running_loop()
+        q: asyncio.Queue[bytes | None] = asyncio.Queue()
+
+        def _on_readable():
+            try:
+                data = os.read(master_fd, 4096)
+                if data:
+                    q.put_nowait(data)
+                else:
+                    q.put_nowait(None)
+            except BlockingIOError:
+                return
+            except OSError:
+                q.put_nowait(None)
+
+        loop.add_reader(master_fd, _on_readable)
+        wait_task = asyncio.create_task(proc.wait())
+
+        def _on_exit(_t):
+            # Laisse une courte fenêtre pour drainer les derniers octets du buffer PTY
+            loop.call_later(0.05, q.put_nowait, None)
+
+        wait_task.add_done_callback(_on_exit)
+        try:
+            while True:
+                chunk = await q.get()
+                if chunk is None:
+                    # Draine tout reliquat encore lisible sans bloquer
+                    while True:
+                        try:
+                            rem = os.read(master_fd, 4096)
+                            if not rem:
+                                break
+                            yield rem
+                        except OSError:
+                            break
+                    break
+                yield chunk
+        finally:
+            try:
+                loop.remove_reader(master_fd)
+            except Exception:
+                pass
+            if not wait_task.done():
+                wait_task.cancel()
+
+    async def _pump_body(self, ws, tool, job, proc, log_path: Path, out_base: Path,
+                         master_fd: int | None = None) -> None:
+        # Décodeur incrémental : un caractère accentué (é, ─, ✓…) coupé entre deux
+        # blocs de 4096 octets ne devient pas «  » dans la console en direct.
+        from chocoscan import postexploit
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        is_shell = shells.is_shell_job({"tool": tool.id})
+        seen_flags: set[str] = set()
+        recent_plain = ""
+        with log_path.open("ab") as log:
+            log.write(f"$ {job.command}\n".encode())
+            async for chunk in self._iter_chunks(proc, master_fd):
                 log.write(chunk)
                 log.flush()
                 text = decoder.decode(chunk)
                 if text:
                     self.publish({"type": "output", "job": job.id, "data": text})
+                    plain = strip_ansi(text)
                     if is_shell and not job.shell_connected:
-                        plain = strip_ansi(text)
                         m = SHELL_CONNECT_RE.search(plain)
                         if m:
                             job.shell_connected = True
@@ -232,6 +353,12 @@ class JobManager:
                             self.publish({"type": "shell_connected", "job": job.id, "workspace": ws.name,
                                           "info": line[:160]})
                             self.publish({"type": "job", "job": job.to_dict()})
+                    if is_shell:
+                        recent_plain = (recent_plain + plain)[-4000:]
+                        for fl in postexploit.detect_flags(recent_plain):
+                            if fl["flag"] not in seen_flags:
+                                seen_flags.add(fl["flag"])
+                                self.publish({"type": "flag_detected", "job": job.id, "workspace": ws.name, **fl})
             tail = decoder.decode(b"", final=True)
             if tail:
                 self.publish({"type": "output", "job": job.id, "data": tail})
@@ -434,11 +561,33 @@ class JobManager:
         return self.jobs[job_id]
 
     async def write(self, job_id: str, data: str) -> None:
+        fd = self._ptys.get(job_id)
+        if fd is not None:
+            raw = data.encode()
+            try:
+                os.write(fd, raw)
+            except OSError as e:
+                raise BrokenPipeError(str(e)) from e
+            return
         proc = self._procs.get(job_id)
         if proc is None or proc.stdin is None:
             raise KeyError("Ce job n'est plus en cours")
         proc.stdin.write(data.encode())
         await proc.stdin.drain()
+
+    def resize(self, job_id: str, rows: int, cols: int) -> bool:
+        """Redimensionne la fenêtre du PTY d'un job interactif et envoie SIGWINCH."""
+        fd = self._ptys.get(job_id)
+        proc = self._procs.get(job_id)
+        if fd is None or proc is None:
+            return False
+        _set_pty_winsize(fd, rows, cols)
+        if not WINDOWS:
+            try:
+                os.killpg(proc.pid, signal.SIGWINCH)
+            except OSError:
+                pass
+        return True
 
     async def exec_shell(self, job_id: str, cmd: str, *, timeout: float = 15.0) -> dict:
         """Envoie une ligne sur stdin d'un job interactif et isole stdout entre deux marqueurs."""
@@ -562,7 +711,7 @@ class JobManager:
                 # .job.json incomplet (autre version, sauvegarde importée) : le tableau de bord lit ces clés
                 for key, default in (("tool", ""), ("tool_name", ""), ("argv", []), ("command", ""),
                                      ("status", "interrupted"), ("started", 0.0), ("workspace", ws.name),
-                                     ("parsed", ""), ("shell_connected", False), ("diagnostic", "")):
+                                     ("parsed", ""), ("shell_connected", False), ("diagnostic", ""), ("pty", False)):
                     d.setdefault(key, default)
                 if d.get("status") == "running":   # serveur redémarré pendant le job
                     d["status"] = "interrupted"

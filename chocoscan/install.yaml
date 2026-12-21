@@ -94,3 +94,18 @@ holehe: {pipx: holehe}
 exiftool: {apt: libimage-exiftool-perl, winget: OliverBetz.ExifTool}
 crosslinked: {pipx: crosslinked}
 spiderfoot: {apt: spiderfoot}
+
+# Protocoles / Services courants & AD avancés
+ftp: {apt: ftp}
+mysql: {apt: default-mysql-client}
+psql: {apt: postgresql-client}
+redis-cli: {apt: redis-tools}
+git-dumper: {pipx: git-dumper}
+sqlmap: {apt: sqlmap, pipx: sqlmap}
+impacket-mssqlclient: {apt: impacket-scripts}
+impacket-getTGT: {apt: impacket-scripts}
+impacket-psexec: {apt: impacket-scripts}
+impacket-wmiexec: {apt: impacket-scripts}
+impacket-smbexec: {apt: impacket-scripts}
+impacket-smbserver: {apt: impacket-scripts}
+

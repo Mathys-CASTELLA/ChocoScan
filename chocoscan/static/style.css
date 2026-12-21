@@ -1166,3 +1166,20 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 .rep-warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent);
   border-left: 3px solid var(--warn); border-radius: var(--radius-md); padding: .3rem .5rem; }
 @media (max-width: 1100px) { .rep { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── Console PTY, Flags HTB, Scripts, FileHub, PrivEsc, Kerberos, Décodeur ── */
+.pty-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; padding: .3rem .5rem; border-top: 1px solid var(--line); background: var(--panel2); }
+#console.pty-direct { outline: 2px solid var(--accent-border); outline-offset: -2px; }
+.flag-banner { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .45rem .7rem; background: color-mix(in srgb, var(--ok) 15%, var(--panel2)); border-bottom: 1px solid var(--ok); font-size: .85rem; }
+.flag-banner code { font-size: .82rem; }
+.script-editor { width: 100%; font-family: var(--mono); font-size: .82rem; line-height: 1.45; min-height: 14rem; resize: vertical; }
+.hub-drop { border: 1px dashed var(--accent-border); border-radius: var(--radius-md); padding: .7rem; text-align: center; background: var(--accent-soft); cursor: pointer; margin: .5rem 0; }
+.priv-card { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius-md); padding: .55rem .7rem; margin: .45rem 0; background: var(--panel2); }
+.priv-card.sev-high { border-left-color: var(--bad); }
+.priv-card.sev-medium { border-left-color: var(--warn); }
+.codec-ops { display: flex; flex-wrap: wrap; gap: .35rem; margin: .5rem 0; }
+.fuzz-table { width: 100%; border-collapse: collapse; font-size: .82rem; margin-top: .5rem; }
+.fuzz-table th, .fuzz-table td { padding: .3rem .45rem; border-bottom: 1px solid var(--line); text-align: left; }
+.fuzz-table tr.fuzz-diff { background: var(--hl); }
+.krb-active { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--panel2)); }
+
