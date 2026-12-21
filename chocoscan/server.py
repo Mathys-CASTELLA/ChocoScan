@@ -1672,7 +1672,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         path = folder / f"{cred.id}.key"
         content = cred.secret.replace("\r\n", "\n").rstrip("\n") + "\n"
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(content, encoding="utf-8")
+        tmp.write_bytes(content.encode("utf-8"))
         tmp.replace(path)
         try:
             path.chmod(0o600)
