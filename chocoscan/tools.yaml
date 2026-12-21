@@ -58,6 +58,10 @@
 
 defaults:
   xl_format: "{first}.{last}"
+  ssh_port: "22"
+  db_port: "3306"
+  pg_port: "5432"
+  redis_port: "6379"
   wordlist_dirs: /usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt
   wordlist_vhosts: /usr/share/seclists/Discovery/DNS/subdomains-top1million-5000.txt
   wordlist_users: /usr/share/seclists/Usernames/xato-net-10-million-usernames.txt
@@ -823,6 +827,93 @@ tools:
     highlight:
       - '/registry/secrets'
 
+  # ── Protocoles & services courants (DNS, FTP, bases de données, .git) ───────
+  - id: dig-axfr
+    name: DNS Zone Transfer (dig)
+    phase: enum
+    needs: dig
+    cmd: dig {options} @{target} {domain}
+    help: Teste un transfert de zone DNS (AXFR) ou interroge les enregistrements du domaine cible.
+    options:
+      - {id: axfr, label: "Transfert de zone (axfr)", args: "axfr", group: qtype, default: true}
+      - {id: any, label: "Tous les enregistrements (any)", args: "any", group: qtype}
+      - {id: txt, label: "Enregistrements TXT (txt)", args: "txt", group: qtype}
+      - {id: tcp, label: "Forcer TCP (+tcp)", args: "+tcp"}
+    highlight:
+      - '\sIN\s+(A|CNAME|TXT|SRV|MX)\s'
+
+  - id: ftp-client
+    name: Client FTP interactif
+    phase: enum
+    needs: ftp
+    pty: true
+    cmd: ftp {options} {target}
+    help: Connexion FTP interactive (anonyme ou authentifiée). Utilise la console pour naviguer (ls, get, binary).
+    options:
+      - {id: passive, label: "Mode passif (-p)", args: "-p", default: true}
+      - {id: noauto, label: "Sans connexion automatique (-n)", args: "-n"}
+
+  - id: mysql-client
+    name: Client MySQL / MariaDB
+    phase: enum
+    needs: mysql
+    pty: true
+    cmd: mysql -h {target} -P {db_port} -u {user} {options}
+    help: Client MySQL/MariaDB interactif (port 3306). Saisis le mot de passe dans la console si -p est coché.
+    options:
+      - {id: pass, label: "Demander le mot de passe (-p)", args: "-p", default: true}
+      - {id: nossl, label: "Ignorer TLS (--skip-ssl)", args: "--skip-ssl"}
+      - {id: dbs, label: "Lister les bases (-e 'SHOW DATABASES;')", args: "-e 'SHOW DATABASES;'"}
+
+  - id: psql-client
+    name: Client PostgreSQL (psql)
+    phase: enum
+    needs: psql
+    pty: true
+    cmd: psql -h {target} -p {pg_port} -U {user} {options}
+    help: Client PostgreSQL interactif (port 5432). Le mot de passe se tape dans la console.
+    options:
+      - {id: postgres, label: "Base postgres (-d postgres)", args: "-d postgres", default: true}
+      - {id: list, label: "Lister les bases (-l)", args: "-l"}
+
+  - id: mssql-client
+    name: Client MSSQL (impacket)
+    phase: enum
+    needs: impacket-mssqlclient
+    pty: true
+    cmd: impacket-mssqlclient {user}:{password}@{target} {options}
+    help: Client MSSQL interactif (port 1433) avec support Windows Auth et Kerberos (KRB5CCNAME).
+    options:
+      - {id: winauth, label: "Authentification Windows (-windows-auth)", args: "-windows-auth", default: true}
+      - {id: krb, label: "Utiliser le ticket Kerberos actif (-k -no-pass)", args: "-k -no-pass"}
+    highlight:
+      - 'SQL>'
+      - '\[!\]'
+
+  - id: redis-cli
+    name: Client Redis
+    phase: enum
+    needs: redis-cli
+    pty: true
+    cmd: redis-cli -h {target} -p {redis_port} {options}
+    help: "Interroge un serveur Redis (port 6379) : INFO, KEYS *, ou session interactive."
+    options:
+      - {id: info, label: "Informations serveur (INFO)", args: "INFO", group: cmd}
+      - {id: keys, label: "Lister les clés (KEYS *)", args: "KEYS '*'", group: cmd}
+      - {id: tls, label: "Connexion TLS (--tls)", args: "--tls"}
+
+  - id: git-dumper
+    name: Extraction dépôt .git (git-dumper)
+    phase: enum
+    needs: git-dumper
+    cmd: git-dumper {options} {url} {out_dir}/git-{out_name}
+    help: Télécharge un dépôt .git exposé sur un serveur web dans le dossier du job pour lire le code source et l'historique.
+    options:
+      - {id: retry, label: "3 essais par objet (-r 3)", args: "-r 3", default: true}
+      - {id: jobs, label: "10 téléchargements parallèles (-j 10)", args: "-j 10", default: true}
+    highlight:
+      - 'Fetching|Running git'
+
   # ── Active Directory, sans compte (dans l'ordre d'une attaque) ───────────────
   - id: ldap-base
     name: LDAP contextes
@@ -1049,6 +1140,88 @@ tools:
     highlight:
       - ':::$'
       - 'Administrator'
+
+  - id: get-tgt
+    name: Ticket Kerberos TGT (impacket-getTGT)
+    phase: ad
+    needs: impacket-getTGT
+    cmd: impacket-getTGT {domain}/{user}:{password} -dc-ip {target} {options}
+    help: Demande un ticket Kerberos (.ccache) au contrôleur de domaine. Le fichier .ccache apparaît automatiquement dans le gestionnaire Kerberos ci-dessous.
+    options:
+      - {id: dc, label: "Utiliser le contrôleur de domaine cible", args: "-no-pass", group: auth}
+      - {id: aes, label: "Debug / verbeux (-debug)", args: "-debug"}
+    highlight:
+      - 'Saving ticket in'
+      - '\.ccache'
+
+  - id: certipy-req
+    name: Certipy req (demande certificat ADCS)
+    phase: ad
+    needs: certipy-ad
+    cmd: certipy-ad req -u {user}@{domain} -p {password} -dc-ip {target} -ca {ca_name} -template {template} {options}
+    help: Demande un certificat client à une autorité ADCS (le fichier .pfx généré dans le dossier du job sert ensuite avec certipy auth).
+    options:
+      - {id: krb, label: "Authentification Kerberos (-k -no-pass)", args: "-k -no-pass"}
+      - {id: debug, label: "Sortie détaillée (-debug)", args: "-debug"}
+    highlight:
+      - 'Successfully requested certificate'
+      - '\.pfx'
+
+  - id: certipy-auth
+    name: Certipy auth (authentification .pfx)
+    phase: ad
+    needs: certipy-ad
+    cmd: certipy-ad auth -pfx {pfx_file} -dc-ip {target} {options}
+    help: S'authentifie via un certificat .pfx pour obtenir le ticket Kerberos (.ccache) et le hash NT du compte.
+    options:
+      - {id: nosave, label: "Ne pas sauver le .ccache (-no-save)", args: "-no-save"}
+      - {id: debug, label: "Sortie détaillée (-debug)", args: "-debug"}
+    highlight:
+      - 'Got hash for'
+      - 'Saved credential cache'
+
+  - id: impacket-psexec
+    name: PsExec (impacket)
+    phase: ad
+    needs: impacket-psexec
+    pty: true
+    cmd: impacket-psexec {domain}/{user}:{password}@{target} {options}
+    help: Shell administratif Windows via SMB (impacket-psexec). Supporte le ticket Kerberos actif (KRB5CCNAME) avec -k -no-pass.
+    options:
+      - {id: krb, label: "Ticket Kerberos actif (-k -no-pass)", args: "-k -no-pass"}
+      - {id: debug, label: "Verbeux (-debug)", args: "-debug"}
+    highlight:
+      - 'Microsoft Windows'
+      - 'C:\\'
+
+  - id: impacket-wmiexec
+    name: WmiExec (impacket)
+    phase: ad
+    needs: impacket-wmiexec
+    pty: true
+    cmd: impacket-wmiexec {domain}/{user}:{password}@{target} {options}
+    help: Shell Windows via WMI (impacket-wmiexec), plus discret que psexec. Supporte KRB5CCNAME avec -k -no-pass.
+    options:
+      - {id: krb, label: "Ticket Kerberos actif (-k -no-pass)", args: "-k -no-pass"}
+      - {id: ps, label: "Shell PowerShell (-shell-type powershell)", args: "-shell-type powershell"}
+    highlight:
+      - 'C:\\'
+      - 'PS '
+
+  - id: impacket-smbexec
+    name: SmbExec (impacket)
+    phase: ad
+    needs: impacket-smbexec
+    pty: true
+    cmd: impacket-smbexec {domain}/{user}:{password}@{target} {options}
+    help: Shell Windows via service SMB sans déposer de binaire sur le disque. Supporte KRB5CCNAME avec -k -no-pass.
+    options:
+      - {id: krb, label: "Ticket Kerberos actif (-k -no-pass)", args: "-k -no-pass"}
+      - {id: ps, label: "Shell PowerShell (-shell-type powershell)", args: "-shell-type powershell"}
+    highlight:
+      - 'C:\\'
+      - 'PS '
+
   # ── Recherche d'exploits ───────────────────────────────────────────────────
   - id: searchsploit
     name: Searchsploit
@@ -1130,16 +1303,65 @@ tools:
     highlight:
       - 'Carve|SECRET|MATCH|ViewState|machineKey|CRITICAL|HIGH'
 
+  - id: sqlmap
+    name: SQLMap (test injection SQL)
+    phase: exploits
+    needs: sqlmap
+    cmd: sqlmap -u {url} --batch {options} {mode} {header}
+    header_flag: "--headers"
+    noisy: true
+    help: Vérifie les paramètres d'une URL contre les injections SQL. Lançable en un clic depuis le Repeater (dans le scope uniquement).
+    options:
+      - {id: dbs, label: "Lister les bases de données (--dbs)", args: "--dbs", default: true}
+      - {id: forms, label: "Tester aussi les formulaires HTML (--forms)", args: "--forms"}
+      - {id: crawl, label: "Explorer 2 niveaux (--crawl=2)", args: "--crawl=2"}
+      - {id: level2, label: "Tests approfondis (--level=2 --risk=2)", args: "--level=2 --risk=2"}
+      - {id: randua, label: "User-Agent aléatoire (--random-agent)", args: "--random-agent", default: true}
+    modes:
+      ctf: "--threads=4"
+      reel: "--threads=1 --delay=1"
+    highlight:
+      - 'is vulnerable|available databases|Parameter:'
+
   # ── Accès initial ──────────────────────────────────────────────────────────
   - id: listener
     name: Listener netcat
     phase: access
     needs: nc
+    pty: true
     cmd: nc -lvnp {lport}
-    help: Attend un reverse shell. Tu peux taper des commandes dans la console du job.
+    help: Attend un reverse shell. Tu peux taper des commandes dans la console du job (mode PTY interactif).
     highlight:
       - 'Connection received'
       - 'connect to'
+
+  - id: ssh-client
+    name: Client SSH interactif
+    phase: access
+    needs: ssh
+    pty: true
+    cmd: ssh -tt -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p {ssh_port} {options} {user}@{target}
+    help: Ouvre une session SSH interactive (PTY) dans la console ChocoScan. Saisis le mot de passe directement dans la console.
+    options:
+      - {id: pwonly, label: "Forcer l'auth par mot de passe (-o PubkeyAuthentication=no)", args: "-o PubkeyAuthentication=no"}
+      - {id: agent, label: "Transférer l'agent SSH (-A)", args: "-A"}
+      - {id: verbose, label: "Sortie détaillée (-v)", args: "-v"}
+    highlight:
+      - 'Permission denied|Welcome to|Last login'
+
+  - id: ssh-key
+    name: SSH par clé privée (-i)
+    phase: access
+    needs: ssh
+    pty: true
+    cmd: ssh -tt -i {ssh_key} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p {ssh_port} {options} {user}@{target}
+    help: Connexion SSH interactive par clé privée (chmod 600 automatique depuis l'onglet Identifiants, bouton « SSH »).
+    options:
+      - {id: identonly, label: "N'essayer que cette clé (-o IdentitiesOnly=yes)", args: "-o IdentitiesOnly=yes", default: true}
+      - {id: agent, label: "Transférer l'agent SSH (-A)", args: "-A"}
+      - {id: verbose, label: "Sortie détaillée (-v)", args: "-v"}
+    highlight:
+      - 'Permission denied|Welcome to|Last login'
 
   - id: hydra-ssh
     name: Hydra SSH
@@ -1200,6 +1422,7 @@ tools:
     name: Evil-WinRM
     phase: access
     needs: evil-winrm
+    pty: true
     cmd: evil-winrm -i {target} -u {user} -p {password} {options}
     help: Shell PowerShell via WinRM (5985/5986). Tape tes commandes dans la console du job.
     options:
@@ -1234,6 +1457,7 @@ tools:
     phase: pivot
     needs: ligolo-proxy
     root: true
+    pty: true
     cmd: ligolo-proxy -selfcert -laddr 0.0.0.0:{ligolo_port}
     help: >-
       Console proxy ligolo-ng côté attaquant (tunnel via interface TUN, nmap sans proxychains).
@@ -1249,6 +1473,7 @@ tools:
     name: sshuttle
     phase: pivot
     needs: sshuttle
+    pty: true
     cmd: sshuttle -r {user}@{target} {pivot_subnet} {options}
     help: >-
       Route un sous-réseau interne à travers un pivot SSH, comme un VPN, sans rien poser sur
@@ -1265,6 +1490,7 @@ tools:
     name: SSH proxy SOCKS (-D)
     phase: pivot
     needs: ssh
+    pty: true
     cmd: ssh -D {socks_port} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null {user}@{target}
     help: >-
       Proxy SOCKS dynamique via un accès SSH à la cible : un SOCKS écoute sur 127.0.0.1:{socks_port},

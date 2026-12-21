@@ -36,7 +36,7 @@ from urllib.parse import urlsplit
 
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
-from chocoscan import autopilot, dashboard, exploits, hostsfile, installer, scopeimport, toolinstall, webtools, wifi, wordlists
+from chocoscan import autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, scopeimport, toolinstall, webtools, wifi, wordlists
 from chocoscan import clienterrors, cloud, fuzzext, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
 from chocoscan import pivot as pivot_mod
 from chocoscan import shells as shells_mod
@@ -336,6 +336,42 @@ class ShellOs(BaseModel):
 class ShellExec(BaseModel):
     cmd: str
     timeout: float = 15.0
+
+
+class RepeaterFuzzBody(BaseModel):
+    method: str = "GET"
+    url: str
+    headers: str = ""
+    body: str = ""
+    values: str = ""
+    follow: bool = False
+    insecure: bool = True
+    raw: bool = False
+
+
+class ScriptSaveBody(BaseModel):
+    content: str = ""
+
+
+class ScriptRunBody(BaseModel):
+    args: str = ""
+    interpreter: str = "auto"
+
+
+class FileHubServeBody(BaseModel):
+    kind: str = "http"                    # http | smb
+    port: int = 8000
+    share: str = "share"
+
+
+class CodecBody(BaseModel):
+    op: str
+    text: str = ""
+
+
+class KerberosActiveBody(BaseModel):
+    file: str = ""
+
 
 
 def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int = 8000) -> FastAPI:
@@ -730,6 +766,20 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         except ValueError as e:
             raise HTTPException(400, str(e))
 
+    @app.post("/api/workspaces/{name}/repeater/fuzz", dependencies=[api])
+    def repeater_fuzz(name: str, body: RepeaterFuzzBody):
+        """Série bornée (§FUZZ§) dans le scope du workspace (mini-Intruder)."""
+        ws = ws_or_404(name)
+        socks = pivot_mod.active_socks(ws, jobs.list_jobs(ws))
+        try:
+            return repeater.fuzz(ws.load(), body.method, body.url, body.headers, body.body,
+                                 body.values, follow=body.follow, insecure=body.insecure,
+                                 raw=body.raw, socks=socks)
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
     @app.post("/api/workspaces/{name}/repeater/parse", dependencies=[api])
     def repeater_parse(name: str, body: RepeaterRaw):
         """Requête brute collée (Burp, navigateur) vers méthode, URL, en-têtes et corps. N'envoie rien."""
@@ -1068,10 +1118,15 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if not tool.installed:
             raise HTTPException(400, f"{tool.needs} n'est pas installé")
         try:
-            job = await jobs.start(ws, tool, argv, out_base)
+            job = await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws))
         except RuntimeError as e:
             raise HTTPException(400, str(e))
         return job.to_dict()
+
+    def job_env(ws: Workspace) -> dict[str, str]:
+        """Variables d'environnement additionnelles du workspace (ticket Kerberos actif KRB5CCNAME)."""
+        cc = kerberos.active_path(ws)
+        return {"KRB5CCNAME": cc} if cc else {}
 
     # ── Wi-Fi ─────────────────────────────────────────────────────────────────
     @app.get("/api/workspaces/{name}/wifi", dependencies=[api])
@@ -1215,7 +1270,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             if pv["route_tools"]:
                 argv, _notes = pivot_mod.through_tunnel(
                     ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
-        return await jobs.start(ws, tool, argv, out_base)
+        return await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws))
 
     runner = PlaybookRunner(jobs, launch)
     app.state.runner = runner
@@ -1481,6 +1536,57 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         except FileNotFoundError:
             raise HTTPException(404, "Fichier introuvable")
 
+    @app.put("/api/workspaces/{name}/exploits/{filename}", dependencies=[api])
+    def save_exploit_script(name: str, filename: str, body: ScriptSaveBody):
+        """Crée ou enregistre un script / PoC dans `exploits/` du workspace."""
+        ws = ws_or_404(name)
+        try:
+            return exploits.save_script(ws, filename, body.content)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.delete("/api/workspaces/{name}/exploits/{filename}", dependencies=[api])
+    def delete_exploit_script(name: str, filename: str):
+        ws = ws_or_404(name)
+        try:
+            exploits.delete_script(ws, filename)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except FileNotFoundError:
+            raise HTTPException(404, "Fichier introuvable")
+        return {"ok": True}
+
+    @app.post("/api/workspaces/{name}/exploits/{filename}/run", dependencies=[api])
+    async def run_exploit_script(name: str, filename: str, body: ScriptRunBody):
+        """Lance un script du workspace comme un job (sans shell, routé par le pivot si actif)."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        vars_map = {
+            "target": st.target,
+            "domain": st.domain,
+            "url": st.urls[0] if st.urls else f"http://{st.domain or st.target}",
+            "lhost": st.lhost or detect_lhost(),
+            "lport": load_registry().defaults.get("lport", "4444"),
+            "ws_dir": str(ws.dir),
+        }
+        try:
+            argv = exploits.build_run_argv(ws, filename, body.args, body.interpreter, vars_map)
+        except FileNotFoundError:
+            raise HTTPException(404, "Fichier introuvable")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        pv = pivot_view(ws)
+        if pv["route_tools"]:
+            argv, _notes = pivot_mod.through_tunnel(ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
+        tool = Tool(id=f"script-{re.sub(r'[^a-z0-9_.-]', '-', filename.lower())[:36]}",
+                    name=f"Script : {filename}", phase="exploits", cmd=shlex.join(argv))
+        out_base = jobs.new_out_base(ws, tool)
+        try:
+            job = await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws))
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        return job.to_dict()
+
     # ── Identifiants ─────────────────────────────────────────────────────────
     @app.post("/api/workspaces/{name}/creds", dependencies=[api])
     def save_cred(name: str, body: CredBody):
@@ -1550,6 +1656,29 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         path = folder / (f"mode-{mode}.hash" if body.all else f"{cred.id}.hash")
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return {"path": str(path), "mode": str(mode), "label": label, "count": len(lines)}
+
+    @app.post("/api/workspaces/{name}/creds/{cred_id}/keyfile", dependencies=[api])
+    def cred_keyfile(name: str, cred_id: str):
+        """Écrit une clé privée SSH du workspace avec droits 600 pour l'utiliser avec ssh -i."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        cred = next((c for c in st.creds if c.id == cred_id), None)
+        if cred is None:
+            raise HTTPException(404, "Identifiant introuvable")
+        if not cred.secret.strip():
+            raise HTTPException(400, "Clé privée vide")
+        folder = ws.dir / "keys"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{cred.id}.key"
+        content = cred.secret.replace("\r\n", "\n").rstrip("\n") + "\n"
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_bytes(content.encode("utf-8"))
+        tmp.replace(path)
+        try:
+            path.chmod(0o600)
+        except OSError:
+            pass
+        return {"path": str(path), "user": cred.user}
 
     @app.post("/api/workspaces/{name}/users", dependencies=[api])
     def add_users(name: str, body: UsersBody):
@@ -2020,6 +2149,126 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         """Analyse une sortie whoami /all, whoami /priv ou winPEAS et priorise les pistes Windows."""
         return postexploit.analyze_windows_priv(body.text)
 
+    @app.post("/api/postexploit/linpriv", dependencies=[api])
+    def postexploit_linpriv(body: PostExploitScan):
+        """Analyse une sortie id / sudo -l / SUID / getcap / linpeas et priorise les pistes Linux."""
+        return postexploit.analyze_linux_priv(body.text)
+
+    @app.get("/api/postexploit/privesc-probe", dependencies=[api])
+    def postexploit_privesc_probe(os: str = "linux"):
+        """Commande d'audit lecture seule à exécuter dans le shell actif pour le triage PrivEsc."""
+        return {"cmd": postexploit.privesc_probe_command(os)}
+
+    # ── Décodeur / Encodeur rapide (mini-CyberChef) ───────────────────────────
+    @app.post("/api/codec", dependencies=[api])
+    def codec_transform(body: CodecBody):
+        """Base64, PowerShell UTF-16LE, URL, Hex, JWT, ViewState, hash et timestamps."""
+        try:
+            return codec.transform(body.op, body.text)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    # ── Hub de transfert de fichiers (`files/` + serveur HTTP/SMB) ────────────
+    @app.get("/api/workspaces/{name}/filehub", dependencies=[api])
+    def filehub_list(name: str, port: int = 8000):
+        ws = ws_or_404(name)
+        st = ws.load()
+        lhost = st.lhost or detect_lhost()
+        return filehub.listing(ws, lhost=lhost, http_port=port, jobs=jobs.list_jobs(ws))
+
+    @app.post("/api/workspaces/{name}/filehub/upload", dependencies=[api], status_code=201)
+    async def filehub_upload(name: str, request: Request, filename: str = Query(...)):
+        ws = ws_or_404(name)
+        buf = bytearray()
+        async for chunk in request.stream():
+            buf.extend(chunk)
+            if len(buf) > filehub.MAX_UPLOAD:
+                raise HTTPException(413, f"Fichier trop lourd ({filehub.MAX_UPLOAD // (1024 * 1024)} Mo max)")
+        if not buf:
+            raise HTTPException(400, "Fichier vide")
+        try:
+            p = filehub.save_bytes(ws, filename, bytes(buf))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"name": p.name, "size": len(buf)}
+
+    @app.get("/api/workspaces/{name}/filehub/download", dependencies=[api])
+    def filehub_download(name: str, file: str):
+        f = filehub.path_in_hub(ws_or_404(name), file)
+        if f is None:
+            raise HTTPException(404, "Fichier introuvable")
+        return FileResponse(f, filename=f.name, media_type="application/octet-stream",
+                            headers={"Content-Security-Policy": "sandbox"})
+
+    @app.delete("/api/workspaces/{name}/filehub/file", dependencies=[api])
+    def filehub_delete(name: str, file: str):
+        f = filehub.path_in_hub(ws_or_404(name), file)
+        if f is None:
+            raise HTTPException(404, "Fichier introuvable")
+        f.unlink()
+        return {"ok": True}
+
+    @app.post("/api/workspaces/{name}/filehub/serve", dependencies=[api])
+    async def filehub_serve(name: str, body: FileHubServeBody):
+        """Démarre un serveur HTTP (Python) ou SMB (impacket-smbserver) sur le dossier `files/` du workspace."""
+        ws = ws_or_404(name)
+        folder = filehub.files_dir(ws)
+        kind = (body.kind or "http").strip().lower()
+        if kind == "http":
+            if not (1024 <= int(body.port) <= 65535):
+                raise HTTPException(400, "Port invalide (1024 à 65535)")
+            argv = [sys.executable, "-m", "http.server", str(int(body.port)), "-d", str(folder)]
+            tool = Tool(id="filehub-http", name=f"Serveur HTTP (:{int(body.port)})", phase="post", cmd=shlex.join(argv))
+        elif kind == "smb":
+            share = re.sub(r"[^A-Za-z0-9_-]", "", body.share or "share") or "share"
+            if not shutil.which("impacket-smbserver"):
+                raise HTTPException(400, "impacket-smbserver n'est pas installé (paquet impacket-scripts)")
+            argv = ["impacket-smbserver", share, str(folder), "-smb2support"]
+            tool = Tool(id="filehub-smb", name=f"Serveur SMB (\\\\{share})", phase="post", cmd=shlex.join(argv))
+        else:
+            raise HTTPException(400, "Type de serveur : http ou smb")
+        out_base = jobs.new_out_base(ws, tool)
+        try:
+            job = await jobs.start(ws, tool, argv, out_base)
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        return job.to_dict()
+
+    # ── Active Directory : gestion des tickets Kerberos (.ccache) ─────────────
+    @app.get("/api/workspaces/{name}/kerberos", dependencies=[api])
+    def kerberos_list(name: str):
+        return kerberos.view(ws_or_404(name))
+
+    @app.post("/api/workspaces/{name}/kerberos/upload", dependencies=[api], status_code=201)
+    async def kerberos_upload(name: str, request: Request, filename: str = Query(...)):
+        ws = ws_or_404(name)
+        buf = bytearray()
+        async for chunk in request.stream():
+            buf.extend(chunk)
+            if len(buf) > kerberos.MAX_CCACHE:
+                raise HTTPException(413, "Ticket trop lourd (5 Mo max)")
+        try:
+            p = kerberos.save_ticket(ws, filename, bytes(buf))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"name": p.name, "view": kerberos.view(ws)}
+
+    @app.post("/api/workspaces/{name}/kerberos/active", dependencies=[api])
+    def kerberos_set_active(name: str, body: KerberosActiveBody):
+        ws = ws_or_404(name)
+        try:
+            return kerberos.set_active(ws, body.file)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+
+    @app.delete("/api/workspaces/{name}/kerberos/file", dependencies=[api])
+    def kerberos_delete(name: str, file: str):
+        ws = ws_or_404(name)
+        try:
+            return kerberos.delete_ticket(ws, file)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+
     # ── Butin : rapatrier un fichier de la cible par la console du shell ──────────
     @app.get("/api/postexploit/grab-command", dependencies=[api])
     def loot_grab_command(path: str, os: str = "linux"):
@@ -2188,14 +2437,21 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                     msg = await websocket.receive_json()
                 except ValueError:          # message illisible : on l'ignore sans couper la connexion
                     continue
-                if not isinstance(msg, dict) or msg.get("type") != "stdin":
+                if not isinstance(msg, dict):
                     continue
                 if is_remote and remote.read_only:
                     continue
-                try:
-                    await jobs.write(str(msg["job"]), str(msg.get("data", "")))
-                except (KeyError, BrokenPipeError, ConnectionResetError):
-                    pass
+                mtype = msg.get("type")
+                if mtype == "stdin":
+                    try:
+                        await jobs.write(str(msg["job"]), str(msg.get("data", "")))
+                    except (KeyError, BrokenPipeError, ConnectionResetError):
+                        pass
+                elif mtype == "resize":
+                    try:
+                        jobs.resize(str(msg["job"]), int(msg.get("rows", 36)), int(msg.get("cols", 120)))
+                    except (KeyError, TypeError, ValueError):
+                        pass
         except WebSocketDisconnect:
             pass
         finally:

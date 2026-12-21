@@ -28,7 +28,7 @@ PLACEHOLDER = re.compile(r"\{(\w+)\}")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,48}$")
 BIN_RE = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
 FIELDS = {"id", "name", "phase", "cmd", "needs", "help", "parser", "root", "highlight",
-          "options", "modes", "noisy", "install", "header_flag", "hardware", "access", "nobounty"}
+          "options", "modes", "noisy", "install", "header_flag", "hardware", "access", "nobounty", "pty"}
 # Matériel conseillé, affiché en badge sur la carte de l'outil
 HARDWARE = {
     "monitor": "📡 Carte Wi-Fi mode moniteur",
@@ -140,6 +140,7 @@ class Tool:
     hardware: list[str] = field(default_factory=list)    # matériel conseillé (clés de HARDWARE)
     access: str = ""                                     # onglet Cloud : identifiants nécessaires (clés de ACCESS)
     nobounty: bool = False                               # masqué et refusé en mode bug bounty
+    pty: bool = False                                    # terminal interactif (PTY POSIX)
     variables: list[str] = field(default_factory=list)
 
     @property
@@ -177,6 +178,8 @@ class Tool:
             d["access"] = self.access
         if self.nobounty:
             d["nobounty"] = True
+        if self.pty:
+            d["pty"] = True
         return d
 
     def to_dict(self) -> dict:
@@ -185,7 +188,7 @@ class Tool:
                 "options": self.options, "modes": self.modes, "noisy": self.noisy,
                 "hardware": [{"id": h, "label": HARDWARE[h]} for h in self.hardware],
                 "access": {"id": self.access, "label": ACCESS[self.access]} if self.access else None,
-                "nobounty": self.nobounty,
+                "nobounty": self.nobounty, "pty": self.pty,
                 "variables": [v for v in self.variables if v not in AUTO_VARS | SPECIAL]}
 
 
@@ -248,6 +251,7 @@ def validate_tool(raw: dict, phases: dict[str, str], custom: bool = False) -> To
         raise ValueError(f"access : un parmi {', '.join(ACCESS)}")
     tool.access = access
     tool.nobounty = bool(raw.get("nobounty", False))
+    tool.pty = bool(raw.get("pty", False))
     if not ID_RE.match(tool.id):
         raise ValueError("id invalide : minuscules, chiffres, . _ - (ex : wpscan-enum)")
     if tool.phase not in phases:

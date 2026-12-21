@@ -128,6 +128,7 @@ async function openWorkspace(name) {
   S.ws = name; localStorage.setItem("chocows", name); S.osintDefaults = null;   // valeurs OSINT de la cible précédente
   S.job = null; consoleReset(); $("#console").textContent = ""; $("#flt-count").textContent = ""; $("#console-title").textContent = "Sélectionne un job";
   $("#stdin-form").hidden = true; $("#shell-tools").hidden = true; $("#console-stop").hidden = true;
+  if ($("#flag-banner")) { $("#flag-banner").hidden = true; $("#flag-banner").replaceChildren(); }
   SH.list = []; SH.active = ""; SH.alive = 0; $("#shells").hidden = true;
   await Promise.all([refreshState(), refreshJobs(), refreshRuns()]);
   await refreshShells();
@@ -1239,7 +1240,7 @@ function render() {
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
   if (pbs.length && QUIET.has(S.state.mode))
     $("#phase-actions").append(h("p", { class: "muted small" }, `${MODE_BTN[S.state.mode]} : les playbooks tournent lentement et sautent les outils bruyants (nmap vuln, nikto, hydra…).`));
-  if (S.phase === "exploits") $("#extra").append(findingsBlock(["nuclei", "cve", "searchsploit", "nmap"]), exploitsPanel());
+  if (S.phase === "exploits") $("#extra").append(findingsBlock(["nuclei", "cve", "searchsploit", "nmap"]), exploitsPanel(), scriptsBlock());
   const nCve = S.state.findings.filter((f) => f.source === "cve" && (f.confidence === "probable" || f.confidence === "confirmé")).length;
   if (S.phase === "recon" && nCve)
     $("#phase-actions").append(h("p", { class: "hint" }, `${nCve} CVE probable(s) ou confirmée(s) sur les versions détectées. `,
@@ -1253,7 +1254,7 @@ function render() {
       "Dans l'ordre d'une attaque : d'abord sans compte (domaine, utilisateurs, AS-REP roasting, spraying), puis avec un compte "
       + "(onglet Identifiants : NetExec LDAP, BloodHound, Kerberoasting, ADCS, délégations, ACL), enfin secretsdump une fois admin du domaine."
       + (S.state.domain ? "" : " Renseigne d'abord le domaine (ex : corp.local) : « LDAP contextes » le trouve sans compte.")));
-    $("#extra").append(...[adAlsoBlock()].filter(Boolean));
+    $("#extra").append(...[kerberosBlock(), adAlsoBlock()].filter(Boolean));
   }
   if (S.phase === "wifi") {
     $("#phase-actions").prepend(h("p", { class: "hint" },
@@ -1277,6 +1278,7 @@ function render() {
     $("#extra").append(cloudBlock());
   }
   if (S.phase === "access") $("#extra").append(revshellBlock(), secretsBlock(), lootBlock());
+  if (S.phase === "post") $("#extra").append(privescTriageBlock(), fileHubBlock());
   if (S.phase === "pivot") {
     $("#phase-actions").prepend(h("p", { class: "hint" },
       "Dans l'ordre : obtiens un shell sur la machine qui voit le réseau interne, cartographie ce qu'elle voit "
@@ -2103,6 +2105,7 @@ function renderDashboard(d) {
   }) : [h("p", { class: "muted" }, "Aucun service découvert. Lance la Recon complète pour remplir la carte.")];
 
   return [b ? bountyBar(d) : autopilotBar(d), tiles,
+    !b ? flagsPanel() : null,
     h("div", { class: "dash-row" },
       h("div", { class: "panel grow" }, h("h3", {}, "Avancement"), steps),
       h("div", { class: "panel next" }, h("h3", {}, "Prochaines actions"), actions)),
@@ -2111,6 +2114,33 @@ function renderDashboard(d) {
     b && d.hosts.length ? bountyMap(d) : null,
     b ? capturesPanel(d) : null,
     b ? submissionsPanel() : null].filter(Boolean);
+}
+
+function flagsPanel() {
+  const flags = (S.state.journal || []).filter((e) => e.kind === "flag");
+  const addFlag = async () => {
+    const label = prompt("Nom du flag (ex : user.txt ou root.txt)", flags.length ? "root.txt" : "user.txt");
+    if (!label) return;
+    const val = prompt("Valeur du flag", "");
+    if (val === null) return;
+    try {
+      await api(`/api/workspaces/${S.ws}/journal`, {
+        method: "POST",
+        body: { kind: "flag", text: label.trim(), detail: val.trim(), phase: /root|admin|system|proof/i.test(label) ? "post" : "access" },
+      });
+      toast("Flag enregistré dans le journal");
+      await refreshState();
+    } catch (e) { toast(e.message, true); }
+  };
+  return h("div", { class: "panel" },
+    h("div", { class: "row" },
+      h("h3", { class: "grow" }, `🏁 Flags (${flags.length})`),
+      h("button", { class: "ghost small", onclick: addFlag }, "+ Enregistrer un flag")),
+    flags.length
+      ? h("div", { class: "row left" }, flags.map((f) => h("span", { class: "badge", title: f.detail || f.text },
+          `${f.text}${f.detail ? " · " + f.detail.slice(0, 18) + (f.detail.length > 18 ? "…" : "") : ""}`,
+          f.detail ? h("button", { class: "ghost small", onclick: () => copy(f.detail), title: "Copier le flag" }, "⧉") : null)))
+      : h("p", { class: "muted small" }, "Aucun flag enregistré. Les flags lus dans un shell (user.txt, root.txt, HTB{…}) sont détectés automatiquement dans la console."));
 }
 
 // ── Playbooks ─────────────────────────────────────────────────────────────────
@@ -2845,8 +2875,13 @@ function scheduleConsole() {
 // est « active » : c'est elle que visent les boutons « Lancer » des panneaux
 // (secrets post-exploit, rapatriement de fichier). Quand un shell tombe, le
 // serveur bascule l'active sur une session encore en vie.
-const SHELL_TOOLS = new Set(["listener", "evil-winrm"]);
+const SHELL_TOOLS = new Set([
+  "listener", "evil-winrm", "ssh-client", "ssh-key",
+  "impacket-psexec", "impacket-wmiexec", "impacket-smbexec",
+]);
 const SH = { list: [], active: "", alive: 0, port: 0 };
+const STDIN_HIST = {};
+let ptyResizeTimer = null;
 
 const shellOf = (id) => SH.list.find((s) => s.id === id) || null;
 const activeShell = () => { const s = shellOf(SH.active); return s && s.alive ? s : null; };
@@ -2873,8 +2908,21 @@ async function refreshShells() {
 }
 
 function sendStdin(data) {
-  if (!S.job) return;
+  if (!S.job || !sock || sock.readyState !== 1) return;
   sock.send(JSON.stringify({ type: "stdin", job: S.job, data }));
+}
+
+function sendPtyResize() {
+  if (!S.job || !sock || sock.readyState !== 1) return;
+  const job = S.jobs.find((j) => j.id === S.job);
+  if (!job || job.status !== "running") return;
+  const { rows, cols } = consoleSize();
+  sock.send(JSON.stringify({ type: "resize", job: S.job, rows, cols }));
+}
+
+function schedulePtyResize() {
+  clearTimeout(ptyResizeTimer);
+  ptyResizeTimer = setTimeout(sendPtyResize, 120);
 }
 
 // Envoie dans la session **active**, même si la console regarde un autre job.
@@ -2909,6 +2957,61 @@ async function setShellOs(s, os) {
   renderShellTools(S.jobs.find((j) => j.id === S.job));
 }
 
+async function shellHistoryDialog(s) {
+  const body = $("#shell-hist-body");
+  body.replaceChildren(h("p", { class: "muted" }, "Chargement…"));
+  const dlg = $("#dlg-shell-hist");
+  if (!dlg.open) dlg.showModal();
+  try {
+    const data = await api(`/api/workspaces/${S.ws}/shells/${s.id}/history`);
+    const upgrades = data.upgrade || [];
+    const hist = [...(data.history || [])].reverse();
+    body.replaceChildren(
+      h("div", { class: "panel" },
+        h("h4", {}, `Stabilisation / upgrade TTY (${s.name} · ${s.os})`),
+        h("ul", { class: "cmds" }, upgrades.map((u) => h("li", {},
+          h("strong", { class: "small" }, u.label),
+          h("code", {}, u.cmd),
+          h("button", { class: "ghost small", onclick: () => copy(u.cmd) }, "Copier"),
+          s.alive ? h("button", { class: "small", onclick: () => { sendStdin(u.cmd + "\n"); toast(`Envoyé : ${u.label}`); dlg.close(); } }, "Envoyer") : null)))),
+      h("div", { class: "panel" },
+        h("h4", {}, `Historique des commandes (${hist.length})`),
+        hist.length
+          ? h("ul", { class: "cmds" }, hist.map((e) => h("li", {},
+              h("span", { class: "badge" }, e.ok ? "ok" : (e.timed_out ? "timeout" : "err")),
+              h("code", {}, e.cmd),
+              h("span", { class: "muted small" }, `${e.elapsed_ms || 0} ms`),
+              h("button", { class: "ghost small", onclick: () => copy(e.cmd) }, "Copier"),
+              s.alive ? h("button", { class: "ghost small", onclick: () => { sendStdin(e.cmd + "\n"); dlg.close(); } }, "Relancer") : null)))
+          : h("p", { class: "muted small" }, "Aucune commande enregistrée via exec sur cette session pour l'instant.")));
+  } catch (e) {
+    body.replaceChildren(h("p", { class: "error" }, e.message));
+  }
+}
+
+function showFlagBanner(msg) {
+  const box = $("#flag-banner");
+  if (!box || !msg || !msg.flag) return;
+  const label = msg.kind === "root" ? "root.txt" : msg.kind === "user" ? "user.txt" : "Flag CTF";
+  box.hidden = false;
+  box.replaceChildren(
+    h("span", {}, `🏁 Flag détecté (${label}) : `),
+    h("code", {}, msg.flag),
+    h("button", { class: "small", onclick: async () => {
+      try {
+        await api(`/api/workspaces/${S.ws}/journal`, {
+          method: "POST",
+          body: { kind: "flag", text: label, detail: msg.flag, phase: msg.kind === "root" ? "post" : "access", job: msg.job || "" },
+        });
+        toast(`Flag ${label} enregistré dans le journal`);
+        box.hidden = true;
+        await refreshState();
+      } catch (e) { toast(e.message, true); }
+    } }, "🏁 Enregistrer le flag"),
+    h("button", { class: "ghost small", onclick: () => copy(msg.flag) }, "Copier"),
+    h("button", { class: "ghost small", onclick: () => { box.hidden = true; }, title: "Fermer" }, "✕"));
+}
+
 function newListener() {
   const tool = S.reg.tools.find((t) => t.id === "listener");
   if (!tool) return toast("Outil « listener » introuvable", true);
@@ -2937,6 +3040,8 @@ function renderShells() {
       onclick: newListener }, "+ Shell"),
     cur ? h("button", { type: "button", class: "ghost small", title: "Nommer cette session (« conteneur web », « DC01 »)",
       onclick: () => renameShell(cur) }, "✏️ Nommer") : null,
+    cur ? h("button", { type: "button", class: "ghost small", title: "Historique des commandes et upgrade TTY",
+      onclick: () => shellHistoryDialog(cur) }, "📜 Historique / TTY") : null,
     cur ? h("span", { class: "seg" }, osBtn("linux", "Linux"), osBtn("windows", "Windows")) : null,
     h("span", { class: "muted small" }, activeShell() ? `« Lancer » → ${activeShell().name}` : "aucun shell en vie"));
 }
@@ -3006,6 +3111,7 @@ async function selectJob(id) {
   try { consoleReset(await api(`/api/workspaces/${S.ws}/jobs/${id}/log?raw=1`)); }
   catch { consoleReset(); }
   renderConsole(); scrollConsole(true);
+  if (running) sendPtyResize();
 }
 
 function scrollConsole(force) {
@@ -3045,6 +3151,9 @@ function connect() {
     } else if (msg.type === "shell_connected" && msg.workspace === S.ws) {
       toast(`Shell connecté : ${msg.info || msg.job}`);
       refreshShells();
+    } else if (msg.type === "flag_detected" && msg.workspace === S.ws) {
+      showFlagBanner(msg);
+      toast(`🏁 Flag détecté (${msg.kind || "flag"}) dans le shell !`);
     } else if (msg.type === "state" && msg.workspace === S.ws) {
       await refreshState();
     }
@@ -3221,6 +3330,405 @@ function exploitsPanel() {
         x.url ? h("a", { href: x.url, target: "_blank", rel: "noreferrer", class: "small" }, ` EDB-${x.edb}`) : null))));
   }).catch(() => box.remove());
   return box;
+}
+
+// ── Atelier Scripts / PoC (workspace/exploits/) ───────────────────────────────
+function scriptsBlock() {
+  const box = h("div", { class: "panel" });
+  const nameIn = h("input", { class: "mono", placeholder: "poc.py", value: "poc.py", spellcheck: "false" });
+  const interp = h("select", {}, [["auto", "Auto"], ["python3", "python3"], ["bash", "bash"], ["sh", "sh"]].map(([v, l]) => h("option", { value: v }, l)));
+  const argsIn = h("input", { class: "mono grow", placeholder: "Arguments ({target}, {domain}, {url}, {lhost}, {lport})", spellcheck: "false" });
+  const editor = h("textarea", { class: "script-editor", rows: 12, spellcheck: "false", placeholder: "#!/usr/bin/env python3\nimport sys\nprint('Cible :', sys.argv[1:])\n" });
+  const listEl = h("div", { class: "row left" });
+  const statusEl = h("span", { class: "muted small" });
+
+  const loadList = async () => {
+    try {
+      const files = await api(`/api/workspaces/${S.ws}/exploits`);
+      listEl.replaceChildren(
+        files.length ? h("span", { class: "muted small" }, "Fichiers :") : h("span", { class: "muted small" }, "Aucun script enregistré dans exploits/."),
+        ...files.map((f) => h("button", { type: "button", class: "ghost small", onclick: () => openFile(f.name) }, f.name)));
+    } catch { listEl.replaceChildren(); }
+  };
+
+  const openFile = async (fname) => {
+    try {
+      const txt = await api(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(fname)}`);
+      nameIn.value = fname;
+      editor.value = txt;
+      statusEl.textContent = `Chargé : ${fname}`;
+    } catch (e) { toast(e.message, true); }
+  };
+
+  const saveFile = async () => {
+    const fname = nameIn.value.trim();
+    if (!fname) return toast("Indique un nom de fichier (ex : poc.py)", true);
+    try {
+      const r = await api(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(fname)}`, { method: "PUT", body: { content: editor.value } });
+      nameIn.value = r.name;
+      statusEl.textContent = `Enregistré (${r.size} octets)`;
+      toast(`Script ${r.name} enregistré`);
+      await loadList();
+      return r.name;
+    } catch (e) { toast(e.message, true); return null; }
+  };
+
+  const runFile = async () => {
+    const saved = await saveFile();
+    if (!saved) return;
+    try {
+      const job = await api(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(saved)}/run`, {
+        method: "POST",
+        body: { args: argsIn.value, interpreter: interp.value },
+      });
+      toast(`Script lancé : ${saved}`);
+      await refreshJobs();
+      await selectJob(job.id);
+    } catch (e) { toast(e.message, true); }
+  };
+
+  const delFile = async () => {
+    const fname = nameIn.value.trim();
+    if (!fname || !confirm(`Supprimer le script « ${fname} » ?`)) return;
+    try {
+      await api(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(fname)}`, { method: "DELETE" });
+      editor.value = "";
+      statusEl.textContent = `Supprimé : ${fname}`;
+      toast(`Script ${fname} supprimé`);
+      await loadList();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  box.append(
+    h("h3", {}, "🧪 Atelier Scripts / PoC"),
+    h("p", { class: "muted small" }, "Écris, modifie et exécute tes scripts Python/Bash/Sh directement dans le workspace (routés automatiquement par le pivot si actif). Variables utilisables dans les arguments : ",
+      h("code", {}, "{target}"), " ", h("code", {}, "{domain}"), " ", h("code", {}, "{url}"), " ", h("code", {}, "{lhost}"), " ", h("code", {}, "{lport}"), " ", h("code", {}, "{ws_dir}")),
+    listEl,
+    h("div", { class: "row left" },
+      h("label", {}, "Fichier", nameIn),
+      h("label", {}, "Interpréteur", interp),
+      h("label", { class: "grow" }, "Arguments", argsIn)),
+    editor,
+    h("div", { class: "row left" },
+      h("button", { type: "button", class: "small", onclick: runFile }, "▶ Enregistrer & Exécuter"),
+      h("button", { type: "button", class: "ghost small", onclick: saveFile }, "💾 Enregistrer"),
+      h("button", { type: "button", class: "ghost small danger-text", onclick: delFile }, "Supprimer"),
+      statusEl));
+  loadList();
+  return box;
+}
+
+// ── Triage PrivEsc (Linux & Windows) ──────────────────────────────────────────
+function privescTriageBlock() {
+  const box = h("div", { class: "panel" });
+  let os = shellOs() === "windows" ? "windows" : "linux";
+  const ta = h("textarea", { rows: 8, class: "mono", spellcheck: "false", placeholder: "Colle ici la sortie de id / sudo -l / find SUID / getcap / linpeas (Linux) ou whoami /all / winPEAS (Windows), ou clique sur « Sonder le shell actif »." });
+  const results = h("div", {});
+  const probeBtn = h("button", { type: "button", class: "small" }, "🔍 Sonder le shell actif");
+  const osSeg = h("span", { class: "seg" });
+
+  const renderOsToggle = () => {
+    const mk = (val, label) => h("button", {
+      type: "button",
+      class: `seg-btn${os === val ? " active ctf" : ""}`,
+      onclick: () => { os = val; renderOsToggle(); },
+    }, label);
+    osSeg.replaceChildren(mk("linux", "Linux"), mk("windows", "Windows"));
+  };
+
+  const syncProbe = () => {
+    const s = activeShell();
+    probeBtn.disabled = !s;
+    probeBtn.title = s ? `Exécute une sonde lecture seule dans « ${s.name} » et analyse le résultat` : "Aucun shell actif : ouvre un listener, SSH ou WinRM";
+  };
+
+  const renderResults = (data) => {
+    const cards = [];
+    if (os === "windows") {
+      for (const p of (data.privileges || [])) {
+        cards.push(h("div", { class: `priv-card sev-${p.severity || "medium"}` },
+          h("div", { class: "row left" },
+            h("span", { class: "badge" }, p.severity || "medium"),
+            h("strong", {}, `${p.name} (${p.state})`),
+            h("span", { class: "muted small" }, p.tool || "")),
+          h("p", { class: "small" }, p.why || "")));
+      }
+      for (const c of (data.checks || [])) {
+        cards.push(h("div", { class: `priv-card sev-${c.severity || "medium"}` },
+          h("div", { class: "row left" },
+            h("span", { class: "badge" }, c.severity || "medium"),
+            h("strong", {}, c.title)),
+          c.evidence ? h("code", { class: "small" }, c.evidence) : null,
+          h("p", { class: "small" }, c.suggestion || "")));
+      }
+    } else {
+      for (const f of (data.findings || [])) {
+        cards.push(h("div", { class: `priv-card sev-${f.severity || "medium"}` },
+          h("div", { class: "row left" },
+            h("span", { class: "badge" }, f.severity || "medium"),
+            h("span", { class: "badge" }, f.kind || ""),
+            h("strong", {}, f.title),
+            f.ref ? h("a", { href: f.ref, target: "_blank", rel: "noreferrer", class: "small" }, "GTFOBins ↗") : null),
+          f.evidence ? h("code", { class: "small" }, f.evidence) : null,
+          h("p", { class: "small" }, f.why || "")));
+      }
+    }
+    results.replaceChildren(
+      h("p", { class: "small" }, h("strong", {}, data.summary || "")),
+      ...cards);
+  };
+
+  const analyze = async () => {
+    if (!ta.value.trim()) return toast("Colle une sortie ou sonde d'abord le shell actif", true);
+    try {
+      const ep = os === "windows" ? "/api/postexploit/winpriv" : "/api/postexploit/linpriv";
+      renderResults(await api(ep, { method: "POST", body: { text: ta.value } }));
+    } catch (e) { toast(e.message, true); }
+  };
+
+  probeBtn.onclick = async () => {
+    const s = activeShell();
+    if (!s) return toast("Aucun shell actif", true);
+    probeBtn.disabled = true; probeBtn.textContent = "Sondage…";
+    try {
+      const probe = await api(`/api/postexploit/privesc-probe?os=${os}`);
+      const res = await api(`/api/workspaces/${S.ws}/shells/${s.id}/exec`, { method: "POST", body: { cmd: probe.cmd, timeout: 25 } });
+      ta.value = res.stdout || "";
+      if (ta.value.trim()) await analyze();
+      else toast("Sonde terminée sans sortie (vérifie la console du shell)", true);
+    } catch (e) { toast(e.message, true); }
+    finally { probeBtn.textContent = "🔍 Sonder le shell actif"; syncProbe(); }
+  };
+
+  renderOsToggle();
+  syncProbe();
+  onShells(box, syncProbe);
+  box.append(
+    h("div", { class: "row left" },
+      h("h3", { class: "grow" }, "🪜 Triage PrivEsc (Linux & Windows)"),
+      osSeg),
+    h("p", { class: "muted small" }, "Repère et classe les privilèges Windows (SeImpersonate, AlwaysInstallElevated, services…) ou Linux (groupes docker/lxd, sudo NOPASSWD, SUID GTFOBins, capabilities)."),
+    ta,
+    h("div", { class: "row left" },
+      h("button", { type: "button", class: "small", onclick: analyze }, "Analyser la sortie"),
+      probeBtn,
+      h("button", { type: "button", class: "ghost small", onclick: () => { ta.value = ""; results.replaceChildren(); } }, "Effacer")),
+    results);
+  return box;
+}
+
+// ── Hub de transfert de fichiers (workspace/files/ + HTTP / SMB) ─────────────
+function fileHubBlock() {
+  const box = h("div", { class: "panel" });
+  const portIn = h("input", { type: "number", value: S.reg.defaults.http_port || "8000", min: 1024, max: 65535, style: "width:6rem" });
+  const shareIn = h("input", { value: "share", placeholder: "share", style: "width:7rem" });
+  const fileIn = h("input", { type: "file", multiple: true, style: "display:none" });
+  const drop = h("div", { class: "hub-drop", onclick: () => fileIn.click() },
+    "Dépose ici un outil ou fichier (linpeas.sh, winPEASx64.exe, chisel, pspy…) ou clique pour choisir");
+  const serversEl = h("div", { class: "row left" });
+  const tableEl = h("div", {});
+
+  const downloadBlob = async (url, fname) => {
+    try {
+      const r = await fetch(url, { headers: { "X-Token": TOKEN } });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const blob = await r.blob();
+      h("a", { href: URL.createObjectURL(blob), download: fname }).click();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  const uploadFiles = async (fileList) => {
+    for (const f of Array.from(fileList || [])) {
+      try {
+        const r = await fetch(`/api/workspaces/${S.ws}/filehub/upload?filename=${encodeURIComponent(f.name)}`, {
+          method: "POST",
+          headers: { "X-Token": TOKEN },
+          body: f,
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+        toast(`Déposé : ${data.name}`);
+      } catch (e) { toast(`${f.name} : ${e.message}`, true); }
+    }
+    await load();
+  };
+
+  fileIn.onchange = () => { uploadFiles(fileIn.files); fileIn.value = ""; };
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("drag"); };
+  drop.ondragleave = () => drop.classList.remove("drag");
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("drag"); uploadFiles(e.dataTransfer.files); };
+
+  const startServe = async (kind) => {
+    try {
+      const job = await api(`/api/workspaces/${S.ws}/filehub/serve`, {
+        method: "POST",
+        body: { kind, port: Number(portIn.value) || 8000, share: shareIn.value.trim() || "share" },
+      });
+      toast(`Serveur ${kind.toUpperCase()} démarré`);
+      await refreshJobs();
+      await selectJob(job.id);
+      await load();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  const load = async () => {
+    try {
+      const data = await api(`/api/workspaces/${S.ws}/filehub?port=${Number(portIn.value) || 8000}`);
+      const srvs = data.servers || [];
+      serversEl.replaceChildren(
+        srvs.length ? h("span", { class: "muted small" }, "Actifs :") : null,
+        ...srvs.map((sv) => h("span", { class: "badge" },
+          `${sv.tool_name} `,
+          h("button", { type: "button", class: "ghost small", onclick: async () => {
+            await api(`/api/workspaces/${S.ws}/jobs/${sv.id}`, { method: "DELETE" });
+            await refreshJobs(); await load();
+          } }, "Arrêter"))));
+      const files = data.files || [];
+      if (!files.length) {
+        tableEl.replaceChildren(h("p", { class: "muted small" }, "Aucun fichier dans le hub pour l'instant."));
+        return;
+      }
+      const osKey = shellOs() === "windows" ? "windows" : "linux";
+      tableEl.replaceChildren(h("div", { class: "res-wrap" }, h("table", { class: "creds" },
+        h("tr", {}, ["Fichier", "Taille", `Commandes de transfert (${osKey})`, ""].map((x) => h("th", {}, x))),
+        files.map((f) => {
+          const cmds = (f.commands && f.commands[osKey]) || [];
+          return h("tr", {},
+            h("td", {}, h("code", {}, f.name)),
+            h("td", { class: "muted small nowrap" }, `${(f.size / 1024).toFixed(1)} Ko`),
+            h("td", {}, h("div", { class: "row left" }, cmds.map((c) => h("span", { class: "nowrap" },
+              h("button", { type: "button", class: "ghost small", title: c.cmd, onclick: () => copy(c.cmd) }, `⧉ ${c.label}`),
+              activeShell() ? h("button", { type: "button", class: "small", title: `Envoyer dans ${activeShell().name} :\n${c.cmd}`,
+                onclick: () => { sendToShell(c.cmd + "\n"); toast(`Envoyé (${c.label}) → ${activeShell().name}`); } }, "▶") : null)))),
+            h("td", { class: "nowrap" },
+              h("button", { type: "button", class: "ghost small", onclick: () => downloadBlob(`/api/workspaces/${S.ws}/filehub/download?file=${encodeURIComponent(f.name)}`, f.name) }, "⬇"),
+              h("button", { type: "button", class: "ghost small danger-text", onclick: async () => {
+                await api(`/api/workspaces/${S.ws}/filehub/file?file=${encodeURIComponent(f.name)}`, { method: "DELETE" });
+                await load();
+              } }, "✕")));
+        }))));
+    } catch (e) { tableEl.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+
+  portIn.onchange = load;
+  onShells(box, load);
+  box.append(
+    h("h3", {}, "📦 Hub de transfert de fichiers"),
+    h("div", { class: "row left" },
+      h("label", {}, "Port HTTP", portIn),
+      h("button", { type: "button", class: "small", onclick: () => startServe("http") }, "▶ Démarrer HTTP"),
+      h("label", {}, "Partage SMB", shareIn),
+      h("button", { type: "button", class: "ghost small", onclick: () => startServe("smb") }, "▶ Démarrer SMB"),
+      serversEl),
+    fileIn, drop, tableEl);
+  load();
+  return box;
+}
+
+// ── Active Directory : gestion des tickets Kerberos (.ccache / KRB5CCNAME) ───
+function kerberosBlock() {
+  const box = h("div", { class: "panel" });
+  const fileIn = h("input", { type: "file", accept: ".ccache", style: "display:none" });
+  const statusEl = h("p", { class: "muted small" });
+  const listEl = h("div", {});
+
+  const load = async () => {
+    try {
+      const v = await api(`/api/workspaces/${S.ws}/kerberos`);
+      statusEl.replaceChildren(v.krb5ccname
+        ? h("span", {}, "Ticket actif injecté dans tous les jobs : ", h("code", {}, `KRB5CCNAME=${v.krb5ccname}`), " ",
+            h("button", { type: "button", class: "ghost small", onclick: () => copy(`export KRB5CCNAME=${v.krb5ccname}`) }, "Copier"),
+            h("button", { type: "button", class: "ghost small", onclick: async () => {
+              await api(`/api/workspaces/${S.ws}/kerberos/active`, { method: "POST", body: { file: "" } });
+              toast("KRB5CCNAME désactivé"); await load();
+            } }, "Désactiver"))
+        : "Aucun ticket actif. Les .ccache produits par impacket-getTGT ou certipy auth apparaissent automatiquement ici.");
+      const items = v.tickets || [];
+      if (!items.length) {
+        listEl.replaceChildren(h("p", { class: "muted small" }, "Aucun ticket .ccache dans ce workspace."));
+        return;
+      }
+      listEl.replaceChildren(h("ul", { class: "cmds" }, items.map((t) => h("li", { class: t.active ? "krb-active" : "" },
+        h("code", {}, t.name),
+        h("span", { class: "muted small" }, `${(t.size / 1024).toFixed(1)} Ko`),
+        t.active ? h("span", { class: "badge" }, "ACTIF")
+          : h("button", { type: "button", class: "small", onclick: async () => {
+              await api(`/api/workspaces/${S.ws}/kerberos/active`, { method: "POST", body: { file: t.name } });
+              toast(`KRB5CCNAME activé : ${t.name}`); await load();
+            } }, "Activer KRB5CCNAME"),
+        h("button", { type: "button", class: "ghost small danger-text", onclick: async () => {
+          await api(`/api/workspaces/${S.ws}/kerberos/file?file=${encodeURIComponent(t.name)}`, { method: "DELETE" });
+          await load();
+        } }, "✕")))));
+    } catch (e) { listEl.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+
+  fileIn.onchange = async () => {
+    const f = fileIn.files && fileIn.files[0];
+    fileIn.value = "";
+    if (!f) return;
+    try {
+      const r = await fetch(`/api/workspaces/${S.ws}/kerberos/upload?filename=${encodeURIComponent(f.name)}`, {
+        method: "POST",
+        headers: { "X-Token": TOKEN },
+        body: f,
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+      toast(`Ticket importé : ${data.name}`);
+      await load();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  box.append(
+    h("div", { class: "row" },
+      h("h3", { class: "grow" }, "🎫 Tickets Kerberos (.ccache / KRB5CCNAME)"),
+      h("button", { type: "button", class: "ghost small", onclick: () => fileIn.click() }, "+ Importer un .ccache"),
+      h("button", { type: "button", class: "ghost small", onclick: load }, "↻ Synchroniser")),
+    fileIn, statusEl, listEl);
+  load();
+  return box;
+}
+
+// ── Décodeur / Encodeur rapide (mini-CyberChef) ──────────────────────────────
+function codecDialog(initial = "") {
+  const input = h("textarea", { rows: 5, class: "mono", spellcheck: "false", placeholder: "Colle ici une chaîne Base64, un JWT, un __VIEWSTATE, une commande PowerShell, de l'URL, de l'hexadécimal, un hash ou un timestamp…" });
+  input.value = initial || "";
+  const out = h("pre", { class: "preview" }, "Le résultat s'affiche ici.");
+  const notesEl = h("div", { class: "muted small" });
+  let lastOutput = "";
+
+  const runOp = async (op) => {
+    try {
+      const r = await api("/api/codec", { method: "POST", body: { op, text: input.value } });
+      lastOutput = r.output || "";
+      out.textContent = lastOutput || "(vide)";
+      notesEl.replaceChildren(...(r.notes || []).map((n) => h("div", {}, `• ${n}`)));
+    } catch (e) {
+      notesEl.replaceChildren(h("span", { class: "error" }, e.message));
+    }
+  };
+
+  const ops = [
+    ["b64_encode", "Base64 →"], ["b64_decode", "← Base64"],
+    ["ps_b64_encode", "PS UTF-16LE →"], ["ps_b64_decode", "← PS UTF-16LE"],
+    ["url_encode", "URL →"], ["url_decode", "← URL"],
+    ["hex_encode", "Hex →"], ["hex_decode", "← Hex"],
+    ["jwt", "JWT"], ["viewstate", "ViewState"], ["hash", "Hashcat ?"], ["timestamp", "Timestamp"],
+  ];
+
+  $("#codec-body").replaceChildren(
+    h("label", {}, "Entrée", input),
+    h("div", { class: "codec-ops" }, ops.map(([id, label]) => h("button", { type: "button", class: "ghost small", onclick: () => runOp(id) }, label))),
+    notesEl,
+    h("label", {}, "Résultat", out),
+    h("div", { class: "row left" },
+      h("button", { type: "button", class: "small", onclick: () => lastOutput && copy(lastOutput) }, "Copier le résultat"),
+      h("button", { type: "button", class: "ghost small", onclick: () => { if (lastOutput) { input.value = lastOutput; input.focus(); } } }, "⇄ Envoyer en entrée"),
+      h("button", { type: "button", class: "ghost small", onclick: () => { input.value = ""; out.textContent = ""; notesEl.replaceChildren(); lastOutput = ""; } }, "Vider")));
+  const dlg = $("#dlg-codec");
+  if (!dlg.open) dlg.showModal();
+  input.focus();
 }
 
 function findingsBlock(sources) {
@@ -3835,12 +4343,26 @@ async function download(path, filename) {
 }
 
 function credForm(c = {}) {
+  const makeSecret = (isKey, val) => isKey
+    ? h("textarea", { rows: 4, class: "mono", placeholder: "-----BEGIN OPENSSH PRIVATE KEY-----\n…", spellcheck: "false" }, val)
+    : h("input", { value: val, placeholder: "mot de passe, hash, clé…", autocomplete: "off", spellcheck: "false" });
+  const kindSel = h("select", {}, KINDS.map((k) => h("option", { value: k, selected: k === (c.kind || "mot de passe") }, k)));
   const f = {
     user: h("input", { value: c.user || "", placeholder: "admin, CORP\\jdoe", autocomplete: "off" }),
-    secret: h("input", { value: c.secret || "", placeholder: "mot de passe, hash, clé…", autocomplete: "off", spellcheck: "false" }),
-    kind: h("select", {}, KINDS.map((k) => h("option", { value: k, selected: k === (c.kind || "mot de passe") }, k))),
+    secret: makeSecret((c.kind || "") === "clé SSH", c.secret || ""),
+    kind: kindSel,
     service: h("input", { value: c.service || "", placeholder: "ssh, smb, web…" }),
     source: h("input", { value: c.source || "", placeholder: "config.php, kerberoast…" }),
+  };
+  const secretWrap = h("label", { class: "grow" }, "Secret", f.secret);
+  kindSel.onchange = () => {
+    const wantKey = kindSel.value === "clé SSH";
+    const isArea = f.secret.tagName === "TEXTAREA";
+    if (wantKey !== isArea) {
+      const next = makeSecret(wantKey, f.secret.value);
+      f.secret.replaceWith(next);
+      f.secret = next;
+    }
   };
   const submit = (e) => {
     e.preventDefault();
@@ -3848,10 +4370,25 @@ function credForm(c = {}) {
       service: f.service.value.trim(), source: f.source.value.trim(), valid: c.valid ?? null, note: c.note || "" });
   };
   return h("form", { class: "cred-form", onsubmit: submit },
-    h("label", {}, "Utilisateur", f.user), h("label", { class: "grow" }, "Secret", f.secret),
+    h("label", {}, "Utilisateur", f.user), secretWrap,
     h("label", {}, "Type", f.kind), h("label", {}, "Service", f.service), h("label", {}, "Trouvé dans", f.source),
     h("button", { type: "submit" }, c.id ? "Enregistrer" : "Ajouter"),
     c.id ? h("button", { type: "button", class: "ghost", onclick: () => { CR.edit = null; render(); } }, "Annuler") : null);
+}
+
+async function openSshKey(c) {
+  const tool = S.reg.tools.find((t) => t.id === "ssh-key");
+  if (!tool) return toast("Outil « ssh-key » introuvable", true);
+  try {
+    const r = await api(`/api/workspaces/${S.ws}/creds/${c.id}/keyfile`, { method: "POST" });
+    runDialog(tool, { user: c.user || "", ssh_key: r.path });
+  } catch (e) { toast(e.message, true); }
+}
+
+function openCredTool(toolId, extra) {
+  const tool = S.reg.tools.find((t) => t.id === toolId);
+  if (!tool) return toast(`Outil « ${toolId} » introuvable`, true);
+  runDialog(tool, extra);
 }
 
 function credsBlock() {
@@ -3874,6 +4411,9 @@ function credsBlock() {
         h("td", {}, h("select", { class: `valid v-${String(c.valid)}`, onchange: (e) => setValid(c, { "true": true, "false": false }[e.target.value] ?? null) },
           [[null, "pas testé"], [true, "valide"], [false, "invalide"]].map(([v, l]) => h("option", { value: String(v), selected: v === c.valid }, l)))),
         h("td", { class: "nowrap" },
+          c.kind === "clé SSH" && c.secret ? h("button", { class: "small", title: "Écrire la clé (chmod 600) et ouvrir SSH", onclick: () => openSshKey(c) }, "SSH 🔑") : null,
+          c.kind === "mot de passe" && c.valid !== false && c.user ? h("button", { class: "ghost small", title: "Ouvrir une session SSH interactive", onclick: () => openCredTool("ssh-client", { user: c.user }) }, "SSH") : null,
+          c.kind === "mot de passe" && c.valid !== false && c.user ? h("button", { class: "ghost small", title: "Ouvrir une session Evil-WinRM", onclick: () => openCredTool("evil-winrm", { user: c.user, password: c.secret }) }, "WinRM") : null,
           c.kind.includes("hash") ? h("button", { class: "small crack", title: "Casser avec hashcat (mode détecté)", onclick: () => crackCred(c) }, "Casser") : null,
           h("button", { class: "ghost small", title: "Copier utilisateur:secret", onclick: () => copy(`${c.user}:${c.secret}`) }, "u:s"),
           h("button", { class: "ghost small", title: "Modifier", onclick: () => { CR.edit = c.id; render(); } }, "✎"),
@@ -4532,6 +5072,9 @@ async function repeaterDialog(prefill = null) {
     h("div", { class: "rep-line" }, sendBtn,
       h("button", { class: "ghost small", onclick: raw }, "Coller une requête brute"),
       h("button", { class: "ghost small", onclick: execHeader, title: "Préparer une requête RAW avec un déclencheur court dans le chemin et la charge utile longue dans un en-tête (RCE path-based IIS/ASP.NET)" }, "Exec via en-tête"),
+      h("button", { class: "ghost small", onclick: () => { const p = repeaterBatchBox(read, fill); openInline(p.box); p.focusEl.focus(); }, title: "Série bornée de variations §FUZZ§ dans le scope (200 max)" }, "§FUZZ§ (Intruder)"),
+      h("button", { class: "ghost small", onclick: () => { const q = read(); codecDialog(q.body || q.url); } }, "🧪 Décodeur"),
+      h("button", { class: "ghost small", onclick: () => { const q = read(); const t = S.reg.tools.find((x) => x.id === "sqlmap"); if (!t) return toast("Outil « sqlmap » introuvable", true); $("#dlg-repeater").close(); runDialog(t, { url: q.url }); } }, "SQLMap"),
       h("button", { class: "ghost small", onclick: () => copyText(repCurl(read()), "Commande curl copiée") }, "Copier en curl"),
       h("button", { class: "ghost small", onclick: () => { REP.sel = null; fill(repDefault()); showResponse(null); drawHistory(); } }, "Nouvelle")),
     h("p", { class: "muted small" }, `Scope : ${S.state.scope.join(", ")}${S.state.exclude && S.state.exclude.length ? ` (exclus : ${S.state.exclude.join(", ")})` : ""}. `
@@ -4546,6 +5089,99 @@ async function repeaterDialog(prefill = null) {
   if (!$("#dlg-repeater").open) $("#dlg-repeater").showModal();
   await loadHistory();
   if (REP.sel && !prefill) open(REP.sel);
+}
+
+function setupTerminalControls() {
+  const keys = { tab: "\t", ctrlc: "\x03", ctrld: "\x04", ctrlz: "\x1a", clear: "\x0c" };
+  document.querySelectorAll("#pty-bar [data-pty-key]").forEach((btn) => {
+    btn.onclick = () => {
+      const seq = keys[btn.dataset.ptyKey];
+      if (seq) sendStdin(seq);
+      ($("#pty-direct") && $("#pty-direct").checked ? $("#console") : $("#stdin")).focus();
+    };
+  });
+  if ($("#pty-direct")) {
+    $("#pty-direct").onchange = (ev) => {
+      const on = ev.target.checked;
+      $("#console").classList.toggle("pty-direct", on);
+      if (on) $("#console").focus();
+    };
+  }
+  $("#console").addEventListener("keydown", (ev) => {
+    if (!$("#pty-direct") || !$("#pty-direct").checked || !S.job) return;
+    if (ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+      const k = ev.key.toLowerCase();
+      if (k === "c") { ev.preventDefault(); sendStdin("\x03"); return; }
+      if (k === "d") { ev.preventDefault(); sendStdin("\x04"); return; }
+      if (k === "z") { ev.preventDefault(); sendStdin("\x1a"); return; }
+      if (k === "l") { ev.preventDefault(); sendStdin("\x0c"); return; }
+      return;
+    }
+    if (ev.metaKey || ev.altKey) return;
+    const map = { Enter: "\r", Backspace: "\x7f", Tab: "\t", ArrowUp: "\x1b[A", ArrowDown: "\x1b[B", ArrowRight: "\x1b[C", ArrowLeft: "\x1b[D", Escape: "\x1b" };
+    if (map[ev.key]) { ev.preventDefault(); sendStdin(map[ev.key]); }
+    else if (ev.key.length === 1) { ev.preventDefault(); sendStdin(ev.key); }
+  });
+  $("#stdin").addEventListener("keydown", (ev) => {
+    if (!S.job || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return;
+    const st = STDIN_HIST[S.job];
+    if (!st || !st.items.length) return;
+    ev.preventDefault();
+    if (ev.key === "ArrowUp") st.idx = Math.max(0, st.idx - 1);
+    else st.idx = Math.min(st.items.length, st.idx + 1);
+    $("#stdin").value = st.idx < st.items.length ? st.items[st.idx] : "";
+  });
+  $("#stdin-form").onsubmit = (e) => {
+    e.preventDefault();
+    const val = $("#stdin").value;
+    if (S.job && val) {
+      const st = (STDIN_HIST[S.job] ||= { items: [], idx: 0 });
+      if (st.items[st.items.length - 1] !== val) st.items.push(val);
+      if (st.items.length > 100) st.items.shift();
+      st.idx = st.items.length;
+    }
+    sendStdin(val + "\n");
+    $("#stdin").value = "";
+  };
+}
+
+function repeaterBatchBox(readCur, fillCur) {
+  const vals = h("textarea", { rows: 5, class: "mono", spellcheck: "false", placeholder: "1..30\nou une valeur par ligne :\nadmin\nguest\ntest" });
+  const runBtn = h("button", { type: "button", class: "small" }, "Lancer la série");
+  const tbl = h("div", {});
+  runBtn.onclick = async () => {
+    const cur = readCur();
+    runBtn.disabled = true; runBtn.textContent = "Envoi…";
+    try {
+      const res = await api(`/api/workspaces/${S.ws}/repeater/fuzz`, {
+        method: "POST",
+        body: { ...cur, values: vals.value },
+      });
+      const items = res.items || [];
+      const counts = new Map();
+      for (const x of items) counts.set(x.size, (counts.get(x.size) || 0) + 1);
+      const modeSize = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+      tbl.replaceChildren(h("table", { class: "fuzz-table" },
+        h("tr", {}, ["Valeur", "Statut", "Taille", "Temps", ""].map((x) => h("th", {}, x))),
+        items.map((x) => h("tr", { class: x.size !== modeSize ? "outlier" : "" },
+          h("td", { class: "mono" }, x.value),
+          h("td", {}, h("span", { class: x.status ? `st-${String(x.status)[0]}` : "st-5" }, x.error ? "err" : String(x.status))),
+          h("td", {}, `${x.size} o`),
+          h("td", { class: "muted" }, `${x.elapsed_ms} ms`),
+          h("td", {}, h("button", { type: "button", class: "ghost small", onclick: () => {
+            fillCur({ ...cur, url: x.url, headers: x.headers, body: x.body });
+            toast(`Requête chargée (${x.value})`);
+          } }, "Charger"))))));
+    } catch (err) { toast(err.message, true); }
+    finally { runBtn.disabled = false; runBtn.textContent = "Lancer la série"; }
+  };
+  const box = h("div", { class: "panel rep-inline" },
+    h("p", { class: "muted small" }, "Place le marqueur ", h("code", {}, "§FUZZ§"), " dans l'URL, un en-tête ou le corps, puis indique une plage (", h("code", {}, "1..50"), ") ou une liste de valeurs (200 max, dans le scope)."),
+    vals,
+    h("div", { class: "rep-line" }, runBtn,
+      h("button", { type: "button", class: "ghost small", onclick: () => box.remove() }, "Fermer")),
+    tbl);
+  return { box, focusEl: vals };
 }
 
 // ── Démarrage ─────────────────────────────────────────────────────────────────
@@ -4567,6 +5203,7 @@ async function init() {
   if ($("#brand-mascot")) $("#brand-mascot").onclick = noctaliGalleryDialog;
   $("#overview-btn").onclick = overviewDialog;
   $("#repeater-btn").onclick = () => (S.ws ? repeaterDialog() : toast("Choisis d'abord une cible", true));
+  if ($("#codec-btn")) $("#codec-btn").onclick = () => codecDialog("");
   $("#sessions-btn").onclick = $("#sessions-btn-2").onclick = sessionsDialog;
   $("#ai-toggle").onclick = toggleAi;
   $("#console-ai").onclick = () => S.job && aiAsk({ kind: "job", job: S.job });
@@ -4576,11 +5213,8 @@ async function init() {
   $("#flt-imp").onchange = $("#flt-inv").onchange = renderConsole;
   $("#flt-pin").onclick = pinConsole;
   $("#flt-copy").onclick = () => copy(visibleLines().out.map(([l]) => l.plain).join("\n"));
-  $("#stdin-form").onsubmit = (e) => {
-    e.preventDefault();
-    sock.send(JSON.stringify({ type: "stdin", job: S.job, data: $("#stdin").value + "\n" }));
-    $("#stdin").value = "";
-  };
+  setupTerminalControls();
+  window.addEventListener("resize", schedulePtyResize);
   document.querySelectorAll("#tool-tabs .tab").forEach((b) => (b.onclick = () => showPane(b.dataset.pane)));
   $("#tool-close").onclick = () => $("#dlg-tool").close();
   $("#pane-create").onsubmit = submitTool;

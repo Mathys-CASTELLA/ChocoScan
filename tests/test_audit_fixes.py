@@ -211,7 +211,7 @@ def test_playbook_launch_routes_through_active_pivot(tmp_path, monkeypatch):
     app = create_app("t")
     captured: list[list[str]] = []
 
-    async def fake_start(ws_, tool_, argv, out_base):
+    async def fake_start(ws_, tool_, argv, out_base, **kw):
         captured.append(list(argv))
         j = Job(id=out_base.name, workspace=ws_.name, tool=tool_.id, tool_name=tool_.name,
                 argv=argv, status="done", returncode=0, started=time.time())

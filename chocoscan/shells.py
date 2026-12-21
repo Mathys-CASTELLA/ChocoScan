@@ -32,7 +32,9 @@ import socket
 from typing import Any, Iterable
 
 # Outils dont le job est un shell interactif (l'interface a la même liste).
-SHELL_TOOLS = ("listener", "evil-winrm")
+SHELL_TOOLS = ("listener", "evil-winrm", "ssh-client", "ssh-key",
+               "impacket-psexec", "impacket-wmiexec", "impacket-smbexec")
+WINDOWS_SHELL_TOOLS = ("evil-winrm", "impacket-psexec", "impacket-wmiexec", "impacket-smbexec")
 
 MAX_NAME = 60
 NAME_BAD = re.compile(r"[\x00-\x1f\x7f]")
@@ -60,19 +62,25 @@ def job_port(job: dict) -> int | None:
 
 
 def job_host(job: dict) -> str:
-    """Hôte visé quand le shell en vise un (evil-winrm -i 10.10.11.5)."""
+    """Hôte visé quand le shell en vise un (evil-winrm -i 10.10.11.5, ssh user@10.10.11.5)."""
     argv = [str(a) for a in (job.get("argv") or [])]
     for flag in ("-i", "--ip", "-t", "--target"):
         if flag in argv:
             idx = argv.index(flag) + 1
             if idx < len(argv):
+                # Pour ssh -i <clé>, ce n'est pas l'hôte mais le chemin de clé
+                if job.get("tool") in ("ssh-client", "ssh-key") and flag == "-i":
+                    continue
                 return argv[idx]
+    for arg in reversed(argv):
+        if "@" in arg and not arg.startswith("-"):
+            return arg.rsplit("@", 1)[-1]
     return ""
 
 
 def guess_os(job: dict) -> str:
-    """« windows » pour evil-winrm, « linux » par défaut (modifiable à la main)."""
-    return "windows" if job.get("tool") == "evil-winrm" else "linux"
+    """« windows » pour evil-winrm / impacket-*exec, « linux » par défaut (modifiable à la main)."""
+    return "windows" if job.get("tool") in WINDOWS_SHELL_TOOLS else "linux"
 
 
 # ── Noms et session active, retenus dans le workspace ─────────────────────────
