@@ -410,6 +410,25 @@ tools:
     parser: whatweb
     help: Identifie la stack web (CMS, framework, serveur). Les applis reconnues avec leur version (WordPress, Grafana, PHP…) passent à la recherche de CVE du NVD.
 
+  - id: wpscan
+    name: WPScan (WordPress)
+    phase: recon
+    needs: wpscan
+    cmd: wpscan --url {url} --random-user-agent --format json -o {out}.json {options} {mode} {header}
+    header_flag: "--headers"
+    parser: wpscan
+    help: "Détecte la version de WordPress et, en option, les extensions / thèmes vulnérables (avec CVE) et les comptes. Marche sans clé : une clé WPScan gratuite (wpscan.com/profile), dans l'environnement WPSCAN_API_TOKEN, donne la base de vulnérabilités à jour."
+    options:
+      - {id: enum_vt, label: "Vulnérabilités des extensions et des thèmes (--enumerate vp,vt)", args: "--enumerate vp,vt", group: enum, default: true}
+      - {id: enum_u, label: "+ énumération des comptes (--enumerate vp,vt,u)", args: "--enumerate vp,vt,u", group: enum}
+      - {id: aggressive, label: "Détection agressive des extensions (--plugins-detection aggressive)", args: "--plugins-detection aggressive"}
+    modes:
+      ctf: "--max-threads 10"
+      reel: "--throttle 300 --max-threads 3"
+    highlight:
+      - '\[!\]'
+      - 'identified'
+
   - id: webver
     name: Versions des applis web
     phase: recon
@@ -960,6 +979,16 @@ tools:
       - 'SidTypeUser'
       - '\[\+\]'
 
+  - id: clock-check
+    name: Vérifier l'horloge Kerberos
+    phase: ad
+    cmd: chocoscan clock-check --dc {target} --dir {ws_dir}
+    help: "Mesure l'écart entre l'horloge locale et celle du contrôleur de domaine par une requête NTP (UDP/123 - le service W32Time de Windows y répond par défaut, sans identifiants). Au-delà de 5 minutes, Kerberos refuse tout (KRB_AP_ERR_SKEW) : si libfaketime est installé, ChocoScan corrige alors tout seul l'heure des outils AD de ce workspace, sans toucher à l'horloge système."
+    highlight:
+      - 'en avance|en retard'
+      - 'KRB_AP_ERR_SKEW'
+      - 'Correction appliquée'
+
   - id: kerbrute-users
     name: Kerbrute userenum
     phase: ad
@@ -989,6 +1018,41 @@ tools:
       - {id: john, label: "Format john", args: "-format john", group: fmt}
     highlight:
       - '\$krb5asrep\$'
+
+  - id: responder
+    name: Responder (capture NTLM)
+    phase: ad
+    needs: responder
+    root: true
+    noisy: true
+    cmd: responder -I {net_iface} {options}
+    parser: responder
+    help: "Écoute LLMNR / NBT-NS / mDNS et répond à la place de la cible : un partage réseau mal résolu ou un WPAD suffit à capturer un hash NetNTLMv2, ajouté tout seul aux identifiants (Casser -> hashcat -m 5600 ou john). Tourne en continu : Arrêter pour couper. Root requis (ports 445/389/139…)."
+    options:
+      - {id: wpad, label: "Sert aussi un fichier WPAD (proxy, --wpad)", args: "--wpad"}
+      - {id: force_wpad, label: "Force la bascule NBT-NS sur une sonde WPAD (-F)", args: "-F"}
+      - {id: analyze, label: "Analyse passive seulement, ne répond à rien (-A)", args: "-A"}
+    highlight:
+      - 'NTLMv2-SSP Hash'
+      - '\[\+\]'
+
+  - id: ntlmrelayx
+    name: ntlmrelayx (relai NTLM)
+    phase: ad
+    needs: impacket-ntlmrelayx
+    root: true
+    noisy: true
+    cmd: impacket-ntlmrelayx -t {target} {options}
+    parser: secretsdump
+    help: "Relaie une authentification NTLM interceptée (Responder avec son serveur SMB coupé : option -wrf) vers la cible, au lieu de juste la capturer. Si la cible n'exige pas la signature SMB, ça relaie direct vers un shell (secretsdump intégré) ou un accès LDAP. Root requis."
+    options:
+      - {id: smb2support, label: "Support SMB2 (-smb2support)", args: "-smb2support", default: true}
+      - {id: socks, label: "Mode SOCKS, garde les sessions relayées pour les réutiliser (-socks)", args: "-socks"}
+      - {id: delegate, label: "LDAP : tente un dump de l'annuaire si le relai réussit (--delegate-access)", args: "--delegate-access"}
+    highlight:
+      - 'Authenticating against'
+      - 'STATUS_SUCCESS'
+      - ':::$'
 
   - id: nxc-spray
     name: Password spraying (NetExec)
@@ -1423,6 +1487,32 @@ tools:
       - 'Status\.+: Cracked'
       - 'Recovered\.+: [1-9]'
 
+  - id: crack-file
+    name: Casser un fichier protégé (John)
+    phase: access
+    needs: john
+    cmd: chocoscan crack-file --file {loot_file} --wordlist {wordlist_passwords} {options}
+    parser: filecrack
+    help: Détecte le type du fichier (clé privée SSH, archive .zip, base KeePass) et enchaîne ssh2john / zip2john / keepass2john puis john avec la wordlist. Le mot de passe trouvé est ajouté tout seul aux identifiants. Bouton « Casser » depuis Butin.
+    options:
+      - {id: rules, label: "Règles best64 (variantes : Password1, p@ssword…)", args: "--rules best64"}
+    highlight:
+      - 'CHOCOSCAN_CRACKED'
+      - 'password hash cracked'
+
+  - id: john-hash
+    name: John the Ripper (hashes)
+    phase: access
+    needs: john
+    cmd: chocoscan crack-hash --hashfile {hashfile} --wordlist {wordlist_passwords} {options}
+    parser: johncrack
+    help: "Casse un fichier de hashes avec john : pour les formats que hashcat ne gère pas (yescrypt des /etc/shadow Linux récents…), ou à essayer en plus. Bouton « Casser » dans Identifiants, basculé ici automatiquement si hashcat n'a pas de mode pour ce hash."
+    options:
+      - {id: rules, label: "Règles best64 (variantes : Password1, p@ssword…)", args: "--rules best64"}
+    highlight:
+      - 'CHOCOSCAN_CRACKED_HASH'
+      - 'password hash cracked'
+
   - id: evil-winrm
     name: Evil-WinRM
     phase: access
@@ -1435,6 +1525,21 @@ tools:
     highlight:
       - 'Evil-WinRM shell'
       - 'PS .*>'
+
+  - id: xfreerdp
+    name: Bureau à distance (RDP)
+    phase: access
+    needs: xfreerdp3
+    cmd: xfreerdp3 /v:{target} /u:{user} /p:{password} {options}
+    help: "Ouvre une vraie session RDP graphique vers la cible (port 3389), avec un identifiant trouvé. NetExec (nxc rdp) ne fait que vérifier l'accès ; ici, la fenêtre s'ouvre sur ton poste. Root pas nécessaire."
+    options:
+      - {id: cert_ignore, label: "Ignorer le certificat auto-signé (/cert:ignore)", args: "/cert:ignore", default: true}
+      - {id: dynamic, label: "Taille de fenêtre dynamique (/dynamic-resolution)", args: "/dynamic-resolution", default: true}
+      - {id: clipboard, label: "Partage du presse-papiers (+clipboard)", args: "+clipboard", default: true}
+      - {id: drive, label: "Partage du dossier courant, lecture/écriture (/drive:share,.)", args: "/drive:share,."}
+      - {id: span, label: "Plein écran multi-écrans (/multimon /span)", args: "/multimon /span"}
+    highlight:
+      - 'Authentication failure|ERRCONNECT'
 
   # ── Pivot / Mouvement latéral ────────────────────────────────────────────────
   # Ces outils tournent côté attaquant ; la partie à poser sur la cible (client

@@ -303,6 +303,10 @@ def main(argv: list[str] | None = None) -> None:
     cloudtools.add_parsers(sub)            # chocoscan cloud-recon / cloud-whoami / cloud-pacu
     from chocoscan import osinttools
     osinttools.add_parsers(sub)            # chocoscan osint-mail (MX / SPF / DMARC)
+    from chocoscan import cracktools
+    cracktools.add_parsers(sub)            # chocoscan crack-file / crack-hash (ssh2john, zip2john, keepass2john + john)
+    from chocoscan import kerberos_clock
+    kerberos_clock.add_parsers(sub)        # chocoscan clock-check (écart d'horloge avec le DC, NTP UDP/123)
 
     args = p.parse_args(argv)
     if not args.cmd:

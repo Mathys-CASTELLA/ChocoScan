@@ -40,7 +40,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import mission as mission_mod
-from chocoscan import autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, scopeimport, toolinstall, webtools, wifi, wordlists
+from chocoscan import autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, kerberos_clock, scopeimport, toolinstall, webtools, wifi, wordlists
 from chocoscan import clienterrors, cloud, fuzzext, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
 from chocoscan import pivot as pivot_mod
 from chocoscan import shells as shells_mod
@@ -1369,22 +1369,25 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if not tool.installed:
             raise HTTPException(400, f"{tool.needs} n'est pas installé")
         try:
-            job = await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws))
+            job = await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws, tool))
         except RuntimeError as e:
             raise HTTPException(400, str(e))
         return job.to_dict()
 
-    def job_env(ws: Workspace) -> dict[str, str]:
-        """Variables d'environnement additionnelles du workspace (ticket Kerberos actif KRB5CCNAME)."""
+    def job_env(ws: Workspace, tool: Tool) -> dict[str, str]:
+        """Variables d'environnement additionnelles du workspace : ticket Kerberos actif (KRB5CCNAME),
+        et pour les outils AD, la correction d'horloge mesurée face au DC (libfaketime)."""
+        env: dict[str, str] = {}
         cc = kerberos.active_path(ws)
-        if not cc:
-            return {}
-        env = {"KRB5CCNAME": cc}
-        if winsupport.WINDOWS:
+        if cc:
+            env["KRB5CCNAME"] = cc
+        if tool.phase == "ad" and tool.id != "clock-check":
+            env.update(kerberos_clock.faketime_env(ws))
+        if winsupport.WINDOWS and env:
             prev = os.environ.get("WSLENV", "")
             parts = [p for p in prev.split(":") if p]
-            if not any(p.split("/", 1)[0] == "KRB5CCNAME" for p in parts):
-                parts.append("KRB5CCNAME/p")
+            existing = {p.split("/", 1)[0] for p in parts}
+            parts += [f"{k}/p" for k in env if k != "WSLENV" and k not in existing]
             env["WSLENV"] = ":".join(parts)
         return env
 
@@ -1530,7 +1533,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             if pv["route_tools"]:
                 argv, _notes = pivot_mod.through_tunnel(
                     ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
-        return await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws))
+        return await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws, tool))
 
     runner = PlaybookRunner(jobs, launch)
     app.state.runner = runner
@@ -1846,7 +1849,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                     name=f"Script : {filename}", phase="exploits", cmd=shlex.join(argv))
         out_base = jobs.new_out_base(ws, tool)
         try:
-            job = await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws))
+            job = await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws, tool))
         except RuntimeError as e:
             raise HTTPException(400, str(e))
         return job.to_dict()
@@ -1902,24 +1905,29 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
 
     @app.post("/api/workspaces/{name}/creds/{cred_id}/hashfile", dependencies=[api])
     def cred_hashfile(name: str, cred_id: str, body: HashfileBody):
-        """Écrit le hash (ou tous les hashes du même type) dans un fichier pour hashcat."""
+        """Écrit le hash (ou tous les hashes du même type) dans un fichier.
+
+        S'il n'y a pas de mode hashcat pour ce hash (ex. yescrypt), le fichier est
+        quand même produit : l'interface bascule alors sur john (outil john-hash),
+        qui reconnaît le format tout seul.
+        """
         ws = ws_or_404(name)
         st = ws.load()
         cred = next((c for c in st.creds if c.id == cred_id), None)
         if cred is None:
             raise HTTPException(404, "Identifiant introuvable")
+        if "hash" not in cred.kind:
+            raise HTTPException(400, "Ce n'est pas un hash")
         mode, label = hashes_mod.detect(cred.secret, cred.kind)
-        if mode is None:
-            raise HTTPException(400, f"Pas de mode hashcat pour ce hash ({label})")
         group = [cred]
-        if body.all:
+        if body.all and mode is not None:
             group = [c for c in st.creds if "hash" in c.kind and hashes_mod.detect(c.secret, c.kind)[0] == mode]
         lines = list(dict.fromkeys(hashes_mod.normalize(c.secret, c.kind) for c in group))
         folder = ws.jobs_dir.parent / "hashes"
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / (f"mode-{mode}.hash" if body.all else f"{cred.id}.hash")
+        path = folder / (f"mode-{mode}.hash" if (body.all and mode is not None) else f"{cred.id}.hash")
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return {"path": str(path), "mode": str(mode), "label": label, "count": len(lines)}
+        return {"path": str(path), "mode": str(mode) if mode is not None else "", "label": label, "count": len(lines)}
 
     @app.post("/api/workspaces/{name}/creds/{cred_id}/keyfile", dependencies=[api])
     def cred_keyfile(name: str, cred_id: str):
@@ -2682,7 +2690,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                     cmd=f"{interp} {poc.name}", pty=True)
         out_base = jobs.new_out_base(ws, tool)
         try:
-            job = await jobs.start(ws, tool, [interp, str(poc), *extra], out_base, extra_env=job_env(ws))
+            job = await jobs.start(ws, tool, [interp, str(poc), *extra], out_base, extra_env=job_env(ws, tool))
         except (RuntimeError, OSError) as e:
             raise HTTPException(400, str(e))
         ws.update(lambda s: journal_mod.add_entry(s, "note", f"PoC lancé : {poc.name}", phase="access"))
@@ -2824,6 +2832,19 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             return kerberos.delete_ticket(ws, file)
         except ValueError as e:
             raise HTTPException(404, str(e))
+
+    # ── Active Directory : écart d'horloge avec le DC (chocoscan clock-check) ────
+    @app.get("/api/workspaces/{name}/clockskew", dependencies=[api])
+    def clockskew_view(name: str):
+        ws = ws_or_404(name)
+        meta = kerberos_clock.load(ws)
+        return {**meta, "ok": abs(meta["offset"]) <= kerberos_clock.MAX_SKEW_OK,
+                "corrected": bool(kerberos_clock.faketime_env(ws)),
+                "faketime_installed": bool(kerberos_clock.libfaketime_path())}
+
+    @app.delete("/api/workspaces/{name}/clockskew", dependencies=[api])
+    def clockskew_clear(name: str):
+        return kerberos_clock.clear(ws_or_404(name))
 
     # ── Butin : rapatrier un fichier de la cible par la console du shell ──────────
     @app.get("/api/postexploit/grab-command", dependencies=[api])

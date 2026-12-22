@@ -22,6 +22,8 @@ ffuf: {apt: ffuf, go: "github.com/ffuf/ffuf/v2@latest", github: "https://github.
 gobuster: {apt: gobuster, go: "github.com/OJ/gobuster/v3@latest"}
 feroxbuster: {apt: feroxbuster, github: "https://github.com/epi052/feroxbuster"}
 nikto: {apt: nikto}
+# wpscan est un paquet Ruby (gem) : installé par apt sur Kali ; ailleurs, `gem install wpscan`.
+wpscan: {apt: wpscan}
 smbclient: {apt: smbclient}
 rpcclient: {apt: smbclient}
 nxc: {apt: netexec, pipx: "git+https://github.com/Pennyw0rth/NetExec"}
@@ -37,12 +39,18 @@ bloodhound-ce-python: {apt: bloodhound-ce-python, pipx: bloodhound-ce}
 certipy-ad: {apt: certipy-ad}
 ldapdomaindump: {apt: python3-ldapdomaindump, pipx: ldapdomaindump}
 impacket-findDelegation: {apt: impacket-scripts}
+impacket-ntlmrelayx: {apt: impacket-scripts}
+responder: {apt: responder, pipx: "git+https://github.com/lgandx/Responder"}
 bloodyAD: {apt: bloodyad, pipx: bloodyAD}
 adidnsdump: {pipx: "git+https://github.com/dirkjanm/adidnsdump"}
 searchsploit: {apt: exploitdb}
 hydra: {apt: hydra}
 hashcat: {apt: hashcat}
+# ssh2john / zip2john / keepass2john viennent avec john : paquet « jumbo » sur Kali (dans le PATH
+# directement) ; ailleurs, les scripts manquants sont à récupérer depuis openwall/john (GitHub).
+john: {apt: john}
 evil-winrm: {apt: evil-winrm}
+xfreerdp3: {apt: freerdp3-x11}
 nc: {apt: netcat-openbsd, winget: Insecure.Nmap}     # Windows : ncat, fourni avec nmap
 python3: {apt: python3}
 subfinder: {go: "github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest", github: "https://github.com/projectdiscovery/subfinder"}

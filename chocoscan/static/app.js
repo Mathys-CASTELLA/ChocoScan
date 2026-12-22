@@ -1282,7 +1282,7 @@ function render() {
       "Dans l'ordre d'une attaque : d'abord sans compte (domaine, utilisateurs, AS-REP roasting, spraying), puis avec un compte "
       + "(onglet Identifiants : NetExec LDAP, BloodHound, Kerberoasting, ADCS, délégations, ACL), enfin secretsdump une fois admin du domaine."
       + (S.state.domain ? "" : " Renseigne d'abord le domaine (ex : corp.local) : « LDAP contextes » le trouve sans compte.")));
-    $("#extra").append(...[kerberosBlock(), adAlsoBlock()].filter(Boolean));
+    $("#extra").append(...[clockBlock(), kerberosBlock(), adAlsoBlock()].filter(Boolean));
   }
   if (S.phase === "wifi") {
     $("#phase-actions").prepend(h("p", { class: "hint" },
@@ -2579,7 +2579,8 @@ const LABELS = { hash_mode: "Mode hashcat (-m)", hashfile: "Fichier de hashes", 
   docker_port: "Port de l'API Docker", k8s_port: "Port de l'API Kubernetes", k8s_token: "Jeton de compte de service (vide = anonyme)",
   osint_domain: "Domaine de l'organisation", github_org: "Organisation GitHub", email: "Adresse professionnelle",
   osint_hosts: "IP et noms du client (séparés par des virgules)", docs_dir: "Dossier des documents", company: "Entreprise (nom sur LinkedIn)",
-  xl_format: "Format des comptes (CrossLinked)" };
+  xl_format: "Format des comptes (CrossLinked)", loot_file: "Fichier protégé (clé SSH, .zip, base KeePass)",
+  net_iface: "Interface réseau (eth0, tun0…)" };
 
 function defaultValue(v, tool = null) {
   const st = S.state;
@@ -4005,6 +4006,37 @@ function kerberosBlock() {
   return box;
 }
 
+// ── Active Directory : écart d'horloge avec le DC (KRB_AP_ERR_SKEW) ──────────
+function clockBlock() {
+  const box = h("div", { class: "panel" });
+  const statusEl = h("p", { class: "muted small" }, "Pas encore vérifié : lance « Vérifier l'horloge Kerberos ».");
+
+  const load = async () => {
+    try {
+      const v = await api(`/api/workspaces/${S.ws}/clockskew`);
+      if (!v.checked) return;
+      const since = new Date(v.checked * 1000).toLocaleString();
+      const parts = [`Écart mesuré avec ${v.dc} le ${since} : ${v.offset >= 0 ? "+" : ""}${v.offset.toFixed(1)} s.`];
+      if (v.ok) parts.push("Sous les 5 minutes tolérées par Kerberos : rien à corriger.");
+      else if (v.corrected) parts.push("Corrigé tout seul avec libfaketime pour les outils AD de ce workspace.");
+      else if (v.faketime_installed) parts.push("Au-delà des 5 minutes tolérées, mais pas de correction en cours.");
+      else parts.push("Au-delà des 5 minutes tolérées (KRB_AP_ERR_SKEW probable) : installe « faketime » pour que ChocoScan corrige tout seul.");
+      statusEl.replaceChildren(parts.join(" "), " ",
+        h("button", { type: "button", class: "ghost small", onclick: async () => {
+          await api(`/api/workspaces/${S.ws}/clockskew`, { method: "DELETE" }); toast("Correction retirée"); await load();
+        } }, "Retirer"));
+    } catch (e) { statusEl.replaceChildren(h("span", { class: "error" }, e.message)); }
+  };
+  load();
+
+  box.append(
+    h("div", { class: "row" }, h("h3", { class: "grow" }, "🕒 Horloge Kerberos"),
+      h("button", { type: "button", class: "ghost small", onclick: load }, "↻ Actualiser")),
+    h("p", { class: "hint small" }, "Kerberos refuse toute authentification si l'horloge diffère de plus de 5 minutes de celle du contrôleur de domaine (fréquent sur une VM pas synchronisée). « Vérifier l'horloge Kerberos » (onglet Outils, Active Directory) mesure l'écart par NTP, sans identifiants."),
+    statusEl);
+  return box;
+}
+
 // ── Décodeur / Encodeur rapide (mini-CyberChef) ──────────────────────────────
 function codecDialog(initial = "") {
   const input = h("textarea", { rows: 5, class: "mono", spellcheck: "false", placeholder: "Colle ici une chaîne Base64, un JWT, un __VIEWSTATE, une commande PowerShell, de l'URL, de l'hexadécimal, un hash ou un timestamp…" });
@@ -4710,7 +4742,8 @@ function lootBlock() {
         ? h("table", { class: "creds" }, h("tbody", {}, ...files.map((f) => h("tr", {},
             h("td", {}, h("code", {}, f.name)),
             h("td", { class: "muted small" }, `${(f.size / 1024).toFixed(1)} Ko`),
-            h("td", {}, h("button", { class: "ghost small", onclick: () => dlLoot(f.name) }, "Télécharger"),
+            h("td", {}, h("button", { class: "ghost small", title: "Clé SSH, .zip ou base KeePass : ssh2john/zip2john/keepass2john + john", onclick: () => crackLoot(f) }, "Casser"),
+              h("button", { class: "ghost small", onclick: () => dlLoot(f.name) }, "Télécharger"),
               h("button", { class: "ghost small", title: "Supprimer", onclick: async () => { await api(`/api/workspaces/${S.ws}/loot/file?file=${encodeURIComponent(f.name)}`, { method: "DELETE" }); refresh(); } }, "✕"))))))
         : h("p", { class: "muted small" }, "Aucun fichier rapatrié pour l'instant."));
     } catch (e) { list.replaceChildren(h("p", { class: "error" }, e.message)); }
@@ -4838,12 +4871,21 @@ const KINDS = ["mot de passe", "hash NTLM", "hash AS-REP", "hash Kerberoast", "h
 async function crackCred(c, all = false) {
   try {
     const r = await api(`/api/workspaces/${S.ws}/creds/${c.id}/hashfile`, { method: "POST", body: { all } });
-    const tool = S.reg.tools.find((t) => t.id === "hashcat");
-    if (!tool) return toast("Outil hashcat introuvable", true);
-    toast(`${r.label} : hashcat -m ${r.mode}${r.count > 1 ? ` (${r.count} hashes)` : ""}`);
-    if (!tool.installed) toast("hashcat n'est pas installé : la commande reste copiable", true);
-    runDialog(tool, { hash_mode: r.mode, hashfile: r.path });
+    const toolId = r.mode ? "hashcat" : "john-hash";
+    const tool = S.reg.tools.find((t) => t.id === toolId);
+    if (!tool) return toast(`Outil ${toolId} introuvable`, true);
+    toast(r.mode ? `${r.label} : hashcat -m ${r.mode}${r.count > 1 ? ` (${r.count} hashes)` : ""}`
+                 : `${r.label} : pas de mode hashcat pour ce hash, john avec une wordlist`);
+    if (!tool.installed) toast(`${tool.needs} n'est pas installé : la commande reste copiable`, true);
+    runDialog(tool, r.mode ? { hash_mode: r.mode, hashfile: r.path } : { hashfile: r.path });
   } catch (e) { toast(e.message, true); }
+}
+
+function crackLoot(f) {
+  const tool = S.reg.tools.find((t) => t.id === "crack-file");
+  if (!tool) return toast("Outil crack-file introuvable", true);
+  if (!tool.installed) toast("john n'est pas installé : la commande reste copiable", true);
+  runDialog(tool, { loot_file: f.path });
 }
 const VALID_LABEL = (v) => (v === true ? "valide" : v === false ? "invalide" : "pas testé");
 const CR = { edit: null, show: new Set() };

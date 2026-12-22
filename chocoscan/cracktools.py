@@ -1,0 +1,144 @@
+"""
+Outils intégrés de cassage de mots de passe avec John the Ripper.
+
+« chocoscan crack-file » : il n'existe pas de commande unique pour casser un
+fichier protégé (clé SSH, .zip, base KeePass). Il faut d'abord extraire un hash
+avec le bon convertisseur *2john (ssh2john, zip2john, keepass2john), l'écrire
+dans un fichier, puis lancer john dessus. ChocoScan fait ces étapes en un clic,
+sans shell, depuis le butin (loot/) du workspace.
+
+« chocoscan crack-hash » : un complément à hashcat pour les formats qu'il ne
+gère pas (yescrypt...), ou simplement pour essayer john en plus sur un fichier
+de hashes déjà produit par le bouton « Casser » de l'onglet Identifiants.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from chocoscan import filecrack
+from chocoscan.registry import extra_path
+
+MARK_FILE = "CHOCOSCAN_CRACKED"
+MARK_HASH = "CHOCOSCAN_CRACKED_HASH"
+NO_PASSWORD = ("0 password hash", "password hashes cracked", "no password hashes")
+
+
+def add_parsers(sub) -> None:
+    p = sub.add_parser("crack-file", help="Casse un fichier protégé (clé SSH, .zip, base KeePass) avec john")
+    p.add_argument("--file", required=True, help="Fichier protégé (butin du workspace)")
+    p.add_argument("--wordlist", required=True)
+    p.add_argument("--rules", default="", help="Règles john (ex. best64)")
+    p.set_defaults(func=cmd_crack_file)
+
+    p2 = sub.add_parser("crack-hash", help="Lance john sur un fichier de hashes (formats que hashcat ne gère pas)")
+    p2.add_argument("--hashfile", required=True)
+    p2.add_argument("--wordlist", required=True)
+    p2.add_argument("--rules", default="", help="Règles john (ex. best64)")
+    p2.set_defaults(func=cmd_crack_hash)
+
+
+def _john(path_env: str | None) -> str:
+    john = shutil.which("john", path=path_env)
+    if not john:
+        sys.exit("john n'est pas installé")
+    return john
+
+
+def _run_john(john: str, hashfile: Path, wordlist: str, rules: str) -> None:
+    argv = [john]
+    if rules:
+        argv.append(f"--rules={rules}")
+    argv += [f"--wordlist={wordlist}", str(hashfile)]
+    print(f"$ {' '.join(argv)}", flush=True)
+    try:
+        subprocess.run(argv)
+    except KeyboardInterrupt:
+        pass
+
+
+def _show(john: str, hashfile: Path) -> str:
+    show = subprocess.run([john, "--show", str(hashfile)], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
+    return show.stdout
+
+
+def cmd_crack_file(args) -> None:
+    path = Path(args.file)
+    if not path.is_file():
+        sys.exit(f"Fichier introuvable : {args.file}")
+
+    kind = filecrack.detect_kind(path)
+    if kind is None:
+        sys.exit("Type de fichier non reconnu (clé privée SSH, archive .zip ou base KeePass .kdbx attendues)")
+    print(f"$ type détecté : {filecrack.label(kind)}", flush=True)
+
+    path_env = extra_path()
+    converter = filecrack.find_converter(kind, path_env)
+    if not converter:
+        names = "/".join(filecrack.converter_names(kind))
+        sys.exit(f"{names} n'est pas installé (fourni par john en version « jumbo », ex. Kali)")
+
+    conv_argv = [converter, str(path)]
+    print(f"$ {' '.join(conv_argv)}", flush=True)
+    conv = subprocess.run(conv_argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    hash_text = conv.stdout.strip()
+    if not hash_text or "$" not in hash_text:
+        sys.exit(f"{Path(converter).name} n'a trouvé aucun hash à casser "
+                  f"({conv.stderr.strip() or 'le fichier est peut-être déjà en clair'})")
+
+    hashfile = path.with_name(path.name + ".john-hash")
+    hashfile.write_text(conv.stdout, encoding="utf-8")
+
+    john = _john(path_env)
+    _run_john(john, hashfile, args.wordlist, args.rules)
+    out = _show(john, hashfile)
+    print(out, end="" if out.endswith("\n") else "\n", flush=True)
+
+    for line in out.splitlines():
+        if ":" not in line or line.lower().startswith(NO_PASSWORD):
+            continue
+        _, _, rest = line.partition(":")
+        password = rest.split(":")[0]
+        if password:
+            print(f"{MARK_FILE}:{kind}:{path.name}:{password}", flush=True)
+            return
+    print("Mot de passe non trouvé avec cette wordlist.", flush=True)
+
+
+def cmd_crack_hash(args) -> None:
+    path_env = extra_path()
+    john = _john(path_env)
+    src = Path(args.hashfile)
+    if not src.is_file():
+        sys.exit(f"Fichier de hashes introuvable : {args.hashfile}")
+
+    # john --show affiche « ? » comme identifiant pour un fichier sans colonne « login »
+    # (le cas courant ici : un hash par ligne, écrit par le bouton « Casser » des Identifiants) :
+    # impossible de relier ensuite le mot de passe cassé à SON hash. On préfixe chaque ligne avec
+    # son numéro (un identifiant que john accepte comme login) pour retrouver le hash d'origine.
+    lines = [l for l in src.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+    hashfile = src.with_name(src.name + ".indexed")
+    hashfile.write_text("".join(f"{i}:{line}\n" for i, line in enumerate(lines)), encoding="utf-8")
+
+    _run_john(john, hashfile, args.wordlist, args.rules)
+    out = _show(john, hashfile)
+    print(out, end="" if out.endswith("\n") else "\n", flush=True)
+
+    found = False
+    for line in out.splitlines():
+        if ":" not in line or line.lower().startswith(NO_PASSWORD):
+            continue
+        idx_s, _, rest = line.partition(":")
+        password = rest.split(":")[0] if rest else ""
+        if not (idx_s.isdigit() and password):
+            continue
+        idx = int(idx_s)
+        if 0 <= idx < len(lines):
+            print(f"{MARK_HASH}:{lines[idx]}:{password}", flush=True)
+            found = True
+    if not found:
+        print("Aucun mot de passe cassé avec cette wordlist.", flush=True)
