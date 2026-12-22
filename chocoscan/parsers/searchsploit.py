@@ -32,12 +32,15 @@ def parse_text(console: str) -> ParseResult:
     for e in data.get("RESULTS_EXPLOIT") or []:
         if not isinstance(e, dict):
             continue
+        edb = str(e.get("EDB-ID") or "").strip()
         res.findings.append(Finding(
             source="searchsploit",
             title=e.get("Title", ""),
-            detail=f"recherche « {query} » · EDB-{e.get('EDB-ID')} · {e.get('Type', '')}/{e.get('Platform', '')}"
-                   f" · searchsploit -m {e.get('EDB-ID')}",
-            url=f"https://www.exploit-db.com/exploits/{e.get('EDB-ID')}",
+            detail=f"recherche « {query} » · EDB-{edb} · {e.get('Type', '')}/{e.get('Platform', '')}"
+                   f" · searchsploit -m {edb}",
+            url=f"https://www.exploit-db.com/exploits/{edb}",
+            edb_id=edb,
+            poc_path=str(e.get("Path") or "").strip(),
         ))
     return res
 

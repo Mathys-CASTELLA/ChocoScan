@@ -387,6 +387,15 @@ class QuickTunnelBody(BaseModel):
     cred_id: str
 
 
+class PocFetch(BaseModel):
+    edb_id: str
+
+
+class ExploitRun(BaseModel):
+    path: str
+    args: str = ""
+
+
 class RevShell(BaseModel):
     lhost: str = ""                       # IP d'écoute (vide = détection auto : tun0 en priorité)
     lport: int = 4444                     # port du listener
@@ -427,6 +436,27 @@ class CodecBody(BaseModel):
 class KerberosActiveBody(BaseModel):
     file: str = ""
 
+
+_POC_EXT = {".py": "python3", ".rb": "ruby", ".pl": "perl", ".php": "php", ".sh": "bash"}
+
+
+def _poc_interpreter(path: Path, content: str) -> str:
+    """Interpréteur à utiliser pour un PoC, d'après son shebang puis son extension (vide si à compiler)."""
+    first = next((ln for ln in content.lstrip().splitlines()[:1]), "")
+    if first.startswith("#!"):
+        for needle, interp in (("python", "python3"), ("ruby", "ruby"), ("perl", "perl"),
+                               ("php", "php"), ("bash", "bash"), ("zsh", "bash"), ("/sh", "sh")):
+            if needle in first:
+                return interp
+    return _POC_EXT.get(path.suffix.lower(), "")
+
+
+def _poc_run_command(state, path: Path, interp: str) -> str:
+    """Commande de lancement suggérée, cible pré-remplie — à ajuster selon l'en-tête du PoC."""
+    if not interp:
+        return ""
+    target = (getattr(state, "target", "") or "<cible>")
+    return f"{interp} {shlex.quote(str(path))} {target}   # ajuste les arguments d'après l'en-tête du PoC"
 
 
 def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int = 8000) -> FastAPI:
@@ -2573,6 +2603,76 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         pivot_mod.set_route_tools(ws, jobs.list_jobs(ws), True)
         return {"ok": True, "job": job.id, "host": "127.0.0.1", "port": port}
 
+    @app.post("/api/workspaces/{name}/quests/poc", dependencies=[api])
+    async def quest_poc(name: str, body: PocFetch):
+        """Récupère un PoC depuis Exploit-DB (searchsploit -m) dans le workspace, et le renvoie à lire."""
+        ws = ws_or_404(name)
+        if not re.fullmatch(r"\d{1,8}", body.edb_id or ""):
+            raise HTTPException(400, "Identifiant Exploit-DB invalide")
+        if shutil.which("searchsploit") is None:
+            raise HTTPException(400, "searchsploit n'est pas installé")
+        poc_dir = ws.dir / "pocs"
+        poc_dir.mkdir(parents=True, exist_ok=True)
+        before = {p.name for p in poc_dir.glob("*")}
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "searchsploit", "-m", body.edb_id, cwd=str(poc_dir),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
+        except (OSError, asyncio.TimeoutError) as e:
+            raise HTTPException(400, f"searchsploit a échoué : {e}")
+        text = out.decode(errors="replace")
+        m = re.search(r"(?mi)^\s*Copied to:\s*(.+?)\s*$", text)
+        path = Path(m.group(1).strip('"')) if m else None
+        if path is None or not path.is_file():
+            fresh = [p for p in poc_dir.glob("*") if p.name not in before and p.is_file()]
+            path = max(fresh, key=lambda p: p.stat().st_mtime) if fresh else None
+        if path is None or not path.is_file():
+            raise HTTPException(404, f"PoC introuvable : {text[:200]}")
+        content = path.read_text(errors="replace")[:40_000]
+        interp = _poc_interpreter(path, content)
+        return {"path": str(path.resolve()), "name": path.name, "interpreter": interp,
+                "content": content, "run_command": _poc_run_command(ws.load(), path, interp)}
+
+    @app.post("/api/workspaces/{name}/quests/exploit", dependencies=[api])
+    async def quest_exploit(name: str, body: ExploitRun):
+        """Lance un PoC déjà récupéré (interpréteur connu, fichier du workspace, sans shell)."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        poc_dir = (ws.dir / "pocs").resolve()
+        try:
+            poc = Path(body.path).resolve()
+        except (OSError, ValueError, RuntimeError):
+            raise HTTPException(400, "Chemin de PoC invalide")
+        if poc_dir not in poc.parents or not poc.is_file():
+            raise HTTPException(400, "Le PoC doit être un fichier récupéré dans ce workspace")
+        interp = _poc_interpreter(poc, poc.read_text(errors="replace")[:4_000])
+        if not interp:
+            raise HTTPException(400, "PoC non lançable automatiquement (à compiler ou éditer à la main)")
+        if shutil.which(interp) is None:
+            raise HTTPException(400, f"{interp} n'est pas installé")
+        try:
+            extra = shlex.split(body.args or "")
+        except ValueError as e:
+            raise HTTPException(400, f"Arguments illisibles : {e}")
+        # Tout argument qui ressemble à un hôte/URL doit rester dans le scope de la mission.
+        for a in extra:
+            host = urlsplit(a).hostname if "://" in a else a
+            if host and re.fullmatch(r"[\w.-]+", host) and "." in host:
+                try:
+                    check_scope({"target": host}, st.scope, st.exclude)
+                except (ValueError, PermissionError) as e:
+                    raise HTTPException(400, str(e))
+        tool = Tool(id="exploit-run", name=f"PoC {poc.name}"[:60], phase="exploits",
+                    cmd=f"{interp} {poc.name}", pty=True)
+        out_base = jobs.new_out_base(ws, tool)
+        try:
+            job = await jobs.start(ws, tool, [interp, str(poc), *extra], out_base, extra_env=job_env(ws))
+        except (RuntimeError, OSError) as e:
+            raise HTTPException(400, str(e))
+        ws.update(lambda s: journal_mod.add_entry(s, "note", f"PoC lancé : {poc.name}", phase="access"))
+        return job.to_dict()
+
     @app.post("/api/workspaces/{name}/quests/{quest_id}", dependencies=[api])
     def set_quest(name: str, quest_id: str, body: QuestToggle):
         ws = ws_or_404(name)
@@ -2590,7 +2690,6 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         except ValueError as e:
             raise HTTPException(400, str(e))
         return quests_view(ws)
-
 
     # ── Décodeur / Encodeur rapide (mini-CyberChef) ───────────────────────────
     @app.post("/api/codec", dependencies=[api])

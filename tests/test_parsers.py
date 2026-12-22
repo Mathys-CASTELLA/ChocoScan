@@ -44,10 +44,12 @@ def test_ffuf_dirs_and_vhosts():
 def test_searchsploit_json():
     out = json.dumps({"SEARCH": "vsftpd 2.3.4", "RESULTS_EXPLOIT": [
         {"Title": "vsftpd 2.3.4 - Backdoor Command Execution", "EDB-ID": "49757",
-         "Type": "remote", "Platform": "unix"}]})
+         "Type": "remote", "Platform": "unix", "Path": "/usr/share/exploitdb/exploits/unix/remote/49757.rb"}]})
     res = parse_text("$ searchsploit -j vsftpd 2.3.4\n" + out)
     assert res.findings[0].title.startswith("vsftpd 2.3.4")
     assert "searchsploit -m 49757" in res.findings[0].detail
+    assert res.findings[0].edb_id == "49757"
+    assert res.findings[0].poc_path.endswith("49757.rb")
     assert parse_text("garbage").findings == []
 
 

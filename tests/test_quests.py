@@ -2,13 +2,14 @@
 import asyncio
 import re
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from chocoscan import quests
 from chocoscan.server import create_app
-from chocoscan.workspace import Cred, Entry, State, Workspace
+from chocoscan.workspace import Cred, Entry, Finding, Service, State, Workspace
 
 H = {"X-Token": "t"}
 API = "/api/workspaces/box"
@@ -277,3 +278,94 @@ def test_tunnel_direct_monte_et_route(client, monkeypatch):
     assert written and written[0][1] == "s3cret\n"
     view = pivot_mod.tunnels(Workspace("box"), fake_jobs)
     assert view["active"] == "tun1" and view["route_tools"] is True
+
+
+# ── Assistant d'entrée : du CVE au foothold ───────────────────────────────────
+
+def test_cve_devient_une_quete_d_entree_avant_le_shell():
+    s = st()
+    s.services = [Service(host="10.10.10.5", port=80, product="nginx", version="1.18.0")]
+    s.findings = [Finding(source="cve", title="CVE-2021-23017", cve="CVE-2021-23017",
+                          confidence="probable", host="10.10.10.5", port=80, score=9.4, kev=True,
+                          exploit="https://www.exploit-db.com/exploits/50000", target="10.10.10.5:80 nginx 1.18.0")]
+    quests_ = quests.build(s, [])["quests"]
+    q = next(q for q in quests_ if q["cat"] == "exploit" and q.get("cve") == "CVE-2021-23017")
+    assert q["severity"] == "high" and q["command"] == "searchsploit nginx 1.18.0"
+    assert "exploit-db" in q["ref"]
+
+
+def test_pas_de_quete_d_entree_une_fois_le_shell_obtenu():
+    s = st()
+    s.findings = [Finding(source="cve", title="CVE-x", cve="CVE-2020-1", confidence="probable",
+                          host="10.10.10.5", port=80)]
+    s.journal = [Entry(id="e1", ts=time.time(), kind="foothold", text="shell")]
+    assert not any(q["cat"] == "exploit" for q in quests.build(s, [{"connected": True}])["quests"])
+
+
+def test_searchsploit_devient_une_quete_poc():
+    s = st()
+    s.findings = [Finding(source="searchsploit", title="nginx 1.18 RCE", edb_id="50000",
+                          poc_path="linux/remote/50000.py", url="https://www.exploit-db.com/exploits/50000")]
+    q = next(q for q in quests.build(s, [])["quests"] if q.get("edb_id") == "50000")
+    assert q["command"] == "searchsploit -m 50000" and q["poc_path"] == "linux/remote/50000.py"
+
+
+def test_poc_fetch_lit_et_detecte_l_interpreteur(client, monkeypatch):
+    import chocoscan.server as srv
+
+    async def fake_exec(*argv, cwd=None, stdout=None, stderr=None):
+        poc = Path(cwd) / "50000.py"
+        poc.write_text("#!/usr/bin/env python3\nimport sys\nprint('pwn', sys.argv)\n")
+
+        class P:
+            async def communicate(self):
+                return (f"  Exploit: nginx\n  Path: /x\n  Copied to: {poc}\n".encode(), b"")
+        return P()
+
+    monkeypatch.setattr(srv.shutil, "which", lambda b: "/usr/bin/searchsploit")
+    monkeypatch.setattr(srv.asyncio, "create_subprocess_exec", fake_exec)
+    r = client.post(f"{API}/quests/poc", headers=H, json={"edb_id": "50000"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["interpreter"] == "python3" and "pwn" in d["content"]
+    assert d["run_command"].startswith("python3 ") and "10.10.10.5" in d["run_command"]
+
+
+def test_poc_fetch_refuse_un_id_invalide(client):
+    assert client.post(f"{API}/quests/poc", headers=H, json={"edb_id": "../etc"}).status_code == 400
+
+
+def test_lancer_exploit_refuse_hors_du_workspace(client, monkeypatch):
+    import chocoscan.server as srv
+    monkeypatch.setattr(srv.shutil, "which", lambda b: "/usr/bin/python3")
+    r = client.post(f"{API}/quests/exploit", headers=H, json={"path": "/etc/passwd", "args": ""})
+    assert r.status_code == 400
+
+
+def test_lancer_exploit_scope_et_lancement(client, monkeypatch):
+    import chocoscan.server as srv
+    from chocoscan.jobs import Job
+
+    ws = Workspace("box")
+    poc_dir = ws.dir / "pocs"
+    poc_dir.mkdir(parents=True, exist_ok=True)
+    poc = poc_dir / "50000.py"
+    poc.write_text("#!/usr/bin/env python3\nprint('go')\n")
+
+    started = {}
+
+    async def fake_start(self, ws_, tool, argv, out_base, *, extra_env=None, use_pty=None):
+        started["argv"] = argv
+        return Job(id="x1", workspace=ws_.name, tool=tool.id, tool_name=tool.name, argv=argv,
+                   started=time.time(), pty=True, status="running")
+
+    monkeypatch.setattr(srv.shutil, "which", lambda b: "/usr/bin/python3")
+    monkeypatch.setattr(srv.jobs_mod.JobManager if hasattr(srv, "jobs_mod") else __import__("chocoscan.jobs", fromlist=["JobManager"]).JobManager,
+                        "start", fake_start)
+    # cible hors scope → refus
+    bad = client.post(f"{API}/quests/exploit", headers=H, json={"path": str(poc), "args": "8.8.8.8"})
+    assert bad.status_code == 400
+    # cible dans le scope → lancement
+    ok = client.post(f"{API}/quests/exploit", headers=H, json={"path": str(poc), "args": "10.10.10.5"})
+    assert ok.status_code == 200, ok.text
+    assert started["argv"][:2] == ["python3", str(poc.resolve())] and started["argv"][-1] == "10.10.10.5"

@@ -2128,7 +2128,8 @@ function renderDashboard(d) {
               p.cves_verify ? h("span", { class: "muted small" }, `+${p.cves_verify} à vérifier`) : null) : null))))));
   }) : [h("p", { class: "muted" }, "Aucun service découvert. Lance la Recon complète pour remplir la carte.")];
 
-  const footIn = !b && (S.state.journal || []).some((e) => ["foothold", "privesc", "flag"].includes(e.kind) || (S.jobs || []).some((j) => j.connected));
+  const hasEntry = !b && (S.state.findings || []).some((f) => f.source === "cve" || f.source === "searchsploit");
+  const footIn = !b && (hasEntry || (S.state.journal || []).some((e) => ["foothold", "privesc", "flag"].includes(e.kind) || (S.jobs || []).some((j) => j.connected)));
   return [b ? bountyBar(d) : autopilotBar(d), tiles,
     !b ? flagsPanel() : null,
     h("div", { class: "dash-row" },
@@ -3568,7 +3569,7 @@ async function probeActiveShell(os) {
   return out;
 }
 
-const QUEST_CAT = { foothold: "🚪", stabilize: "⌨️", user: "🚩", privesc: "🪜", root: "👑", loot: "💰", pivot: "🌐", creds: "🔑" };
+const QUEST_CAT = { foothold: "🚪", stabilize: "⌨️", user: "🚩", privesc: "🪜", root: "👑", loot: "💰", pivot: "🌐", creds: "🔑", exploit: "💥" };
 
 // Journal de quêtes : chaque piste devient une mission à valider, façon RPG.
 function questsBlock() {
@@ -3602,13 +3603,51 @@ function questsBlock() {
     finally { btn.disabled = false; btn.textContent = "🔌 Tunnel direct"; }
   };
 
+  const runPoc = async (path, argsInput, btn) => {
+    btn.disabled = true; btn.textContent = "Lancement…";
+    try {
+      await api(`/api/workspaces/${S.ws}/quests/exploit`, { method: "POST", body: { path, args: argsInput.value } });
+      toast("PoC lancé — regarde la console du job");
+    } catch (e) { toast(e.message, true); }
+    finally { btn.disabled = false; btn.textContent = "▶ Lancer"; }
+  };
+
+  const fetchPoc = async (q, btn, box) => {
+    btn.disabled = true; btn.textContent = "Récupération…";
+    try {
+      const r = await api(`/api/workspaces/${S.ws}/quests/poc`, { method: "POST", body: { edb_id: q.edb_id } });
+      const args = h("input", { class: "mono grow", value: S.state.target || "", placeholder: "arguments du PoC" });
+      let launch = h("span", { class: "muted small" }, "À compiler ou éditer à la main");
+      if (r.interpreter) { launch = h("button", { class: "small" }, "▶ Lancer"); launch.onclick = () => runPoc(r.path, args, launch); }
+      box.replaceChildren(
+        h("div", { class: "muted small" }, `${r.name}${r.interpreter ? " · " + r.interpreter : ""} — lis le code avant de lancer`),
+        h("pre", { class: "mono poc-code" }, r.content),
+        h("div", { class: "row left" }, h("span", { class: "muted small" }, "Args :"), args, launch));
+    } catch (e) { toast(e.message, true); box.replaceChildren(); }
+    finally { btn.disabled = false; btn.textContent = "⬇ Récupérer le PoC"; }
+  };
+
   const questItem = (q) => {
     const done = q.status === "done";
+    const pocBox = h("div", { class: "poc-box" });
+    const extras = [];
+    if (q.cat === "creds" && q.cred_id) {
+      const b = h("button", { class: "small", title: "Teste ce mot de passe sur les comptes de la machine (su, shell actif)" }, "🔑 Tester");
+      b.onclick = () => testCred(q, b); extras.push(b);
+    }
+    if (q.cat === "pivot" && q.port) {
+      const b = h("button", { class: "small", title: "Monte un tunnel SSH avec un mot de passe valide et route dessus" }, "🔌 Tunnel direct");
+      b.onclick = () => tunnelCred(q, b); extras.push(b);
+    }
+    if (q.cat === "exploit" && q.edb_id) {
+      const b = h("button", { class: "small", title: "Télécharge le PoC depuis Exploit-DB, à lire puis lancer" }, "⬇ Récupérer le PoC");
+      b.onclick = () => fetchPoc(q, b, pocBox); extras.push(b);
+    }
     const row = h("div", { class: `quest sev-${q.severity}${done ? " done" : ""}${q.current ? " current" : ""}` },
       h("div", { class: "row left" },
         h("span", { class: "quest-icon" }, done ? "✓" : (QUEST_CAT[q.cat] || "•")),
         h("strong", { class: "grow" }, q.title),
-        q.ref ? h("a", { href: q.ref, target: "_blank", rel: "noreferrer", class: "small" }, "GTFOBins ↗") : null,
+        q.ref ? h("a", { href: q.ref, target: "_blank", rel: "noreferrer", class: "small" }, q.cat === "exploit" ? "Exploit-DB ↗" : "GTFOBins ↗") : null,
         !q.auto ? h("label", { class: "chk small", title: "Marquer cette quête comme faite" },
           h("input", { type: "checkbox", checked: done, onchange: (e) => toggleQuest(q, e.target.checked) }), "fait") : null,
         !q.auto ? h("button", { class: "ghost small", title: "Masquer cette quête", onclick: () => hideQuest(q) }, "✕") : null),
@@ -3617,16 +3656,8 @@ function questsBlock() {
         h("code", { class: "grow mono" }, q.command),
         h("button", { class: "small", onclick: () => sendCmd(q.command), title: "Envoyer au shell actif (tu valides en cliquant)" }, "▶ Shell"),
         h("button", { class: "ghost small", onclick: () => copyText(q.command, "Commande copiée") }, "Copier"),
-        q.cat === "creds" && q.cred_id ? (() => {
-          const b = h("button", { class: "small", title: "Teste ce mot de passe sur les comptes de la machine (su, shell actif)" }, "🔑 Tester");
-          b.onclick = () => testCred(q, b);
-          return b;
-        })() : null,
-        q.cat === "pivot" && q.port ? (() => {
-          const b = h("button", { class: "small", title: "Monte un tunnel SSH avec un mot de passe valide et route dessus" }, "🔌 Tunnel direct");
-          b.onclick = () => tunnelCred(q, b);
-          return b;
-        })() : null) : null);
+        ...extras) : (extras.length ? h("div", { class: "row left" }, ...extras) : null),
+      pocBox);
     return row;
   };
 
