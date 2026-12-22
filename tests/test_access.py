@@ -50,6 +50,16 @@ def test_candidats_reference_exploit_du_nvd():
     assert "https://vendor/advisory" not in urls   # taguée Patch, pas Exploit
 
 
+def test_url_en_post_n_est_pas_un_module():
+    f = _finding(cve="CVE-1", exploit="https://blog.example.com/post/2021/rce-writeup")
+    assert [c.kind for c in access.candidates(f)] == ["url"]
+
+
+def test_url_rapid7_donne_le_module():
+    f = _finding(cve="CVE-1", detail="https://www.rapid7.com/db/modules/exploit/unix/ftp/vsftpd_234_backdoor/")
+    assert [c.ref for c in access.candidates(f)] == ["exploit/unix/ftp/vsftpd_234_backdoor"]
+
+
 # ── Metasploit : bloc de commandes ────────────────────────────────────────────
 
 def test_msf_resource_exploit_pose_lhost_lport():
@@ -172,3 +182,12 @@ def test_adapt_endpoint():
         assert by_role["rhost"]["suggested"] == "10.10.10.3"
         assert by_role["lport"]["suggested"]   # une valeur d'écoute proposée
         assert c.get("/api/workspaces/box/exploits/manque.py/adapt", headers=H).status_code == 404
+
+
+def test_adapt_retrouve_le_port_de_la_faille():
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.10.3"})
+        _make_box()
+        c.put("/api/workspaces/box/exploits/49757.py", headers=H, json={"content": "rport = 80\n"})
+        r = c.get("/api/workspaces/box/exploits/49757.py/adapt", headers=H)
+        assert r.json()["fields"][0]["suggested"] == "21"

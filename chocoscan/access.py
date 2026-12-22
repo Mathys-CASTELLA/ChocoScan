@@ -35,7 +35,9 @@ from chocoscan.cves import CONFIRMED, PROBABLE, VERIFY, DISMISSED
 
 # Module Metasploit : exploit/…, auxiliary/…, post/…, payload/… (lettres, chiffres, _ / . séparés par /)
 MSF_RE = re.compile(r"\b((?:exploit|auxiliary|post|payload)/[a-z0-9][\w.]*(?:/[\w.]+)+)", re.I)
-EXPLOIT_URL_RE = re.compile(r"https?://[^\s;·|)\"']+")
+URL_RE = re.compile(r"https?://[^\s;·|)\"']+")
+# Seules pages dont le chemin désigne vraiment un module : la base Rapid7.
+RAPID7_RE = re.compile(r"^https?://(?:www\.)?rapid7\.com/db/modules/", re.I)
 
 # Ordre des confiances pour le classement (plus petit = à tenter en premier).
 _CONF_ORDER = {CONFIRMED: 0, PROBABLE: 1, VERIFY: 2, DISMISSED: 9}
@@ -85,7 +87,9 @@ def candidates(finding, known=None) -> list[Candidate]:
             out.append(c)
 
     # 1) Modules Metasploit (les plus pratiques sur une box : options à poser puis `run`).
-    for mod in MSF_RE.findall(blob):
+    #    Une adresse de blog en /post/… n'est pas un module : on ignore les URL, sauf celles de Rapid7.
+    prose = URL_RE.sub(lambda m: RAPID7_RE.sub(" ", m[0]).rstrip("/") if RAPID7_RE.match(m[0]) else " ", blob)
+    for mod in MSF_RE.findall(prose):
         add(Candidate("metasploit", mod, f"Metasploit · {mod}", action="msf"))
 
     # 2) Exploits publics Exploit-DB (copie locale via searchsploit, à lire et adapter).
@@ -98,7 +102,7 @@ def candidates(finding, known=None) -> list[Candidate]:
         tags = [t.lower() for t in (ref.get("tags") or [])]
         if not url or not any("exploit" in t for t in tags):
             continue
-        if exploits.edb_ids(url) or MSF_RE.search(url):
+        if exploits.edb_ids(url) or RAPID7_RE.match(url):
             continue                                    # déjà couvert comme EDB / module
         add(Candidate("url", url, "Exploit référencé (NVD)", url=url, action="open"))
 

@@ -1902,6 +1902,12 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         except FileNotFoundError:
             raise HTTPException(404, "Fichier introuvable")
         lhost, lport = _access_lhost_lport(st)
+        if not port:                    # l'interface ne le donne pas : celui de la faille qui cite cet EDB
+            edb = exploits.describe(exploits.exploit_dir(ws) / filename)["edb"]
+            f = next((f for f in access.rank(st.findings)
+                      if edb and edb in exploits.edb_ids(f.exploit, f.detail)), None)
+            if f:
+                host, port = host or f.host, f.port or 0
         ctx = access.AdaptContext(
             rhost=host or st.target, rport=port or None, lhost=lhost, lport=lport,
             url=url or (st.urls[0] if st.urls else ""))
