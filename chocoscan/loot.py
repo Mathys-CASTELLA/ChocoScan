@@ -139,15 +139,19 @@ def listing(ws) -> list[dict]:
     d = ws.dir / "loot"
     if not d.is_dir():
         return []
-    files = [f for f in d.iterdir() if f.is_file()]
+    # rglob : smb-grab range les partages dans loot/smb/<partage>/…
+    files = [f for f in d.rglob("*") if f.is_file() and not f.is_symlink()]
     files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
-    return [{"name": f.name, "size": f.stat().st_size, "ts": int(f.stat().st_mtime), "path": str(f)} for f in files]
+    return [{"name": f.relative_to(d).as_posix(), "size": f.stat().st_size, "ts": int(f.stat().st_mtime), "path": str(f)} for f in files]
 
 
 def path_in_loot(ws, file: str) -> Path | None:
     """Chemin d'un fichier du butin, ou None s'il sort du dossier (traversée refusée)."""
     d = (ws.dir / "loot").resolve()
-    f = (d / str(file or "")).resolve()
-    if not f.is_relative_to(d) or not f.is_file():
+    try:
+        f = (d / str(file or "")).resolve()
+        if not f.is_relative_to(d) or not f.is_file():
+            return None
+    except (OSError, ValueError):              # nom trop long, octet nul…
         return None
     return f

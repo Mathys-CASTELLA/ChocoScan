@@ -131,9 +131,9 @@ def ticket_path(ws, filename: str) -> Path | None:
         return None
     try:
         f = (d / str(filename or "")).resolve()
+        if f.parent != d or not f.is_file() or not f.name.lower().endswith(".ccache"):
+            return None
     except (ValueError, OSError):
-        return None
-    if f.parent != d or not f.is_file() or not f.name.lower().endswith(".ccache"):
         return None
     return f
 

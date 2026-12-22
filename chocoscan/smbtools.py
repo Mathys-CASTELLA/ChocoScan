@@ -227,11 +227,17 @@ def download(target: str, share: str, auth: list[str], nt1: list[str], remote: s
     """Télécharge un fichier distant vers `dest`. Vrai si le fichier est bien arrivé."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     base = [*auth, *nt1, f"//{target}/{share}"]
+    part = dest.with_name(dest.name + ".part")     # un échec ne doit pas passer pour l'ancien fichier
+    part.unlink(missing_ok=True)
     try:
-        _run([*base, "-c", f'get "{remote}" "{dest}"'])
+        res = _run([*base, "-c", f'get "{remote}" "{part}"'])
     except subprocess.TimeoutExpired:
+        res = None
+    if res is None or res.returncode != 0 or not part.exists():
+        part.unlink(missing_ok=True)
         return False
-    return dest.exists()
+    part.replace(dest)
+    return True
 
 
 # ── Outil intégré « chocoscan smb-grab » ──────────────────────────────────────
@@ -285,6 +291,7 @@ def cmd_smb_grab(args) -> None:
     base_dir = ws.dir / "loot" / "smb"
     total_files = total_bytes = skipped_big = 0
     interesting: list[str] = []
+    taken: set[str] = set()     # « é.txt » et « è.txt » deviennent tous deux « _.txt »
 
     try:
         for sh in targets:
@@ -304,6 +311,10 @@ def cmd_smb_grab(args) -> None:
                   + (f", {unsafe} au nom risqué ignoré(s)" if unsafe else ""), flush=True)
             for f in downloadable:
                 segments = [loot.safe_name(name)] + _safe_segments(f["remote"])
+                stem, suffix, i = Path(segments[-1]).stem, Path(segments[-1]).suffix, 2
+                while "/".join(segments).lower() in taken:
+                    segments[-1], i = f"{stem}-{i}{suffix}", i + 1
+                taken.add("/".join(segments).lower())
                 dest = base_dir.joinpath(*segments)
                 if download(args.target, name, auth, nt1, f["remote"], dest):
                     total_files += 1
