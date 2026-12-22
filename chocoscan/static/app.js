@@ -3546,7 +3546,7 @@ async function adaptExploit(fname, box) {
         h("td", {}, h("code", {}, f.name), h("span", { class: "muted small" }, " " + f.role)),
         h("td", {}, h("code", {}, f.current || "—")),
         h("td", {}, f.suggested ? h("code", {}, f.suggested) : h("span", { class: "muted" }, "—")),
-        h("td", {}, f.suggested ? h("button", { class: "ghost small", onclick: () => copy(f.suggested) }, "Copier") : null))));
+        h("td", {}, f.suggested ? h("button", { class: "ghost small", onclick: () => copy(f.suggested) }, "Copier") : null)))));
   }
   box.replaceChildren(...out);
 }
