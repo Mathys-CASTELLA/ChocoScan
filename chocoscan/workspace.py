@@ -183,6 +183,9 @@ class State:
     osint_meta: dict = field(default_factory=dict)                 # dernier résumé des métadonnées de documents
     mission: str = ""                                              # engagement commun à plusieurs cibles (mission.py)
     via: str = ""                                                  # cible par laquelle on atteint celle-ci (pivot)
+    privesc: dict = field(default_factory=dict)                   # dernière sonde PrivEsc : findings, raw, os, ts (quests.py)
+    quest_done: list[str] = field(default_factory=list)           # quêtes secondaires cochées à la main
+    quest_hidden: list[str] = field(default_factory=list)         # quêtes secondaires masquées
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         # Champs inconnus ignorés : un state.json écrit par une autre version de ChocoScan

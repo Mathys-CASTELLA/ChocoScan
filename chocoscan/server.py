@@ -46,6 +46,7 @@ from chocoscan import shells as shells_mod
 from chocoscan import docs as docs_mod
 from chocoscan import journal as journal_mod
 from chocoscan import proofs as proofs_mod
+from chocoscan import quests as quests_mod
 from chocoscan import hashes as hashes_mod
 from chocoscan import cves as cves_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_known
@@ -367,6 +368,15 @@ class ShellOs(BaseModel):
 class ShellExec(BaseModel):
     cmd: str
     timeout: float = 15.0
+
+
+class QuestProbe(BaseModel):
+    text: str
+    os: str = "linux"
+
+
+class QuestToggle(BaseModel):
+    done: bool = True
 
 
 class RevShell(BaseModel):
@@ -2421,6 +2431,48 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def postexploit_privesc_probe(os: str = "linux"):
         """Commande d'audit lecture seule à exécuter dans le shell actif pour le triage PrivEsc."""
         return {"cmd": postexploit.privesc_probe_command(os)}
+
+    # ── Quêtes : missions à valider après l'accès initial ────────────────────────
+    def quests_view(ws) -> dict:
+        st = ws.load()
+        sessions = shells_mod.sessions(ws, jobs.list_jobs(ws))["sessions"]
+        return quests_mod.build(st, sessions)
+
+    @app.get("/api/workspaces/{name}/quests", dependencies=[api])
+    def get_quests(name: str):
+        return quests_view(ws_or_404(name))
+
+    @app.post("/api/workspaces/{name}/quests/probe", dependencies=[api])
+    def quests_probe(name: str, body: QuestProbe):
+        """Enregistre une sonde PrivEsc (sortie collée ou issue du shell) et renvoie les quêtes."""
+        if len(body.text) > 500_000:
+            raise HTTPException(400, "Sortie trop longue")
+        os_name = "windows" if str(body.os).lower().startswith("win") else "linux"
+        analyzed = (postexploit.analyze_windows_priv(body.text) if os_name == "windows"
+                    else postexploit.analyze_linux_priv(body.text))
+        ws = ws_or_404(name)
+        ws.update(lambda st: setattr(st, "privesc", {
+            "ts": time.time(), "os": os_name, "raw": body.text[:60_000],
+            "findings": analyzed.get("findings", []), "summary": analyzed.get("summary", "")}))
+        return quests_view(ws)
+
+    @app.post("/api/workspaces/{name}/quests/{quest_id}", dependencies=[api])
+    def set_quest(name: str, quest_id: str, body: QuestToggle):
+        ws = ws_or_404(name)
+        try:
+            ws.update(lambda st: quests_mod.toggle(st, quest_id, body.done))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return quests_view(ws)
+
+    @app.delete("/api/workspaces/{name}/quests/{quest_id}", dependencies=[api])
+    def hide_quest(name: str, quest_id: str):
+        ws = ws_or_404(name)
+        try:
+            ws.update(lambda st: quests_mod.hide(st, quest_id))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return quests_view(ws)
 
     # ── Décodeur / Encodeur rapide (mini-CyberChef) ───────────────────────────
     @app.post("/api/codec", dependencies=[api])

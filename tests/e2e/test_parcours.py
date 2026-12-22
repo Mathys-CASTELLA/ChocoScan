@@ -204,3 +204,25 @@ def test_mission_coffre_partage_et_chemin_d_attaque(page, target, api):
     page.locator("#overview-btn").click()
     page.locator("#dlg-overview .chain-node", has_text=target).first.click()
     expect(page.locator("#ws-select")).to_have_value(target)
+
+
+def test_quetes_apres_acces(page, target, api):
+    """Le journal de quêtes suit le parcours : sonde (via l'API) puis validation d'une quête principale."""
+    # On alimente l'état comme après un accès : un pied-à-terre et une sonde PrivEsc.
+    api("POST", f"/api/workspaces/{target}/journal", {"kind": "foothold", "text": "shell www"})
+    api("POST", f"/api/workspaces/{target}/quests/probe", {"os": "linux", "text":
+        "uid=1000(www) gid=1000(www) groups=1000(www),999(docker)\n"
+        "==SUDO==\n(root) NOPASSWD: /usr/bin/find\n==SUID==\n/usr/bin/bash\n"})
+    tab(page, "Post-exploitation")
+    quests = panel(page, "Quêtes")
+    expect(quests).to_contain_text("Prendre pied sur la machine")
+    expect(quests).to_contain_text("Élever les privilèges")
+    # Une piste d'élévation apparaît avec sa commande prête
+    find = quests.locator(".quest", has_text="sudo NOPASSWD: find")
+    expect(find).to_contain_text("-exec /bin/sh")
+    # Cocher une piste la marque faite sans recharger la page
+    find.get_by_role("checkbox").check()
+    expect(find).to_have_class(re.compile("done"))
+    # La quête principale « flag utilisateur » n'a pas de case à cocher (validée toute seule)
+    user = quests.locator(".quest", has_text="flag utilisateur")
+    expect(user.get_by_role("checkbox")).to_have_count(0)
