@@ -1184,3 +1184,21 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 .fuzz-table tr.fuzz-diff { background: var(--hl); }
 .krb-active { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--panel2)); }
 
+
+/* ── Mission : carte du chemin d'attaque ─────────────────────────────────── */
+.chain { overflow-x: auto; padding: .2rem 0; }
+.chain svg { display: block; max-width: none; }
+.chain-node rect { fill: var(--panel2); stroke: var(--line); stroke-width: 1.5; }
+.chain-node[role="button"] { cursor: pointer; outline: none; }
+.chain-node[role="button"]:hover rect, .chain-node:focus-visible rect { fill: var(--accent-soft); stroke: var(--accent); }
+.chain-node.me rect { stroke-dasharray: 4 3; }
+.chain-node.st-access rect { stroke: var(--warn); } .chain-node.st-root rect { stroke: var(--ok); }
+.chain-node.current rect { stroke-width: 3; }
+.chain-node .name { fill: var(--text); font-size: .82rem; font-weight: 600; }
+.chain-node .sub { fill: var(--muted); font-size: .66rem; font-family: var(--mono); }
+.chain-edge path { fill: none; stroke: var(--muted); stroke-width: 1.6; }
+.chain-edge.pivot path { stroke: var(--accent); stroke-width: 2.2; }
+.chain-edge.cred path { stroke: var(--warn); stroke-dasharray: 6 4; }
+.chain-edge text { fill: var(--text); font-size: .7rem; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
+#chain-arrow path { fill: var(--muted); }
+.ov-chain { margin-top: .8rem; }

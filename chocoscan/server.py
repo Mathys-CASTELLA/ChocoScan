@@ -38,6 +38,7 @@ from urllib.parse import urlsplit
 
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
+from chocoscan import mission as mission_mod
 from chocoscan import autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, scopeimport, toolinstall, webtools, wifi, wordlists
 from chocoscan import clienterrors, cloud, fuzzext, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
 from chocoscan import pivot as pivot_mod
@@ -80,6 +81,17 @@ class NewWorkspace(BaseModel):
     mode: str = "ctf"
     exclude: list[str] = []
     header: str = ""
+    mission: str = ""
+    via: str = ""                         # cible par laquelle on atteint celle-ci
+
+
+class MissionBody(BaseModel):
+    mission: str | None = None            # None = inchangé, "" = retirer
+    via: str | None = None
+
+
+class MissionCreds(BaseModel):
+    refs: list[tuple[str, str]]           # (cible, id de l'identifiant)
 
 
 class SaveBody(BaseModel):
@@ -607,7 +619,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 items.append(overview_mod.summary(name, st, wjobs, dash))
             except Exception as e:          # un workspace abîmé ne doit pas cacher les autres
                 items.append({"name": name, "error": f"Illisible : {type(e).__name__}"})
-        return {"items": items, "totals": overview_mod.totals(items)}
+        return {"items": items, "totals": overview_mod.totals(items),
+                "missions": mission_mod.all_chains(mission_mod.load_all())}
 
     @app.post("/api/workspaces", dependencies=[api], status_code=201)
     def create_ws(body: NewWorkspace):
@@ -615,7 +628,42 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             ws = Workspace(body.name)
             if ws.exists():
                 raise HTTPException(409, "Ce workspace existe déjà")
-            return ws.create(body.target, body.domain, body.scope, body.mode, body.exclude, body.header)
+            if body.via and not Workspace(body.via).exists():
+                raise ValueError(f"Cible inconnue : {body.via}")
+            mission = mission_mod.clean_name(body.mission)
+            st = ws.create(body.target, body.domain, body.scope, body.mode, body.exclude, body.header)
+            return mission_mod.join(ws, mission, body.via or None) if mission or body.via else st
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    # ── Mission : coffre d'identifiants commun et chemin d'attaque ────────────
+    @app.get("/api/workspaces/{name}/mission", dependencies=[api])
+    def get_mission(name: str):
+        ws_or_404(name)
+        states = mission_mod.load_all()
+        st = states.get(name)
+        if st is None:
+            raise HTTPException(404, "Workspace illisible")
+        group = mission_mod.members(states, st.mission)
+        return {"mission": st.mission, "via": st.via, "targets": sorted(n for n in states if n != name),
+                "missions": sorted({s.mission for s in states.values() if s.mission}),
+                "vault": mission_mod.vault(group, name), **mission_mod.chain(group)}
+
+    @app.put("/api/workspaces/{name}/mission", dependencies=[api])
+    def set_mission(name: str, body: MissionBody):
+        ws = ws_or_404(name)
+        try:
+            st = mission_mod.join(ws, body.mission, body.via)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"mission": st.mission, "via": st.via}
+
+    @app.post("/api/workspaces/{name}/mission/creds", dependencies=[api])
+    def import_mission_creds(name: str, body: MissionCreds):
+        """Copie des identifiants du coffre dans cette cible, à tester."""
+        ws = ws_or_404(name)
+        try:
+            return {"added": mission_mod.import_creds(ws, body.refs[:2000])}
         except ValueError as e:
             raise HTTPException(400, str(e))
 

@@ -78,6 +78,7 @@ L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réut
 - [ ] Monter un proxy SOCKS avec chisel >> Onglet Pivot, « Chisel (serveur) » (écoute sur 8080, --reverse). Sur la cible : chisel client TON_IP:8080 R:1080:socks. Un SOCKS5 apparaît sur 127.0.0.1:1080, à utiliser avec proxychains. {auto: chisel-server}
 - [ ] Ou monter une interface TUN avec ligolo-ng >> « Ligolo-ng (proxy) » (root, interface « ligolo »). Pose l'agent sur la cible (agent -connect TON_IP:11601 -ignore-cert), ajoute la route du sous-réseau via ligolo, puis « start » dans la console du job. Avantage : nmap direct, sans proxychains. {auto: ligolo-proxy}
 - [ ] Ou router tout un sous-réseau par SSH >> Si tu as un accès SSH à la cible : « sshuttle » (comme un VPN, rien à poser) ou « SSH proxy SOCKS (-D) ». Le mot de passe se tape dans la console du job. {auto: sshuttle,ssh-socks}
+- [ ] Relier les cibles d'une mission >> « + Cible » (onglet Pivot) relie la machine interne à celle d'où tu viens. Onglet Identifiants : le coffre de la mission propose les identifiants des autres cibles, « Utiliser ici » en copie un à tester. Marque-le « valide » : le lien apparaît sur la carte « chemin d'attaque » de la Vue d'ensemble.
 - [ ] Rescanner à travers le tunnel >> Crée une nouvelle cible pour chaque machine interne et reprends la recon (proxychains nmap -sT -Pn, ou nmap direct via ligolo).
 
 ## 9. Pense-bête et notes

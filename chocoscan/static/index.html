@@ -116,6 +116,8 @@
       </select></label>
       <label>Exclus du scope (optionnel, séparés par des virgules)<input name="exclude" placeholder="admin.site.com, status.site.com"></label>
       <label>En-tête du programme (optionnel)<input name="header" placeholder="X-Bug-Bounty: ton_pseudo"></label>
+      <label>Mission (optionnel, pour partager les identifiants entre cibles)<input name="mission" placeholder="Choco Corp" maxlength="60" autocomplete="off"></label>
+      <label>Atteinte en passant par (optionnel, nom d'une cible)<input name="via" placeholder="htb-web01" pattern="[A-Za-z0-9_.\-]*" autocomplete="off"></label>
       <p class="muted small">Les outils refusent toute cible hors scope ou exclue. N'utilise ChocoScan que sur des cibles que tu as le droit de tester (CTF, lab, programme de bug bounty dont tu as lu les règles).</p>
       <div class="row"><button value="cancel" class="ghost" formnovalidate>Annuler</button><button value="ok">Créer</button></div>
     </form>
