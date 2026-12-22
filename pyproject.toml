@@ -15,11 +15,12 @@ dependencies = [
   "websockets>=12",
   "pyyaml>=6.0",
   "rich>=13.0",
-  "anthropic>=2.20",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+# Claude dans le mode IA (Gemini, DeepSeek et les modèles locaux n'ont besoin de rien)
+claude = ["anthropic>=2.20"]
+dev = ["pytest>=8", "httpx>=0.27", "anthropic>=2.20"]
 # Tests dans un vrai navigateur (tests/e2e) : à installer avec « playwright install chromium »
 e2e = ["playwright>=1.50"]
 

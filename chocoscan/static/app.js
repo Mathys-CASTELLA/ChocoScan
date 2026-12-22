@@ -789,6 +789,8 @@ function aiSettingsDialog(afterSave = null) {
         h("button", { class: "ai-prov" + (id === provider ? " active" : ""), onclick: () => { provider = id; draw(); } },
           h("strong", {}, x.label), h("span", { class: "muted small" }, x.key_set ? `clé ${x.key_hint}` : id === "local" ? "rien ne sort de ta machine" : "pas de clé"),
           id === cfg.provider ? h("span", { class: "ai-check" }, "✓") : null))),
+      p.install ? h("div", { class: "hint small", id: "ai-install" }, `${p.label} a besoin d'un paquet en plus. Lance cette commande dans ton terminal, puis « Tester la connexion » :`,
+        h("div", { class: "row left" }, h("code", {}, p.install), h("button", { class: "ghost small", onclick: () => copy(p.install) }, "Copier"))) : null,
       h("label", {}, "Modèle", model, h("datalist", { id: "ai-models" }, p.models.map((m) => h("option", { value: m })))),
       base,
       h("label", {}, "Clé API", key),
@@ -798,7 +800,10 @@ function aiSettingsDialog(afterSave = null) {
       h("p", { class: "hint small" }, "⚠ Bug bounty : certains programmes interdisent de partager leurs données avec un tiers. Les secrets sont masqués avant l'envoi, mais les URLs et les résultats partent. Le modèle local (Ollama) n'envoie rien dehors."),
       h("div", { class: "row left" },
         h("button", { onclick: async () => {
-          try { await save(); toast("Réglages enregistrés"); $("#dlg-ai").close(); if (afterSave && AI.cfg.ready) afterSave(); else if (aiOn()) render(); }
+          try {
+            const { install } = (await save()).providers[provider];
+            if (afterSave && install) return toast("Réglages enregistrés. Il reste le paquet à installer pour activer le mode IA", true);
+            toast("Réglages enregistrés"); $("#dlg-ai").close(); if (afterSave && AI.cfg.ready) afterSave(); else if (aiOn()) render(); }
           catch (e) { toast(e.message, true); } } }, afterSave ? "Enregistrer et activer" : "Enregistrer"),
         h("button", { class: "ghost", onclick: async () => {
           status.textContent = "Test en cours…";
@@ -1268,7 +1273,7 @@ function render() {
   if (S.phase === "recon" && nCve)
     $("#phase-actions").append(h("p", { class: "hint" }, `${nCve} CVE probable(s) ou confirmée(s) sur les versions détectées. `,
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); S.phase = "exploits"; render(); } }, "Voir dans Recherche d'exploits")));
-  if (S.phase === "recon") $("#extra").append(findingsBlock(["takeover", "httpx", "urls", "ffuf", "nmap"]));
+  if (S.phase === "recon") $("#extra").append(findingsBlock(["takeover", "httpx", "urls", "ffuf", "gobuster", "feroxbuster", "nikto", "nmap"]));
   if (S.phase === "enum" && S.state.mode === "bounty") $("#extra").append(abPanel());
   if (S.phase === "enum" && S.state.findings.some((f) => ["ab", "verif", "js", "arjun"].includes(f.source)))
     $("#extra").append(findingsBlock(["manuel", "ab", "verif", "js", "arjun"]));

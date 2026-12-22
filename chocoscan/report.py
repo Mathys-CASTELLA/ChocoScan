@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from chocoscan import proofs
 from chocoscan.registry import MODE_LABEL
-from chocoscan.workspace import State
+from chocoscan.workspace import FUZZ_SOURCES, State
 
 
 def to_markdown(state: State, jobs: list[dict]) -> str:
@@ -351,14 +351,14 @@ def autopilot_report(state: State, run, jobs: list[dict], dash: dict, hosts: dic
             L += ["", f"À ajouter dans `{hosts['path']}` :", ""] + _fence(hosts["command"], "bash")
         L.append("")
 
-    web = [f for f in state.findings if f.source == "ffuf" and (f.status in WEB_STATUS or f.title.startswith("vhost"))]
+    web = [f for f in state.findings if f.source in FUZZ_SOURCES and (f.status in WEB_STATUS or f.title.startswith("vhost"))]
     if state.urls or web:
         L += ["## Web", ""] + [f"- {u}" for u in state.urls]
         if state.webapps:
             L += ["", "Applis reconnues (CVE cherchées sur le NVD) :", ""]
             L += [f"- {a.name} {a.version} sur {a.url} ({a.source})" for a in state.webapps]
         if web:
-            L += ["", "Résultats ffuf intéressants :", ""] + [f"- {f.title}" for f in web[:15]]
+            L += ["", "Résultats du fuzzing intéressants :", ""] + [f"- {f.title}" for f in web[:15]]
             if len(web) > 15:
                 L.append(f"- … et {len(web) - 15} autre(s)")
         L.append("")

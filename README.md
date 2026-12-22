@@ -77,6 +77,9 @@ pipx install .            # ou : pip install .
 chocoscan                 # ouvre l'interface dans le navigateur
 ```
 
+Pour utiliser **Claude** dans le [mode IA](#mode-ia--lia-de-ton-choix), ajoute son paquet (environ 50 Mo, facultatif) :
+`pipx inject chocoscan anthropic`, ou `pip install ".[claude]"`. Gemini, DeepSeek et les modèles locaux n'en ont pas besoin.
+
 Le terminal affiche une URL du type `http://127.0.0.1:8000/#t=…`. Le jeton après `#t=` protège
 l'interface (voir [Sécurité](#sécurité-et-garde-fous)) : garde l'URL complète.
 
@@ -380,7 +383,8 @@ personne. holehe et CrossLinked sont masqués en bug bounty.
 nmap (rapide, tous les ports, UDP), WhatWeb, ffuf (répertoires et vhosts), gobuster,
 feroxbuster, nikto, et pour le web public subfinder, httpx, gau, katana, dnsx et les captures
 d'écran (httpx `-ss`). Les URLs, sous-domaines et noms d'hôte trouvés remplissent la fiche de la
-cible et nourrissent les outils suivants.
+cible et nourrissent les outils suivants. Les pages trouvées par ffuf, gobuster et feroxbuster et les
+remarques de nikto vont dans les résultats ; une page vue par plusieurs de ces outils n'y est qu'une fois.
 
 <p align="center"><img src="docs/img/recon.png" width="820" alt="Recon : résultats de ffuf filtrés (admin, backup.zip, .git…) et sortie colorée dans la console"><br><sub><i>Recon : résultats de ffuf filtrés (admin, backup.zip, .git…) et sortie colorée dans la console</i></sub></p>
 
@@ -777,6 +781,7 @@ Le bouton **🤖 Mode IA** s'ajoute au mode choisi, cible par cible.
 | Modèle local | celui que tu as téléchargé | Ollama, LM Studio, llama.cpp (format OpenAI) | aucune : rien ne sort de ta machine |
 
 Le champ « Modèle » accepte n'importe quel nom ; « Tester la connexion » vérifie la clé.
+Claude a besoin du paquet `anthropic`, à installer à part : s'il manque, les réglages du mode IA donnent la commande.
 
 Toujours à ta demande, l'IA peut :
 
@@ -1026,7 +1031,7 @@ ChocoScan lance des commandes sur ta machine, donc :
 
 ## Architecture
 
-Environ 23 000 lignes de Python et de JavaScript natif, 6 dépendances, aucune étape de build.
+Environ 23 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune étape de build.
 
 ```
 chocoscan/
@@ -1077,7 +1082,7 @@ chocoscan/
 ├── kerberos.py     tickets .ccache
 ├── codec.py        décodeur / encodeur
 ├── fuzzext.py      extensions de fuzzing selon la techno
-├── parsers/        nmap, ffuf, searchsploit, hashes, secretsdump, hashcat, users, bounty,
+├── parsers/        nmap, ffuf, webenum (gobuster, feroxbuster, nikto), searchsploit, hashes, secretsdump, hashcat, users, bounty,
 │                   wifi, cloud, osint…
 └── static/         index.html, app.js, theme.js, style.css, poses de Noctali
 ```

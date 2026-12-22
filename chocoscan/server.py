@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import math
+import mimetypes
 import os
 import shutil
 import shlex
@@ -65,6 +66,8 @@ STATIC = Path(__file__).with_name("static")
 # Le navigateur garde les fichiers mais demande s'ils ont changé (réponse 304, vide) : sans cela il
 # peut garder un ancien app.js après une mise à jour de ChocoScan.
 REVALIDATE = {"Cache-Control": "no-cache"}
+# Windows et Python < 3.13 ne connaissent pas ce type : les images partiraient en « octet-stream »
+mimetypes.add_type("image/webp", ".webp")
 
 
 class Static(StaticFiles):
@@ -2115,7 +2118,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     async def ai_test():
         cfg = ai_mod.load_config()
         if not ai_mod.public_config(cfg)["ready"]:   # réglage manquant : erreur de l'utilisateur, pas du fournisseur
-            raise HTTPException(400, "Choisis une IA et sa clé API dans les réglages du mode IA")
+            raise HTTPException(400, ai_mod.not_ready(cfg))
         try:
             out = await asyncio.to_thread(ai_mod.ask, cfg, "Réponds seulement : OK, ChocoScan est connecté.",
                                           "Tu réponds en une phrase courte.", 200)
@@ -2227,7 +2230,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             return {"prompt": prompt, "chars": len(prompt), "masked": masked, "title": title,
                     "provider": cfg["provider"], "model": pub["model"], "ready": pub["ready"]}
         if not pub["ready"]:
-            raise HTTPException(400, "Choisis une IA et sa clé API dans les réglages du mode IA")
+            raise HTTPException(400, ai_mod.not_ready(cfg))
         image = None
         if body.kind == "image":
             image = check_image(body.image, body.media_type)

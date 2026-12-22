@@ -575,6 +575,14 @@ def merge_subdomains(state: State, names) -> int:
     return added
 
 
+# Fuzzing de répertoires : la même page vue par deux de ces outils est un seul résultat
+FUZZ_SOURCES = ("ffuf", "gobuster", "feroxbuster")
+
+
+def _finding_key(f: Finding) -> tuple:
+    return ("fuzz" if f.source in FUZZ_SOURCES else f.source, f.title, f.url)
+
+
 def merge_results(state: State, services=(), urls=(), findings=()) -> None:
     known = {s.key: i for i, s in enumerate(state.services)}
     for svc in services:
@@ -593,9 +601,9 @@ def merge_results(state: State, services=(), urls=(), findings=()) -> None:
         if url not in state.urls:
             state.urls.append(url)
 
-    seen = {(f.source, f.title, f.url): f for f in state.findings}
+    seen = {_finding_key(f): f for f in state.findings}
     for f in findings:
-        old = seen.setdefault((f.source, f.title, f.url), f)
+        old = seen.setdefault(_finding_key(f), f)
         if old is f:
             state.findings.append(f)
         else:                                 # déjà connu : on complète seulement ce qui manquait
