@@ -67,7 +67,9 @@ defaults:
   wordlist_users: /usr/share/seclists/Usernames/xato-net-10-million-usernames.txt
   wordlist_passwords: /usr/share/wordlists/rockyou.txt
   lport: "4444"
-  http_port: "8000"
+  # 8081 et pas 8000 : c'est le port par défaut de l'interface elle-même (chocoscan gui),
+  # qui tourne déjà pendant qu'on sert linpeas ou le hub de fichiers.
+  http_port: "8081"
   peas_dir: ~/tools/peas
   user: ""
   password: ""
@@ -98,7 +100,7 @@ playbooks:
   - id: recon-complete
     name: Recon complète
     phase: recon
-    help: Nmap, puis WhatWeb et ffuf sur chaque URL HTTP trouvée (extensions choisies selon la techno vue, .aspx sur IIS), vhosts si un domaine est défini, version des applis web (Langflow, Grafana…) pour leurs CVE, puis searchsploit sur les versions.
+    help: Nmap, puis WhatWeb et ffuf sur chaque URL HTTP trouvée (extensions choisies selon la techno vue, .aspx sur IIS), vhosts si un domaine est défini, version des applis web (Langflow, Grafana…) pour leurs CVE, WPScan et nuclei sur ce qui est trouvé, puis searchsploit sur les versions.
     steps:
       - tool: nmap-quick
       - tool: whatweb
@@ -110,8 +112,36 @@ playbooks:
         when: domain
         max: 2
       - tool: webver
+      - tool: wpscan
+        for_each: url
+        max: 2
+      - tool: nuclei
       - tool: searchsploit
         for_each: service
+
+  - id: vhosts-domaine
+    name: Vhosts (domaine détecté)
+    phase: recon
+    help: "Rattrapage : ffuf-vhosts et un transfert de zone DNS, une fois qu'un domaine a été détecté (redirection HTTP, LDAP…) pendant la recon complète, trop tard pour que celle-ci en profite."
+    steps:
+      - tool: ffuf-vhosts
+        for_each: url
+        when: domain
+        max: 4
+      - tool: dig-axfr
+        when: domain
+
+  - id: enum-conteneurs
+    name: Énumération conteneurs
+    phase: enum
+    help: API Docker, Kubernetes et etcd exposées sans authentification, seulement si leur port par défaut est ouvert.
+    steps:
+      - tool: docker-api
+        when_port: [2375]
+      - tool: k8s-api
+        when_port: [6443]
+      - tool: etcd
+        when_port: [2379]
 
   - id: recon-bugbounty
     name: Recon bug bounty
