@@ -13,9 +13,12 @@ Mode IA : brancher l'IA de son choix (Claude, Gemini, DeepSeek ou un modèle loc
 from __future__ import annotations
 
 import http.client
+import importlib.util
 import json
 import os
 import re
+import shlex
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -102,6 +105,16 @@ def api_key(cfg: dict, provider: str | None = None) -> str:
     return cfg["keys"].get(provider) or env_key(provider)
 
 
+def missing_package(provider: str) -> str:
+    """Commande qui installe le paquet dont ce fournisseur a besoin, vide s'il ne manque rien."""
+    if provider != "claude" or importlib.util.find_spec("anthropic") is not None:
+        return ""
+    if "pipx" in Path(sys.prefix).parts:             # ~/.local/share/pipx/venvs/chocoscan
+        return ("py -m " if os.name == "nt" else "") + "pipx inject chocoscan anthropic"
+    argv = [sys.executable, "-m", "pip", "install", "anthropic"]
+    return f'& "{argv[0]}" {" ".join(argv[1:])}' if os.name == "nt" else shlex.join(argv)
+
+
 def _hint(key: str) -> str:
     return f"…{key[-4:]}" if len(key) >= 12 else "…"
 
@@ -116,15 +129,22 @@ def public_config(cfg: dict | None = None) -> dict:
         out["providers"][pid] = {
             "label": p["label"], "models": p["models"], "default": p["default"], "key_url": p["key_url"],
             "key_set": bool(saved or env), "key_hint": _hint(saved or env) if (saved or env) else "",
-            "key_from_env": bool(env and not saved), "env": p["env"],
+            "key_from_env": bool(env and not saved), "env": p["env"], "install": missing_package(pid),
         }
     out["ready"] = ready(cfg)
     return out
 
 
+def not_ready(cfg: dict) -> str:
+    """Ce qu'il faut faire quand ready() est faux."""
+    install = missing_package(cfg["provider"])
+    return (f"Claude a besoin du paquet « anthropic ». Dans ton terminal : {install}" if install
+            else "Choisis une IA et sa clé API dans les réglages du mode IA")
+
+
 def ready(cfg: dict) -> bool:
     p = cfg["provider"]
-    if p not in PROVIDERS:
+    if p not in PROVIDERS or missing_package(p):
         return False
     return p == "local" or p == "claude" or bool(api_key(cfg))
 
@@ -303,7 +323,8 @@ def context(st, dash: dict | None = None) -> str:
 
 
 SOURCE_RANK = {"manuel": 0, "ab": 0, "verif": 0, "takeover": 1, "cve": 1, "js": 2, "nuclei": 2, "arjun": 3,
-               "searchsploit": 3, "urls": 4, "nmap": 5, "ffuf": 6, "httpx": 7}
+               "searchsploit": 3, "urls": 4, "nmap": 5, "nikto": 5,
+               "ffuf": 6, "gobuster": 6, "feroxbuster": 6, "httpx": 7}
 SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 CONF_RANK = {"confirmé": 0, "probable": 1, "à vérifier": 2, "écarté": 9}
 
@@ -440,7 +461,7 @@ def _claude(cfg, model, system, prompt, max_tokens, image=None):
     try:
         import anthropic
     except ImportError:
-        raise AIError("Le paquet « anthropic » manque : pip install anthropic")
+        raise AIError(not_ready({**cfg, "provider": "claude"}))
     key = api_key(cfg, "claude")
     try:
         client = anthropic.Anthropic(api_key=key, timeout=TIMEOUT, max_retries=2) if key else \

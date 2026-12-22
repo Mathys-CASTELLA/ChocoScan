@@ -373,3 +373,23 @@ def test_image_reaches_claude_before_text(monkeypatch):
     assert content[1] == {"type": "text", "text": "x"}
     ai.ask(ai.load_config(), "y")                       # sans image : un seul bloc texte
     assert FakeAnthropic.calls[-1][1]["messages"][0]["content"] == [{"type": "text", "text": "y"}]
+
+
+# ── Paquet « anthropic » facultatif ───────────────────────────────────────────
+
+def test_claude_without_its_package_says_what_to_install(monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "anthropic", None)                  # comme s'il n'était pas installé
+    ai.save_config("claude", key="sk-ant-api03-test-abcdefghijklmnop")
+    pub = ai.public_config()
+    assert not pub["ready"] and "anthropic" in pub["providers"]["claude"]["install"]
+    assert not any(pub["providers"][p]["install"] for p in ("gemini", "deepseek", "local"))
+    with pytest.raises(ai.AIError, match="install.* anthropic"):
+        ai.ask(ai.load_config(), "x")
+    with TestClient(create_app("t")) as c:
+        r = c.post("/api/ai/test", headers=H)
+    assert r.status_code == 400 and "install anthropic" in r.json()["detail"]
+    monkeypatch.setattr(sys, "prefix", "/home/k/.local/share/pipx/venvs/chocoscan")
+    assert ai.missing_package("claude").endswith("pipx inject chocoscan anthropic")
+    ai.save_config("local")                                              # les autres marchent sans
+    assert ai.public_config()["ready"]

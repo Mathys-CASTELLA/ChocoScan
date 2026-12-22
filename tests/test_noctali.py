@@ -22,7 +22,7 @@ def all_tab_ids() -> list[str]:
 def test_every_tab_has_its_own_unique_noctali_pose_in_js_and_on_disk():
     m = re.search(r"const NOCTALI = \{([\s\S]*?)\n\};", APP_JS)
     assert m is not None, "Objet NOCTALI introuvable dans app.js"
-    entries = dict(re.findall(r'(\w+):\s*\{\s*img:\s*"(/static/noctali/[^"]+\.png)"', m.group(1)))
+    entries = dict(re.findall(r'(\w+):\s*\{\s*img:\s*"(/static/noctali/[^"]+\.webp)"', m.group(1)))
 
     tabs = all_tab_ids()
     assert set(tabs) <= set(entries), f"Onglets sans pose Noctali : {sorted(set(tabs) - set(entries))}"
@@ -41,9 +41,9 @@ def test_every_tab_has_its_own_unique_noctali_pose_in_js_and_on_disk():
 
 def test_logo_icon_and_all_noctali_poses_are_served():
     with TestClient(create_app("t")) as c:
-        assert c.get("/static/logo.png").status_code == 200
+        assert c.get("/static/logo.webp").status_code == 200
         assert c.get("/static/icon.png").status_code == 200
         for tab in all_tab_ids():
-            r = c.get(f"/static/noctali/{tab}.png")
-            assert r.status_code == 200, f"Pose manquante : /static/noctali/{tab}.png"
-            assert r.headers["content-type"].startswith("image/png")
+            r = c.get(f"/static/noctali/{tab}.webp")
+            assert r.status_code == 200, f"Pose manquante : /static/noctali/{tab}.webp"
+            assert r.headers["content-type"].startswith("image/webp")

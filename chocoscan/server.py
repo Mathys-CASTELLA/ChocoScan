@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import math
+import mimetypes
 import os
 import shutil
 import shlex
@@ -21,7 +22,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -62,6 +63,20 @@ from chocoscan.workspace import (Cred, DomUser, Finding, Workspace, all_users, a
 from dataclasses import asdict
 
 STATIC = Path(__file__).with_name("static")
+# Le navigateur garde les fichiers mais demande s'ils ont changé (réponse 304, vide) : sans cela il
+# peut garder un ancien app.js après une mise à jour de ChocoScan.
+REVALIDATE = {"Cache-Control": "no-cache"}
+# Windows et Python < 3.13 ne connaissent pas ce type : les images partiraient en « octet-stream »
+mimetypes.add_type("image/webp", ".webp")
+
+
+class Static(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(REVALIDATE)
+        return response
+
+
 SCHEDULER_EVERY = 15 * 60          # vérification de la recon planifiée, en secondes
 
 
@@ -739,9 +754,9 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         data = asdict(st)
         for f in data["findings"]:
             f["proofs"] = [proofs_mod.brief(p) for p in f["proofs"]]
-        return {**data, "users_file": str(ws.users_file), "user_count": len(all_users(st)),
-                "endpoint_count": len(ws.endpoints()),
-                **hosts_summary(st)}
+        # Déjà du JSON simple : FastAPI n'a pas à reparcourir toute la fiche (relue à chaque résultat)
+        return JSONResponse({**data, "users_file": str(ws.users_file), "user_count": len(all_users(st)),
+                             "endpoint_count": len(ws.endpoints()), **hosts_summary(st)})
 
     def hosts_summary(st) -> dict:
         if not st.hostnames:
@@ -2103,7 +2118,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     async def ai_test():
         cfg = ai_mod.load_config()
         if not ai_mod.public_config(cfg)["ready"]:   # réglage manquant : erreur de l'utilisateur, pas du fournisseur
-            raise HTTPException(400, "Choisis une IA et sa clé API dans les réglages du mode IA")
+            raise HTTPException(400, ai_mod.not_ready(cfg))
         try:
             out = await asyncio.to_thread(ai_mod.ask, cfg, "Réponds seulement : OK, ChocoScan est connecté.",
                                           "Tu réponds en une phrase courte.", 200)
@@ -2215,7 +2230,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             return {"prompt": prompt, "chars": len(prompt), "masked": masked, "title": title,
                     "provider": cfg["provider"], "model": pub["model"], "ready": pub["ready"]}
         if not pub["ready"]:
-            raise HTTPException(400, "Choisis une IA et sa clé API dans les réglages du mode IA")
+            raise HTTPException(400, ai_mod.not_ready(cfg))
         image = None
         if body.kind == "image":
             image = check_image(body.image, body.media_type)
@@ -3006,7 +3021,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     # ── Page unique ───────────────────────────────────────────────────────────
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html")
+        return FileResponse(STATIC / "index.html", headers=REVALIDATE)
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", Static(directory=STATIC), name="static")
     return app

@@ -467,6 +467,7 @@ tools:
     phase: recon
     needs: gobuster
     cmd: gobuster dir -u {url} -w {wordlist_dirs} -q {options} {mode} {header}
+    parser: gobuster
     options:
       - {id: ext, label: "Extensions PHP php, txt, html (-x)", args: "-x php,txt,html", group: ext}
       - {id: ext_aspx, label: "Extensions IIS / ASP.NET aspx, asmx, ashx, asp, config, axd (-x)", args: "-x aspx,asmx,ashx,asp,config,axd,txt", group: ext}
@@ -487,6 +488,7 @@ tools:
     phase: recon
     needs: feroxbuster
     cmd: feroxbuster -u {url} -w {wordlist_dirs} -q --no-state {options} {mode} {header}
+    parser: feroxbuster
     options:
       - {id: ext, label: "Extensions PHP php, txt, html (-x)", args: "-x php,txt,html", group: ext}
       - {id: ext_aspx, label: "Extensions IIS / ASP.NET aspx, asmx, ashx, asp, config, axd (-x)", args: "-x aspx,asmx,ashx,asp,config,axd,txt", group: ext}
@@ -510,6 +512,7 @@ tools:
     cmd: nikto -h {url} {options} {mode}
     help: Scanner de vulnérabilités web classiques. Très bruyant.
     noisy: true
+    parser: nikto
     options:
       - {id: nointeractive, label: "Sans questions interactives (-nointeractive)", args: "-nointeractive", default: true}
       - {id: nodos, label: "Exclure les tests de déni de service (-Tuning x6)", args: "-Tuning x6", default: true}

@@ -363,7 +363,7 @@ class JobManager:
                 if text:
                     # pos : où ce morceau finit dans le log, pour que l'interface ne le perde ni ne le double
                     self.publish({"type": "output", "job": job.id, "data": text, "pos": log.tell()})
-                    plain = strip_ansi(text)
+                    plain = strip_ansi(text) if is_shell else ""
                     if is_shell and not job.shell_connected:
                         m = SHELL_CONNECT_RE.search(plain)
                         if m:

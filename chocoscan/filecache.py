@@ -1,0 +1,47 @@
+"""
+Fichiers YAML relus seulement quand ils changent.
+
+tools.yaml fait près de 90 Ko : le lire et le valider prend environ 100 ms, et presque chaque
+clic de l'interface en a besoin. On garde donc le résultat tant qu'aucun fichier n'a bougé.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+import yaml
+
+# Analyseur écrit en C, fourni par les paquets PyYAML habituels ; sinon celui en Python, plus lent
+_Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+# Deux écritures très rapprochées peuvent laisser la même date : un fichier tout juste modifié
+# n'est pas gardé en cache.
+FRESH_NS = 2_000_000_000
+_cache: dict[Any, tuple[tuple, Any]] = {}
+
+
+def parse_yaml(text: str) -> Any:
+    """Comme yaml.safe_load, avec l'analyseur en C quand il est là."""
+    return yaml.load(text, Loader=_Loader)
+
+
+def _stamp(path: Path) -> tuple:
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return (str(path), None)
+    return (str(path), st.st_mtime_ns, st.st_size, st.st_ino)
+
+
+def cached(key: Any, files: Iterable[Path], build: Callable[[], Any]) -> Any:
+    """Résultat de build(), recalculé si un des fichiers est ajouté, retiré ou modifié."""
+    stamps = tuple(_stamp(f) for f in files)
+    hit = _cache.get(key)
+    if hit is not None and hit[0] == stamps:
+        return hit[1]
+    value = build()
+    limit = time.time_ns() - FRESH_NS
+    if all(s[1] is None or s[1] < limit for s in stamps):
+        _cache[key] = (stamps, value)
+    return value
