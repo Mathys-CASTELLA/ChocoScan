@@ -33,7 +33,8 @@ else:
 ROOT = Path(__file__).resolve().parents[2]
 
 FAKE_NMAP = '''#!{python}
-import sys
+import sys, time
+time.sleep(0.3)          # la console s'ouvre avant la première ligne, comme avec un vrai scan
 args = sys.argv[1:]
 xml = args[args.index("-oX") + 1]
 open(xml, "w").write("""<?xml version="1.0"?>

@@ -42,6 +42,16 @@ def test_live_output_keeps_accents_split_between_chunks():
     assert live == "x" + "é" * 5000
 
 
+def test_live_output_position_matches_the_log():
+    # L'interface complète un log lu en cours de route : chaque morceau dit où il finit dans le fichier
+    ws, jm, job, events = _run_job([sys.executable, "-c", "print('é' * 3000)"])
+    log = jm.read_log_bytes(ws, job.id)
+    chunks = [e for e in events if e["type"] == "output"]
+    assert chunks[-1]["pos"] == len(log)
+    head = log[:chunks[0]["pos"] - len(chunks[0]["data"].encode())].decode(errors="ignore")
+    assert head.startswith("$ ")
+
+
 def test_job_done_event_set_even_if_pump_crashes(monkeypatch):
     # Un plantage pendant la fin du job (ici : métadonnées impossibles à écrire)
     # ne doit pas bloquer à vie les playbooks qui attendent ce job.

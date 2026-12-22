@@ -351,12 +351,14 @@ class JobManager:
         recent_plain = ""
         with log_path.open("ab") as log:
             log.write(f"$ {job.command}\n".encode())
+            log.flush()
             async for chunk in self._iter_chunks(proc, master_fd):
                 log.write(chunk)
                 log.flush()
                 text = decoder.decode(chunk)
                 if text:
-                    self.publish({"type": "output", "job": job.id, "data": text})
+                    # pos : où ce morceau finit dans le log, pour que l'interface ne le perde ni ne le double
+                    self.publish({"type": "output", "job": job.id, "data": text, "pos": log.tell()})
                     plain = strip_ansi(text)
                     if is_shell and not job.shell_connected:
                         m = SHELL_CONNECT_RE.search(plain)
@@ -375,7 +377,7 @@ class JobManager:
                                 self.publish({"type": "flag_detected", "job": job.id, "workspace": ws.name, **fl})
             tail = decoder.decode(b"", final=True)
             if tail:
-                self.publish({"type": "output", "job": job.id, "data": tail})
+                self.publish({"type": "output", "job": job.id, "data": tail, "pos": log.tell()})
         job.returncode = await proc.wait()
         job.ended = time.time()
         if job.status != "cancelled":
@@ -761,11 +763,15 @@ class JobManager:
         return out
 
     @staticmethod
-    def read_log(ws: Workspace, job_id: str) -> str:
+    def read_log_bytes(ws: Workspace, job_id: str) -> bytes:
         if not JOB_ID_RE.match(job_id):
             raise KeyError(job_id)
         path = ws.jobs_dir / f"{job_id}.log"
         try:
-            return path.read_bytes().decode("utf-8", errors="replace")   # garde les \r (barres de progression)
+            return path.read_bytes()
         except OSError:
             raise KeyError(job_id)
+
+    @classmethod
+    def read_log(cls, ws: Workspace, job_id: str) -> str:
+        return cls.read_log_bytes(ws, job_id).decode("utf-8", errors="replace")   # garde les \r (barres de progression)

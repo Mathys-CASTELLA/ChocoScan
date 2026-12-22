@@ -1,6 +1,7 @@
 """Le parcours d'une box, clic par clic : cible, recon, reverse shell, flag, Repeater, writeup."""
 import re
 import subprocess
+import time
 
 import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect
@@ -145,6 +146,20 @@ def test_repeater_preuve_liee_jusqu_au_rapport_et_scope(page, target, box):
     row.get_by_role("button", name="Rapport").click()
     expect(link.locator(".report-md")).to_contain_text("GET /?id=choco HTTP/1.1")
     expect(link.locator(".report-md")).to_contain_text("chemin=/?id=choco")
+
+
+def test_la_sortie_recue_pendant_le_chargement_du_log_reste(page, target):
+    """Log lu avant la première ligne mais affiché après la fin du job : rien ne se perd, rien ne se double."""
+    def slow(route):
+        res = route.fetch()
+        time.sleep(1.5)
+        route.fulfill(response=res)
+    page.route("**/log?raw=1", slow)
+    run_nmap(page)
+    console = page.locator("#console")
+    expect(console).to_contain_text("22/tcp open ssh")
+    assert console.inner_text().count("22/tcp open ssh") == 1
+    assert console.inner_text().count("$ ") == 1
 
 
 def test_extrait_de_console_lie_a_un_resultat(page, target):

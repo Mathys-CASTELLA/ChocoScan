@@ -2022,8 +2022,9 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def job_log(name: str, job_id: str, raw: bool = False):
         """Console du job. Par défaut nettoyée (sans couleurs ni barres de progression) ; raw=1 : brute."""
         try:
-            text = jobs.read_log(ws_or_404(name), job_id)
-            return text if raw else clean_log(text)
+            data = jobs.read_log_bytes(ws_or_404(name), job_id)
+            text = data.decode("utf-8", errors="replace")
+            return PlainTextResponse(text if raw else clean_log(text), headers={"X-Log-Size": str(len(data))})
         except KeyError:
             raise HTTPException(404, "Log introuvable")
 

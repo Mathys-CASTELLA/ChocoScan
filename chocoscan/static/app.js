@@ -3139,11 +3139,18 @@ async function selectJob(id) {
   renderShellTools(job);
   renderShells();
   C.imp = jobImportant(job);
-  let logText = "";
-  try { logText = await api(`/api/workspaces/${ws}/jobs/${id}/log?raw=1`); }
-  catch { logText = ""; }
+  // Ce qui arrive en direct pendant le chargement attend ici, puis complète le log (pos = position dans le fichier)
+  const load = C.load = { queue: [] };
+  let logText = running ? `$ ${job.command}\n` : "", size = 0;        // log pas encore créé
+  try {
+    const res = await fetch(`/api/workspaces/${ws}/jobs/${id}/log?raw=1`, { headers: { "X-Token": TOKEN } });
+    if (res.ok) { logText = await res.text(); size = Number(res.headers.get("X-Log-Size")); }
+  } catch { /* serveur injoignable : la suite viendra en direct */ }
+  if (C.load !== load) return;
+  C.load = null;
   if (S.job !== id || S.ws !== ws) return;
   consoleReset(logText);
+  for (const m of load.queue) if (m.job === id && m.pos > size) consoleFeed(m.data);
   renderConsole(); scrollConsole(true);
   if (running) sendPtyResize();
 }
@@ -3163,7 +3170,8 @@ function connect() {
     } else if (msg.type === "job" && msg.job.id === T.installJob && msg.job.status !== "running") {
       if (T.installHook) T.installHook.done(msg.job); else installFinished(msg.job);
     } else if (msg.type === "output" && msg.job === S.job) {
-      consoleFeed(msg.data); scheduleConsole();
+      if (C.load) C.load.queue.push(msg);
+      else { consoleFeed(msg.data); scheduleConsole(); }
     } else if (msg.type === "job" && msg.job.workspace === S.ws) {
       const i = S.jobs.findIndex((j) => j.id === msg.job.id);
       if (i >= 0) S.jobs[i] = msg.job; else S.jobs.unshift(msg.job);
