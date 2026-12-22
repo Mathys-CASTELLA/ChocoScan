@@ -3975,6 +3975,21 @@ function wifiHardwarePanel() {
     h("p", { class: "muted small" }, "Badges sur les outils : 📡 carte Wi-Fi, 💻 PC portable, 🎮 GPU, ✅ sans matériel. Survole-les pour le détail."));
 }
 
+function revshellChain(r) {
+  const step = (ok, text) => h("li", {}, ok ? "✅ " : "❌ ", text);
+  const again = (what) => ((r.reused || []).includes(what) ? " (déjà lancé, réutilisé)" : "");
+  return [
+    h("ul", { class: "small" },
+      step(r.serve_job, `Payload servi : ${r.url}${again("serveur")}`),
+      step(r.listener_job, `Listener sur le port ${r.lport}${again("listener")}`)),
+    h("p", { class: "small" }, h("strong", {}, "À exécuter sur la cible, une seule au choix :")),
+    ...r.trigger.map((t) => h("div", { class: "shell" },
+      h("div", { class: "card-head" }, h("strong", {}, t.name), h("span", { class: "badge" }, r.os),
+        h("button", { class: "small", onclick: () => copy(t.cmd) }, "Copier")),
+      h("pre", { class: "preview" }, t.cmd))),
+  ];
+}
+
 function revshellBlock() {
   const lhost = h("input", { value: S.state.lhost || S.lhost, placeholder: "IP tun0" });
   const lport = h("input", { value: S.reg.defaults.lport || "4444", size: 6 });
@@ -3999,13 +4014,38 @@ function revshellBlock() {
   lhost.oninput = () => { clearTimeout(gen._t); gen._t = setTimeout(() => gen(true), 300); };
   lport.oninput = () => { clearTimeout(gen._t); gen._t = setTimeout(() => gen(false), 300); };
   gen(false);
+  // Tout en un clic : payload servi, listener lancé, commande à coller sur la cible
+  const osSel = h("select", {}, h("option", { value: "linux" }, "Linux"), h("option", { value: "windows" }, "Windows"));
+  const chain = h("div");
+  const go = h("button", { onclick: async () => {
+    const val = lhost.value.trim();
+    const port = Number(lport.value);
+    if (!val) return toast("Indique ton IP (LHOST) : tun0 sur HTB", true);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return toast("LPORT invalide (1 à 65535)", true);
+    go.disabled = true;
+    try {
+      const r = await api(`/api/workspaces/${ws}/revshell`, { method: "POST",
+        body: { lhost: val, lport: port, os: osSel.value } });
+      if (S.ws !== ws) return;
+      chain.replaceChildren(...revshellChain(r));
+      await refreshJobs();
+      if (r.listener_job && S.ws === ws) await selectShell(r.listener_job);
+      if (r.notes.length) toast(r.notes.join(" · "), true);
+      else toast("Listener prêt : lance la commande sur la cible");
+    } catch (e) { chain.replaceChildren(h("p", { class: "error" }, e.message)); }
+    finally { go.disabled = false; }
+  } }, "⚡ Tout préparer");
   // Ports des listeners qui attendent déjà : pratique quand plusieurs shells tournent
   const live = SH.list.filter((x) => x.alive && x.port);
   return h("div", { class: "panel" }, h("h3", {}, "Reverse shells"),
-    h("div", { class: "row left" }, h("label", {}, "LHOST", lhost), h("label", {}, "LPORT", lport)),
+    h("div", { class: "row left" }, h("label", {}, "LHOST", lhost), h("label", {}, "LPORT", lport),
+      h("label", {}, "Cible", osSel), go),
+    h("p", { class: "muted small" }, "« Tout préparer » sert le payload, lance le listener et te donne la commande à exécuter sur la cible."),
+    chain,
     live.length ? h("p", { class: "hint small" },
       `Listeners en écoute : ${live.map((x) => `${x.name} (port ${x.port})`).join(", ")}. `
       + "Chaque shell reçu devient une session à part dans la console.") : null,
+    h("p", { class: "small" }, h("strong", {}, "Ou un payload à copier, sans serveur ni listener lancés :")),
     list);
 }
 

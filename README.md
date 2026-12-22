@@ -46,7 +46,7 @@ les labs, le bug bounty et les missions autorisées.*
 
 | | |
 |---|---|
-| 🖱️ **Un clic par outil** | **95 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
+| 🖱️ **Un clic par outil** | **114 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
 | 🔎 **OSINT** | Adresses et format des identifiants, géolocalisation et fournisseurs de l'infrastructure, ports déjà vus par Shodan, SPF/DMARC, secrets GitHub, métadonnées des documents, employés LinkedIn, puis génération de la liste d'utilisateurs. |
 | 🏰 **Active Directory** | Un onglet rangé dans l'ordre d'une attaque : sans compte, avec un compte, puis domaine compromis (kerbrute, AS-REP, spraying, BloodHound, Kerberoasting, ADCS, délégations, ACL, secretsdump). |
 | 📶 **Wi-Fi** et ☁️ **Cloud** | Du mode moniteur au cassage de la clé ; de la recon Microsoft 365 et des buckets publics à Prowler, Pacu, AzureHound et ROADrecon. |
@@ -86,6 +86,7 @@ l'interface (voir [Sécurité](#sécurité-et-garde-fous)) : garde l'URL complè
 | `chocoscan gui --port 8080` | Change de port |
 | `chocoscan gui --no-browser` | N'ouvre pas le navigateur |
 | `chocoscan tools` | Liste les outils, ceux qui sont installés, et comment installer les autres |
+| `chocoscan shell <job> --ws <cible>` | Ouvre un shell reçu dans le terminal (`--cmd` pour une seule commande) |
 | `chocoscan session sauver <cible> -m "nom"` | Sauvegarde une session (voir [💾 Sessions](#linterface)) ; aussi `liste`, `restaurer <cible> <id> [--vers nouvelle-cible]`, `importer fichier.zip` |
 
 Variables d'environnement utiles (toutes facultatives) :
@@ -256,12 +257,12 @@ Chaque onglet a sa pose de Noctali shiny.
 | **Tableau de bord** | Carte de la cible (ports par type, CVE), avancement des phases, prochaines actions lançables |
 | **OSINT** | theHarvester, SPF/DMARC, trufflehog, géolocalisation de l'infrastructure, métadonnées, CrossLinked, SpiderFoot, holehe, dorks et sites OSINT |
 | **Recon** | nmap (rapide, tous les ports, UDP), WhatWeb, ffuf, gobuster, feroxbuster, nikto, subfinder, httpx, gau, katana, dnsx, captures d'écran |
-| **Énumération** | SMB, NetExec, enum4linux-ng, NFS, SNMP, Docker, kubelet, Kubernetes, etcd ; en bug bounty : arjun, analyse JavaScript, Burp, comparateur A/B, pistes |
-| **Active Directory** | LDAP, rpcclient, kerbrute, AS-REP roasting, spraying, BloodHound CE, Kerberoasting, Certipy, délégations, bloodyAD, adidnsdump, ldapdomaindump, secretsdump |
-| **Recherche d'exploits** | CVE du NVD, searchsploit, nmap `--script vuln`, nuclei, exploits copiés |
-| **Accès initial** | Reverse shells, listener nc, hydra SSH, NetExec, hashcat, Evil-WinRM |
+| **Énumération** | SMB, NetExec, enum4linux-ng, NFS, SNMP, Docker, kubelet, Kubernetes, etcd, nmap Windows, transfert de zone DNS, FTP, MySQL, PostgreSQL, MSSQL, Redis, git-dumper ; en bug bounty : arjun, analyse JavaScript, Burp, comparateur A/B, pistes |
+| **Active Directory** | LDAP, rpcclient, kerbrute, AS-REP roasting, spraying, BloodHound CE, Kerberoasting, Certipy, délégations, bloodyAD, adidnsdump, ldapdomaindump, secretsdump, tickets Kerberos (getTGT), psexec / wmiexec / smbexec |
+| **Recherche d'exploits** | CVE du NVD, searchsploit, nmap `--script vuln`, nuclei, sqlmap, badsecrets, exploits copiés |
+| **Accès initial** | Reverse shells (⚡ Tout préparer), listener nc, client SSH (mot de passe ou clé), hydra SSH, NetExec, hashcat, Evil-WinRM |
 | **Pivot** | chisel, ligolo-ng, sshuttle, proxy SOCKS SSH |
-| **Post-exploitation** | Serveur pour linpeas/winPEAS/deepce/CDK, ChocoPrivesc |
+| **Post-exploitation** | Triage PrivEsc, hub de transfert de fichiers, serveur pour linpeas/winPEAS/deepce/CDK, ChocoPrivesc |
 | **Wi-Fi** | airmon-ng, airodump-ng, wash, aireplay-ng, hcxdumptool, hcxpcapngtool, aircrack-ng, reaver, bully, nmcli |
 | **Cloud** | cloud-recon, cloud_enum, aws s3, Qui suis-je, Prowler, Pacu, AzureHound, ROADrecon |
 | **Identifiants** | Identifiants et hashes, utilisateurs récoltés, commandes de réutilisation |
@@ -410,7 +411,12 @@ Modifie un paramètre et renvoie : chaque envoi est gardé dans l'**historique**
 - **Coller une requête brute** : « Copy request » de Burp ou les en-têtes copiés depuis le navigateur ;
 - **Copier en curl** : la même requête en commande, pour le writeup ;
 - **📌 Épingler au journal** / **⚠ Noter une vulnérabilité** : requête et réponse vont dans le journal de bord ;
-- **🔁 Repeater** sur chaque résultat qui a une URL (ffuf, URLs, nuclei…) pour partir de là.
+- **🔁 Repeater** sur chaque résultat qui a une URL (ffuf, URLs, nuclei…) pour partir de là ;
+- **Envoi brut** : le chemin part octet pour octet, pour les exploits path-based (IIS/ASP.NET) ;
+- **§FUZZ§ (Intruder)** : une série de 200 variations au plus, avec les écarts de taille surlignés.
+
+Le bouton **🧪 Décodeur** (en haut) traite Base64, PowerShell `-EncodedCommand`, URL, hexadécimal, JWT,
+ViewState, hashes et timestamps.
 
 Même garde-fou que les autres outils : l'URL **et** l'en-tête `Host` (vhost) doivent être dans le
 scope et hors des exclusions, sinon la requête est refusée (403) avant de partir. Les redirections ne
@@ -428,6 +434,9 @@ Rangé dans l'ordre d'une attaque, avec un rappel en haut de l'onglet :
 2. **Avec un compte** (prérempli depuis Identifiants) : NetExec LDAP, BloodHound CE, Kerberoasting,
    Certipy (ADCS), délégations, bloodyAD (objets modifiables), adidnsdump, ldapdomaindump.
 3. **Domaine compromis** : secretsdump.
+
+Le panneau **🎫 Tickets Kerberos** réunit les `.ccache` obtenus par les outils ou importés. Le ticket
+activé est transmis (`KRB5CCNAME`) à tous les outils lancés sur la cible.
 
 Le panneau « Aussi utiles pour l'AD » reprend les outils d'autres onglets (SMB, Evil-WinRM,
 hashcat). Le spraying refuse la wordlist géante par défaut : il faut une vraie liste
@@ -458,7 +467,10 @@ chaque appli par les routes qu'elle expose (`/api/v1/version`, `/health/readines
 - **ⓘ Détails** ouvre ce que renvoie le NVD : description complète, score et vecteur CVSS (lien vers
   la calculatrice du FIRST), CWE, et les liens de référence triés (exploits, correctifs, avis) avec leurs tags.
 - **⬇ Exploit EDB-xxxxx** copie l'exploit public depuis la copie locale d'Exploit-DB dans
-  `workspaces/<cible>/exploits/`, **sans droit d'exécution** : ChocoScan ne le lance jamais.
+  `workspaces/<cible>/exploits/`, **sans droit d'exécution**. Rien ne se lance tout seul : relis-le, puis utilise l'atelier.
+- **🧪 Atelier Scripts / PoC** : écris, modifie et lance un script Python ou shell du workspace.
+  `{target}`, `{domain}`, `{url}`, `{lhost}`, `{lport}` et `{ws_dir}` sont remplacés dans les arguments,
+  et le script passe par le pivot si le routage est actif.
 
 **Technos courantes ↔ CVE KEV récentes.** Pour IIS / ASP.NET, Exchange, SharePoint et RDP, la version
 visible ne dit rien du niveau de correctifs (« IIS 10.0 » couvre tous les Windows Server depuis 2016,
@@ -480,7 +492,7 @@ Générateur de reverse shells (IP `tun0` détectée), **listener netcat** inté
 NetExec pour tester un identifiant sur SMB, WinRM, LDAP, MSSQL, RDP, SSH ou FTP, hashcat et
 Evil-WinRM.
 
-<p align="center"><img src="docs/img/acces-initial.png" width="820" alt="Accès initial : reverse shells générés avec l'IP tun0 et le port choisis"><br><sub><i>Accès initial : reverse shells générés avec l'IP tun0 et le port choisis</i></sub></p>
+<p align="center"><img src="docs/img/acces-initial.png" width="820" alt="Accès initial : « ⚡ Tout préparer » sert le payload, lance le listener et donne la commande à exécuter"><br><sub><i>Accès initial : « ⚡ Tout préparer » sert le payload, lance le listener et donne la commande à exécuter</i></sub></p>
 
 Quand un shell tourne, des boutons sous la console envoient les commandes classiques :
 
@@ -488,16 +500,27 @@ Quand un shell tourne, des boutons sous la console envoient les commandes classi
   « Qui suis-je », linpeas, et pour les conteneurs « Conteneur ? » (.dockerenv, cgroup,
   docker.sock, capacités, compte de service K8s), **deepce**, **CDK** et « Jeton K8s » ;
 - **Windows** : `whoami /all`, passage en PowerShell, winPEAS ;
-- et Ctrl-C. Le champ sous la console envoie une ligne dans le shell.
+- et Ctrl-C. Le champ sous la console envoie une ligne dans le shell ; **Clavier direct (PTY)** y
+  envoie chaque touche.
+
+Plusieurs shells peuvent tourner en parallèle : la barre **Shells** permet de passer de l'un à l'autre,
+de les nommer et de revoir leur historique. En terminal : `chocoscan shell <job> --ws <cible>`.
 
 <p align="center"><img src="docs/img/console-listener.png" width="820" alt="Listener netcat : shell reçu de la cible, id et sudo -l tapés dans la console, boutons PTY, linpeas, conteneur…"><br><sub><i>Listener netcat : shell reçu de la cible, id et sudo -l tapés dans la console, boutons PTY, linpeas, conteneur…</i></sub></p>
 
-#### Reverse shell en une commande
+#### Reverse shell en un clic
 
-`POST /api/workspaces/<cible>/revshell` (LHOST détecté par défaut, LPORT au choix) monte toute
-la chaîne d'un coup : il **génère** le payload (`rev.sh` ou `rev.ps1`), le **sert** sur un port
-HTTP libre, lance le **listener**, et renvoie l'URL de staging et le one-liner à exécuter sur la
-cible (`curl … | bash`, ou `IEX(New-Object Net.WebClient).DownloadString(…)` sous Windows).
+Dans le panneau **Reverse shells**, vérifie LHOST et LPORT, choisis la cible (Linux ou Windows)
+et clique sur **⚡ Tout préparer**. ChocoScan :
+
+1. écrit le payload (`rev.sh` ou `rev.ps1`) et le sert sur un port HTTP libre ;
+2. lance le listener et ouvre sa console ;
+3. affiche la commande à exécuter sur la cible (`curl … | bash`, ou
+   `IEX(New-Object Net.WebClient).DownloadString(…)` sous Windows), avec un bouton **Copier**.
+
+Un deuxième clic réutilise le serveur et le listener encore en attente. Si le port est déjà pris,
+ChocoScan le dit et ne lance rien. En script : `POST /api/workspaces/<cible>/revshell` avec
+`lhost`, `lport` et `os` (LHOST détecté s'il est vide).
 
 ### Pivot
 
@@ -511,6 +534,11 @@ cible (`curl … | bash`, ou `IEX(New-Object Net.WebClient).DownloadString(…)`
 Le sous-réseau interne (`{pivot_subnet}`) se règle une fois. Les machines internes deviennent des
 cibles à part, regroupées par réseau dans la vue d'ensemble.
 
+- **Tunnel** : choisis le tunnel monté (son état est réellement testé), puis coche le routage. Scans,
+  Repeater et vérification des CVE passent alors par lui, avec proxychains pour un proxy SOCKS.
+- **Réseau interne vu depuis la cible** : des commandes de lecture partent dans le shell, et ChocoScan
+  en tire les sous-réseaux, les voisins, les ports en écoute et les prochaines cibles.
+
 <p align="center"><img src="docs/img/pivot.png" width="820" alt="Pivot : chisel, ligolo-ng, sshuttle et proxy SOCKS SSH"><br><sub><i>Pivot : chisel, ligolo-ng, sshuttle et proxy SOCKS SSH</i></sub></p>
 
 ### Post-exploitation
@@ -521,6 +549,15 @@ contient ni linpeas ni winPEAS, la fenêtre Lancer le signale (sinon la cible n'
 récupère-les sur [PEASS-ng](https://github.com/peass-ng/PEASS-ng/releases). **ChocoPrivesc** corrèle une sortie
 linpeas/winPEAS avec GTFOBins et LOLBAS. Dans la console, « Importants » lit les couleurs de
 linpeas : les vecteurs à 95 % (rouge sur jaune) remontent en tête.
+
+**Triage PrivEsc** : **🔍 Sonder le shell actif** lance des commandes de lecture dans le shell et en
+tire les pistes (sudo, SUID, capabilities, groupes et docker.sock sous Linux ; privilèges sous Windows).
+Tu peux aussi coller une sortie à la main.
+
+**📦 Hub de transfert de fichiers** : dépose tes outils, sers-les en HTTP ou en SMB, puis copie la
+commande de téléchargement adaptée à la cible ou envoie-la dans le shell actif.
+
+**Flags** : un flag affiché dans la console est détecté, et **🏁 Enregistrer le flag** l'ajoute au journal.
 
 **Secrets de l'environnement** (onglet Accès) aide à ramasser les secrets du process compromis
 une fois le shell obtenu, sans tout taper à la main : des boutons Linux/Windows donnent les
@@ -890,7 +927,11 @@ Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace
 │   ├── repeater.json    historique du Repeater HTTP (200 dernières requêtes et leurs réponses)
 │   ├── documents/       documents publiés du client, pour les métadonnées (OSINT)
 │   ├── hashes/          fichiers préparés pour hashcat
-│   ├── exploits/        exploits copiés depuis Exploit-DB (sans droit d'exécution)
+│   ├── exploits/        exploits copiés depuis Exploit-DB et tes scripts de l'atelier
+│   ├── revshell/        payload servi par « ⚡ Tout préparer »
+│   ├── files/           fichiers du hub de transfert
+│   ├── loot/            fichiers rapatriés de la cible
+│   ├── kerberos/        tickets .ccache
 │   ├── rapports/        rapports du pilote automatique
 │   └── jobs/            sortie brute de chaque outil + fichiers écrits (zip BloodHound, rapport Prowler…)
 ├── sauvegardes/<cible>/ sessions sauvegardées : un .zip daté par sauvegarde + son résumé (.json)
@@ -924,7 +965,7 @@ ChocoScan lance des commandes sur ta machine, donc :
   lien de résultat n'est cliquable que s'il est en `http(s)` ;
 - le mode IA n'envoie rien sans ton clic, montre ce qui part, masque les secrets et **n'exécute
   jamais de commande** ;
-- les exploits copiés ne sont jamais lancés, ni rendus exécutables ;
+- un exploit copié n'est ni rendu exécutable, ni lancé sans ton clic dans l'atelier Scripts / PoC ;
 - installer un outil depuis GitHub exécute le code de son auteur : seuls les liens `github.com`
   sont acceptés, la commande est affichée avant confirmation, et rien n'est lancé avec `sudo`.
 
@@ -935,13 +976,13 @@ ChocoScan lance des commandes sur ta machine, donc :
 
 ## Architecture
 
-Environ 15 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune étape de build.
+Environ 23 000 lignes de Python et de JavaScript natif, 6 dépendances, aucune étape de build.
 
 ```
 chocoscan/
-├── cli.py          chocoscan gui | tools | wordlists | session, et les outils intégrés lancés comme des jobs
+├── cli.py          chocoscan gui | tools | wordlists | session | shell, et les outils intégrés lancés comme des jobs
 ├── server.py       API FastAPI + WebSocket + page unique
-├── tools.yaml      registre des 95 outils : phases, options, modes, playbooks
+├── tools.yaml      registre des 114 outils : phases, options, modes, playbooks
 ├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
 ├── winsupport.py   Windows : outils sans version Windows lancés dans Kali (WSL2)
@@ -962,7 +1003,7 @@ chocoscan/
 ├── osinttools.py   chocoscan osint-mail | osint-ip | osint-meta
 ├── cloud.py        scope cloud, « Qui suis-je », buckets, tenants
 ├── cloudtools.py   chocoscan cloud-recon | cloud-whoami | cloud-pacu
-├── wifi.py         scope Wi-Fi, réseaux, captures (chocoscan wifi-pmkid)
+├── wifi.py         scope Wi-Fi, réseaux, captures (wifitools.py : chocoscan wifi-pmkid)
 ├── webtools.py     chocoscan js | burp
 ├── manualtests.py  chocoscan ab | leads
 ├── repeater.py     Repeater HTTP : envoi manuel dans le scope, historique
@@ -975,6 +1016,13 @@ chocoscan/
 ├── docs.py, docs/  pense-bêtes et progression par cible
 ├── installer.py, toolinstall.py   installation depuis GitHub et bouton « Installer »
 ├── hostsfile.py, revshells.py     /etc/hosts, reverse shells et IP tun0
+├── shells.py       shells reçus : sessions, historique, ports
+├── pivot.py        tunnels, routage des outils, carte du réseau interne
+├── postexploit.py, loot.py        secrets, triage PrivEsc, flags ; fichiers rapatriés
+├── filehub.py      hub de transfert de fichiers (HTTP, SMB)
+├── kerberos.py     tickets .ccache
+├── codec.py        décodeur / encodeur
+├── fuzzext.py      extensions de fuzzing selon la techno
 ├── parsers/        nmap, ffuf, searchsploit, hashes, secretsdump, hashcat, users, bounty,
 │                   wifi, cloud, osint…
 └── static/         index.html, app.js, theme.js, style.css, poses de Noctali
@@ -986,7 +1034,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # environ 340 tests (aussi lancés sous Windows par GitHub Actions)
+pytest                    # environ 570 tests (aussi lancés sous Windows par GitHub Actions)
 ```
 
 **Un bug d'interface ne passe plus inaperçu.** Une erreur JavaScript non rattrapée (bouton qui
