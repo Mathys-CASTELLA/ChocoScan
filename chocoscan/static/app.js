@@ -1263,7 +1263,7 @@ function render() {
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
   if (pbs.length && QUIET.has(S.state.mode))
     $("#phase-actions").append(h("p", { class: "muted small" }, `${MODE_BTN[S.state.mode]} : les playbooks tournent lentement et sautent les outils bruyants (nmap vuln, nikto, hydra…).`));
-  if (S.phase === "exploits") $("#extra").append(findingsBlock(["nuclei", "cve", "searchsploit", "nmap"]), exploitsPanel(), scriptsBlock());
+  if (S.phase === "exploits") $("#extra").append(findingsBlock(["manuel", "nuclei", "cve", "searchsploit", "nmap"]), exploitsPanel(), scriptsBlock());
   const nCve = S.state.findings.filter((f) => f.source === "cve" && (f.confidence === "probable" || f.confidence === "confirmé")).length;
   if (S.phase === "recon" && nCve)
     $("#phase-actions").append(h("p", { class: "hint" }, `${nCve} CVE probable(s) ou confirmée(s) sur les versions détectées. `,
@@ -1271,7 +1271,7 @@ function render() {
   if (S.phase === "recon") $("#extra").append(findingsBlock(["takeover", "httpx", "urls", "ffuf", "nmap"]));
   if (S.phase === "enum" && S.state.mode === "bounty") $("#extra").append(abPanel());
   if (S.phase === "enum" && S.state.findings.some((f) => ["ab", "verif", "js", "arjun"].includes(f.source)))
-    $("#extra").append(findingsBlock(["ab", "verif", "js", "arjun"]));
+    $("#extra").append(findingsBlock(["manuel", "ab", "verif", "js", "arjun"]));
   if (S.phase === "ad") {
     $("#phase-actions").prepend(h("p", { class: "hint" },
       "Dans l'ordre d'une attaque : d'abord sans compte (domaine, utilisateurs, AS-REP roasting, spraying), puis avec un compte "
@@ -3139,11 +3139,18 @@ async function selectJob(id) {
   renderShellTools(job);
   renderShells();
   C.imp = jobImportant(job);
-  let logText = "";
-  try { logText = await api(`/api/workspaces/${ws}/jobs/${id}/log?raw=1`); }
-  catch { logText = ""; }
+  // Ce qui arrive en direct pendant le chargement attend ici, puis complète le log (pos = position dans le fichier)
+  const load = C.load = { queue: [] };
+  let logText = running ? `$ ${job.command}\n` : "", size = 0;        // log pas encore créé
+  try {
+    const res = await fetch(`/api/workspaces/${ws}/jobs/${id}/log?raw=1`, { headers: { "X-Token": TOKEN } });
+    if (res.ok) { logText = await res.text(); size = Number(res.headers.get("X-Log-Size")); }
+  } catch { /* serveur injoignable : la suite viendra en direct */ }
+  if (C.load !== load) return;
+  C.load = null;
   if (S.job !== id || S.ws !== ws) return;
   consoleReset(logText);
+  for (const m of load.queue) if (m.job === id && m.pos > size) consoleFeed(m.data);
   renderConsole(); scrollConsole(true);
   if (running) sendPtyResize();
 }
@@ -3163,7 +3170,8 @@ function connect() {
     } else if (msg.type === "job" && msg.job.id === T.installJob && msg.job.status !== "running") {
       if (T.installHook) T.installHook.done(msg.job); else installFinished(msg.job);
     } else if (msg.type === "output" && msg.job === S.job) {
-      consoleFeed(msg.data); scheduleConsole();
+      if (C.load) C.load.queue.push(msg);
+      else { consoleFeed(msg.data); scheduleConsole(); }
     } else if (msg.type === "job" && msg.job.workspace === S.ws) {
       const i = S.jobs.findIndex((j) => j.id === msg.job.id);
       if (i >= 0) S.jobs[i] = msg.job; else S.jobs.unshift(msg.job);
@@ -3287,16 +3295,99 @@ function cveDetails(f) {
 const EDB_RE = /exploit-db\.com\/(?:exploits|download)\/(\d{1,7})|\bEDB-(\d{1,7})\b/g;
 const edbIds = (f) => [...new Set([...`${f.exploit || ""} ${f.url || ""} ${f.detail || ""}`.matchAll(EDB_RE)].map((m) => m[1] || m[2]))];
 
-const BOUNTY_SOURCES = new Set(["nuclei", "urls", "arjun", "takeover", "js", "ab", "verif"]);
+const BOUNTY_SOURCES = new Set(["manuel", "nuclei", "urls", "arjun", "takeover", "js", "ab", "verif"]);
+
+// ── Preuves liées ───────────────────────────────────────────────────────────
+
+const findingRef = (f) => ({ source: f.source, title: f.title, url: f.url || "", host: f.host || "", port: f.port ?? null });
+const sameFinding = (a, b) => JSON.stringify(findingRef(a)) === JSON.stringify(findingRef(b));
+
+/** Les preuves d'un résultat : voir, ouvrir l'origine, retirer. */
+async function proofsDialog(f) {
+  const ws = S.ws;
+  const list = [];
+  for (const p of f.proofs || []) {
+    try { list.push(await api(`/api/workspaces/${ws}/proofs/${p.id}`)); } catch (e) { toast(e.message, true); }
+  }
+  const reopen = async () => {
+    await refreshState();
+    const again = S.state.findings.find((x) => sameFinding(x, f));
+    if (again) proofsDialog(again); else $("#dlg-exploit").close();
+  };
+  const console_ = (id) => S.jobs.some((j) => j.id === id)
+    ? h("button", { class: "ghost small", onclick: () => { $("#dlg-exploit").close(); selectJob(id); } }, "Ouvrir la console") : null;
+  const block = (label, text) => text ? [h("h4", {}, label), h("pre", { class: "xpl-code proof-text" }, text)] : [];
+  const item = (p) => {
+    const [kind, id] = (p.ref || "").split(":");
+    return h("div", { class: "proof" },
+      h("div", { class: "row left wrap" }, h("strong", { class: "grow proof-title" }, p.title), h("span", { class: "muted small" }, jWhen(p.ts)),
+        kind === "job" ? console_(id) : null,
+        h("button", { class: "ghost small", title: "Détacher cette preuve du résultat", onclick: async () => {
+          if (!confirm("Retirer cette preuve du résultat ?")) return;
+          try { await api(`/api/workspaces/${ws}/proofs/${p.id}`, { method: "DELETE" }); await reopen(); } catch (e) { toast(e.message, true); } } }, "Retirer")),
+      ...block("Commande", p.command), ...block("Requête", p.request), ...block("Réponse", p.response), ...block("Extrait de la sortie", p.text));
+  };
+  $("#xpl-title").textContent = "Preuves liées";
+  $("#xpl-body").replaceChildren(...[
+    h("p", {}, h("strong", {}, f.title), f.url && f.source !== "cve" ? h("span", { class: "muted small" }, ` ${f.url}`) : null),
+    f.job ? h("div", { class: "row left wrap" }, h("span", { class: "muted small" }, "Trouvé par : ",
+      (S.jobs.find((j) => j.id === f.job) || {}).tool_name || f.job), console_(f.job)) : null,
+    ...list.map(item),
+    list.length ? null : h("p", { class: "muted" }, "Aucune preuve liée. Dans le Repeater, envoie la requête puis « 🔗 Lier à un résultat ». Dans la console, sélectionne les lignes utiles puis « 🔗 Preuve »."),
+    h("div", { class: "row left wrap" },
+      list.length ? h("p", { class: "muted small grow" }, "Copies gardées telles quelles ici ; les rapports masquent cookies et jetons de session.") : null,
+      f.source === "manuel" ? h("button", { class: "ghost small", onclick: async () => {
+        if (!confirm("Supprimer ce résultat et ses preuves ?")) return;
+        try { await api(`/api/workspaces/${ws}/findings/remove`, { method: "POST", body: findingRef(f) }); await reopen(); toast("Résultat supprimé"); }
+        catch (e) { toast(e.message, true); } } }, "🗑 Supprimer ce résultat") : null)].filter(Boolean));
+  if (!$("#dlg-exploit").open) $("#dlg-exploit").showModal();
+}
+
+/** Lie une preuve ({ repeater } ou { job, text }) à un nouveau résultat ou à un résultat existant. */
+function linkProof(origin, url = "") {
+  const ws = S.ws;
+  const link = async (to) => {
+    try {
+      await api(`/api/workspaces/${ws}/proofs`, { method: "POST", body: { ...origin, ...to } });
+      $("#dlg-exploit").close(); toast(to.new ? "Vulnérabilité notée, preuve liée" : "Preuve liée au résultat"); await refreshState();
+    } catch (e) { toast(e.message, true); }
+  };
+  const title = h("input", { class: "grow proof-new", maxlength: 300, placeholder: "ex : injection SQL sur /login", autocomplete: "off" });
+  const sev = h("select", { title: "Sévérité" }, [["", "Sévérité : à évaluer"], ["critical", "Critique"], ["high", "Haute"], ["medium", "Moyenne"], ["low", "Basse"], ["info", "Information"]]
+    .map(([v, l]) => h("option", { value: v }, l)));
+  const create = () => title.value.trim() ? link({ new: { title: title.value.trim(), severity: sev.value, url } }) : toast("Donne un titre", true);
+  title.onkeydown = (e) => { if (e.key === "Enter") create(); };
+  const known = S.state.findings.filter((f) => f.confidence !== "écarté");
+  const flt = h("input", { placeholder: "Filtrer les résultats…", class: "proof-filter" });
+  const ul = h("ul", { class: "proof-pick" });
+  const draw = () => {
+    const q = flt.value.toLowerCase();
+    const hits = known.filter((f) => `${f.source} ${f.title} ${f.url} ${f.target || ""}`.toLowerCase().includes(q));
+    ul.replaceChildren(...hits.slice(0, 40).map((f) => h("li", {}, h("button", { class: "ghost", onclick: () => link({ finding: findingRef(f) }) },
+      h("span", { class: `badge src-${f.source}` }, f.source), " ", f.title,
+      h("span", { class: "muted small" }, ` ${f.source === "cve" ? f.target || "" : f.url || ""}`)))),
+    hits.length > 40 ? h("li", { class: "muted small" }, `… et ${hits.length - 40} autres : filtre pour les voir`) : hits.length ? "" : h("li", { class: "muted small" }, "Aucun résultat ne correspond."));
+  };
+  flt.oninput = draw; draw();
+  $("#xpl-title").textContent = "Lier cette preuve";
+  $("#xpl-body").replaceChildren(...[
+    h("h4", {}, "Nouvelle vulnérabilité"),
+    h("div", { class: "row left wrap" }, title, sev, h("button", { onclick: create }, "Noter et lier")),
+    known.length ? h("h4", {}, "Ou un résultat existant") : null, known.length ? flt : null, known.length ? ul : null].filter(Boolean));
+  if (!$("#dlg-exploit").open) $("#dlg-exploit").showModal();
+  title.focus();
+}
 
 async function bountyReport(f) {
   try {
     const text = await api(`/api/workspaces/${S.ws}/findings/report`, { method: "POST",
-      body: { source: f.source, title: f.title, url: f.url || "" } });
+      body: findingRef(f) });
     const name = `rapport-${f.source}-${(f.title.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "resultat")}.md`;
     $("#xpl-title").textContent = "Brouillon de rapport bug bounty";
     $("#xpl-body").replaceChildren(
-      h("p", { class: "muted small" }, "À compléter : étapes exactes, preuve et impact. Reproduis à la main et vérifie le scope avant d'envoyer."),
+      h("p", { class: "muted small" }, (f.proofs || []).length
+        ? "Les preuves liées sont incluses, cookies et jetons de session masqués. Relis les réponses (données d'autres personnes), complète l'impact et vérifie le scope avant d'envoyer."
+        : "Aucune preuve liée : ajoute-en une depuis le Repeater ou la console, puis rouvre ce rapport. Reproduis à la main et vérifie le scope avant d'envoyer."),
       h("div", { class: "row left" },
         h("button", { class: "small", onclick: () => triggerBlobDownload(new Blob([text], { type: "text/markdown" }), name) }, "Télécharger (.md)"),
         h("button", { class: "ghost small", onclick: () => copy(text) }, "Copier"),
@@ -3314,8 +3405,10 @@ function scriptButtons(f) {
   const check = f.source === "cve" && f.checkable;
   const report = BOUNTY_SOURCES.has(f.source) || (S.state.mode === "bounty" && f.source !== "searchsploit");
   const rep = /^https?:\/\//i.test(f.url || "");
-  if (!check && !ids.length && !report && !aiOn() && !rep) return null;
+  const proofs = (f.proofs || []).length;
   return h("span", { class: "script-btns" },
+    h("button", { class: `ghost small${proofs ? " has-proof" : ""}`, title: proofs ? "Voir les preuves liées : requête et réponse, ou commande et sortie" : "Aucune preuve liée pour l'instant",
+      onclick: () => proofsDialog(f) }, `🔗 Preuve${proofs > 1 ? "s" : ""}${proofs ? ` (${proofs})` : ""}`),
     rep ? h("button", { class: "ghost small", title: "Ouvrir cette URL dans le Repeater HTTP pour la modifier et la renvoyer",
       onclick: () => repeaterDialog({ method: "GET", url: f.url, headers: "", body: "" }) }, "🔁 Repeater") : null,
     aiOn() ? h("button", { class: "ghost small", title: "Mode IA : faux positif ? comment le vérifier à la main ? impact ?",
@@ -4760,8 +4853,8 @@ const jWhen = (ts) => {
   return today ? hm : `${d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })} ${hm}`;
 };
 
-async function pinConsole() {
-  if (!S.job) return toast("Sélectionne d'abord un job", true);
+/** Lignes choisies dans la console : la sélection, sinon les lignes filtrées. */
+function pickedLines() {
   const sel = window.getSelection();
   let text = "";
   if (sel && !sel.isCollapsed && $("#console").contains(sel.anchorNode)) text = sel.toString();
@@ -4769,10 +4862,22 @@ async function pinConsole() {
     const { out, total } = visibleLines();
     if (out.length < total) text = out.slice(0, 300).map(([l]) => l.plain).join("\n");
   }
-  text = text.replace(/\s+$/, "");
+  return text.replace(/\s+$/, "").slice(0, 50000);
+}
+
+function proofFromConsole() {
+  if (!S.job) return toast("Sélectionne d'abord un job", true);
+  const text = pickedLines();
+  if (!text.trim()) return toast("Sélectionne dans la console les lignes qui prouvent le résultat", true);
+  linkProof({ job: S.job, text });
+}
+
+async function pinConsole() {
+  if (!S.job) return toast("Sélectionne d'abord un job", true);
+  const text = pickedLines();
   if (!text.trim()) return toast("Sélectionne des lignes dans la console (ou filtre-la), puis épingle", true);
   try {
-    await api(`/api/workspaces/${S.ws}/journal`, { method: "POST", body: { kind: "pin", job: S.job, detail: text.slice(0, 50000) } });
+    await api(`/api/workspaces/${S.ws}/journal`, { method: "POST", body: { kind: "pin", job: S.job, detail: text } });
     toast("📌 Épinglé dans le journal"); await refreshState();
   } catch (e) { toast(e.message, true); }
 }
@@ -5202,8 +5307,7 @@ async function repeaterDialog(prefill = null) {
     };
     flt.oninput = draw;
     const pin = async (kind) => {
-      const label = kind === "vuln" ? "Vulnérabilité trouvée (ex : injection SQL sur /login)" : "Titre de l'entrée du journal";
-      const text = prompt(label, kind === "vuln" ? "" : `Repeater : ${e.request.method} ${e.request.url} → ${r.status || "erreur"}`);
+      const text = prompt("Titre de l'entrée du journal", `Repeater : ${e.request.method} ${e.request.url} → ${r.status || "erreur"}`);
       if (text === null) return;
       try { await api(`/api/workspaces/${S.ws}/repeater/${e.id}/pin`, { method: "POST", body: { kind, text } });
         toast("Ajouté au journal de bord (avec la requête et la réponse)"); await refreshState(); }
@@ -5223,7 +5327,7 @@ async function repeaterDialog(prefill = null) {
       out,
       h("div", { class: "rep-line" },
         h("button", { class: "ghost small", onclick: () => pin("pin"), title: "Garder la requête et la réponse dans le journal (et le writeup)" }, "📌 Épingler au journal"),
-        h("button", { class: "ghost small", onclick: () => pin("vuln"), title: "Noter une vulnérabilité, preuve à l'appui" }, "⚠ Noter une vulnérabilité")),
+        h("button", { class: "ghost small", onclick: () => linkProof({ repeater: e.id }, e.request.url), title: "Noter une vulnérabilité ou compléter un résultat, avec cette requête et sa réponse comme preuve" }, "🔗 Lier à un résultat")),
     ].filter(Boolean));
     draw();
   };
@@ -5461,6 +5565,7 @@ async function init() {
   $("#flt").oninput = scheduleConsole;
   $("#flt-imp").onchange = $("#flt-inv").onchange = renderConsole;
   $("#flt-pin").onclick = pinConsole;
+  $("#flt-proof").onclick = proofFromConsole;
   $("#flt-copy").onclick = () => copy(visibleLines().out.map(([l]) => l.plain).join("\n"));
   setupTerminalControls();
   window.addEventListener("resize", schedulePtyResize);

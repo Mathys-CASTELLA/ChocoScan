@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
-from chocoscan import webapps
+from chocoscan import proofs, webapps
 from chocoscan.cloud import AWS_KEY_RE
 from chocoscan.hashes import new_cred
 from chocoscan.parsers import ParseResult
@@ -190,10 +190,19 @@ def parse_nuclei(base: Path, console: str, state) -> ParseResult:
                 str(info.get("description") or "").strip()[:200]]
         res.findings.append(Finding(source="nuclei", title=name, url=url,
                                     severity=sev if sev in SEVERITIES else "unknown",
-                                    detail=" · ".join(b for b in bits if b)))
+                                    detail=" · ".join(b for b in bits if b),
+                                    proofs=[] if sev in ("info", "unknown") else _nuclei_proof(r, url)))
         if len(res.findings) >= MAX_FINDINGS:
             break
     return res
+
+
+def _nuclei_proof(r: dict, url: str) -> list[dict]:
+    """La requête et la réponse que nuclei a gardées (absentes avec -omit-raw)."""
+    request, response = str(r.get("request") or ""), str(r.get("response") or "")
+    if not request:
+        return []
+    return [proofs.make("", f"nuclei : {r.get('template-id', '?')}", request=request, response=response, url=url)]
 
 
 # ── arjun ─────────────────────────────────────────────────────────────────────

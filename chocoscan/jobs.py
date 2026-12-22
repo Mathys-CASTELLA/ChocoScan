@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+import contextlib
 import json
 import os
 import re
@@ -19,7 +20,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from chocoscan import cloud, cves, hashes, journal, osint, shells, wifi
+from chocoscan import cloud, cves, hashes, journal, osint, proofs, shells, wifi
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import (Workspace, host_in_scope, merge_hostnames, merge_results, merge_subdomains, merge_users,
@@ -350,12 +351,14 @@ class JobManager:
         recent_plain = ""
         with log_path.open("ab") as log:
             log.write(f"$ {job.command}\n".encode())
+            log.flush()
             async for chunk in self._iter_chunks(proc, master_fd):
                 log.write(chunk)
                 log.flush()
                 text = decoder.decode(chunk)
                 if text:
-                    self.publish({"type": "output", "job": job.id, "data": text})
+                    # pos : où ce morceau finit dans le log, pour que l'interface ne le perde ni ne le double
+                    self.publish({"type": "output", "job": job.id, "data": text, "pos": log.tell()})
                     plain = strip_ansi(text)
                     if is_shell and not job.shell_connected:
                         m = SHELL_CONNECT_RE.search(plain)
@@ -374,7 +377,7 @@ class JobManager:
                                 self.publish({"type": "flag_detected", "job": job.id, "workspace": ws.name, **fl})
             tail = decoder.decode(b"", final=True)
             if tail:
-                self.publish({"type": "output", "job": job.id, "data": tail})
+                self.publish({"type": "output", "job": job.id, "data": tail, "pos": log.tell()})
         job.returncode = await proc.wait()
         job.ended = time.time()
         if job.status != "cancelled":
@@ -388,6 +391,10 @@ class JobManager:
                 console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
                 result = get_parser(tool.parser)(out_base, console, ws.load())
                 counts = {}
+                for f in result.findings:            # chaque résultat garde le job qui l'a trouvé
+                    f.job = job.id
+                    for p in f.proofs:
+                        p.update(ref=f"job:{job.id}", command=job.command[:2000])
 
                 news = {}
 
@@ -434,6 +441,10 @@ class JobManager:
                         if not vulnerable and job.returncode != 0:
                             continue        # la commande a échoué : on ne conclut rien
                         cves.apply_verdict(st, cve_id, host, port, vulnerable)
+                        for f in st.findings if vulnerable else ():
+                            if (f.source, f.cve, f.host, f.port) == ("cve", cve_id, host, port):
+                                with contextlib.suppress(ValueError):       # déjà 10 preuves
+                                    proofs.attach(f, proofs.from_job(job.to_dict(), proofs.excerpt(console, f)))
                     found[:] = journal.changes(before, st)
                 ws.update(apply)
                 for kind, items in news.items():
@@ -752,11 +763,15 @@ class JobManager:
         return out
 
     @staticmethod
-    def read_log(ws: Workspace, job_id: str) -> str:
+    def read_log_bytes(ws: Workspace, job_id: str) -> bytes:
         if not JOB_ID_RE.match(job_id):
             raise KeyError(job_id)
         path = ws.jobs_dir / f"{job_id}.log"
         try:
-            return path.read_bytes().decode("utf-8", errors="replace")   # garde les \r (barres de progression)
+            return path.read_bytes()
         except OSError:
             raise KeyError(job_id)
+
+    @classmethod
+    def read_log(cls, ws: Workspace, job_id: str) -> str:
+        return cls.read_log_bytes(ws, job_id).decode("utf-8", errors="replace")   # garde les \r (barres de progression)

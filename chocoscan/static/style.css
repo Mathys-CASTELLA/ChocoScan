@@ -1202,3 +1202,12 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 .chain-edge text { fill: var(--text); font-size: .7rem; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
 #chain-arrow path { fill: var(--muted); }
 .ov-chain { margin-top: .8rem; }
+
+/* ── Preuves liées ── */
+.src-manuel { color: var(--accent-text); border-color: var(--accent-border); }
+.has-proof { color: var(--ok); border-color: var(--ok); }
+.proof { border-top: 1px solid var(--line); padding: .6rem 0; }
+.proof-title { overflow-wrap: anywhere; min-width: 0; }
+.proof-text { max-height: 16rem; overflow: auto; }
+.proof-pick { list-style: none; margin: .5rem 0 0; padding: 0; max-height: 40vh; overflow: auto; }
+.proof-pick button { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
