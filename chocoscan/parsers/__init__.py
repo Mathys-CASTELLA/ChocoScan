@@ -40,9 +40,10 @@ class ParseResult:
 
 
 def get_parser(name: str):
+    from chocoscan.parsers import badsecrets
     from chocoscan.parsers import (bounty, cloud, cvecheck, ffuf, hashcat, hashes, nmap, osint, searchsploit, secretsdump,
                                    users, webapps, wifi)
     return {**bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, **osint.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
             "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
             "hashcat": hashcat.parse, "users": users.parse, "whatweb": webapps.parse_whatweb,
-            "webver": webapps.parse_webver}[name]
+            "webver": webapps.parse_webver, "badsecrets": badsecrets.parse}[name]

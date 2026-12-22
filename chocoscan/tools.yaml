@@ -686,7 +686,7 @@ tools:
     parser: nmap
     help: Scripts NSE ciblés Windows (NLA/chiffrement RDP, signature SMB, certificats et suites TLS). Alimente les noms d'hôtes du workspace.
     options:
-      - {id: winscripts, label: "RDP + SMB + TLS (rdp-ntlm-info, rdp-enum-encryption, smb2-security-mode, ssl-cert, ssl-enum-ciphers)", args: "--script rdp-ntlm-info,rdp-enum-encryption,smb2-security-mode,ssl-cert,ssl-enum-ciphers", default: true}
+      - {id: winscripts, label: "RDP + SMB + HTTP + TLS (rdp-ntlm-info, rdp-enum-encryption, smb2-security-mode, smb-os-discovery, http-ntlm-info, ssl-cert, ssl-enum-ciphers)", args: "--script rdp-ntlm-info,rdp-enum-encryption,smb2-security-mode,smb-os-discovery,http-ntlm-info,ssl-cert,ssl-enum-ciphers", default: true}
       - {id: winports, label: "Ports Windows courants (-p 80,135,139,389,443,445,636,3389,5985,5986,8443)", args: "-p 80,135,139,389,443,445,636,3389,5985,5986,8443", default: true}
       - {id: pn, label: "Sans ping (-Pn)", args: "-Pn"}
     modes:
@@ -1295,13 +1295,15 @@ tools:
     name: Badsecrets (ViewState / machineKey)
     phase: exploits
     needs: badsecrets
-    cmd: badsecrets --url {url} {options}
-    help: "Analyse les jetons cryptographiques d'une page web (ASP.NET __VIEWSTATE / machineKey connue, Flask, Django, JWT…) pour détecter des clés faibles ou publiques."
+    cmd: badsecrets -nc --url {url} {options} {header}
+    parser: badsecrets
+    help: "Analyse les jetons cryptographiques d'une page (ASP.NET __VIEWSTATE / machineKey connue, Flask, Django, JWT…). Une machineKey trouvée va dans les identifiants, avec la commande ysoserial.net prête à copier dans le résultat. Les certificats invalides sont toujours acceptés."
     options:
-      - {id: noverify, label: "Ignorer le certificat TLS (--skip-tls-verify)", args: "--skip-tls-verify", default: true}
-      - {id: checkall, label: "Vérifier tous les modules (--check-all)", args: "--check-all"}
+      - {id: passive, label: "Analyse passive seulement, sans sonde active (-P)", args: "-P"}
+      - {id: nohashcat, label: "Pas de suggestion hashcat si la clé est inconnue (-nh)", args: "-nh"}
     highlight:
-      - 'Carve|SECRET|MATCH|ViewState|machineKey|CRITICAL|HIGH'
+      - 'Known Secret Found|Secret:|CRITICAL|HIGH'
+      - 'Cryptographic Product Identified'
 
   - id: sqlmap
     name: SQLMap (test injection SQL)
