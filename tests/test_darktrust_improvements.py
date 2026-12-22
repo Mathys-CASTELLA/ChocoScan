@@ -19,7 +19,10 @@ def test_badsecrets_and_nmap_windows_tools():
     assert bs.phase == "exploits" and bs.needs == "badsecrets"
     assert toolinstall.load_specs()["badsecrets"]["pipx"] == "badsecrets"
     argv_bs = build_argv(bs, {"url": "https://10.10.11.99/"})
-    assert "badsecrets" in argv_bs[0] and "--skip-tls-verify" in argv_bs
+    assert "badsecrets" in argv_bs[0] and argv_bs[1:4] == ["-nc", "--url", "https://10.10.11.99/"]
+    # badsecrets n'a ni --skip-tls-verify ni --check-all : argparse refuserait de démarrer
+    assert not {"--skip-tls-verify", "--check-all"} & set(argv_bs)
+    assert bs.parser == "badsecrets"
 
     nw = reg.get("nmap-windows")
     assert nw.phase == "enum" and nw.parser == "nmap"
@@ -116,3 +119,52 @@ def test_windows_privilege_triage():
     assert r2["impersonate_available"] is True
     assert {p["name"] for p in r2["privileges"]} == {"SeImpersonatePrivilege", "SeBackupPrivilege"}
     assert any(ch["title"] == "AlwaysInstallElevated" for ch in r2["checks"])
+
+
+BADSECRETS_OUT = """Known Secret Found!
+
+Detecting Module: ASPNET_Viewstate
+
+Product Type: ASP.NET Viewstate
+Product: Viewstate: /wEPDwUKLTE= Generator: CA0B0334
+Secret Type: ASP.NET MachineKey
+Location: body
+Secret: validationKey: 0F97BAE23F6F36801ABDB5F145124E00A6F795A97093D778EE5CD24F35B78B6FC4C0D0D4420657689C4F321F8596B59E83F02E296E970C4DEAD2DFE226294979 validationAlgo: SHA1
+Severity: CRITICAL
+Details: Mode [DOTNET40]
+
+Cryptographic Product Identified (no vulnerability)
+
+Detecting Module: Generic_JWT
+
+Product Type: JSON Web Token (JWT)
+Product: eyJ...
+Secret Type: HMAC/RSA Key
+Location: cookies
+"""
+
+
+def test_badsecrets_parser_machinekey(tmp_path):
+    import json
+    from chocoscan.parsers import get_parser
+    base = tmp_path / "job"
+    (tmp_path / "job.job.json").write_text(json.dumps({"argv": ["badsecrets", "-nc", "--url", "https://darktrust/login.aspx"]}))
+    res = get_parser("badsecrets")(base, BADSECRETS_OUT, None)
+    assert len(res.findings) == 1
+    f = res.findings[0]
+    assert f.severity == "critical" and f.url == "https://darktrust/login.aspx" and f.host == "darktrust"
+    assert "--generator=CA0B0334" in f.detail and '--validationalg="SHA1"' in f.detail
+    assert res.creds[0].user == "machineKey" and "0F97BAE2" in res.creds[0].secret
+
+
+def test_badsecrets_parser_signed_viewstate_unknown_key(tmp_path):
+    from chocoscan.parsers.badsecrets import parse
+    out = BADSECRETS_OUT.split("Cryptographic")[0].replace("Known Secret Found!", "Cryptographic Product Identified (no vulnerability)")
+    res = parse(tmp_path / "x", out, None)
+    assert [f.title for f in res.findings] == ["ViewState ASP.NET signé (clé inconnue)"] and not res.creds
+
+
+def test_ysoserial_command_dotnet45_with_encryption():
+    from chocoscan.parsers.badsecrets import ysoserial_command
+    cmd = ysoserial_command("https://box/app/default.aspx", "VK", "HMACSHA256", "EK", "AES", "", "Mode [DOTNET45]")
+    assert '--path="/app/default.aspx"' in cmd and '--decryptionkey="EK"' in cmd and "--generator" not in cmd
