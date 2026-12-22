@@ -1010,6 +1010,10 @@ button.ghost.remote-on { border-color: var(--ok); color: var(--ok); background: 
   border-radius: var(--radius-md); font-family: var(--mono); font-size: .78rem; line-height: 1.45; white-space: pre; }
 .xpl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .35rem; }
 .xpl-list li { display: flex; align-items: center; gap: .5rem; }
+.adapt-table { width: 100%; border-collapse: collapse; margin: .4rem 0 .2rem; font-size: .8rem; }
+.adapt-table td { vertical-align: top; }
+.adapt-table th { color: var(--muted); font-weight: 600; }
+.adapt-table tr.adapt-ph td { background: color-mix(in srgb, var(--warn) 16%, transparent); }
 
 /* Pilote automatique */
 .autopilot { display: flex; align-items: center; gap: .8rem; padding: .7rem .9rem; margin-bottom: .8rem;

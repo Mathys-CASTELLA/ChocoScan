@@ -263,7 +263,7 @@ Chaque onglet a sa pose de Noctali shiny.
 | **Énumération** | SMB, NetExec, enum4linux-ng, NFS, SNMP, Docker, kubelet, Kubernetes, etcd, nmap Windows, transfert de zone DNS, FTP, MySQL, PostgreSQL, MSSQL, Redis, git-dumper ; en bug bounty : arjun, analyse JavaScript, Burp, comparateur A/B, pistes |
 | **Active Directory** | LDAP, rpcclient, kerbrute, AS-REP roasting, spraying, BloodHound CE, Kerberoasting, Certipy, délégations, bloodyAD, adidnsdump, ldapdomaindump, secretsdump, tickets Kerberos (getTGT), psexec / wmiexec / smbexec |
 | **Recherche d'exploits** | CVE du NVD, searchsploit, nmap `--script vuln`, nuclei, sqlmap, badsecrets, exploits copiés |
-| **Accès initial** | Reverse shells (⚡ Tout préparer), listener nc, client SSH (mot de passe ou clé), hydra SSH, NetExec, hashcat, Evil-WinRM |
+| **Accès initial** | Conseiller d'exploit (module Metasploit prêt à coller, Exploit-DB en un clic), adaptation guidée des PoC (RHOST/LHOST/port suggérés), reverse shells (⚡ Tout préparer), listener nc, client SSH (mot de passe ou clé), hydra SSH, NetExec, hashcat, Evil-WinRM |
 | **Pivot** | chisel, ligolo-ng, sshuttle, proxy SOCKS SSH |
 | **Post-exploitation** | Journal de quêtes (missions à valider après l'accès), triage PrivEsc, hub de transfert de fichiers, serveur pour linpeas/winPEAS/deepce/CDK, ChocoPrivesc |
 | **Wi-Fi** | airmon-ng, airodump-ng, wash, aireplay-ng, hcxdumptool, hcxpcapngtool, aircrack-ng, reaver, bully, nmcli |
@@ -533,6 +533,15 @@ archive `.zip` ou une base KeePass (`.kdbx`) rapatriée détecte le type, encha�
 ajouté tout seul aux identifiants. Et dans l'onglet **Identifiants**, le bouton **Casser** sur un
 hash bascule tout seul sur john quand hashcat n'a pas de mode pour ce format (yescrypt des
 `/etc/shadow` Linux récents, par exemple).
+
+**Choisir et adapter l'exploit.** Sur une CVE, le bouton **🎯 Adapter l'exploit** rassemble les
+exploits candidats repérés dans les champs déjà remplis (checks.yaml, références « Exploit » du NVD) :
+pour un module **Metasploit**, le bloc prêt à coller dans `msfconsole` (`use` / `set RHOSTS` /
+`set LHOST`…), options déjà remplies depuis le workspace (cible, IP `tun0`, port d'écoute) ; pour un
+exploit public **Exploit-DB**, la copie dans le workspace en un clic. Et une fois l'exploit copié,
+**🎯 Adapter à la cible** lit son code et liste les valeurs en dur à régler (RHOST, RPORT, LHOST,
+LPORT, URL) avec la valeur suggérée à côté — fini de relire tout le PoC pour trouver quoi changer.
+ChocoScan ne lance jamais l'exploit : il prépare, tu exécutes sur une cible autorisée.
 
 **Bureau à distance.** NetExec (`nxc rdp`) ne fait que vérifier qu'un identifiant ouvre le RDP ;
 **xfreerdp** ouvre la vraie session graphique, avec le certificat auto-signé ignoré par défaut.

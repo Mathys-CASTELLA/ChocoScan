@@ -3456,8 +3456,45 @@ function scriptButtons(f) {
     check ? h("button", { class: "ghost small", title: "Script bash qui lance la vérification (ne fait que tester)",
       onclick: () => download(`/api/workspaces/${S.ws}/cves/check.sh?cve=${encodeURIComponent(f.cve)}&host=${encodeURIComponent(f.host)}&port=${f.port}`,
         `verif-${f.cve}-${f.host}-${f.port}.sh`) }, "⬇ Vérification .sh") : null,
+    f.source === "cve" ? h("button", { class: "ghost small", title: "Choisir et adapter l'exploit : modules Metasploit prêts à coller, exploits publics à copier",
+      onclick: () => accessDialog(f) }, "🎯 Adapter l'exploit") : null,
     ids.map((id) => h("button", { class: "ghost small", title: "Copier l'exploit depuis Exploit-DB (copie locale de searchsploit) dans le workspace",
       onclick: () => fetchExploit(id) }, `⬇ Exploit EDB-${id}`)));
+}
+
+// Plan d'accès d'une faille : exploits candidats + blocs Metasploit prêts à coller.
+async function accessDialog(f) {
+  const dlg = $("#dlg-exploit");
+  $("#xpl-title").textContent = `Adapter l'exploit — ${f.cve}`;
+  $("#xpl-body").replaceChildren(h("p", { class: "muted small" }, "Analyse en cours…"));
+  if (!dlg.open) dlg.showModal();
+  let adv;
+  try {
+    adv = await api(`/api/workspaces/${S.ws}/access/advice?cve=${encodeURIComponent(f.cve)}&host=${encodeURIComponent(f.host)}&port=${f.port}`);
+  } catch (e) { $("#xpl-body").replaceChildren(h("p", { class: "danger-text" }, e.message)); return; }
+  const blocks = [h("p", { class: "small" }, "Cible : ", h("code", {}, adv.target),
+    adv.kev ? h("span", { class: "tag" }, " exploitée dans la nature (KEV)") : null)];
+  if (adv.msf.length) {
+    blocks.push(h("h4", {}, "Metasploit — prêt à coller dans msfconsole"));
+    adv.msf.forEach((m) => blocks.push(
+      h("div", { class: "row left" }, h("code", { class: "grow" }, m.module),
+        h("button", { class: "ghost small", onclick: () => copy(m.resource) }, "Copier")),
+      h("pre", { class: "xpl-code" }, m.resource)));
+  }
+  const others = adv.candidates.filter((c) => c.kind !== "metasploit");
+  if (others.length) {
+    blocks.push(h("h4", {}, "Exploits publics"));
+    blocks.push(h("ul", { class: "xpl-list" }, others.map((c) => h("li", {},
+      c.kind === "edb" ? h("button", { class: "ghost small", title: "Copier dans le workspace, puis l'adapter à la cible",
+        onclick: () => fetchExploit(c.ref) }, `⬇ EDB-${c.ref}`) : null,
+      h("span", {}, " " + c.label),
+      c.url ? h("a", { href: c.url, target: "_blank", rel: "noreferrer", class: "small" }, " ↗") : null))));
+  }
+  if (!adv.msf.length && !others.length) {
+    blocks.push(h("p", { class: "muted" }, "Aucun exploit candidat repéré pour cette faille. Vérifie-la (bouton Vérification), ou cherche à la main sur la page du NVD."));
+  }
+  blocks.push(h("p", { class: "muted small" }, "ChocoScan ne lance rien : adapte puis exécute toi-même sur une cible autorisée. Les exploits publics copiés s'adaptent dans l'Atelier (bouton « Adapter à la cible »)."));
+  $("#xpl-body").replaceChildren(...blocks);
 }
 
 async function fetchExploit(id) {
@@ -3477,15 +3514,41 @@ async function showExploit(info) {
   let code = "";
   try { code = await api(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(info.name)}`); }
   catch (e) { code = e.message; }
+  const adaptBox = h("div", {});
   $("#xpl-body").replaceChildren(
     h("p", { class: "small" }, "Copié dans ", h("code", {}, info.shown || info.path),
       ". ChocoScan ne le lance jamais : lis le code, adapte l'IP, le port et la charge, puis lance-le toi-même sur une cible autorisée."),
     h("div", { class: "row left" },
       h("button", { class: "small", onclick: () => download(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(info.name)}`, info.name) }, "Télécharger"),
       h("button", { class: "ghost small", onclick: () => copy(info.path) }, "Copier le chemin"),
+      h("button", { class: "ghost small", title: "Repérer les valeurs à régler (RHOST, LPORT, URL…) avec les valeurs suggérées depuis le workspace",
+        onclick: () => adaptExploit(info.name, adaptBox) }, "🎯 Adapter à la cible"),
       info.url ? h("a", { href: info.url, target: "_blank", rel: "noreferrer", class: "small" }, "Page Exploit-DB") : null),
+    adaptBox,
     h("pre", { class: "xpl-code" }, code));
   if (!dlg.open) dlg.showModal();
+}
+
+// Repère, dans un exploit copié, ce qu'il faut adapter à la cible.
+async function adaptExploit(fname, box) {
+  box.replaceChildren(h("p", { class: "muted small" }, "Analyse…"));
+  let res;
+  try { res = await api(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(fname)}/adapt`); }
+  catch (e) { box.replaceChildren(h("p", { class: "danger-text small" }, e.message)); return; }
+  const out = [h("h4", {}, "À adapter")];
+  res.notes.forEach((n) => out.push(h("p", { class: "muted small" }, n)));
+  if (res.usage) out.push(h("p", { class: "small" }, "Mode d'emploi repéré : ", h("code", {}, res.usage)));
+  if (res.fields.length) {
+    out.push(h("table", { class: "adapt-table" },
+      h("tr", {}, h("th", {}, "Ligne"), h("th", {}, "Variable"), h("th", {}, "Actuel"), h("th", {}, "Suggéré"), h("th", {}, "")),
+      ...res.fields.map((f) => h("tr", { class: f.placeholder ? "adapt-ph" : "" },
+        h("td", {}, "L" + f.line),
+        h("td", {}, h("code", {}, f.name), h("span", { class: "muted small" }, " " + f.role)),
+        h("td", {}, h("code", {}, f.current || "—")),
+        h("td", {}, f.suggested ? h("code", {}, f.suggested) : h("span", { class: "muted" }, "—")),
+        h("td", {}, f.suggested ? h("button", { class: "ghost small", onclick: () => copy(f.suggested) }, "Copier") : null))));
+  }
+  box.replaceChildren(...out);
 }
 
 function exploitsPanel() {
