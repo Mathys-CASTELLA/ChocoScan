@@ -169,10 +169,11 @@ def test_ntlmrelayx_reuses_secretsdump_parser():
 
 # ── Horloge Kerberos : vrai client NTP contre un faux serveur NTP local ──────
 
-def _fake_ntp_server(port: int, offset: float, stop: threading.Event):
+def _fake_ntp_server(offset: float, stop: threading.Event, ready: list):
     NTP_DELTA = 2208988800
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.bind(("127.0.0.1", port))
+    s.bind(("127.0.0.1", 0))              # port éphémère : jamais de conflit entre tests (Windows CI)
+    ready.append(s.getsockname()[1])
     s.settimeout(0.3)
     while not stop.is_set():
         try:
@@ -192,13 +193,16 @@ def _fake_ntp_server(port: int, offset: float, stop: threading.Event):
 @pytest.fixture
 def fake_ntp():
     stop = threading.Event()
-    port = 12391
 
     def start(offset: float):
-        t = threading.Thread(target=_fake_ntp_server, args=(port, offset, stop), daemon=True)
+        ready: list = []
+        t = threading.Thread(target=_fake_ntp_server, args=(offset, stop, ready), daemon=True)
         t.start()
-        time.sleep(0.2)
-        return port
+        for _ in range(50):
+            if ready:
+                return ready[0]
+            time.sleep(0.05)
+        raise RuntimeError("faux serveur NTP jamais prêt")
 
     yield start
     stop.set()
