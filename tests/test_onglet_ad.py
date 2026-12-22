@@ -8,7 +8,8 @@ from chocoscan.registry import build_argv, load_registry
 from chocoscan.server import create_app
 from chocoscan.workspace import Service, State, Workspace
 
-AD_ORDER = ["ldap-base", "rpcclient", "nxc-users", "kerbrute-users", "asrep-roast", "nxc-spray",
+AD_ORDER = ["ldap-base", "rpcclient", "nxc-users", "clock-check", "kerbrute-users", "asrep-roast",
+            "responder", "ntlmrelayx", "nxc-spray",
             "nxc-ldap", "bloodhound", "kerberoast", "certipy-find", "find-delegation", "bloodyad-writable",
             "adidnsdump", "ldapdomaindump", "secretsdump",
             "get-tgt", "certipy-req", "certipy-auth", "impacket-psexec", "impacket-wmiexec", "impacket-smbexec"]

@@ -141,7 +141,7 @@ def listing(ws) -> list[dict]:
         return []
     files = [f for f in d.iterdir() if f.is_file()]
     files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
-    return [{"name": f.name, "size": f.stat().st_size, "ts": int(f.stat().st_mtime)} for f in files]
+    return [{"name": f.name, "size": f.stat().st_size, "ts": int(f.stat().st_mtime), "path": str(f)} for f in files]
 
 
 def path_in_loot(ws, file: str) -> Path | None:

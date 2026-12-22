@@ -50,7 +50,7 @@ PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashc
            "abcompare", "leadcheck", "airodump", "hcxcapture", "wpahash", "wifikey",
            "cloudrecon", "cloudenum", "cloudident", "prowler", "harvester", "osintmail", "holehe", "trufflehog",
            "osintip", "osintmeta", "crosslinked", "whatweb", "webver", "badsecrets",
-           "gobuster", "feroxbuster", "nikto"}
+           "gobuster", "feroxbuster", "nikto", "filecrack", "johncrack", "responder", "wpscan"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
 AUTO_VARS = {"out", "out_dir", "out_name", "subdomains_file", "urls_file", "ws_dir"}
@@ -63,7 +63,8 @@ def quiet(mode: str) -> bool:
 
 # Même outil, autre nom selon la distribution (Kali : httpx-toolkit, getallurls)
 BINARY_ALIASES = {"httpx": ("httpx", "httpx-toolkit"), "gau": ("gau", "getallurls"),
-                  "bloodyAD": ("bloodyAD", "bloodyad")}   # Kali : paquet bloodyad
+                  "bloodyAD": ("bloodyAD", "bloodyad"),    # Kali : paquet bloodyad
+                  "xfreerdp3": ("xfreerdp3", "xfreerdp")}  # FreeRDP 2.x plus ancien : binaire encore nommé xfreerdp
 # Windows : nmap fournit ncat, pas nc
 if winsupport.WINDOWS:
     BINARY_ALIASES = {**BINARY_ALIASES, "nc": ("nc", "ncat")}

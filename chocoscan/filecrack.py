@@ -1,0 +1,54 @@
+"""
+Détection du type d'un fichier protégé et recherche du bon convertisseur « *2john »,
+pour l'outil intégré « chocoscan crack-file » : clé privée SSH, archive .zip,
+base KeePass (.kdbx).
+
+Ces convertisseurs (ssh2john, zip2john, keepass2john) viennent du paquet « john »
+en version « jumbo » (fourni tel quel par Kali ; ailleurs, les scripts peuvent être
+récupérés depuis le dépôt openwall/john). ChocoScan ne les réimplémente pas : il
+les cherche dans le PATH et explique quoi installer s'ils manquent.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+# kind -> (libellé, noms de binaires à essayer dans l'ordre)
+KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "ssh": ("clé privée SSH", ("ssh2john", "ssh2john.py")),
+    "zip": ("archive .zip", ("zip2john",)),
+    "keepass": ("base KeePass (.kdbx)", ("keepass2john",)),
+}
+
+
+def detect_kind(path: Path) -> str | None:
+    """Sniffe les premiers octets du fichier. None si le type n'est pas reconnu."""
+    try:
+        head = path.read_bytes()[:64]
+    except OSError:
+        return None
+    if head.startswith(b"-----BEGIN ") and b"PRIVATE KEY" in head:
+        return "ssh"
+    if head[:4] in (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"):
+        return "zip"
+    if head[:4] == b"\x03\xd9\xa2\x9a":        # signature KDBX (0x9AA2D903, petit-boutiste)
+        return "keepass"
+    return None
+
+
+def label(kind: str) -> str:
+    return KINDS[kind][0]
+
+
+def converter_names(kind: str) -> tuple[str, ...]:
+    return KINDS[kind][1]
+
+
+def find_converter(kind: str, path_env: str | None = None) -> str | None:
+    """Chemin du binaire *2john pour ce type, ou None s'il manque."""
+    for candidate in converter_names(kind):
+        found = shutil.which(candidate, path=path_env)
+        if found:
+            return found
+    return None

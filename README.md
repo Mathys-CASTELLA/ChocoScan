@@ -46,7 +46,7 @@ les labs, le bug bounty et les missions autorisées.*
 
 | | |
 |---|---|
-| 🖱️ **Un clic par outil** | **114 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
+| 🖱️ **Un clic par outil** | **121 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
 | 🔎 **OSINT** | Adresses et format des identifiants, géolocalisation et fournisseurs de l'infrastructure, ports déjà vus par Shodan, SPF/DMARC, secrets GitHub, métadonnées des documents, employés LinkedIn, puis génération de la liste d'utilisateurs. |
 | 🏰 **Active Directory** | Un onglet rangé dans l'ordre d'une attaque : sans compte, avec un compte, puis domaine compromis (kerbrute, AS-REP, spraying, BloodHound, Kerberoasting, ADCS, délégations, ACL, secretsdump). |
 | 📶 **Wi-Fi** et ☁️ **Cloud** | Du mode moniteur au cassage de la clé ; de la recon Microsoft 365 et des buckets publics à Prowler, Pacu, AzureHound et ROADrecon. |
@@ -386,6 +386,10 @@ d'écran (httpx `-ss`). Les URLs, sous-domaines et noms d'hôte trouvés remplis
 cible et nourrissent les outils suivants. Les pages trouvées par ffuf, gobuster et feroxbuster et les
 remarques de nikto vont dans les résultats ; une page vue par plusieurs de ces outils n'y est qu'une fois.
 
+**WordPress.** WPScan détecte la version du cœur WordPress et, en option, les extensions et thèmes
+vulnérables (avec CVE) et les comptes. La version trouvée passe aussi à la recherche de CVE du NVD,
+comme les autres applis web reconnues.
+
 <p align="center"><img src="docs/img/recon.png" width="820" alt="Recon : résultats de ffuf filtrés (admin, backup.zip, .git…) et sortie colorée dans la console"><br><sub><i>Recon : résultats de ffuf filtrés (admin, backup.zip, .git…) et sortie colorée dans la console</i></sub></p>
 
 **Domaine et /etc/hosts.** ChocoScan repère tout seul les noms à ajouter :
@@ -461,6 +465,18 @@ Le panneau « Aussi utiles pour l'AD » reprend les outils d'autres onglets (SMB
 hashcat). Le spraying refuse la wordlist géante par défaut : il faut une vraie liste
 d'utilisateurs (kerbrute, rpcclient, OSINT) pour ne pas verrouiller des comptes au hasard.
 
+**🕒 Horloge Kerberos.** Une VM pas synchronisée en NTP fait échouer Kerberos (`KRB_AP_ERR_SKEW`) dès
+que l'écart dépasse 5 minutes avec le contrôleur de domaine. **Vérifier l'horloge Kerberos** mesure
+l'écart par une requête NTP (UDP/123, sans identifiants : le service W32Time de Windows y répond par
+défaut) et, au-delà du seuil, corrige automatiquement l'heure des outils AD du workspace avec
+`libfaketime` (`LD_PRELOAD`), sans toucher à l'horloge système.
+
+**Responder et ntlmrelayx.** Responder écoute LLMNR / NBT-NS / mDNS et répond à la place de la
+cible : un partage mal résolu ou un WPAD suffit à récupérer un hash NetNTLMv2, ajouté tout seul aux
+identifiants (bouton **Casser** → hashcat `-m 5600` ou john). ntlmrelayx relaie cette authentification
+vers une cible qui n'exige pas la signature SMB, au lieu de juste la capturer. Les deux demandent les
+droits root (ports privilégiés, sockets bruts) et sont marqués **bruyant**.
+
 <p align="center"><img src="docs/img/active-directory.png" width="820" alt="Active Directory : le playbook dans l'ordre d'une attaque, et kerbrute qui valide 7 comptes"><br><sub><i>Active Directory : le playbook dans l'ordre d'une attaque, et kerbrute qui valide 7 comptes</i></sub></p>
 
 <p align="center"><img src="docs/img/tableau-de-bord-ad.png" width="820" alt="Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré"><br><sub><i>Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré</i></sub></p>
@@ -508,8 +524,18 @@ nuclei (dont `-tags takeover`).
 ### Accès initial et shells
 
 Générateur de reverse shells (IP `tun0` détectée), **listener netcat** intégré, hydra SSH,
-NetExec pour tester un identifiant sur SMB, WinRM, LDAP, MSSQL, RDP, SSH ou FTP, hashcat et
-Evil-WinRM.
+NetExec pour tester un identifiant sur SMB, WinRM, LDAP, MSSQL, RDP, SSH ou FTP, hashcat, john,
+Evil-WinRM et xfreerdp.
+
+**Casser un fichier protégé.** Dans l'onglet **Butin**, le bouton **Casser** sur une clé SSH, une
+archive `.zip` ou une base KeePass (`.kdbx`) rapatriée détecte le type, enchaîne le bon convertisseur
+(`ssh2john`, `zip2john`, `keepass2john`) puis john avec la wordlist : le mot de passe trouvé est
+ajouté tout seul aux identifiants. Et dans l'onglet **Identifiants**, le bouton **Casser** sur un
+hash bascule tout seul sur john quand hashcat n'a pas de mode pour ce format (yescrypt des
+`/etc/shadow` Linux récents, par exemple).
+
+**Bureau à distance.** NetExec (`nxc rdp`) ne fait que vérifier qu'un identifiant ouvre le RDP ;
+**xfreerdp** ouvre la vraie session graphique, avec le certificat auto-signé ignoré par défaut.
 
 <p align="center"><img src="docs/img/acces-initial.png" width="820" alt="Accès initial : « ⚡ Tout préparer » sert le payload, lance le listener et donne la commande à exécuter"><br><sub><i>Accès initial : « ⚡ Tout préparer » sert le payload, lance le listener et donne la commande à exécuter</i></sub></p>
 
@@ -1031,13 +1057,13 @@ ChocoScan lance des commandes sur ta machine, donc :
 
 ## Architecture
 
-Environ 23 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune étape de build.
+Environ 25 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune étape de build.
 
 ```
 chocoscan/
 ├── cli.py          chocoscan gui | tools | wordlists | session | shell, et les outils intégrés lancés comme des jobs
 ├── server.py       API FastAPI + WebSocket + page unique
-├── tools.yaml      registre des 114 outils : phases, options, modes, playbooks
+├── tools.yaml      registre des 121 outils : phases, options, modes, playbooks
 ├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
 ├── filecache.py    fichiers YAML relus seulement quand ils changent
@@ -1080,10 +1106,13 @@ chocoscan/
 ├── quests.py                      quêtes après l'accès : pistes PrivEsc → missions à valider
 ├── filehub.py      hub de transfert de fichiers (HTTP, SMB)
 ├── kerberos.py     tickets .ccache
+├── kerberos_clock.py  écart d'horloge avec le DC (NTP) et correction libfaketime (chocoscan clock-check)
+├── filecrack.py, cracktools.py  cassage de fichiers protégés : détection, ssh2john/zip2john/keepass2john + john
+│                   (chocoscan crack-file | crack-hash)
 ├── codec.py        décodeur / encodeur
 ├── fuzzext.py      extensions de fuzzing selon la techno
 ├── parsers/        nmap, ffuf, webenum (gobuster, feroxbuster, nikto), searchsploit, hashes, secretsdump, hashcat, users, bounty,
-│                   wifi, cloud, osint…
+│                   wifi, cloud, osint, filecrack, johncrack, responder, wpscan…
 └── static/         index.html, app.js, theme.js, style.css, poses de Noctali
 ```
 
@@ -1093,7 +1122,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # environ 630 tests (aussi lancés sous Windows par GitHub Actions)
+pytest                    # environ 660 tests (aussi lancés sous Windows par GitHub Actions)
 ```
 
 **Un bug d'interface ne passe plus inaperçu.** Une erreur JavaScript non rattrapée (bouton qui
