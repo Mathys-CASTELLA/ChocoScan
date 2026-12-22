@@ -72,6 +72,8 @@ class Finding:
     kev_recent: str = ""        # CVE KEV récente reliée à la techno, sans version précise : date d'ajout au KEV
     job: str = ""               # job qui l'a trouvé en premier
     proofs: list[dict] = field(default_factory=list)    # preuves liées, copiées (proofs.py)
+    edb_id: str = ""            # identifiant Exploit-DB (source "searchsploit")
+    poc_path: str = ""          # chemin local du PoC dans la base exploitdb (source "searchsploit")
 
 
 @dataclass

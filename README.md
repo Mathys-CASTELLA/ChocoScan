@@ -579,6 +579,12 @@ de la machine (via `su`, dans le shell actif) et marque les identifiants qui mar
 **🔌 Tunnel direct** monte un tunnel SSH SOCKS avec un identifiant déjà valide et l'active comme
 route, pour atteindre un service interne en un clic.
 
+Avant même d'avoir un shell, les quêtes couvrent aussi l'**entrée** : chaque CVE repérée par le
+lookup NVD (version qui colle) et chaque résultat `searchsploit` devient une piste priorisée. Sur
+une quête PoC, **⬇ Récupérer le PoC** télécharge le code depuis Exploit-DB dans le workspace et
+l'affiche pour que tu le lises ; **▶ Lancer** l'exécute avec la cible pré-remplie, uniquement après
+que tu aies vu le code, en restant dans le scope de la mission et sans passer par un shell.
+
 **Triage PrivEsc** : **🔍 Sonder le shell actif** lance des commandes de lecture dans le shell et en
 tire les pistes (sudo, SUID, capabilities, groupes, docker.sock, cron root, ports internes et
 conteneur sous Linux ; privilèges sous Windows). Tu peux aussi coller une sortie à la main.

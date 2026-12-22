@@ -192,6 +192,60 @@ def _extra_quests(state: State) -> list[dict]:
     return out
 
 
+def _svc_query(state: State, host: str, port) -> str:
+    """Produit/version d'un service repéré, pour une recherche searchsploit."""
+    svc = next((s for s in (state.services or []) if s.host == host and s.port == port), None)
+    if svc and svc.product:
+        return f"{svc.product} {svc.version}".strip()
+    app = next((a for a in (getattr(state, "webapps", None) or []) if a.host == host and a.port == port), None)
+    if app and app.name:
+        return f"{app.name} {app.version}".strip()
+    return ""
+
+
+def _entry_quests(state: State, sig: dict) -> list[dict]:
+    """Avant le shell : transformer le lookup NVD et searchsploit en pistes d'entrée concrètes."""
+    if sig["shell"]:
+        return []
+    out = []
+    findings = state.findings or []
+    # 1. CVE repérées par le lookup NVD (la version colle)
+    for f in findings:
+        if f.source != "cve" or f.confidence not in ("confirmé", "probable", "à vérifier"):
+            continue
+        where = f.target or f"{f.host}:{f.port}".strip(":") or "la cible"
+        strong = f.confidence in ("confirmé", "probable")
+        sev = ("high" if strong and (f.kev or (f.score or 0) >= 9) else
+               "medium" if strong else "low")
+        bits = []
+        if f.score:
+            bits.append(f"CVSS {f.score:g}")
+        if f.kev:
+            bits.append("exploitée dans la nature")
+        if f.checkable:
+            bits.append("vérifiable sans risque (bouton Vérifier)")
+        query = _svc_query(state, f.host, f.port)
+        cmd = f"searchsploit {query}" if query else ""
+        q = _quest(f"entry:cve:{f.cve}:{f.host}:{f.port}", "exploit", sev,
+                   f"Exploiter {f.cve} sur {where}"[:120],
+                   " · ".join(bits) or "Version touchée d'après le NVD.", cmd)
+        q.update({"cve": f.cve, "host": f.host, "port": f.port,
+                  "exploit": f.exploit, "checkable": bool(f.checkable), "ref": f.url or f.exploit})
+        out.append(q)
+    # 2. PoC trouvés par searchsploit : à récupérer puis lancer
+    seen_edb = set()
+    for f in findings:
+        if f.source != "searchsploit" or not f.edb_id or f.edb_id in seen_edb:
+            continue
+        seen_edb.add(f.edb_id)
+        q = _quest(f"entry:edb:{f.edb_id}", "exploit", "medium", f"PoC : {f.title}"[:120],
+                   "Récupère le code, lis-le, puis lance-le avec la cible pré-remplie.",
+                   f"searchsploit -m {f.edb_id}")
+        q.update({"edb_id": f.edb_id, "poc_path": f.poc_path, "ref": f.url})
+        out.append(q)
+    return out
+
+
 def _side_quests(state: State) -> list[dict]:
     pv = state.privesc or {}
     out = []
@@ -223,7 +277,7 @@ def build(state: State, sessions: list[dict] | None = None) -> dict:
     sig = _signals(state, sessions or [])
     done, hidden = set(state.quest_done or []), set(state.quest_hidden or [])
     quests = _main_line(sig)
-    for q in _side_quests(state):
+    for q in _side_quests(state) + _entry_quests(state, sig):
         if q["id"] in hidden:
             continue
         if q["id"] in done:
