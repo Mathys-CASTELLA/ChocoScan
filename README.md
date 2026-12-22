@@ -573,7 +573,11 @@ secondaire** avec sa commande concrète (par exemple la commande GTFOBins pour u
 que **▶ Shell** envoie dans le shell actif — tu valides toujours en cliquant. Les mots de passe
 trouvés deviennent des quêtes « rejouer sur les autres comptes », et la sonde repère aussi les
 services internes, les tâches cron root et le fait d'être dans un conteneur. Tu coches ou masques
-les pistes secondaires à la main ; la progression est rappelée sur le tableau de bord.
+les pistes secondaires à la main ; la progression est rappelée sur le tableau de bord. Deux boutons
+automatisent les actions répétitives : **🔑 Tester** rejoue un mot de passe trouvé sur les comptes
+de la machine (via `su`, dans le shell actif) et marque les identifiants qui marchent comme valides ;
+**🔌 Tunnel direct** monte un tunnel SSH SOCKS avec un identifiant déjà valide et l'active comme
+route, pour atteindre un service interne en un clic.
 
 **Triage PrivEsc** : **🔍 Sonder le shell actif** lance des commandes de lecture dans le shell et en
 tire les pistes (sudo, SUID, capabilities, groupes, docker.sock, cron root, ports internes et

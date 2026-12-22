@@ -12,8 +12,11 @@ state.json, seules la sonde (`state.privesc`) et les cases cochées/masquées à
 
 from __future__ import annotations
 
+import hashlib
 import re
+import shlex
 
+from chocoscan.postexploit import GTFOBINS_REF, section
 from chocoscan.workspace import State
 
 # ── Signaux lus dans le journal et les shells ────────────────────────────────
@@ -108,6 +111,10 @@ _BIN_IN_TITLE = re.compile(r"\b([A-Za-z][\w.+-]*)\b")
 def _finding_command(f: dict) -> str:
     """La commande concrète à tenter pour une piste du triage PrivEsc (sinon vide)."""
     kind, title = f.get("kind", ""), f.get("title", "")
+    words_ev = f.get("evidence", "").split()
+    path = shlex.quote(words_ev[0]) if words_ev and words_ev[0].startswith("/") else ""
+    if kind == "suid-perso" and path:
+        return f"ls -l {path}; file {path}; strings {path} | head -n 60"
     if kind == "group" and "docker" in title:
         return "docker run -v /:/mnt --rm -it alpine chroot /mnt sh"
     if kind in ("sudo", "suid"):
@@ -118,6 +125,9 @@ def _finding_command(f: dict) -> str:
             path = f.get("evidence", "").strip().split()[0] if kind == "suid" and f.get("evidence", "").startswith("/") else bn
             return table[bn].format(p=path)
         if kind == "sudo":
+            name = path.strip("'").rsplit("/", 1)[-1]
+            if path and name not in GTFOBINS_REF:                 # script ou programme maison
+                return f"ls -l {path}; cat {path}"
             return "sudo -l   # puis exploiter l'entrée (voir GTFOBins)"
     if kind == "capability" and "cap_setuid" in title:
         bn = (_BIN_IN_TITLE.findall(title) or [""])[0]
@@ -129,38 +139,56 @@ def _finding_command(f: dict) -> str:
     return ""
 
 
-# Détections propres aux quêtes, lues dans la sortie brute de la sonde.
+# Détections propres aux quêtes, lues section par section dans la sortie brute de la sonde.
 _CONTAINER = re.compile(r"(?i)/\.dockerenv|docker|kubepods|containerd|lxc")
 _INTERNAL = re.compile(r"(?m)(?:^|\s)(?:127\.0\.0\.1|::1|localhost):(\d{2,5})\b")
-_CRON_ROOT = re.compile(r"(?m)^\s*(?:[\d*/,\- ]+)\s+root\s+(\S+)")
+_CRON_ROOT = re.compile(r"^(?:@\w+|(?:[\d*/,\-]+\s+){5})\s*root\s+(\S+)")
+_PASSWORD_HUNT = ('grep -rniE "(passw(or)?d|secret|token)[^=:]{0,3}[=:]" /var/www /opt /srv /home '
+                  '2>/dev/null | head -n 40')
+
+
+def _quest(qid: str, cat: str, severity: str, title: str, why: str, command: str) -> dict:
+    return {"id": qid[:120], "line": "side", "cat": cat, "severity": severity, "title": title,
+            "status": "todo", "auto": False, "why": why, "command": command, "ref": ""}
 
 
 def _extra_quests(state: State) -> list[dict]:
-    raw = (state.privesc or {}).get("raw", "")
+    pv = state.privesc or {}
+    raw = pv.get("raw", "")
+    if not raw or str(pv.get("os", "linux")).startswith("win"):
+        return []
     out = []
-    if raw and _CONTAINER.search(raw) and "==CONTAINER==" in raw:
-        seg = raw.split("==CONTAINER==", 1)[1].split("==", 1)[0]
-        if _CONTAINER.search(seg):
-            out.append({"id": "side:container", "line": "side", "cat": "pivot", "severity": "medium",
-                        "title": "Tu es dans un conteneur", "status": "todo", "auto": False,
-                        "why": "La vraie cible est souvent l'hôte (passerelle Docker, souvent 172.17.0.1).",
-                        "command": "ip route | grep default", "ref": ""})
-    ports = sorted({p for p in _INTERNAL.findall(raw) if p not in ("", "0")})[:6]
-    for p in ports:
-        if p in ("22", "80", "443"):
-            continue
-        out.append({"id": f"side:int:{p}", "line": "side", "cat": "pivot", "severity": "medium",
-                    "title": f"Service interne sur le port {p}", "status": "todo", "auto": False,
-                    "why": "Écoute seulement en local : accessible depuis la machine, pas de l'extérieur. Monte un tunnel.",
-                    "command": f"curl -s http://127.0.0.1:{p}/ | head", "ref": ""})
-    for m in _CRON_ROOT.finditer(raw.split("==CRON==", 1)[-1] if "==CRON==" in raw else ""):
-        script = m.group(1)
-        if script.startswith("/") and script not in ("/bin/sh", "/bin/bash"):
-            out.append({"id": f"side:cron:{script}", "line": "side", "cat": "privesc", "severity": "medium",
-                        "title": f"Tâche cron root : {script}", "status": "todo", "auto": False,
-                        "why": "Si le script (ou son dossier) est modifiable, root l'exécute pour toi.",
-                        "command": f"ls -la {script}", "ref": ""})
-            break
+    is_root = bool(re.search(r"(?m)^uid=0\(", raw))
+    if any(_CONTAINER.search(line) for line in section(raw, "CONTAINER")):
+        out.append(_quest("side:container", "pivot", "medium", "Tu es dans un conteneur",
+                          "La vraie cible est souvent l'hôte (passerelle Docker, souvent 172.17.0.1).",
+                          "ip route | grep default"))
+    for port in sorted(set(_INTERNAL.findall("\n".join(section(raw, "NET")) or raw))):
+        if port not in ("22", "80", "443") and len(out) < 8:
+            q = _quest(f"side:int:{port}", "pivot", "medium", f"Service interne sur le port {port}",
+                       "Écoute seulement en local. Regarde ce que c'est, puis monte un tunnel.",
+                       f"curl -s http://127.0.0.1:{port}/ | head")
+            q["port"] = int(port)
+            out.append(q)
+    for line in section(raw, "CRON"):
+        m = _CRON_ROOT.match(line)
+        if m and m.group(1).startswith("/") and m.group(1) not in ("/bin/sh", "/bin/bash"):
+            script = m.group(1)
+            out.append(_quest(f"side:cron:{script}", "privesc", "medium", f"Tâche cron root : {script}",
+                              "Si le script (ou son dossier) est modifiable, root l'exécute pour toi.",
+                              f"ls -la {shlex.quote(script)}"))
+    if not is_root:
+        for path in [p for p in section(raw, "WRITABLE") if p.startswith("/")][:8]:
+            out.append(_quest(f"side:write:{path}", "privesc", "high" if path.startswith("/etc/") else "medium",
+                              f"Fichier modifiable : {path}",
+                              "Cherche qui l'exécute ou le lit avec plus de droits que toi (cron, service, sudo).",
+                              f"ls -l {shlex.quote(path)}"))
+        if not any(f.get("kind") == "sudo" for f in pv.get("findings", [])):
+            out.append(_quest("side:sudo-l", "privesc", "low", "Voir tes droits sudo avec le mot de passe",
+                              "La sonde ne peut pas taper le mot de passe : lance la commande toi-même.", "sudo -l"))
+        out.append(_quest("side:hunt", "creds", "low", "Chercher des mots de passe dans les fichiers",
+                          "Les configurations d'applications en contiennent souvent, et ils sont réutilisés.",
+                          _PASSWORD_HUNT))
     return out
 
 
@@ -181,11 +209,11 @@ def _side_quests(state: State) -> list[dict]:
             continue
         seen.add(secret)
         who = c.user or "un compte"
-        out.append({"id": f"side:cred:{c.user}:{secret[:12]}", "line": "side", "cat": "creds",
+        out.append({"id": f"side:cred:{c.user}:{hashlib.sha256(secret.encode()).hexdigest()[:10]}", "line": "side", "cat": "creds",
                     "title": f"Rejouer le mot de passe de {who}", "status": "todo", "severity": "medium",
                     "why": "Les utilisateurs réutilisent leurs mots de passe : teste su et SSH sur chaque compte.",
                     "command": f"su {c.user or 'root'}   # ou: ssh {c.user or 'root'}@127.0.0.1", "ref": "",
-                    "auto": False})
+                    "auto": False, "cred_id": c.id})
     return out
 
 
