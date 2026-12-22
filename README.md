@@ -46,7 +46,7 @@ les labs, le bug bounty et les missions autorisées.*
 
 | | |
 |---|---|
-| 🖱️ **Un clic par outil** | **121 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
+| 🖱️ **Un clic par outil** | **122 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
 | 🔎 **OSINT** | Adresses et format des identifiants, géolocalisation et fournisseurs de l'infrastructure, ports déjà vus par Shodan, SPF/DMARC, secrets GitHub, métadonnées des documents, employés LinkedIn, puis génération de la liste d'utilisateurs. |
 | 🏰 **Active Directory** | Un onglet rangé dans l'ordre d'une attaque : sans compte, avec un compte, puis domaine compromis (kerbrute, AS-REP, spraying, BloodHound, Kerberoasting, ADCS, délégations, ACL, secretsdump). |
 | 📶 **Wi-Fi** et ☁️ **Cloud** | Du mode moniteur au cassage de la clé ; de la recon Microsoft 365 et des buckets publics à Prowler, Pacu, AzureHound et ROADrecon. |
@@ -260,7 +260,7 @@ Chaque onglet a sa pose de Noctali shiny.
 | **Tableau de bord** | Carte de la cible (ports par type, CVE), avancement des phases, prochaines actions lançables |
 | **OSINT** | theHarvester, SPF/DMARC, trufflehog, géolocalisation de l'infrastructure, métadonnées, CrossLinked, SpiderFoot, holehe, dorks et sites OSINT |
 | **Recon** | nmap (rapide, tous les ports, UDP), WhatWeb, ffuf, gobuster, feroxbuster, nikto, subfinder, httpx, gau, katana, dnsx, captures d'écran |
-| **Énumération** | SMB, NetExec, enum4linux-ng, NFS, SNMP, Docker, kubelet, Kubernetes, etcd, nmap Windows, transfert de zone DNS, FTP, MySQL, PostgreSQL, MSSQL, Redis, git-dumper ; en bug bounty : arjun, analyse JavaScript, Burp, comparateur A/B, pistes |
+| **Énumération** | SMB (partages, et téléchargement de leur contenu dans loot/), NetExec, enum4linux-ng, NFS, SNMP, Docker, kubelet, Kubernetes, etcd, nmap Windows, transfert de zone DNS, FTP, MySQL, PostgreSQL, MSSQL, Redis, git-dumper ; en bug bounty : arjun, analyse JavaScript, Burp, comparateur A/B, pistes |
 | **Active Directory** | LDAP, rpcclient, kerbrute, AS-REP roasting, spraying, BloodHound CE, Kerberoasting, Certipy, délégations, bloodyAD, adidnsdump, ldapdomaindump, secretsdump, tickets Kerberos (getTGT), psexec / wmiexec / smbexec |
 | **Recherche d'exploits** | CVE du NVD, searchsploit, nmap `--script vuln`, nuclei, sqlmap, badsecrets, exploits copiés |
 | **Accès initial** | Reverse shells (⚡ Tout préparer), listener nc, client SSH (mot de passe ou clé), hydra SSH, NetExec, hashcat, Evil-WinRM |
@@ -418,6 +418,11 @@ aucun mot de passe n'est nécessaire (root ou `sudo` sans mot de passe), et seul
 
 SMB (smbclient, NetExec, enum4linux-ng), NFS, SNMP, et les **conteneurs exposés** :
 
+- **Partages SMB** : lister les partages en session nulle, invité (`-U guest%`) ou avec un
+  identifiant, puis **SMB rapatrier les fichiers** (`smb-grab`) descend dans les partages lisibles
+  et télécharge leur contenu sous `loot/smb/` du workspace — avec un plafond de taille, et les
+  fichiers au nom parlant (`web.config`, `.kdbx`, scripts de sauvegarde…) surlignés. C'est souvent
+  là qu'on trouve le premier identifiant d'une box ;
 - **API Docker** (`docker -H tcp://cible:2375`) : version, conteneurs, images ;
 - **kubelet** (`kubeletctl`, 10250/10255) : pods, scan RCE ;
 - **API Kubernetes** (`kubectl --kubeconfig=/dev/null`, anonyme ou avec un jeton de compte de
@@ -709,7 +714,7 @@ le mauvais compte avec un profil oublié. En bug bounty, seuls les outils 🌐 r
 | **Recon approfondie** | Recon | nmap tous les ports → nmap `--script vuln` |
 | **Recon bug bounty** | Recon | subfinder → httpx → gau → katana (pas de scan de ports ni de vulnérabilités) |
 | **Prises de contrôle de sous-domaines** | Exploits | dnsx → nuclei `-tags takeover` |
-| **Énumération SMB / AD** | Énumération | smbclient, nxc, enum4linux-ng, LDAP, NFS, SNMP, chacun si son port est ouvert |
+| **Énumération SMB / AD** | Énumération | smbclient (partages + rapatriement des fichiers), nxc, enum4linux-ng, LDAP, NFS, SNMP, chacun si son port est ouvert |
 | **Active Directory** | Active Directory | Sans compte : rpcclient, kerbrute, AS-REP. Avec un identifiant : BloodHound, Kerberoasting, Certipy, ldapdomaindump |
 | **Réutiliser les identifiants** | Accès initial | NetExec avec l'identifiant valide sur chaque service ouvert |
 | **Chercher des exploits** | Exploits | searchsploit sur chaque version → nmap `--script vuln` |
@@ -1072,7 +1077,7 @@ Environ 25 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune �
 chocoscan/
 ├── cli.py          chocoscan gui | tools | wordlists | session | shell, et les outils intégrés lancés comme des jobs
 ├── server.py       API FastAPI + WebSocket + page unique
-├── tools.yaml      registre des 121 outils : phases, options, modes, playbooks
+├── tools.yaml      registre des 122 outils : phases, options, modes, playbooks
 ├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
 ├── filecache.py    fichiers YAML relus seulement quand ils changent
@@ -1113,6 +1118,7 @@ chocoscan/
 ├── pivot.py        tunnels, routage des outils, carte du réseau interne
 ├── postexploit.py, loot.py        secrets, triage PrivEsc, flags ; fichiers rapatriés
 ├── quests.py                      quêtes après l'accès : pistes PrivEsc → missions à valider
+├── smbtools.py     chocoscan smb-grab : rapatrie les fichiers d'un partage SMB dans loot/
 ├── filehub.py      hub de transfert de fichiers (HTTP, SMB)
 ├── kerberos.py     tickets .ccache
 ├── kerberos_clock.py  écart d'horloge avec le DC (NTP) et correction libfaketime (chocoscan clock-check)

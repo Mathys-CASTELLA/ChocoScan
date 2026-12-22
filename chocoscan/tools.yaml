@@ -73,6 +73,7 @@ defaults:
   peas_dir: ~/tools/peas
   user: ""
   password: ""
+  share: ""
   community: public
   burp_proxy: http://127.0.0.1:8080
   # Pivot : ports d'écoute côté attaquant et réseau interne à atteindre
@@ -183,6 +184,8 @@ playbooks:
         when_port: [445]
       - tool: nxc-users
         when_port: [445]
+      - tool: smb-grab
+        when_port: [139, 445]
       - tool: enum4linux
         when_port: [139, 445]
       - tool: ldap-base
@@ -754,13 +757,31 @@ tools:
     phase: enum
     needs: smbclient
     cmd: smbclient -N -L //{target} {options}
-    help: Liste les partages SMB sans identifiants.
+    help: Liste les partages SMB sans identifiants (session nulle, ou invité avec l'option).
     options:
+      - {id: guest, label: "Session invité (-U guest%)", args: "-U guest%"}
       - {id: nt1, label: "Autoriser SMBv1, vieilles box (client min protocol=NT1)", args: "'--option=client min protocol=NT1'"}
       - {id: grep, label: "Sortie compacte (-g)", args: "-g"}
     highlight:
       - 'Disk'
       - 'IPC'
+
+  - id: smb-grab
+    name: SMB rapatrier les fichiers
+    phase: enum
+    needs: smbclient
+    cmd: chocoscan smb-grab --target {target} --dir {ws_dir} --share {share} --user {user} --password {password} {options}
+    help: "Télécharge les fichiers lisibles d'un partage dans loot/smb/ (plafond de taille, descend dans les sous-dossiers). Laisse « share » vide pour tous les partages lisibles, et user/password vides pour une session nulle. C'est souvent là qu'on trouve le premier identifiant (web.config, script de sauvegarde, .kdbx…)."
+    options:
+      - {id: guest, label: "Session invité (guest)", args: "--guest"}
+      - {id: norecurse, label: "Ne pas descendre dans les sous-dossiers", args: "--no-recurse"}
+      - {id: hidden, label: "Inclure les fichiers cachés et partages $", args: "--include-hidden"}
+      - {id: nt1, label: "Autoriser SMBv1 (vieilles box)", args: "--nt1"}
+      - {id: big, label: "Inclure les gros fichiers (jusqu'à 500 Mo)", args: "--max-mb 500"}
+    highlight:
+      - '\[\+\]'
+      - '↓'
+      - 'À regarder'
 
   - id: nxc-smb
     name: NetExec SMB
