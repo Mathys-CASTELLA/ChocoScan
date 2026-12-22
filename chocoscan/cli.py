@@ -297,6 +297,8 @@ def main(argv: list[str] | None = None) -> None:
     webapps.add_parsers(sub)               # chocoscan webver (version des applis web, pour leurs CVE)
     from chocoscan import manualtests
     manualtests.add_parsers(sub)           # chocoscan ab / chocoscan leads (aides au test manuel)
+    from chocoscan import webprobe
+    webprobe.add_parsers(sub)              # chocoscan webprobe (tests web guidés)
     from chocoscan import wifitools
     wifitools.add_parsers(sub)             # chocoscan wifi-pmkid (hcxdumptool limité à un BSSID)
     from chocoscan import cloudtools

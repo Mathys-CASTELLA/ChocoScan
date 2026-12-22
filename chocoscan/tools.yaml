@@ -732,6 +732,23 @@ tools:
       ctf: "--delay 0 --max 300"
       reel: "--delay 1 --max 100"
 
+  - id: web-probe
+    name: Tests web guidés
+    phase: enum
+    cmd: chocoscan webprobe --dir {ws_dir} --page {page} --data {data} {options} {mode} {header} -o {out}.json
+    parser: webprobe
+    noisy: true
+    help: "Sur chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI), injection de commandes. Détection seulement ; l'exploitation se fait à la main dans le Repeater. « page » : une URL précise avec ses paramètres (vide = toutes celles connues). « data » : corps d'un formulaire POST (ex. ip=127.0.0.1)."
+    highlight:
+      - '^\[\d+/\d+\] !!'
+    options:
+      - {id: blind, label: "Commandes en aveugle (sleep, plus lent)", args: "--blind"}
+      - {id: insecure, label: "Ignorer les certificats invalides (-k)", args: "-k"}
+    modes:
+      ctf: "--delay 0 --max 40"
+      reel: "--delay 1 --max 20"
+      bounty: "--delay 1 --max 20"
+
   # ── Énumération ────────────────────────────────────────────────────────────
   - id: nmap-windows
     name: Nmap NSE Windows / RDP / TLS

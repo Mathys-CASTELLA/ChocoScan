@@ -533,6 +533,18 @@ nuclei (dont `-tags takeover`).
 
 <p align="center"><img src="docs/img/recherche-exploits.png" width="820" alt="CVE du NVD triées par confiance : CVSS, 🔥 exploitée (CISA KEV), exploit public, boutons Vérifier, Analyser et Exploit EDB"><br><sub><i>CVE du NVD triées par confiance : CVSS, 🔥 exploitée (CISA KEV), exploit public, boutons Vérifier, Analyser et Exploit EDB</i></sub></p>
 
+### Tests web guidés et mode quête
+
+Quand aucune CVE ne colle, l'outil **Tests web guidés** (onglet Énumération, ou `chocoscan webprobe`)
+essaie chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI) et injection
+de commandes, en option en aveugle. C'est de la détection : une lecture de `/etc/passwd` ou un calcul
+effectué par le serveur. Ce qui réagit s'ouvre dans le **Repeater** avec la requête exacte, et
+l'exploitation reste à toi. Pour un formulaire POST, donne la page et son corps (`ip=127.0.0.1`).
+
+Les **quêtes** commencent dès l'énumération : paramètres à tester, dépôt `.git` exposé, page de
+connexion, partage SMB, identifiant à essayer, avec à chaque fois pourquoi. Le bouton
+**🗺️ Quêtes** en haut les coupe, cible par cible, pour faire une box sans aide.
+
 ### Accès initial et shells
 
 Générateur de reverse shells (IP `tun0` détectée), **listener netcat** intégré, hydra SSH,

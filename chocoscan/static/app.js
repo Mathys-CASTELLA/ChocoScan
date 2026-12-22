@@ -157,7 +157,7 @@ async function refreshRuns() {
 async function refreshState() {
   S.state = await api(`/api/workspaces/${S.ws}`);
   const st = S.state;
-  renderModeSwitch(); renderAiToggle();
+  renderModeSwitch(); renderAiToggle(); renderQuestToggle();
   $("#ws-info").textContent = `${st.target}${st.domain ? " · " + st.domain : ""} · ${st.services.length} services · ${st.findings.length} résultats`;
   const chip = $("#hosts-chip");
   chip.hidden = !(st.domain_hint && !st.domain) && !st.hosts_missing && !st.scope_missing;
@@ -734,6 +734,25 @@ function drawOverview() {
 const AI = { cfg: null };
 const aiOn = () => !!(S.state && S.state.ai_mode);
 const aiWho = (cfg, model) => `${cfg.providers[cfg.provider]?.label || cfg.provider} (${model || cfg.model})`;
+
+// Mode quête : affiché par défaut, coupé d'un clic pour faire la box sans aide (réglage par cible).
+const questsOn = () => !!S.state && S.state.quests_on !== false && S.state.mode !== "bounty";
+
+function renderQuestToggle() {
+  const b = $("#quest-toggle");
+  b.hidden = !S.state || S.state.mode === "bounty";      // pas de quêtes en bug bounty
+  b.classList.toggle("on", questsOn());
+  b.textContent = questsOn() ? "🗺️ Quêtes : activées" : "🗺️ Quêtes : coupées";
+}
+
+async function toggleQuests() {
+  const on = S.state.quests_on === false;
+  try {
+    await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { quests_on: on } });
+    toast(on ? "Mode quête activé" : "Mode quête coupé : à toi de jouer");
+    await refreshState();
+  } catch (e) { toast(e.message, true); }
+}
 
 function renderAiToggle() {
   const b = $("#ai-toggle");
@@ -1332,7 +1351,8 @@ function render() {
     $("#extra").append(cloudBlock());
   }
   if (S.phase === "access") $("#extra").append(revshellBlock(), secretsBlock(), lootBlock());
-  if (S.phase === "post") $("#extra").append(questsBlock(), privescTriageBlock(), fileHubBlock());
+  if (S.phase === "post") $("#extra").append(...(questsOn() ? [questsBlock()] : []), privescTriageBlock(), fileHubBlock());
+  if (S.phase === "enum" && questsOn()) $("#extra").append(questsBlock());
   if (S.phase === "pivot") {
     $("#phase-actions").prepend(h("p", { class: "hint" },
       "Dans l'ordre : obtiens un shell sur la machine qui voit le réseau interne, cartographie ce qu'elle voit "
@@ -2166,7 +2186,7 @@ function renderDashboard(d) {
     h("div", { class: "dash-row" },
       h("div", { class: "panel grow" }, h("h3", {}, "Avancement"), steps),
       h("div", { class: "panel next" }, h("h3", {}, "Prochaines actions"), actions)),
-    footIn ? questsBlock() : null,
+    questsOn() && (footIn || (S.state.services || []).length || (S.state.findings || []).length) ? questsBlock() : null,
     b ? newsPanel(d) : null,
     b && !d.hosts.length ? bountyMap(d) : h("div", { class: "panel" }, h("h3", {}, "Carte de la cible"), ...hosts),
     b && d.hosts.length ? bountyMap(d) : null,
@@ -2605,7 +2625,7 @@ const LABELS = { hash_mode: "Mode hashcat (-m)", hashfile: "Fichier de hashes", 
   docker_port: "Port de l'API Docker", k8s_port: "Port de l'API Kubernetes", k8s_token: "Jeton de compte de service (vide = anonyme)",
   osint_domain: "Domaine de l'organisation", github_org: "Organisation GitHub", email: "Adresse professionnelle",
   osint_hosts: "IP et noms du client (séparés par des virgules)", docs_dir: "Dossier des documents", company: "Entreprise (nom sur LinkedIn)",
-  xl_format: "Format des comptes (CrossLinked)", loot_file: "Fichier protégé (clé SSH, .zip, base KeePass)",
+  xl_format: "Format des comptes (CrossLinked)", loot_file: "Fichier protégé (clé SSH, .zip, base KeePass)", page: "Page précise, avec ses paramètres (facultatif)", data: "Corps POST de la page (facultatif)",
   net_iface: "Interface réseau (eth0, tun0…)" };
 
 function defaultValue(v, tool = null) {
@@ -3474,7 +3494,7 @@ function scriptButtons(f) {
     h("button", { class: `ghost small${proofs ? " has-proof" : ""}`, title: proofs ? "Voir les preuves liées : requête et réponse, ou commande et sortie" : "Aucune preuve liée pour l'instant",
       onclick: () => proofsDialog(f) }, `🔗 Preuve${proofs > 1 ? "s" : ""}${proofs ? ` (${proofs})` : ""}`),
     rep ? h("button", { class: "ghost small", title: "Ouvrir cette URL dans le Repeater HTTP pour la modifier et la renvoyer",
-      onclick: () => repeaterDialog({ method: "GET", url: f.url, headers: "", body: "" }) }, "🔁 Repeater") : null,
+      onclick: () => repeaterDialog(f.request && f.request.url ? { ...f.request } : { method: "GET", url: f.url, headers: "", body: "" }) }, "🔁 Repeater") : null,
     aiOn() ? h("button", { class: "ghost small", title: "Mode IA : faux positif ? comment le vérifier à la main ? impact ?",
       onclick: () => aiAsk({ kind: "finding", source: f.source, title: f.title, url: f.url || "" }) }, "🤖 Analyser") : null,
     report ? h("button", { class: "ghost small", title: "Brouillon de rapport (HackerOne, YesWeHack, Intigriti)",
@@ -3706,7 +3726,7 @@ async function probeActiveShell(os) {
   return out;
 }
 
-const QUEST_CAT = { foothold: "🚪", stabilize: "⌨️", user: "🚩", privesc: "🪜", root: "👑", loot: "💰", pivot: "🌐", creds: "🔑", exploit: "💥" };
+const QUEST_CAT = { enum: "🔎", foothold: "🚪", stabilize: "⌨️", user: "🚩", privesc: "🪜", root: "👑", loot: "💰", pivot: "🌐", creds: "🔑", exploit: "💥" };
 
 // Journal de quêtes : chaque piste devient une mission à valider, façon RPG.
 function questsBlock() {
@@ -3764,6 +3784,16 @@ function questsBlock() {
     finally { btn.disabled = false; btn.textContent = "⬇ Récupérer le PoC"; }
   };
 
+  // Quêtes d'énumération : ouvrir l'outil, le Repeater ou l'onglet. Rien ne part sans ton clic.
+  const enumActions = (q) => {
+    if (q.cat !== "enum") return null;
+    const tool = q.tool && S.reg.tools.find((t) => t.id === q.tool);
+    return h("div", { class: "row left" },
+      tool ? h("button", { class: "small", onclick: () => runDialog(tool, q.values) }, `▶ ${tool.name}`) : null,
+      q.request ? h("button", { class: "small", onclick: () => repeaterDialog({ ...q.request }) }, "🔁 Repeater") : null,
+      q.goto ? h("button", { class: "small", onclick: () => goTab(q.goto) }, "Ouvrir l'onglet") : null);
+  };
+
   const questItem = (q) => {
     const done = q.status === "done";
     const pocBox = h("div", { class: "poc-box" });
@@ -3794,6 +3824,7 @@ function questsBlock() {
         h("button", { class: "small", onclick: () => sendCmd(q.command), title: "Envoyer au shell actif (tu valides en cliquant)" }, "▶ Shell"),
         h("button", { class: "ghost small", onclick: () => copyText(q.command, "Commande copiée") }, "Copier"),
         ...extras) : (extras.length ? h("div", { class: "row left" }, ...extras) : null),
+      enumActions(q),
       pocBox);
     return row;
   };
@@ -3817,14 +3848,14 @@ function questsBlock() {
       catch (e) { toast(e.message, true); }
       finally { probeBtn.textContent = "🔍 Sonder le shell actif"; probeBtn.disabled = false; }
     } }, "🔍 Sonder le shell actif");
+    const leads = side.length ? [h("h4", {}, `Pistes (${side.filter((q) => q.status !== "done").length})`), ...side.map(questItem)] : [];
     body.replaceChildren(
       h("div", { class: "quest-head" },
         h("div", { class: "grow" }, h("strong", {}, `Objectif : ${d.current}`),
           h("div", { class: "quest-bar" }, h("span", { style: `width:${pct}%` }))),
         h("span", { class: "muted small" }, `${d.main_done}/${d.main_total}`)),
-      ...main.map(questItem),
-      side.length ? h("h4", {}, `Pistes (${side.filter((q) => q.status !== "done").length})`) : null,
-      ...side.map(questItem),
+      // Avant le shell, les pistes d'énumération sont ce qu'il y a à faire : en premier
+      ...(side.some((q) => q.cat === "enum") ? [...leads, ...main.map(questItem)] : [...main.map(questItem), ...leads]),
       !d.probed && !side.length ? h("p", { class: "muted small" }, "Une fois ton shell reçu, clique sur « Sonder le shell actif » : ChocoScan liste les pistes d'élévation et la prochaine commande à tenter.") : null,
       h("div", { class: "row left" }, probeBtn));
   };
@@ -3832,7 +3863,7 @@ function questsBlock() {
   QUEST.render = async () => {
     try { draw(await api(`/api/workspaces/${S.ws}/quests`)); } catch (e) { body.replaceChildren(h("p", { class: "muted" }, e.message)); }
   };
-  box.append(h("div", { class: "row left" }, h("h3", { class: "grow" }, "🗺️ Quêtes (après l'accès)"),
+  box.append(h("div", { class: "row left" }, h("h3", { class: "grow" }, "🗺️ Quêtes"),
     h("button", { class: "ghost small", onclick: () => QUEST.render() }, "↻")), body);
   QUEST.render();
   return box;
@@ -5885,6 +5916,7 @@ async function init() {
   if ($("#codec-btn")) $("#codec-btn").onclick = () => codecDialog("");
   $("#sessions-btn").onclick = $("#sessions-btn-2").onclick = sessionsDialog;
   $("#ai-toggle").onclick = toggleAi;
+  $("#quest-toggle").onclick = toggleQuests;
   $("#console-ai").onclick = () => S.job && aiAsk({ kind: "job", job: S.job });
   $("#console-triage").onclick = () => S.job && aiAsk({ kind: "triage", job: S.job });
   $("#console-stop").onclick = () => api(`/api/workspaces/${S.ws}/jobs/${S.job}`, { method: "DELETE" });
