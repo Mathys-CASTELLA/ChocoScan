@@ -117,3 +117,23 @@ def test_plan_uses_existing_playbooks():
     from chocoscan.registry import load_registry
     reg = load_registry()
     assert all(pb_id in reg.playbooks for pb_id, *_ in autopilot.PLAN)
+
+
+def test_plan_applique_le_domaine_avant_les_vhosts_et_les_conteneurs():
+    """Un domaine vu par nmap pendant recon-complete (trop tard pour son propre ffuf-vhosts)
+    doit être rattrapé juste après, et les nouveaux outils conteneurs doivent être chaînés."""
+    ids = [pb_id for pb_id, *_ in autopilot.PLAN]
+    assert ids.index("vhosts-domaine") == ids.index("recon-complete") + 1
+    needs_domain = {pb_id: nd for pb_id, _cond, _why, nd in autopilot.PLAN}
+    assert needs_domain["vhosts-domaine"] is True
+    assert "enum-conteneurs" in ids
+
+    cond = next(c for pb_id, c, _why, _nd in autopilot.PLAN if pb_id == "vhosts-domaine")
+    assert cond(State(name="b", target="10.0.0.1", urls=["http://10.0.0.1"])) is True
+    assert cond(State(name="b", target="10.0.0.1")) is False
+
+    cond_cont = next(c for pb_id, c, _why, _nd in autopilot.PLAN if pb_id == "enum-conteneurs")
+    st_docker = State(name="b", target="10.0.0.1")
+    st_docker.services.append(Service("10.0.0.1", 2375, name="docker"))
+    assert cond_cont(st_docker) is True
+    assert cond_cont(State(name="b", target="10.0.0.1")) is False

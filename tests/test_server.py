@@ -37,6 +37,43 @@ def test_workspace_and_preview(client):
     assert r.status_code == 403
 
 
+def test_serve_peas_bascule_sur_un_port_libre_si_8081_est_pris(client):
+    """Le port par défaut de serve-peas (ou un autre déjà pris, souvent par l'interface
+    elle-même) ne doit pas faire planter le job : ChocoScan bascule sur le premier libre."""
+    import socket
+    client.post("/api/workspaces", headers=H, json={"name": "box-port", "target": "10.10.11.9"})
+    held = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    held.bind(("0.0.0.0", 0))
+    held.listen(1)
+    taken = held.getsockname()[1]
+    try:
+        r = client.post("/api/workspaces/box-port/jobs", headers=H,
+                        json={"tool": "serve-peas", "values": {"http_port": str(taken), "peas_dir": "/tmp"}})
+        assert r.status_code == 200, r.text
+        job = r.json()
+        assert f" {taken} " not in f" {job['command']} "
+        client.delete(f"/api/workspaces/box-port/jobs/{job['id']}", headers=H)
+    finally:
+        held.close()
+
+
+def test_filehub_serve_http_bascule_sur_un_port_libre(client):
+    import socket
+    client.post("/api/workspaces", headers=H, json={"name": "box-fh", "target": "10.10.11.10"})
+    held = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    held.bind(("0.0.0.0", 0))
+    held.listen(1)
+    taken = held.getsockname()[1]
+    try:
+        r = client.post("/api/workspaces/box-fh/filehub/serve", headers=H, json={"kind": "http", "port": taken})
+        assert r.status_code == 200, r.text
+        job = r.json()
+        assert f":{taken}" not in job["tool_name"]
+        client.delete(f"/api/workspaces/box-fh/jobs/{job['id']}", headers=H)
+    finally:
+        held.close()
+
+
 def test_run_real_job_streams_and_logs(client, monkeypatch):
     """Lance un vrai processus (python3 -m http.server --help) de bout en bout."""
     client.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.11.5"})

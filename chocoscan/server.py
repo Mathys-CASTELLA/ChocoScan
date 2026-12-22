@@ -1325,6 +1325,16 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         except KeyError as e:
             raise HTTPException(404, str(e))
         values = resolve_values(ws, req)
+        if "http_port" in tool.variables:
+            # Le port voulu (défaut ou saisi) peut déjà être pris, souvent par l'interface
+            # elle-même (chocoscan gui) ou un autre serveur déjà lancé : on bascule sur le
+            # premier port libre plutôt que de laisser l'outil planter (« Address already in use »).
+            try:
+                wanted = int(values.get("http_port") or 0)
+            except ValueError:
+                wanted = 0
+            if 0 < wanted < 65536 and not shells_mod.port_is_free(wanted):
+                values["http_port"] = str(shells_mod.next_port([], preferred=wanted))
         out_base = jobs.new_out_base(ws, tool)
         set_out(values, out_base, req.preview)
         st = ws.load()
@@ -2511,10 +2521,14 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         os_name = "windows" if str(body.os).lower().startswith("win") else "linux"
         analyzed = (postexploit.analyze_windows_priv(body.text) if os_name == "windows"
                     else postexploit.analyze_linux_priv(body.text))
+        # analyze_windows_priv() range ses pistes dans "privileges" / "checks", pas "findings" :
+        # sans cette conversion, une sonde Windows ne fait jamais apparaître de quête secondaire.
+        findings = (postexploit.windows_findings(analyzed) if os_name == "windows"
+                    else analyzed.get("findings", []))
         ws = ws_or_404(name)
         ws.update(lambda st: setattr(st, "privesc", {
             "ts": time.time(), "os": os_name, "raw": body.text[:60_000],
-            "findings": analyzed.get("findings", []), "summary": analyzed.get("summary", "")}))
+            "findings": findings, "summary": analyzed.get("summary", "")}))
         return quests_view(ws)
 
     @app.post("/api/workspaces/{name}/quests/creds/{cred_id}/test", dependencies=[api])
@@ -2777,8 +2791,11 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if kind == "http":
             if not (1024 <= int(body.port) <= 65535):
                 raise HTTPException(400, "Port invalide (1024 à 65535)")
-            argv = [sys.executable, "-m", "http.server", str(int(body.port)), "-d", str(folder)]
-            tool = Tool(id="filehub-http", name=f"Serveur HTTP (:{int(body.port)})", phase="post", cmd=shlex.join(argv))
+            port = int(body.port)
+            if not shells_mod.port_is_free(port):     # déjà pris (souvent par l'interface elle-même)
+                port = shells_mod.next_port([], preferred=port)
+            argv = [sys.executable, "-m", "http.server", str(port), "-d", str(folder)]
+            tool = Tool(id="filehub-http", name=f"Serveur HTTP (:{port})", phase="post", cmd=shlex.join(argv))
         elif kind == "smb":
             share = re.sub(r"[^A-Za-z0-9_-]", "", body.share or "share") or "share"
             smb_bin = resolve_binary("impacket-smbserver")

@@ -21,6 +21,8 @@ from chocoscan.dashboard import ENUM_PORTS
 from chocoscan.playbooks import Run, pick_cred
 
 DC_PORTS = {88, 389, 3268}
+# API Docker, Kubernetes et etcd exposées sans authentification (voir enum-conteneurs)
+CONTAINER_PORTS = {2375, 6443, 2379}
 CVE_WAIT = 180          # secondes max pour laisser finir la recherche de CVE avant le rapport
 REPORT_RE = re.compile(r"^pilote-\d{8}-\d{6}\.md$")
 
@@ -32,7 +34,13 @@ def _ports(st) -> set[int]:
 # (playbook, condition sur l'état, raison si on le saute, a besoin du domaine)
 PLAN = [
     ("recon-complete", lambda st: True, "", False),
+    # La recon complète a pu voir passer un domaine (redirection HTTP, LDAP…) trop tard pour
+    # en profiter elle-même (son étape ffuf-vhosts tourne avant) : on l'applique ici et on
+    # rattrape les vhosts et le transfert de zone DNS avant de passer à la suite.
+    ("vhosts-domaine", lambda st: bool(st.urls), "aucune URL HTTP trouvée", True),
     ("enum-smb-ad", lambda st: bool(_ports(st) & ENUM_PORTS), "aucun port SMB, LDAP, NFS ou SNMP ouvert", False),
+    ("enum-conteneurs", lambda st: bool(_ports(st) & CONTAINER_PORTS),
+     "aucun port Docker, Kubernetes ou etcd ouvert", False),
     ("active-directory", lambda st: bool(_ports(st) & DC_PORTS), "pas de contrôleur de domaine (ports 88/389 fermés)", True),
     ("reuse-creds", lambda st: pick_cred(st) is not None, "aucun identifiant à réutiliser", False),
     # Toujours : si le top 1000 ne donne rien, c'est justement là qu'il faut tous les ports
