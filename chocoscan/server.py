@@ -24,7 +24,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from chocoscan import __version__
 from chocoscan.jobs import JobManager, clean_log
@@ -121,6 +121,10 @@ class RestoreBody(BaseModel):
 
 class HostsScope(BaseModel):
     names: list[str] | None = None      # None = tous les noms proposés
+
+
+class HostsApply(BaseModel):
+    password: SecretStr | None = None   # mot de passe sudo : utilisé une fois, jamais enregistré
 
 
 class WorkspacePatch(BaseModel):
@@ -1154,6 +1158,30 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def etc_hosts(name: str):
         """Noms trouvés (domaine, DC, vhosts) et ce qui manque dans /etc/hosts."""
         return hostsfile.check(ws_or_404(name).load())
+
+    @app.post("/api/workspaces/{name}/hosts/apply", dependencies=[api])
+    def hosts_apply(name: str, body: HostsApply, request: Request, x_token: str = Header(default="")):
+        """Écrit les noms manquants dans /etc/hosts. need_password : sudo veut un mot de passe."""
+        ws = ws_or_404(name)
+        if remote.is_remote_token(x_token):
+            raise HTTPException(403, "/etc/hosts ne se modifie que depuis la machine qui fait tourner ChocoScan")
+        password = body.password.get_secret_value() if body.password else None
+        if password is not None:
+            # Le serveur parle en HTTP : le mot de passe ne doit pas traverser le réseau
+            if not request.client or request.client.host not in ("127.0.0.1", "::1"):
+                raise HTTPException(403, "Mot de passe sudo refusé hors de cette machine : copie la commande")
+            if not password or len(password) > 512 or any(c in password for c in "\r\n\0"):
+                raise HTTPException(400, "Mot de passe invalide")
+        try:
+            added = hostsfile.apply(ws.load(), password)
+        except hostsfile.NeedPassword as e:
+            return {"added": [], "need_password": True, "message": str(e)}
+        except hostsfile.HostsError as e:
+            raise HTTPException(400, str(e))
+        if added:
+            ws.update(lambda st: journal_mod.add_entry(
+                st, "note", f"{hostsfile.HOSTS_PATH} : {', '.join(added)}", phase="recon"))
+        return {"added": added, "need_password": False, "message": ""}
 
     @app.post("/api/workspaces/{name}/hosts/scope", dependencies=[api])
     def hosts_to_scope(name: str, body: HostsScope):

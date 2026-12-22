@@ -787,6 +787,7 @@ button.ghost.chip-warn { border: 1px solid var(--warn); color: var(--warn); }
 .hstat { font-size: .85em; padding: .1rem .45rem; border-radius: var(--radius-sm); }
 .hstat.ok { color: var(--ok); } .hstat.warn { color: var(--warn); } .hstat.bad { color: var(--bad); }
 .hosts-cmd { display: flex; align-items: flex-start; gap: .5rem; }
+.hosts-sudo { margin: .4rem 0; }
 .hosts-cmd pre { margin: 0; padding: .5rem .7rem; overflow-x: auto; white-space: pre; }
 
 /* Panneau de personnalisation de l'interface */

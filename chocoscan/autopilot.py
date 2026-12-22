@@ -61,9 +61,26 @@ def read_report(ws, name: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
+async def sync_hosts(ws, run_: Run, warned: set[str]) -> None:
+    """
+    Noms trouvés → /etc/hosts, sinon les outils lancés sur http://box.htb ne résolvent rien.
+    Sans clic, donc seulement si ça se fait sans mot de passe (root, sudo NOPASSWD).
+    """
+    try:
+        added = await asyncio.to_thread(hostsfile.apply, ws.load(), auto=True)
+    except hostsfile.HostsError as e:
+        if str(e) not in warned:
+            warned.add(str(e))
+            run_.log.append(f"⚠ {hostsfile.HOSTS_PATH} pas modifié ({e}) : utilise le bandeau « nom(s) à ajouter »")
+        return
+    if added:
+        run_.log.append(f"ℹ {hostsfile.HOSTS_PATH} : {', '.join(added)}")
+
+
 async def run(runner, ws, registry, run_: Run, wait_cves, build_report) -> None:
     """Corps du run « Pilote automatique » (lancé par PlaybookRunner.start_task)."""
     emit = lambda: runner._emit(run_)       # noqa: E731
+    warned: set[str] = set()
     try:
         for pb_id, cond, why_not, needs_domain in PLAN:
             if run_.status != "running":
@@ -84,10 +101,12 @@ async def run(runner, ws, registry, run_: Run, wait_cves, build_report) -> None:
                     ws.update(lambda s, _d=dom: (apply_domain(s, _d), journal.add_entry(
                         s, "note", f"Domaine {_d} utilisé par le pilote automatique", phase="enum")))
                     run_.log.append(f"ℹ Domaine {dom} détecté et utilisé")
+            await sync_hosts(ws, run_, warned)
             run_.log.append(f"━━ {pb.name}")
             emit()
             await runner._steps(ws, pb, registry.tools, run_)
         if run_.status == "running":
+            await sync_hosts(ws, run_, warned)          # vhosts du dernier playbook
             run_.log.append("… attente de la recherche de CVE")
             emit()
             try:
