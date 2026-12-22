@@ -3581,6 +3581,27 @@ function questsBlock() {
     if (sendToShell(line + "\n")) toast(`Envoyé au shell : ${line.slice(0, 50)}`);
   };
 
+  const testCred = async (q, btn) => {
+    btn.disabled = true; btn.textContent = "Test…";
+    try {
+      const r = await api(`/api/workspaces/${S.ws}/quests/creds/${encodeURIComponent(q.cred_id)}/test`, { method: "POST", body: {} });
+      toast(r.ok && r.ok.length ? `Marche sur : ${r.ok.join(", ")}` : "Aucun compte ne fonctionne", !r.ok.length);
+      QUEST.render();
+    } catch (e) { toast(e.message, true); }
+    finally { btn.disabled = false; btn.textContent = "🔑 Tester"; }
+  };
+
+  const tunnelCred = async (q, btn) => {
+    const cred = S.state.creds.find((c) => c.valid !== false && c.kind === "mot de passe" && c.user);
+    if (!cred) { toast("Aucun mot de passe valide pour monter un tunnel", true); return; }
+    btn.disabled = true; btn.textContent = "Tunnel…";
+    try {
+      const r = await api(`/api/workspaces/${S.ws}/quests/tunnel`, { method: "POST", body: { cred_id: cred.id, port: q.port || 0 } });
+      toast(`Tunnel actif sur 127.0.0.1:${r.port}, routé`);
+    } catch (e) { toast(e.message, true); }
+    finally { btn.disabled = false; btn.textContent = "🔌 Tunnel direct"; }
+  };
+
   const questItem = (q) => {
     const done = q.status === "done";
     const row = h("div", { class: `quest sev-${q.severity}${done ? " done" : ""}${q.current ? " current" : ""}` },
@@ -3595,7 +3616,17 @@ function questsBlock() {
       q.command ? h("div", { class: "row left quest-cmd" },
         h("code", { class: "grow mono" }, q.command),
         h("button", { class: "small", onclick: () => sendCmd(q.command), title: "Envoyer au shell actif (tu valides en cliquant)" }, "▶ Shell"),
-        h("button", { class: "ghost small", onclick: () => copyText(q.command, "Commande copiée") }, "Copier")) : null);
+        h("button", { class: "ghost small", onclick: () => copyText(q.command, "Commande copiée") }, "Copier"),
+        q.cat === "creds" && q.cred_id ? (() => {
+          const b = h("button", { class: "small", title: "Teste ce mot de passe sur les comptes de la machine (su, shell actif)" }, "🔑 Tester");
+          b.onclick = () => testCred(q, b);
+          return b;
+        })() : null,
+        q.cat === "pivot" && q.port ? (() => {
+          const b = h("button", { class: "small", title: "Monte un tunnel SSH avec un mot de passe valide et route dessus" }, "🔌 Tunnel direct");
+          b.onclick = () => tunnelCred(q, b);
+          return b;
+        })() : null) : null);
     return row;
   };
 
