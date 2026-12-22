@@ -38,7 +38,9 @@ def parse_json(data: dict, state=None) -> ParseResult:
     ip = domain_ip(state)
     # Fuzzing de vhost : l'URL ne change pas, c'est l'en-tête Host qui varie
     is_vhost = "Host: FUZZ" in data.get("commandline", "")
-    for r in data.get("results", []):
+    for r in data.get("results") or []:
+        if not isinstance(r, dict):
+            continue
         url = r.get("url", "")
         title = f"{r.get('status')} {url}"
         if is_vhost:

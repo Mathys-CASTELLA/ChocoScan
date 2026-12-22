@@ -1294,7 +1294,7 @@ function render() {
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
   if (pbs.length && QUIET.has(S.state.mode))
     $("#phase-actions").append(h("p", { class: "muted small" }, `${MODE_BTN[S.state.mode]} : les playbooks tournent lentement et sautent les outils bruyants (nmap vuln, nikto, hydra…).`));
-  if (S.phase === "exploits") $("#extra").append(findingsBlock(["manuel", "nuclei", "cve", "searchsploit", "nmap"]), exploitsPanel(), scriptsBlock());
+  if (S.phase === "exploits") $("#extra").append(findingsBlock(["manuel", "nuclei", "cve", "searchsploit", "nmap"]), accessPlanPanel(), exploitsPanel(), scriptsBlock());
   const nCve = S.state.findings.filter((f) => f.source === "cve" && (f.confidence === "probable" || f.confidence === "confirmé")).length;
   if (S.phase === "recon" && nCve)
     $("#phase-actions").append(h("p", { class: "hint" }, `${nCve} CVE probable(s) ou confirmée(s) sur les versions détectées. `,
@@ -3575,6 +3575,19 @@ async function adaptExploit(fname, box) {
         h("td", {}, f.suggested ? h("button", { class: "ghost small", onclick: () => copy(f.suggested) }, "Copier") : null)))));
   }
   box.replaceChildren(...out);
+}
+
+// Les failles à tenter en premier (confirmées, puis exploit public, KEV, CVSS).
+function accessPlanPanel() {
+  const box = h("div", { class: "panel" });
+  api(`/api/workspaces/${S.ws}/access/plan`).then(({ targets }) => {
+    if (!targets.length) return box.remove();
+    box.replaceChildren(h("h3", {}, "🎯 Par où commencer"),
+      h("ul", { class: "xpl-list" }, targets.slice(0, 5).map((t) => h("li", {},
+        h("button", { class: "ghost small", onclick: () => accessDialog(t) }, "Adapter l'exploit"),
+        h("code", {}, t.cve), h("span", { class: "muted small" }, ` ${t.target} · ${t.confidence}${t.kev ? " · KEV" : ""}`)))));
+  }).catch(() => box.remove());
+  return box;
 }
 
 function exploitsPanel() {

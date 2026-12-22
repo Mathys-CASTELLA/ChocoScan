@@ -272,3 +272,12 @@ def test_adapter_un_exploit(page, target, api):
     page.route("**/access/advice*", lambda route: route.fulfill(json=advice))
     page.evaluate("() => accessDialog({cve: 'CVE-1', host: '127.0.0.1', port: 21})")
     expect(page.locator("#xpl-body")).to_contain_text("use exploit/a/b")
+
+
+def test_par_ou_commencer(page, target):
+    plan = {"targets": [{"cve": "CVE-2011-2523", "host": "127.0.0.1", "port": 21, "target": "127.0.0.1:21",
+                         "confidence": "probable", "kev": True}]}
+    page.route("**/access/plan", lambda route: route.fulfill(json=plan))
+    page.locator('#tabs [data-phase="exploits"]').click()
+    expect(page.locator("#extra")).to_contain_text("Par où commencer")
+    expect(page.locator("#extra")).to_contain_text("CVE-2011-2523")
