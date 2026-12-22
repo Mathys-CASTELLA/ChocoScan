@@ -535,7 +535,11 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
     if tool.needs and argv and argv[0] == tool.needs and (
             tool.needs in BINARY_ALIASES or tool.needs in PYTHON_IMPOSTORS or winsupport.WINDOWS):
         path = resolve_binary(tool.needs)
-        if path and (winsupport.WINDOWS or path != shutil.which(tool.needs, path=extra_path())):
+        if winsupport.WINDOWS:
+            sys_bin = shutil.which(tool.needs) or ""
+            if path and os.path.normcase(path) != os.path.normcase(sys_bin):
+                argv[0] = path
+        elif path and path != shutil.which(tool.needs, path=extra_path()):
             argv[0] = path
     if winsupport.WINDOWS:
         if tool.via_wsl and not is_builtin:
