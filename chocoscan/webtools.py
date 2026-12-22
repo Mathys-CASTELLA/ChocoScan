@@ -65,6 +65,9 @@ class ScopedRedirects(urllib.request.HTTPRedirectHandler):
         self.state = state
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        scheme = urlsplit(newurl).scheme.lower()
+        if scheme not in ("http", "https"):
+            return None
         if self.state is not None and not in_scope(newurl, self.state):
             return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -146,7 +149,11 @@ def socks_handlers(socks: dict, ctx):
     class SocksHTTPS(http.client.HTTPSConnection):
         def connect(self):
             raw = socks_socket(host, port, self.host, self.port, self.timeout)
-            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+            try:
+                self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+            except Exception:
+                raw.close()
+                raise
 
     class SocksHTTPHandler(urllib.request.HTTPHandler):
         def http_open(self, req):

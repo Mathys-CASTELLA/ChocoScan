@@ -55,11 +55,11 @@ class Family:
 
 FAMILIES: list[Family] = [
     Family("iis", "IIS / ASP.NET",
-           service=r"Microsoft[ -]IIS|^IIS$|^ASP\.NET",
+           service=r"Microsoft[ -]IIS|\bIIS\b|^ASP\.NET",
            kev=r"Internet Information Services|\bIIS\b|HTTP\.sys|\.NET Framework|ASP\.NET|\.NET Core|^\.NET\b",
            cpe=r":microsoft:(iis|internet_information_services|asp\.net|\.net_framework)\b"),
     Family("exchange", "Exchange",
-           service=r"Microsoft Exchange|Outlook Web (App|Access)|^Exchange$",
+           service=r"Microsoft Exchange|Outlook Web (App|Access)|\bExchange\b",
            kev=r"Exchange Server|^Exchange$",
            cpe=r":microsoft:exchange_server\b"),
     Family("sharepoint", "SharePoint",
@@ -151,19 +151,21 @@ def parse(data: dict) -> list[KevEntry]:
 
 
 def _http_get(url: str) -> dict:
+    import http.client
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=40) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         raise KevError(f"{url.split('/')[2]} a répondu {e.code}") from e
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as e:
         raise KevError(f"{url.split('/')[2]} injoignable ({getattr(e, 'reason', e)})") from e
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise KevError("catalogue KEV illisible") from e
 
 
 _memo: dict = {}
+_memo_lock = __import__("threading").Lock()
 
 
 def cached(max_age: float | None = None) -> list[KevEntry] | None:
@@ -174,23 +176,26 @@ def cached(max_age: float | None = None) -> list[KevEntry] | None:
         key = (str(f), st.st_mtime_ns, st.st_size)
     except OSError:
         return None
-    if _memo.get("key") != key:                      # relu à chaque fin de job : on garde la dernière lecture
-        try:
-            data = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+    with _memo_lock:
+        if _memo.get("key") != key:                      # relu à chaque fin de job : on garde la dernière lecture
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None
+            if not isinstance(data, dict):
+                return None
+            names = {x.name for x in fields(KevEntry)}
+            raw_entries = data.get("entries")
+            if not isinstance(raw_entries, list):
+                return None
+            fetched = data.get("fetched")
+            fetched_num = float(fetched) if isinstance(fetched, (int, float)) else 0.0
+            _memo.update(key=key, fetched=fetched_num,
+                         entries=[KevEntry(**{k: v for k, v in e.items() if k in names})
+                                  for e in raw_entries if isinstance(e, dict) and e.get("cve")])
+        if max_age is not None and time.time() - _memo["fetched"] > max_age:
             return None
-        if not isinstance(data, dict):
-            return None
-        names = {x.name for x in fields(KevEntry)}
-        raw_entries = data.get("entries")
-        if not isinstance(raw_entries, list):
-            return None
-        _memo.update(key=key, fetched=data.get("fetched", 0),
-                     entries=[KevEntry(**{k: v for k, v in e.items() if k in names})
-                              for e in raw_entries if isinstance(e, dict)])
-    if max_age is not None and time.time() - _memo["fetched"] > max_age:
-        return None
-    return list(_memo["entries"])
+        return list(_memo["entries"])
 
 
 def catalog_info() -> dict:

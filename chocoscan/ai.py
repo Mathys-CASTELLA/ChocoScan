@@ -12,6 +12,7 @@ Mode IA : brancher l'IA de son choix (Claude, Gemini, DeepSeek ou un modèle loc
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -68,9 +69,13 @@ def config_file() -> Path:
 def load_config() -> dict:
     cfg = {"provider": "", "model": "", "base_url": "", "keys": {}, "skip_preview": False}
     try:
-        cfg.update(json.loads(config_file().read_text(encoding="utf-8")))
+        loaded = json.loads(config_file().read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            cfg.update(loaded)
     except (OSError, ValueError):
         pass
+    if not isinstance(cfg.get("keys"), dict):
+        cfg["keys"] = {}
     return cfg
 
 
@@ -128,7 +133,7 @@ def _url_ok(url: str) -> bool:
     """urllib doit pouvoir la lire : « http://[::1 » ou un port non numérique passent la regex mais pas urllib."""
     try:
         u = urllib.parse.urlsplit(url)
-        u.port                   # lève ValueError si le port est faux
+        _ = u.port               # lève ValueError si le port est faux
     except ValueError:
         return False
     return bool(u.hostname)
@@ -173,6 +178,8 @@ SECRET_PATTERNS = [
     re.compile(r"\b[a-fA-F0-9]{32}:[a-fA-F0-9]{32}\b"),                        # LM:NT
     re.compile(r"\$(?:krb5\w*|[0-9a-z]{1,2}|2[aby])\$[^\s'\"]{8,}"),           # hashes crypt / Kerberos
 ]
+# En-tête Cookie / Set-Cookie complet : évite de laisser fuiter les cookies suivants après le premier `;`
+COOKIE_HEADER_RE = re.compile(r"(?im)^((?:cookie|set-cookie)\s*:\s*)([^\r\n]+)$")
 # « nom: valeur » ou « nom=valeur » : on garde le nom, on masque la valeur
 NAMED_SECRET = re.compile(
     r"(?i)\b((?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|api[_-]?key|access[_-]?token|"
@@ -190,6 +197,15 @@ def redact(text: str, secrets: list[str] | None = None) -> tuple[str, int]:
     for rx in SECRET_PATTERNS:
         text, c = rx.subn(MASK, text)
         n += c
+
+    def cookie_hdr(m):
+        nonlocal n
+        val = m.group(2).strip()
+        if not val or val == MASK or val.startswith("[MASQU"):
+            return m.group(0)
+        n += 1
+        return m.group(1) + MASK
+    text = COOKIE_HEADER_RE.sub(cookie_hdr, text)
 
     def named(m):
         nonlocal n
@@ -499,7 +515,7 @@ def _post(url: str, headers: dict, body: dict, who: str) -> dict:
         if e.code == 402:
             raise AIError(f"{who} : crédit insuffisant ({msg})")
         raise AIError(f"{who} : erreur {e.code} ({msg})")
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as e:
         raise AIError(f"Impossible de joindre {who} ({getattr(e, 'reason', e)})")
     except ValueError:
         raise AIError(f"{who} : réponse illisible")

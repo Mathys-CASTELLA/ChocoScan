@@ -22,7 +22,7 @@ def network_of(target: str, domain: str = "") -> str:
     try:
         net = ipaddress.ip_network(target, strict=False)
         if net.num_addresses == 1:
-            return str(ipaddress.ip_network(f"{target}/{24 if net.version == 4 else 64}", strict=False))
+            return str(ipaddress.ip_network(f"{net.network_address}/{24 if net.version == 4 else 64}", strict=False))
         return str(net)
     except ValueError:
         pass

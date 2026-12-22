@@ -121,11 +121,11 @@ def validate_known(raw: dict) -> Known:
     check = None
     if raw.get("check"):
         c = raw["check"]
-        if not c.get("cmd") or not c.get("confirm"):
+        if not isinstance(c, dict) or not c.get("cmd") or not c.get("confirm"):
             raise ValueError(f"{raw['id']} : check doit avoir cmd et confirm")
         re.compile(c["confirm"])
-        check = Check(cmd=c["cmd"], confirm=c["confirm"], needs=c.get("needs", ""))
-    return Known(id=raw["id"], title=raw.get("title", ""), exploit=raw.get("exploit", ""), check=check)
+        check = Check(cmd=str(c["cmd"]), confirm=str(c["confirm"]), needs=str(c.get("needs", "")))
+    return Known(id=raw["id"], title=str(raw.get("title", "")), exploit=str(raw.get("exploit", "")), check=check)
 
 
 def load_known(path: Path = CHECKS_FILE) -> dict[str, Known]:
@@ -133,10 +133,19 @@ def load_known(path: Path = CHECKS_FILE) -> dict[str, Known]:
     for f in [path, *sorted((home_dir() / "checks.d").glob("*.yaml"))]:
         if not f.exists():
             continue
-        for raw in yaml.safe_load(f.read_text(encoding="utf-8")) or []:
+        try:
+            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or []
+            if not isinstance(doc, list):
+                raise ValueError("liste attendue")
+        except (OSError, ValueError, yaml.YAMLError) as e:
+            if f == path:
+                raise
+            print(f"[chocoscan] {f.name} : {e}")
+            continue
+        for raw in doc:
             try:
                 k = validate_known(raw)
-            except (ValueError, re.error) as e:
+            except (ValueError, TypeError, AttributeError, re.error) as e:
                 if f == path:
                     raise
                 print(f"[chocoscan] {f.name} : {e}")
@@ -357,14 +366,23 @@ def kev_findings(state, fresh: list[Finding], old: dict, known: dict[str, Known]
         return []
     details = details or nvd.cached_cve
     days = kev_mod.window_days()
-    have = {(f.cve, f.port) for f in fresh}
+    host_to_ip = {h.name.lower(): h.ip for h in getattr(state, "hostnames", []) or [] if h.name and h.ip}
+    target_ip = state.target if _is_ip(getattr(state, "target", "")) else ""
+
+    def _canon(h: str) -> str:
+        if _is_ip(h):
+            return h
+        return host_to_ip.get(h.lower(), target_ip or h.lower())
+
+    have = {(f.cve, _canon(f.host), f.port) for f in fresh}
     out: list[Finding] = []
     for svc in targets(state):
+        chost = _canon(svc.host)
         for fam in kev_mod.families_for(svc):
             for e in kev_mod.recent(entries, fam, days):
-                if (e.cve, svc.port) in have:
-                    continue                            # déjà vue par le NVD (ou sur un autre nom du même port)
-                have.add((e.cve, svc.port))
+                if (e.cve, chost, svc.port) in have:
+                    continue                            # déjà vue par le NVD (ou sur un autre nom du même hôte/port)
+                have.add((e.cve, chost, svc.port))
                 prev = old.get((e.cve, svc.host, svc.port))
                 if prev and prev.confidence in (CONFIRMED, DISMISSED):
                     out.append(prev)

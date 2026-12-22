@@ -29,7 +29,9 @@ def parse_text(console: str) -> ParseResult:
     if data is None:
         return res
     query = data.get("SEARCH", "")
-    for e in data.get("RESULTS_EXPLOIT", []):
+    for e in data.get("RESULTS_EXPLOIT") or []:
+        if not isinstance(e, dict):
+            continue
         res.findings.append(Finding(
             source="searchsploit",
             title=e.get("Title", ""),

@@ -63,6 +63,14 @@ def service_url(svc: Service, host: str, tunnel: str = "") -> str:
     return f"{scheme}://{host_part}" + ("" if svc.port == default else f":{svc.port}")
 
 
+_VULN_RE = re.compile(r"\bVULNERABLE\b")
+_NOT_VULN_RE = re.compile(r"\bNOT\s+VULNERABLE\b", re.I)
+
+
+def _is_vulnerable(output: str) -> bool:
+    return bool(output) and bool(_VULN_RE.search(output)) and not _NOT_VULN_RE.search(output)
+
+
 def parse_xml(xml_text: str, domain: str = "") -> ParseResult:
     res = ParseResult()
     root = ET.fromstring(xml_text)
@@ -77,18 +85,21 @@ def parse_xml(xml_text: str, domain: str = "") -> ParseResult:
             if state is None or state.get("state") != "open":
                 continue
             s = port.find("service")
+            raw_name = s.get("name", "") if s is not None else ""
+            tunnel = s.get("tunnel", "") if s is not None else ""
+            svc_name = (f"ssl/{raw_name}" if tunnel == "ssl" and raw_name
+                        and "ssl" not in raw_name and "https" not in raw_name else raw_name)
             svc = Service(
                 host=ip,
                 port=int(port.get("portid", 0)),
                 protocol=port.get("protocol", "tcp"),
-                name=s.get("name", "") if s is not None else "",
+                name=svc_name,
                 product=s.get("product", "") if s is not None else "",
                 version=s.get("version", "") if s is not None else "",
                 extrainfo=s.get("extrainfo", "") if s is not None else "",
                 cpe=[c.text.strip() for c in s.findall("cpe") if c.text] if s is not None else [],
             )
             res.services.append(svc)
-            tunnel = s.get("tunnel", "") if s is not None else ""
             if svc.protocol == "tcp" and is_http(svc, tunnel):
                 res.urls.append(service_url(svc, domain or ip, tunnel))
 
@@ -99,13 +110,19 @@ def parse_xml(xml_text: str, domain: str = "") -> ParseResult:
             for script in port.findall("script"):
                 out = script.get("output", "")
                 res.hostnames += script_names(script.get("id", ""), out, ip, f"port {svc.port}")
-                if "VULNERABLE" in out:
+                if _is_vulnerable(out):
                     res.findings.append(Finding(
                         source="nmap", title=f"{script.get('id')} sur le port {svc.port}",
-                        detail=out.strip()[:2000],
+                        detail=out.strip()[:2000], host=ip, port=svc.port,
                     ))
         for script in host.findall("hostscript/script"):
-            res.hostnames += script_names(script.get("id", ""), script.get("output", ""), ip, "(hôte)")
+            out = script.get("output", "")
+            res.hostnames += script_names(script.get("id", ""), out, ip, "(hôte)")
+            if _is_vulnerable(out):
+                res.findings.append(Finding(
+                    source="nmap", title=f"{script.get('id')} sur {ip}",
+                    detail=out.strip()[:2000], host=ip,
+                ))
     return res
 
 
@@ -129,13 +146,14 @@ def parse(base: Path, console: str, state) -> ParseResult:
     if not xml.exists():
         return ParseResult()
     text = xml.read_text(encoding="utf-8", errors="replace")
+    dom = getattr(state, "domain", "") if state is not None else ""
     try:
-        return parse_xml(text, state.domain)
+        return parse_xml(text, dom)
     except ET.ParseError:
         fixed = repair_xml(text)
         if not fixed:
             return ParseResult()            # fichier vide : scan arrêté avant le premier hôte
         try:
-            return parse_xml(fixed, state.domain)
+            return parse_xml(fixed, dom)
         except ET.ParseError:
             return ParseResult()

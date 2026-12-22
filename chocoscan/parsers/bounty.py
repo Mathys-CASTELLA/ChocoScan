@@ -50,10 +50,18 @@ SENSITIVE_PATH = re.compile(r"/(admin|administrator|api|graphql|graphiql|swagger
                             r"jenkins|kibana|grafana|metrics|health|backup|config|\.well-known)(/|$|\.)", re.I)
 
 
+def _safe_urlsplit(url: str):
+    try:
+        return urlsplit(url)
+    except ValueError:
+        return None
+
+
 def _in_scope(url_or_host: str, state) -> bool:
     if state is None:
         return True
-    host = urlsplit(url_or_host).hostname if "://" in url_or_host else url_or_host
+    p = _safe_urlsplit(url_or_host if "://" in url_or_host else f"//{url_or_host}")
+    host = p.hostname if p is not None else None
     return bool(host) and host_in_scope(host, state.scope, getattr(state, "exclude", []))
 
 
@@ -93,8 +101,8 @@ def parse_subdomains(base: Path, console: str, state) -> ParseResult:
 # ── httpx ─────────────────────────────────────────────────────────────────────
 
 def base_url(url: str) -> str:
-    p = urlsplit(url)
-    return urlunsplit((p.scheme, p.netloc, "", "", ""))
+    p = _safe_urlsplit(url)
+    return urlunsplit((p.scheme, p.netloc, "", "", "")) if p is not None else url
 
 
 def parse_httpx(base: Path, console: str, state) -> ParseResult:
@@ -123,7 +131,9 @@ def parse_httpx(base: Path, console: str, state) -> ParseResult:
 
 def interesting(url: str) -> list[tuple[str, str]]:
     """(titre, détail) de ce qui mérite un test dans une URL."""
-    p = urlsplit(url)
+    p = _safe_urlsplit(url)
+    if p is None:
+        return []
     out = []
     for name, value in parse_qsl(p.query, keep_blank_values=True):
         for pat, hint in PARAM_HINTS:
@@ -145,8 +155,10 @@ def parse_urls(base: Path, console: str, state) -> ParseResult:
         url = line.split()[0]
         if not url.startswith(("http://", "https://")) or not _in_scope(url, state):
             continue
+        p = _safe_urlsplit(url)
+        if p is None:
+            continue
         res.endpoints.append(url)
-        p = urlsplit(url)
         for title, detail in interesting(url):
             key = (p.hostname, title)              # une ligne par type et par hôte, pas 500 fois la même
             if key in seen or len(res.findings) >= MAX_FINDINGS:
@@ -170,9 +182,10 @@ def parse_nuclei(base: Path, console: str, state) -> ParseResult:
         name = str(info.get("name") or r.get("template-id") or "?")
         if r.get("matcher-name"):
             name += f" ({r['matcher-name']})"
-        cves = (info.get("classification") or {}).get("cve-id") or []
+        raw_cves = (info.get("classification") or {}).get("cve-id") or []
+        cves = [raw_cves] if isinstance(raw_cves, str) else list(raw_cves)
         extracted = r.get("extracted-results") or []
-        bits = [f"template {r.get('template-id', '?')}", ", ".join(c.upper() for c in cves if c),
+        bits = [f"template {r.get('template-id', '?')}", ", ".join(str(c).upper() for c in cves if c),
                 ("extrait : " + ", ".join(map(str, extracted[:3]))) if extracted else "",
                 str(info.get("description") or "").strip()[:200]]
         res.findings.append(Finding(source="nuclei", title=name, url=url,
@@ -230,7 +243,7 @@ TAKEOVER_SERVICES = [
 def takeover_service(cname: str):
     c = cname.lower().rstrip(".")
     for suffix, name, edge in TAKEOVER_SERVICES:
-        if c == suffix or c.endswith("." + suffix) or (suffix == "s3-website" and suffix in c):
+        if c == suffix or c.endswith("." + suffix) or (suffix == "s3-website" and c.endswith(".amazonaws.com") and ".s3-website" in c):
             return name, edge
     return None
 
@@ -307,10 +320,13 @@ def parse_jsscan(base: Path, console: str, state) -> ParseResult:
             res.findings.append(Finding(source="js", title=f"Source map exposée : {value.rsplit('/', 1)[-1]}",
                                         url=value, severity="low", detail=f"code source d'origine de {name}"))
         elif kind == "route" and value.startswith(("http://", "https://")) and _in_scope(value, state):
+            p = _safe_urlsplit(value)
+            if p is None:
+                continue
             res.endpoints.append(value)
-            path = urlsplit(value).path
-            if r.get("api") and (urlsplit(value).hostname, path) not in api_seen and len(api_seen) < MAX_FINDINGS:
-                api_seen.add((urlsplit(value).hostname, path))
+            path = p.path
+            if r.get("api") and (p.hostname, path) not in api_seen and len(api_seen) < MAX_FINDINGS:
+                api_seen.add((p.hostname, path))
                 res.findings.append(Finding(source="js", title=f"Route d'API dans {name} : {path}", url=value,
                                             detail="trouvée dans le JavaScript, peut-être pas liée depuis le site"))
     for f, others in secrets.values():
@@ -332,7 +348,9 @@ def parse_abcompare(base: Path, console: str, state) -> ParseResult:
         url, level = str(r.get("url") or ""), r.get("level")
         if level not in AB_SEVERITY or not _in_scope(url, state):
             continue
-        p = urlsplit(url)
+        p = _safe_urlsplit(url)
+        if p is None:
+            continue
         where = f"{r.get('method', 'GET')} {p.netloc}{p.path or '/'}" + (f"?{p.query}" if p.query else "")
         title = {"high": "IDOR / contrôle d'accès cassé", "medium": "IDOR possible (même réponse pour B)",
                  "public": "Accessible sans session"}[level] + f" : {where[:120]}"
@@ -349,7 +367,10 @@ def parse_leadcheck(base: Path, console: str, state) -> ParseResult:
         url, param, test, result = (str(r.get(k) or "") for k in ("url", "param", "test", "result"))
         if not _in_scope(url, state):
             continue
-        path = urlsplit(url).netloc + (urlsplit(url).path or "/")
+        p = _safe_urlsplit(url)
+        if p is None:
+            continue
+        path = p.netloc + (p.path or "/")
         if test == "redirect":
             res.findings.append(Finding(
                 source="verif", title=f"Redirection ouverte {result} : « {param} » sur {path}", url=url,

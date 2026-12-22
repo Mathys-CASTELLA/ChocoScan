@@ -360,25 +360,32 @@ def load_registry(path: Path = TOOLS_FILE, user_dir: Path | None = None) -> Regi
             try:
                 doc = yaml.safe_load(f.read_text(encoding="utf-8"))
                 if isinstance(doc, dict) and "playbooks" in doc:
-                    raw_playbooks += [(pb, True) for pb in doc.pop("playbooks") or []]
+                    pbs = doc.pop("playbooks")
+                    if pbs is not None:
+                        if not isinstance(pbs, list):
+                            raise ValueError("playbooks doit être une liste")
+                        raw_playbooks += [(pb, True) for pb in pbs]
                     if not doc:
                         continue
                 for raw in parse_definitions(yaml.safe_dump(doc)):
                     tool = validate_tool(raw, phases, custom=True)
                     tools[tool.id] = tool          # un outil perso peut remplacer un outil fourni
-            except (ValueError, yaml.YAMLError) as e:
+            except (OSError, ValueError, TypeError, yaml.YAMLError) as e:
                 print(f"[chocoscan] {f.name} ignoré : {e}")
 
     from chocoscan.playbooks import validate_playbook
     playbooks = {}
     for raw, custom in raw_playbooks:
+        pid = raw.get("id", "?") if isinstance(raw, dict) else "?"
         try:
+            if not isinstance(raw, dict):
+                raise ValueError("un playbook doit être un dictionnaire YAML")
             pb = validate_playbook(raw, phases, tools, custom=custom)
             playbooks[pb.id] = pb
-        except ValueError as e:
+        except (ValueError, TypeError) as e:
             if not custom:
-                raise ValueError(f"Playbook {raw.get('id', '?')} : {e}")
-            print(f"[chocoscan] playbook {raw.get('id', '?')} ignoré : {e}")
+                raise ValueError(f"Playbook {pid} : {e}")
+            print(f"[chocoscan] playbook {pid} ignoré : {e}")
 
     defaults = {k: str(v) for k, v in (data.get("defaults") or {}).items()}
     return Registry(tools=tools, phases=phases, defaults=defaults, playbooks=playbooks)
@@ -443,7 +450,15 @@ def cap_rate(args: list[str], rate: float) -> list[str]:
     """
     if not rate or rate <= 0:
         return args
-    out = list(args)
+    # Déplie --flag=value en [--flag, value] pour les flags de débit/délai
+    out: list[str] = []
+    for a in args:
+        if "=" in a:
+            flag, val = a.split("=", 1)
+            if flag in RATE_FLAGS or flag in DELAY_FLAGS:
+                out.extend([flag, val])
+                continue
+        out.append(a)
     for i, a in enumerate(out[:-1]):
         val = out[i + 1]
         if a in RATE_FLAGS:
@@ -513,23 +528,28 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
         argv += special[tok] if tok in special else [fill(tok)]
     # Outils intégrés (chocoscan js, chocoscan burp) : le ChocoScan en cours, même sans le binaire
     # (même Python que le serveur : jamais un autre ChocoScan plus ancien trouvé dans le PATH)
-    if argv and argv[0] == "chocoscan":
+    is_builtin = bool(argv and argv[0] == "chocoscan")
+    if is_builtin:
         argv[:1] = [sys.executable, "-m", "chocoscan"]
     # Alias ou homonyme plus tôt dans le PATH : on lance le bon binaire, par son chemin
     if tool.needs and argv and argv[0] == tool.needs and (
             tool.needs in BINARY_ALIASES or tool.needs in PYTHON_IMPOSTORS or winsupport.WINDOWS):
         path = resolve_binary(tool.needs)
-        if path and path != shutil.which(tool.needs, path=extra_path()):
+        if path and (winsupport.WINDOWS or path != shutil.which(tool.needs, path=extra_path())):
             argv[0] = path
     if winsupport.WINDOWS:
-        if tool.via_wsl:
+        if tool.via_wsl and not is_builtin:
             return winsupport.wrap(argv)                    # Kali : chemins Linux d'origine
         argv = [windows_path(a) for a in argv]
     return argv
 
 
 def windows_path(arg: str) -> str:
-    """Outil natif sous Windows : /usr/share/seclists/… -> ~/tools/SecLists/… (dossier perso)."""
+    """Outil natif sous Windows : /usr/share/seclists/… -> ~/tools/SecLists/… et /dev/null -> NUL."""
+    if arg == "/dev/null":
+        return "NUL"
+    if arg.endswith("=/dev/null"):
+        return arg[:-len("/dev/null")] + "NUL"
     for linux, win in WIN_PATHS.items():
         if arg == linux or arg.startswith(linux + "/"):
             return os.path.normpath(os.path.expanduser(win + arg[len(linux):]))

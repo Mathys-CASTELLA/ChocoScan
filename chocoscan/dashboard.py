@@ -146,8 +146,10 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
                             "kind": "tool", "target": "nmap-full"})
     lookup = state.cve_lookup or {}
     versioned = [s for s in state.services if s.version]
-    if versioned and not lookup:
-        actions.append({"label": "Rechercher les CVE sur le NVD", "why": f"{len(versioned)} service(s) avec une version",
+    webapps = getattr(state, "webapps", None) or []
+    if (versioned or webapps) and not lookup:
+        n_src = len(versioned) + len(webapps)
+        actions.append({"label": "Rechercher les CVE sur le NVD", "why": f"{n_src} service(s)/appli(s) identifié(s)",
                         "kind": "cves", "target": ""})
     elif lookup.get("status") in ("offline", "partial"):
         actions.append({"label": "Relancer la recherche de CVE", "why": lookup.get("message", "")[:90],

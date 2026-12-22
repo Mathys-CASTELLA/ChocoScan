@@ -27,6 +27,7 @@ jobs reste seul à parler aux processus.
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
 from typing import Any, Iterable
@@ -53,7 +54,9 @@ def clean_name(name: str) -> str:
 
 
 def job_port(job: dict) -> int | None:
-    """Port d'écoute d'un job de shell, lu dans ses arguments (`nc -lvnp 4444`)."""
+    """Port d'écoute d'un job listener (`nc -lvnp 4444`). Ignore les clients (evil-winrm, ssh)."""
+    if job.get("tool") != "listener":
+        return None
     argv = job.get("argv") or []
     for arg in reversed([str(a) for a in argv]):
         if arg.isdigit() and 0 < int(arg) < 65536:
@@ -115,9 +118,16 @@ def save_meta(ws, meta: dict) -> dict:
     """Écriture atomique : un arrêt brutal ne laisse jamais un shells.json à moitié écrit."""
     ws.dir.mkdir(parents=True, exist_ok=True)
     path = _path(ws)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    lock = getattr(ws, "_lock", None)
+    if lock is not None:
+        with lock:
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(path)
+    else:
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
     return meta
 
 
@@ -298,7 +308,8 @@ def port_is_free(port: int, host: str = "0.0.0.0") -> bool:
     """Vrai si on peut écouter sur ce port maintenant (aucun paquet envoyé)."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if os.name != "nt":
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.bind((host, int(port)))
         return True
     except (OSError, ValueError, OverflowError):

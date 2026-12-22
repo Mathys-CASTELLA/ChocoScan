@@ -138,7 +138,7 @@ def list_all() -> list[dict]:
         return []
     out = []
     for d in root.iterdir():
-        if d.is_dir() and NAME_RE.match(d.name):
+        if d.is_dir() and not d.name.startswith(".") and NAME_RE.match(d.name):
             out += list_saves(d.name)
     return sorted(out, key=lambda m: -float(m.get("ts") or 0))
 
@@ -172,6 +172,10 @@ def _safe_members(z: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, PurePosixPa
         name = i.filename
         rel = PurePosixPath(name)
         mode = i.external_attr >> 16
+        if not rel.parts:
+            if i.is_dir():
+                continue
+            raise ValueError(f"Archive refusée : chemin interdit ({name[:80]})")
         if (not name or "\\" in name or "\x00" in name or rel.is_absolute() or ":" in rel.parts[0]
                 or any(part in ("..", "") for part in rel.parts[:-1]) or ".." in rel.parts):
             raise ValueError(f"Archive refusée : chemin interdit ({name[:80]})")
@@ -194,6 +198,17 @@ def read_meta(zpath: Path) -> dict:
     return m if isinstance(m, dict) else {}
 
 
+def _rewrite_ws_path(path_str: str, old_dir: str, new_dir: Path) -> str:
+    old_norm = old_dir.rstrip("/\\")
+    if not old_norm:
+        return path_str
+    if path_str.startswith(old_norm + "/") or path_str.startswith(old_norm + "\\"):
+        tail = path_str[len(old_norm) + 1:]
+        parts = [p for p in re.split(r"[\\/]", tail) if p]
+        return str(new_dir.joinpath(*parts))
+    return path_str
+
+
 def _extract(zpath: Path, dest_name: str) -> Path:
     """Décompresse dans un dossier temporaire à côté des workspaces, prêt à prendre la place."""
     base = home_dir() / "workspaces"
@@ -209,18 +224,22 @@ def _extract(zpath: Path, dest_name: str) -> Path:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with z.open(info) as src, target.open("wb") as dst:
                     shutil.copyfileobj(src, dst, 1024 * 1024)
+                if rel.parts and rel.parts[0] in ("keys", "kerberos", "loot"):
+                    try:
+                        target.chmod(0o600)
+                    except OSError:
+                        pass
         state_file = tmp / "state.json"
         try:
             st = State.from_dict(json.loads(state_file.read_text(encoding="utf-8")))
         except (ValueError, TypeError) as e:
             raise ValueError(f"state.json illisible dans la sauvegarde : {e}") from None
         # Le nom et les chemins absolus suivent le dossier où la cible arrive
-        new_dir = str(base / dest_name)
+        new_dir = base / dest_name
         old_dir = str(meta.get("ws_dir") or "")
         st.name = dest_name
-        if old_dir and old_dir != new_dir:
-            st.wifi_captures = [new_dir + c[len(old_dir):] if c.startswith(old_dir) else c
-                                for c in st.wifi_captures]
+        if old_dir and old_dir != str(new_dir):
+            st.wifi_captures = [_rewrite_ws_path(c, old_dir, new_dir) for c in st.wifi_captures]
         tmp_ws = Workspace(tmp.name, root=base)       # dossier temporaire, renommé ensuite
         tmp_ws.jobs_dir.mkdir(exist_ok=True)
         tmp_ws.save(st)                               # réécrit state.json et les listes (users.txt…)
@@ -248,13 +267,13 @@ def restore(ws_name: str, save_id: str, into: str = "") -> dict:
     tmp = _extract(zpath, dest)
     with ws._lock:
         old = None
-        if ws.dir.exists():
-            old = ws.dir.with_name(f".ancien-{uuid.uuid4().hex[:8]}")
-            ws.dir.rename(old)
         try:
+            if ws.dir.exists():
+                old = ws.dir.with_name(f".ancien-{uuid.uuid4().hex[:8]}")
+                ws.dir.rename(old)
             tmp.rename(ws.dir)
         except OSError:
-            if old is not None:
+            if old is not None and old.exists() and not ws.dir.exists():
                 old.rename(ws.dir)                    # remet la cible telle qu'elle était
             shutil.rmtree(tmp, ignore_errors=True)
             raise
@@ -277,7 +296,11 @@ def import_archive(zpath: Path, name: str = "") -> dict:
         raise FileExistsError(f"La cible {dest} existe déjà : choisis un autre nom")
     tmp = _extract(zpath, dest)
     with ws._lock:
-        tmp.rename(ws.dir)
+        try:
+            tmp.rename(ws.dir)
+        except OSError:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
     label = meta.get("label") or "sans nom"
     saved = save(ws, f"Importée : {label}", auto=True)
     return {"name": dest, "save": saved["id"]}

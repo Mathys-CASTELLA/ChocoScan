@@ -45,7 +45,7 @@ def check(state: State, path: Path | None = None) -> dict:
     known = read_hosts(path)
     names = []
     for h in state.hostnames:
-        ips = known.get(h.name, set())
+        ips = known.get(h.name.lower(), set())
         status = "ok" if h.ip in ips else ("autre-ip" if ips else "manquant")
         names.append({"name": h.name, "ip": h.ip, "source": h.source, "kind": h.kind,
                       "status": status, "current": sorted(ips),

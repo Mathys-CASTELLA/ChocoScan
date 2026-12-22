@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -52,7 +53,7 @@ def to_markdown(state: State, jobs: list[dict]) -> str:
 
     lines += ["## Commandes lancées", ""]
     for j in reversed(jobs):
-        when = time.strftime("%H:%M", time.localtime(j.get("started", 0)))
+        when = time.strftime("%H:%M", time.localtime(j.get("started") or 0))
         lines.append(f"- `{when}` [{j.get('status')}] `{j.get('command')}`")
     return "\n".join(lines) + "\n"
 
@@ -76,11 +77,17 @@ def _duration(seconds: float) -> str:
 
 def _clean_command(cmd: str, job_id: str, tool: str, jobs_dir) -> str:
     """Chemins internes de ChocoScan remplacés par des noms courts, lisibles dans un writeup."""
+    seps = ("/", os.sep) if os.sep != "/" else ("/",)
     if jobs_dir is not None:
-        cmd = cmd.replace(f"{jobs_dir}/{job_id}", tool or "out").replace(f"{jobs_dir}/", "")
+        jdir = str(jobs_dir)
+        for sep in seps:
+            cmd = cmd.replace(f"{jdir}{sep}{job_id}", tool or "out").replace(f"{jdir}{sep}", "")
         cmd = cmd.replace(str(jobs_dir.parent), ".")
     home = str(Path.home())
-    return cmd.replace(home + "/", "~/") if home not in ("/", "") else cmd
+    if home not in ("/", ""):
+        for sep in seps:
+            cmd = cmd.replace(home + sep, "~/")
+    return cmd
 
 
 def _fence(text: str, lang: str = "") -> list[str]:
@@ -113,7 +120,7 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
     def render_entry(e) -> list[str]:
         out = []
         if e.kind == "job":
-            if e.status == "failed":
+            if e.status in ("failed", "cancelled"):
                 return []
             cmd = _clean_command(e.command, e.job, job_tool.get(e.job, ""), jobs_dir)
             out += [f"**{when(e.ts)} · {e.text}**" + (f" : {e.detail}" if e.detail else ""), ""]
@@ -148,7 +155,7 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
             clean = lambda e: _clean_command(e.command, e.job, job_tool.get(e.job, ""), jobs_dir)
             last_run = {}
             for e in phase_entries:
-                if e.kind == "job" and e.status != "failed":
+                if e.kind == "job" and e.status not in ("failed", "cancelled"):
                     last_run[clean(e)] = e.id
             for e in phase_entries:
                 if e.kind == "job" and last_run.get(clean(e)) != e.id:
@@ -165,7 +172,7 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
                 body += [f"| {c.user} | `{c.secret}` | {c.kind} | {c.service} | {c.source} |" for c in valid_creds] + [""]
             if body:
                 out += [f"{level} {title}", ""] + body
-        loose = [e for e in entries if not e.phase and e.kind in ("note", "pin", "vuln", "cred", "cracked", "user")]
+        loose = [e for e in entries if not e.phase and e.kind in ("note", "pin", "vuln", "cred", "cracked", "user", "foothold", "privesc")]
         if loose:
             out += [f"{level} Autres notes", ""]
             for e in loose:
@@ -265,9 +272,9 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
     if flags:
         lines += ["### Preuves d'accès", ""] + flag_lines()
     lines += ["## Annexe A. Commandes lancées", "", "| Heure | Statut | Commande |", "|---|---|---|"]
-    for j in sorted(jobs, key=lambda j: j.get("started", 0)):
+    for j in sorted(jobs, key=lambda j: j.get("started") or 0):
         cmd = _clean_command(j.get("command", ""), j["id"], j.get("tool", ""), jobs_dir).replace("|", "\\|")
-        lines.append(f"| {when(j.get('started', 0))} | {j.get('status')} | `{cmd}` |")
+        lines.append(f"| {when(j.get('started') or 0)} | {j.get('status')} | `{cmd}` |")
     lines += ["", "## Annexe B. Chronologie", ""] + timeline()
     return "\n".join(lines) + "\n"
 
@@ -368,7 +375,7 @@ def autopilot_report(state: State, run, jobs: list[dict], dash: dict, hosts: dic
     mine = [j for j in jobs if j.get("id") in set(run.jobs)]
     if mine:
         L += ["## Commandes lancées", ""]
-        for j in sorted(mine, key=lambda j: j.get("started", 0)):
+        for j in sorted(mine, key=lambda j: j.get("started") or 0):
             cmd = _clean_command(j.get("command", ""), j["id"], j.get("tool", ""), jobs_dir)
             L.append(f"- [{j.get('status')}] `{cmd}`")
         L.append("")

@@ -73,8 +73,8 @@ async def run(runner, ws, registry, run_: Run, wait_cves, build_report) -> None:
                 dom = hostsfile.best_domain(st)
                 if dom:
                     from chocoscan.workspace import apply_domain
-                    ws.update(lambda s: (apply_domain(s, dom), journal.add_entry(
-                        s, "note", f"Domaine {dom} utilisé par le pilote automatique", phase="enum")))
+                    ws.update(lambda s, _d=dom: (apply_domain(s, _d), journal.add_entry(
+                        s, "note", f"Domaine {_d} utilisé par le pilote automatique", phase="enum")))
                     run_.log.append(f"ℹ Domaine {dom} détecté et utilisé")
             run_.log.append(f"━━ {pb.name}")
             emit()
@@ -86,8 +86,9 @@ async def run(runner, ws, registry, run_: Run, wait_cves, build_report) -> None:
                 await asyncio.wait_for(wait_cves(ws), CVE_WAIT)
             except asyncio.TimeoutError:
                 run_.log.append("⏭ recherche de CVE encore en cours : le rapport sera incomplet sur ce point")
-            run_.status = "done"
-            run_.log.append("✓ Pilote automatique terminé")
+            if run_.status == "running":
+                run_.status = "done"
+                run_.log.append("✓ Pilote automatique terminé")
     except Exception as e:      # le serveur ne doit jamais tomber à cause du pilote
         run_.status = "failed"
         run_.log.append(f"✗ Erreur : {e}")

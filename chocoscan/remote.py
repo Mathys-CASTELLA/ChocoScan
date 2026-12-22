@@ -426,7 +426,16 @@ class RemoteFollower:
         self._task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
 
+    def _sync_alive(self) -> None:
+        if not self.already_exposed and self.active and (self._task is None or self._task.done()):
+            self.active = False
+            self.token = None
+            self.port = None
+            self._server = None
+            self._task = None
+
     def is_remote_token(self, candidate: str) -> bool:
+        self._sync_alive()
         return bool(self.active and self.token and candidate and secrets.compare_digest(candidate, self.token))
 
     async def start(self, app: Any, *, port: int | None = None, read_only: bool = False) -> dict:
@@ -435,6 +444,8 @@ class RemoteFollower:
             if self.already_exposed:
                 self.active = True
                 self.port = self.main_port
+                if self.read_only and not self.token:
+                    self.token = secrets.token_urlsafe(24)
                 return self.status()
 
             if self.active and self._task and not self._task.done():
@@ -495,9 +506,10 @@ class RemoteFollower:
             return self.status()
 
     def status(self) -> dict:
+        self._sync_alive()
         ips = detect_lan_ips()
         port = self.port if self.port is not None else find_free_port(self.main_port + 1, self.host)
-        active_token = self.main_token if self.already_exposed else (self.token or "")
+        active_token = (self.token or self.main_token) if self.already_exposed else (self.token or "")
         urls = []
         if self.active and active_token:
             for item in ips:

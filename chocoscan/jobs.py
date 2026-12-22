@@ -162,6 +162,7 @@ class JobManager:
         self.jobs: dict[str, Job] = {}
         self._procs: dict[str, asyncio.subprocess.Process] = {}
         self._ptys: dict[str, int] = {}             # job_id -> master_fd (POSIX PTY)
+        self._exec_locks: dict[str, asyncio.Lock] = {}
         self._subscribers: set[asyncio.Queue] = set()
         self._done: dict[str, asyncio.Event] = {}
         self._pumps: set[asyncio.Task] = set()    # asyncio ne garde qu'une référence faible aux tâches
@@ -197,15 +198,26 @@ class JobManager:
         slave_fd: int | None = None
         try:
             if want_pty:
+                import fcntl as _fcntl
                 import pty as _pty
+                import termios as _termios
                 master_fd, slave_fd = _pty.openpty()
                 _set_pty_winsize(slave_fd, 36, 120)
+                sfd = slave_fd
+
+                def _pty_setup() -> None:
+                    os.setsid()
+                    try:
+                        _fcntl.ioctl(sfd, _termios.TIOCSCTTY, 0)
+                    except OSError:
+                        pass
+
                 proc = await asyncio.create_subprocess_exec(
                     *argv,
                     stdin=slave_fd,
                     stdout=slave_fd,
                     stderr=slave_fd,
-                    **GROUP,
+                    preexec_fn=_pty_setup,
                     cwd=ws.jobs_dir,
                     env=env,
                 )
@@ -258,6 +270,7 @@ class JobManager:
             # Quoi qu'il arrive (disque plein, log illisible…), les playbooks qui
             # attendent ce job ne doivent jamais rester bloqués.
             self._procs.pop(job.id, None)
+            self._exec_locks.pop(job.id, None)
             fd = self._ptys.pop(job.id, None)
             if fd is not None:
                 try:
@@ -564,10 +577,23 @@ class JobManager:
         fd = self._ptys.get(job_id)
         if fd is not None:
             raw = data.encode()
-            try:
-                os.write(fd, raw)
-            except OSError as e:
-                raise BrokenPipeError(str(e)) from e
+            view = memoryview(raw)
+            written = 0
+            retries = 0
+            while written < len(raw):
+                try:
+                    n = os.write(fd, view[written:])
+                    if n <= 0:
+                        raise BrokenPipeError("Écriture PTY fermée")
+                    written += n
+                    retries = 0
+                except BlockingIOError:
+                    retries += 1
+                    if retries > 200:
+                        raise BrokenPipeError("PTY saturé")
+                    await asyncio.sleep(0.01)
+                except OSError as e:
+                    raise BrokenPipeError(str(e)) from e
             return
         proc = self._procs.get(job_id)
         if proc is None or proc.stdin is None:
@@ -597,6 +623,13 @@ class JobManager:
         if any(c in cmd_clean for c in "\r\n\x00"):
             raise ValueError("Une seule ligne par commande")
         timeout = max(0.5, min(120.0, float(timeout)))
+        if job_id not in self._procs:
+            raise KeyError("Ce shell n'est plus en cours")
+        lock = self._exec_locks.setdefault(job_id, asyncio.Lock())
+        async with lock:
+            return await self._exec_shell_locked(job_id, cmd_clean, timeout=timeout)
+
+    async def _exec_shell_locked(self, job_id: str, cmd_clean: str, *, timeout: float = 15.0) -> dict:
         if job_id not in self._procs:
             raise KeyError("Ce shell n'est plus en cours")
 

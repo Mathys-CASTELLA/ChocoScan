@@ -230,7 +230,10 @@ def _fetch(url: str, dest: Path) -> None:
         raise SystemExit("Source refusée")
     req = urllib.request.Request(url, headers={"User-Agent": "chocoscan"})
     with urllib.request.urlopen(req, timeout=60) as r:
-        total = int(r.headers.get("Content-Length") or 0)
+        try:
+            total = int(r.headers.get("Content-Length") or 0)
+        except ValueError:
+            total = 0
         if total > MAX_DOWNLOAD:
             raise SystemExit(f"Fichier trop gros ({_fmt(total)})")
         got, step = 0, 0
@@ -307,7 +310,7 @@ def _main(argv: list[str], handle_sigterm: bool = False) -> None:
         for wid in argv[1:]:
             try:
                 download(wid)
-            except (SystemExit, OSError, tarfile.TarError) as e:
+            except (SystemExit, OSError, tarfile.TarError, EOFError, ValueError) as e:
                 print(f"✗ {wid} : {e}", flush=True)
                 failed.append(wid)
         if failed:

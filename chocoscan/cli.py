@@ -20,6 +20,8 @@ console = Console()
 
 def port_free(host: str, port: int) -> str:
     """'' si on peut écouter sur host:port, sinon la raison (port pris, adresse inconnue…)."""
+    if not (1 <= int(port) <= 65535):
+        return f"port {port} invalide (1 à 65535)"
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as e:
@@ -174,11 +176,16 @@ def cmd_session(args) -> None:
             if not args.vers:
                 console.print("[dim]Si l'interface tourne avec des jobs sur cette cible, arrête-les d'abord.[/]")
         elif args.action == "importer":
-            r = sessions.import_archive(Path(args.cible), args.vers or "")
+            if not args.cible:
+                raise SystemExit("Indique le chemin de l'archive .zip à importer")
+            arc = Path(args.cible)
+            if arc.is_dir():
+                raise SystemExit(f"Archive attendue, dossier reçu : {arc}")
+            r = sessions.import_archive(arc, args.vers or "")
             console.print(f"[green]Session importée dans la cible {r['name']}[/]", highlight=False)
     except KeyError:
         raise SystemExit("Sauvegarde introuvable")
-    except (ValueError, FileExistsError, FileNotFoundError) as e:
+    except (ValueError, FileExistsError, FileNotFoundError, OSError) as e:
         raise SystemExit(str(e))
 
 
@@ -210,8 +217,8 @@ def cmd_shell(args) -> None:
         except urllib.error.HTTPError as e:
             msg = e.read().decode("utf-8", errors="replace")
             raise SystemExit(f"Erreur API ({e.code}) : {msg}")
-        except urllib.error.URLError as e:
-            raise SystemExit(f"Serveur ChocoScan injoignable ({base}) : {e.reason}")
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise SystemExit(f"Serveur ChocoScan injoignable ({base}) : {getattr(e, 'reason', e)}")
 
     if args.cmd_text:
         res = run_one(args.cmd_text)
