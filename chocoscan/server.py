@@ -40,7 +40,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import mission as mission_mod
-from chocoscan import autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, kerberos_clock, scopeimport, toolinstall, webtools, wifi, wordlists
+from chocoscan import access, autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, kerberos_clock, scopeimport, toolinstall, webtools, wifi, wordlists
 from chocoscan import clienterrors, cloud, fuzzext, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
 from chocoscan import pivot as pivot_mod
 from chocoscan import shells as shells_mod
@@ -1891,6 +1891,55 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         except RuntimeError as e:
             raise HTTPException(400, str(e))
         return job.to_dict()
+
+    # ── Accès initial : choisir et adapter l'exploit ─────────────────────────
+    def _access_lhost_lport(st) -> tuple[str, str]:
+        return (st.lhost or detect_lhost(), str(load_registry().defaults.get("lport", "4444")))
+
+    @app.get("/api/workspaces/{name}/access/plan", dependencies=[api])
+    def access_plan(name: str):
+        """Les failles à exploiter, classées, avec pour chacune ses exploits candidats et le bloc Metasploit prêt à coller."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        lhost, lport = _access_lhost_lport(st)
+        ctx = access.MsfContext(lhost=lhost, lport=lport)
+        return {"targets": access.plan(st, load_known(), ctx), "lhost": lhost, "lport": lport}
+
+    @app.get("/api/workspaces/{name}/access/advice", dependencies=[api])
+    def access_advice(name: str, cve: str, host: str, port: int):
+        """Le détail « accès » d'une seule faille : exploits candidats et bloc Metasploit prêt à coller."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        f = next((f for f in st.findings if f.source == "cve" and f.cve == cve and f.host == host
+                  and f.port == port), None)
+        if f is None:
+            raise HTTPException(404, "Faille introuvable")
+        lhost, lport = _access_lhost_lport(st)
+        ctx = access.MsfContext(rhost=f.host or "", rport=f.port, lhost=lhost, lport=lport)
+        return access.advise(f, load_known().get(cve), ctx)
+
+    @app.get("/api/workspaces/{name}/exploits/{filename}/adapt", dependencies=[api])
+    def adapt_exploit(name: str, filename: str, host: str = "", port: int = 0, url: str = ""):
+        """Lit un exploit déjà copié et repère ce qu'il faut régler (RHOST, LPORT, URL…), valeurs suggérées depuis le workspace."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        try:
+            content = exploits.read(ws, filename)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except FileNotFoundError:
+            raise HTTPException(404, "Fichier introuvable")
+        lhost, lport = _access_lhost_lport(st)
+        if not port:                    # l'interface ne le donne pas : celui de la faille qui cite cet EDB
+            edb = exploits.describe(exploits.exploit_dir(ws) / filename)["edb"]
+            f = next((f for f in access.rank(st.findings)
+                      if edb and edb in exploits.edb_ids(f.exploit, f.detail)), None)
+            if f:
+                host, port = host or f.host, f.port or 0
+        ctx = access.AdaptContext(
+            rhost=host or st.target, rport=port or None, lhost=lhost, lport=lport,
+            url=url or (st.urls[0] if st.urls else ""))
+        return access.analyze_script(content, ctx)
 
     # ── Identifiants ─────────────────────────────────────────────────────────
     @app.post("/api/workspaces/{name}/creds", dependencies=[api])

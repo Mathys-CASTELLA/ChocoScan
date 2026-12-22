@@ -260,3 +260,15 @@ def test_console_affichage_progressif_identique_au_complet(page):
       return bad;
     }""")
     assert out == []
+
+
+def test_adapter_un_exploit(page, target, api):
+    api("PUT", f"/api/workspaces/{target}/exploits/poc.py", {"content": 'RHOST = "127.0.0.1"\nlport = 4444\n'})
+    page.evaluate("() => showExploit({name: 'poc.py', edb: '1', path: 'poc.py'})")
+    page.get_by_role("button", name="🎯 Adapter à la cible").click()
+    expect(page.locator(".adapt-table tr")).to_have_count(3)
+    advice = {"target": "127.0.0.1:21", "kev": True, "candidates": [{"kind": "edb", "ref": "1", "label": "EDB-1", "url": ""}],
+              "msf": [{"module": "exploit/a/b", "resource": "use exploit/a/b\nrun\n"}]}
+    page.route("**/access/advice*", lambda route: route.fulfill(json=advice))
+    page.evaluate("() => accessDialog({cve: 'CVE-1', host: '127.0.0.1', port: 21})")
+    expect(page.locator("#xpl-body")).to_contain_text("use exploit/a/b")
