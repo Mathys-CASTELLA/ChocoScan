@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import re
 import shlex
+from urllib.parse import parse_qsl, urlsplit
 
 from chocoscan.postexploit import GTFOBINS_REF, section
 from chocoscan.postexploit import _gtfo_key as gtfo_key
@@ -382,13 +383,107 @@ def _side_quests(state: State) -> list[dict]:
     return out
 
 
+# ── Avant le shell : ce que l'énumération a montré, et quoi essayer ensuite ────
+
+_LOGIN = re.compile(r"(?i)/[\w.-]*(log-?in|sign-?in|admin|auth|wp-login|portal)[\w.-]*(?:[/?]|$)")
+_GIT = re.compile(r"(?i)/\.git(?:/|$|\?)")
+_WEB_FOUND = ("ffuf", "gobuster", "feroxbuster", "nikto", "urls", "js", "manuel", "nuclei")
+_PROBE_NEXT = {
+    "lfi": "Lis les fichiers utiles : /etc/passwd pour les comptes, les configurations de l'appli pour les "
+           "mots de passe, /home/<user>/.ssh/id_rsa pour une clé.",
+    "ssti": "Identifie le moteur ({{7*'7'}} donne 7777777 sur Jinja2, 49 sur Twig), puis cherche sa charge "
+            "d'exécution de commandes.",
+    "cmd": "Essaie « id », puis lance un listener et envoie un reverse shell par le même paramètre.",
+}
+
+
+def _key(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:10]
+
+
+def _short(url: str) -> str:
+    p = urlsplit(url)
+    return (p.netloc + (p.path or "/"))[:70]
+
+
+def _enum(qid: str, severity: str, title: str, why: str, *, tool: str = "", values: dict | None = None,
+          request: dict | None = None, goto: str = "") -> dict:
+    """Une quête d'énumération : elle ouvre un outil, le Repeater ou un onglet (rien ne part tout seul)."""
+    q = _quest(f"enum:{qid}", "enum", severity, title[:120], why, "")
+    q.update({"tool": tool, "values": values or {}, "request": request, "goto": goto})
+    return q
+
+
+def _enum_quests(state: State, sig: dict) -> list[dict]:
+    if sig["shell"] or sig["probed"] or sig["user_flag"] or sig["root_flag"]:
+        return []                                       # déjà dedans : place à l'élévation
+    services, findings = state.services or [], state.findings or []
+    out = []
+    ports = {s.port for s in services}
+
+    # Ce que les tests web ont fait réagir : la piste la plus chaude
+    for f in findings:
+        test = (f.request or {}).get("test", "")
+        if f.source == "verif" and test in _PROBE_NEXT:
+            out.append(_enum(f"hit:{_key(f.title)}", "high", f"Exploiter : {f.title}",
+                             _PROBE_NEXT[test], request=f.request))
+
+    for f in findings:
+        if f.url and _GIT.search(f.url):
+            base = f.url[:_GIT.search(f.url).start()]
+            out.append(_enum(f"git:{_key(base)}", "high", f"Dépôt .git exposé : {_short(base)}",
+                             "Tu peux reconstruire le code source : mots de passe, clés, failles visibles.",
+                             tool="git-dumper", values={"url": base}))
+
+    params = [f.url for f in findings if f.url and parse_qsl(urlsplit(f.url).query)]
+    if params or any(f.source == "arjun" for f in findings):
+        out.append(_enum("params", "medium", "Tester les paramètres trouvés",
+                         "Un paramètre est une entrée que le serveur traite : lecture de fichier, template "
+                         "ou commande sont les portes d'entrée classiques quand aucune CVE ne colle.",
+                         tool="web-probe"))
+
+    seen = set()
+    for f in findings:
+        if f.source in _WEB_FOUND and f.url and _LOGIN.search(f.url) and f.status != 404:
+            page = f.url.split("?")[0]
+            if page in seen:
+                continue
+            seen.add(page)
+            out.append(_enum(f"login:{_key(page)}", "medium", f"Page de connexion : {_short(page)}",
+                             "Essaie les identifiants par défaut de l'application, puis ceux déjà trouvés. "
+                             "Regarde aussi la réponse à un nom d'utilisateur inconnu.",
+                             request={"method": "GET", "url": page, "headers": "", "body": ""}))
+
+    for url in (state.urls or [])[:4]:
+        if not any(f.source in ("ffuf", "gobuster", "feroxbuster") and f.url.startswith(url.rstrip("/") + "/")
+                   for f in findings):
+            out.append(_enum(f"dirs:{_key(url)}", "medium", f"Chercher les pages cachées de {_short(url)}",
+                             "La page d'accueil ne montre pas tout : panneaux d'admin, sauvegardes, API.",
+                             tool="ffuf-dirs", values={"url": url.rstrip("/")}))
+    if state.domain and state.urls and not any("vhost" in (h.source or "") for h in state.hostnames):
+        out.append(_enum(f"vhosts:{state.domain}", "low", f"Chercher des sous-domaines de {state.domain}",
+                         "Une box cache souvent une deuxième application sur un autre nom.", tool="ffuf-vhosts"))
+    if ports & {139, 445}:
+        out.append(_enum("smb", "medium", "Regarder les partages SMB sans identifiant",
+                         "Un partage lisible livre souvent le premier mot de passe.", tool="smb-grab",
+                         values={"share": "", "user": "", "password": ""}))
+    if 21 in ports:
+        out.append(_enum("ftp", "low", "Essayer la connexion FTP anonyme",
+                         "Utilisateur « anonymous », n'importe quel mot de passe.", tool="ftp-client"))
+    if any(c.secret and c.kind == "mot de passe" and c.valid is None for c in state.creds):
+        out.append(_enum("creds", "high", "Essayer les identifiants trouvés",
+                         "Un mot de passe trouvé quelque part sert souvent ailleurs : SSH, SMB, WinRM, page web.",
+                         goto="creds"))
+    return out[:12]
+
+
 # ── Assemblage ───────────────────────────────────────────────────────────────
 
 def build(state: State, sessions: list[dict] | None = None) -> dict:
     sig = _signals(state, sessions or [])
     done, hidden = set(state.quest_done or []), set(state.quest_hidden or [])
     quests = _main_line(sig)
-    for q in _side_quests(state) + _entry_quests(state, sig):
+    for q in _enum_quests(state, sig) + _side_quests(state) + _entry_quests(state, sig):
         if q["id"] in hidden:
             continue
         if q["id"] in done:

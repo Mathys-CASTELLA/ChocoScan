@@ -75,6 +75,7 @@ class Finding:
     proofs: list[dict] = field(default_factory=list)    # preuves liées, copiées (proofs.py)
     edb_id: str = ""            # identifiant Exploit-DB (source "searchsploit")
     poc_path: str = ""          # chemin local du PoC dans la base exploitdb (source "searchsploit")
+    request: dict = field(default_factory=dict)         # requête à rejouer au Repeater (tests web guidés)
 
 
 @dataclass
@@ -194,6 +195,7 @@ class State:
     privesc: dict = field(default_factory=dict)                   # dernière sonde PrivEsc : findings, raw, os, ts (quests.py)
     quest_done: list[str] = field(default_factory=list)           # quêtes secondaires cochées à la main
     quest_hidden: list[str] = field(default_factory=list)         # quêtes secondaires masquées
+    quests_on: bool = True                                        # mode quête affiché (bouton en haut)
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         # Champs inconnus ignorés : un state.json écrit par une autre version de ChocoScan

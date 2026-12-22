@@ -47,7 +47,7 @@ FLAG_RE = re.compile(r"^-{1,2}[A-Za-z][A-Za-z-]{0,30}$")
 OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
 PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat", "users",
            "subdomains", "httpx", "urls", "nuclei", "arjun", "takeover", "captures", "jsscan",
-           "abcompare", "leadcheck", "airodump", "hcxcapture", "wpahash", "wifikey",
+           "abcompare", "leadcheck", "webprobe", "airodump", "hcxcapture", "wpahash", "wifikey",
            "cloudrecon", "cloudenum", "cloudident", "prowler", "harvester", "osintmail", "holehe", "trufflehog",
            "osintip", "osintmeta", "crosslinked", "whatweb", "webver", "badsecrets",
            "gobuster", "feroxbuster", "nikto", "filecrack", "johncrack", "responder", "wpscan"}

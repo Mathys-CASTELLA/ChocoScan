@@ -138,6 +138,7 @@ class WorkspacePatch(BaseModel):
     rate_limit: float | None = None
     recon_every_days: int | None = None
     ai_mode: bool | None = None
+    quests_on: bool | None = None
     ai_objective: str | None = None
     wifi_scope: list[str] | None = None
     wifi_target: dict | None = None
@@ -1231,6 +1232,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                            "essid": str(body.wifi_target.get("essid", ""))[:32]} if body.wifi_target else {}
 
         def apply(st):
+            if body.quests_on is not None:
+                st.quests_on = body.quests_on
             if body.ai_mode is not None:
                 st.ai_mode = body.ai_mode
             if body.ai_objective is not None and body.ai_objective.strip() != st.ai_objective:
@@ -2787,7 +2790,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         ws.update(lambda s: journal_mod.add_entry(s, "note", f"PoC lancé : {poc.name}", phase="access"))
         return job.to_dict()
 
-    @app.post("/api/workspaces/{name}/quests/{quest_id}", dependencies=[api])
+    @app.post("/api/workspaces/{name}/quests/{quest_id:path}", dependencies=[api])
     def set_quest(name: str, quest_id: str, body: QuestToggle):
         ws = ws_or_404(name)
         try:
@@ -2796,7 +2799,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(400, str(e))
         return quests_view(ws)
 
-    @app.delete("/api/workspaces/{name}/quests/{quest_id}", dependencies=[api])
+    @app.delete("/api/workspaces/{name}/quests/{quest_id:path}", dependencies=[api])
     def hide_quest(name: str, quest_id: str):
         ws = ws_or_404(name)
         try:

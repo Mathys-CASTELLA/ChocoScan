@@ -395,7 +395,31 @@ def parse_leadcheck(base: Path, console: str, state) -> ParseResult:
     return res
 
 
-PARSERS = {"subdomains": parse_subdomains, "httpx": parse_httpx, "urls": parse_urls,
+_PROBE_TITLES = {"lfi": "Lecture de fichier (LFI) probable", "ssti": "Injection de template probable",
+                 "cmd": "Injection de commandes probable"}
+
+
+def parse_webprobe(base: Path, console: str, state) -> ParseResult:
+    """Réactions des tests web guidés : la requête qui a réagi est gardée pour le Repeater."""
+    res = ParseResult()
+    for r in _jsonl(base, ".json"):
+        url, param, test = (str(r.get(k) or "") for k in ("url", "param", "test"))
+        if test not in _PROBE_TITLES or not _in_scope(url, state):
+            continue
+        p = _safe_urlsplit(url)
+        if p is None:
+            continue
+        method, data = str(r.get("method") or "GET"), str(r.get("data") or "")
+        res.findings.append(Finding(
+            source="verif", title=f"{_PROBE_TITLES[test]} : « {param} » sur {p.netloc}{p.path or '/'}",
+            url=url, severity="high", status=r.get("status"),
+            detail=f"{method} · {param}={r.get('payload', '')!s} → {r.get('evidence', '')}",
+            request={"test": test, "method": method, "url": url, "body": data,
+                     "headers": "Content-Type: application/x-www-form-urlencoded" if data else ""}))
+    return res
+
+
+PARSERS = {"webprobe": parse_webprobe, "subdomains": parse_subdomains, "httpx": parse_httpx, "urls": parse_urls,
            "nuclei": parse_nuclei, "arjun": parse_arjun, "takeover": parse_takeover,
            "captures": parse_captures, "jsscan": parse_jsscan, "abcompare": parse_abcompare,
            "leadcheck": parse_leadcheck}

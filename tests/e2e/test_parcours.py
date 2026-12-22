@@ -281,3 +281,13 @@ def test_par_ou_commencer(page, target):
     page.locator('#tabs [data-phase="exploits"]').click()
     expect(page.locator("#extra")).to_contain_text("Par où commencer")
     expect(page.locator("#extra")).to_contain_text("CVE-2011-2523")
+
+
+def test_mode_quete_se_coupe(page, target):
+    page.locator('#tabs [data-phase="enum"]').click()
+    expect(page.locator(".quests")).to_contain_text("Prendre pied sur la machine")
+    page.locator("#quest-toggle").click()
+    expect(page.locator("#quest-toggle")).to_contain_text("coupées")
+    expect(page.locator(".quests")).to_have_count(0)
+    page.locator("#quest-toggle").click()
+    expect(page.locator(".quests")).to_contain_text("Prendre pied sur la machine")
