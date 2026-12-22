@@ -116,15 +116,17 @@ def test_reverse_shell_puis_flag_puis_writeup(page, target, api, tmp_path):
     expect(page.locator(".j-preview")).to_contain_text(flag)
 
 
-def test_repeater_envoie_note_la_faille_et_respecte_le_scope(page, target, box):
+def test_repeater_preuve_liee_jusqu_au_rapport_et_scope(page, target, box):
     page.locator("#repeater-btn").click()
     dlg = page.locator("#dlg-repeater")
     dlg.locator(".rep-urlin").fill(f"{box}/?id=choco")
     dlg.get_by_role("button", name="Envoyer").click()
     expect(dlg.locator(".rep-out")).to_contain_text("chemin=/?id=choco")
-    page.once("dialog", lambda d: d.accept("Injection SQL sur id"))
-    dlg.get_by_role("button", name="Noter une vulnérabilité").click()
-    expect(page.locator("#toast")).to_contain_text("journal")
+    dlg.get_by_role("button", name="Lier à un résultat").click()
+    link = page.locator("#dlg-exploit")
+    link.locator(".proof-new").fill("Injection SQL sur id")
+    link.get_by_role("button", name="Noter et lier").click()
+    expect(page.locator("#toast")).to_contain_text("preuve liée")
 
     dlg.locator(".rep-urlin").fill("http://hors-scope.example/")
     dlg.get_by_role("button", name="Envoyer").click()
@@ -133,6 +135,31 @@ def test_repeater_envoie_note_la_faille_et_respecte_le_scope(page, target, box):
     page.keyboard.press("Escape")
     tab(page, "Journal")
     expect(page.locator("#extra")).to_contain_text("Injection SQL sur id")
+
+    # Le résultat garde la requête exacte, et le brouillon de rapport la reprend
+    tab(page, "Exploits")
+    row = page.locator("#extra tr", has_text="Injection SQL sur id")
+    row.get_by_role("button", name="Preuve").click()
+    expect(link.locator(".proof-text").first).to_contain_text("GET /?id=choco HTTP/1.1")
+    link.get_by_role("button", name="Fermer").click()
+    row.get_by_role("button", name="Rapport").click()
+    expect(link.locator(".report-md")).to_contain_text("GET /?id=choco HTTP/1.1")
+    expect(link.locator(".report-md")).to_contain_text("chemin=/?id=choco")
+
+
+def test_extrait_de_console_lie_a_un_resultat(page, target):
+    run_nmap(page)
+    expect(page.locator("#console")).to_contain_text("22/tcp open ssh")
+    page.locator("#flt").fill("22/tcp")
+    page.locator("#flt-proof").click()
+    link = page.locator("#dlg-exploit")
+    link.locator(".proof-new").fill("SSH exposé")
+    link.get_by_role("button", name="Noter et lier").click()
+    expect(page.locator("#toast")).to_contain_text("preuve liée")
+    tab(page, "Exploits")
+    page.locator("#extra tr", has_text="SSH exposé").get_by_role("button", name="Preuve").click()
+    expect(link).to_contain_text("Extrait de la sortie")
+    expect(link.locator(".proof-text").last).to_have_text("22/tcp open ssh")
 
 
 def test_mission_coffre_partage_et_chemin_d_attaque(page, target, api):

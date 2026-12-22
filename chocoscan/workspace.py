@@ -70,6 +70,8 @@ class Finding:
     refs: list[dict] = field(default_factory=list)      # {"url", "tags"} : avis, correctifs, exploits
     target: str = ""            # ce qui est touché : « 10.10.11.5:80 nginx 1.18.0 » ou l'URL de l'appli web
     kev_recent: str = ""        # CVE KEV récente reliée à la techno, sans version précise : date d'ajout au KEV
+    job: str = ""               # job qui l'a trouvé en premier
+    proofs: list[dict] = field(default_factory=list)    # preuves liées, copiées (proofs.py)
 
 
 @dataclass
@@ -126,6 +128,7 @@ class Entry:
     job: str = ""                # job d'origine
     command: str = ""            # commande exacte (pour le writeup)
     status: str = ""             # statut du job (done, failed, cancelled)
+    ref: str = ""                # origine d'une preuve : « repeater:<id> »
 
 
 SUSPICIOUS_DESC = re.compile(r"pass|pwd|mdp|mot de passe|temp|initial|default|\bpw\b", re.I)
@@ -575,11 +578,14 @@ def merge_results(state: State, services=(), urls=(), findings=()) -> None:
         if url not in state.urls:
             state.urls.append(url)
 
-    seen = {(f.source, f.title, f.url) for f in state.findings}
+    seen = {(f.source, f.title, f.url): f for f in state.findings}
     for f in findings:
-        if (f.source, f.title, f.url) not in seen:
-            seen.add((f.source, f.title, f.url))
+        old = seen.setdefault((f.source, f.title, f.url), f)
+        if old is f:
             state.findings.append(f)
+        else:                                 # déjà connu : on complète seulement ce qui manquait
+            old.job = old.job or f.job
+            old.proofs = old.proofs or f.proofs
 
 
 MAX_WEBAPPS = 300

@@ -277,6 +277,10 @@ def test_verify_flow_confirms_with_real_job(isolated_home, fake_nvd):
         assert r.status_code == 200, r.text
         st = wait_for(c, lambda st: [f for f in st["findings"] if f["source"] == "cve"][0]["confidence"] != PROBABLE, 50)
         assert [f for f in st["findings"] if f["source"] == "cve"][0]["confidence"] == CONFIRMED
+        # La commande et la ligne qui la confirment restent liées à la CVE, jusqu'au rapport
+        proof = [f for f in Workspace("box").load().findings if f.source == "cve"][0].proofs[0]
+        assert "python3 -c" in proof["command"] and "VULNERABLE on 10.10.11.5 9000" in proof["text"]
+        assert "VULNERABLE on 10.10.11.5 9000" in c.get("/api/workspaces/box/writeup.md?style=pentest", headers=H).text
         # Hors scope : refusé
         Workspace("box").update(lambda st: (st.services.append(Service("8.8.8.8", 9000, **demo)), cves.refresh(st)))
         r = c.post("/api/workspaces/box/cves/verify", headers=H,

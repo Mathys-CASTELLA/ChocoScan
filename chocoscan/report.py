@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import os
 import time
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from chocoscan import proofs
 from chocoscan.registry import MODE_LABEL
 from chocoscan.workspace import State
 
@@ -76,7 +78,7 @@ def _duration(seconds: float) -> str:
 
 
 def _clean_command(cmd: str, job_id: str, tool: str, jobs_dir) -> str:
-    """Chemins internes de ChocoScan remplacés par des noms courts, lisibles dans un writeup."""
+    """Commande lisible dans un writeup : chemins internes raccourcis, jetons de session masqués."""
     seps = ("/", os.sep) if os.sep != "/" else ("/",)
     if jobs_dir is not None:
         jdir = str(jobs_dir)
@@ -87,7 +89,7 @@ def _clean_command(cmd: str, job_id: str, tool: str, jobs_dir) -> str:
     if home not in ("/", ""):
         for sep in seps:
             cmd = cmd.replace(home + sep, "~/")
-    return cmd
+    return proofs.redact_command(cmd)
 
 
 def _fence(text: str, lang: str = "") -> list[str]:
@@ -117,8 +119,21 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
     from chocoscan.workspace import SUSPICIOUS_DESC
     sus_users = [u for u in state.users if u.desc and SUSPICIOUS_DESC.search(u.desc)]
 
+    def proof_lines(f, skip=frozenset()) -> list[str]:
+        clean = lambda ref: (lambda cmd: _clean_command(cmd, ref.partition(":")[2], job_tool.get(ref.partition(":")[2], ""), jobs_dir))
+        return [line for p in f.proofs if p.get("ref") not in skip
+                for line in proofs.render(p, clean(p.get("ref", "")))]
+
+    in_journal = {e.ref for e in entries if e.ref}
+    # Résultats prouvés à la main ou par un outil, et pas déjà racontés dans le journal
+    proven = [f for f in state.findings if f.proofs and f.confidence != "écarté"]
+    proven_refs = {p.get("ref") for f in proven for p in f.proofs}
+
     def render_entry(e) -> list[str]:
         out = []
+        if e.ref:                              # requête du Repeater : jamais la session dans un rapport
+            told = style == "pentest" and e.ref in proven_refs       # preuve déjà dans les constats
+            e = replace(e, detail="" if told else proofs.redact(e.detail))
         if e.kind == "job":
             if e.status in ("failed", "cancelled"):
                 return []
@@ -167,6 +182,10 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
                          + (" …" if len(state.users) > 60 else ""), ""]
             if pid == "exploits" and confirmed:
                 body += [f"- **{f.cve}** ({f.confidence}) sur {f.host}:{f.port} : {f.title}" for f in confirmed] + [""]
+            if pid == "exploits" and style != "pentest":        # rapport de pentest : déjà dans les constats
+                for f in proven:
+                    if shown := proof_lines(f, skip=in_journal):
+                        body += [f"**Preuve : {f.title}**" + (f" sur `{f.url}`" if f.url and not f.cve else ""), "", *shown]
             if pid == "access" and valid_creds:
                 body += ["| Utilisateur | Secret | Type | Service | Source |", "|---|---|---|---|---|"]
                 body += [f"| {c.user} | `{c.secret}` | {c.kind} | {c.service} | {c.source} |" for c in valid_creds] + [""]
@@ -216,7 +235,9 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
         return "\n".join(lines) + "\n"
 
     # Trame de rapport de test d'intrusion
-    issues = []   # (titre, détail, preuve, recommandation)
+    issues = []   # (titre, détail, lignes de preuve, recommandation, gravité)
+    text_proof = lambda t: _fence(t, "text") + [""] if t else []
+    grade = lambda f: (f"CVSS {f.score:g}" if f.score is not None else SEVERITY_FR.get(f.severity, "à évaluer"))
     for f in confirmed:
         detail = f"{f.description or f.title} (confiance : {f.confidence})"
         if f.cvss_vector or f.cwes:
@@ -225,23 +246,29 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
         patches = [r["url"] for r in f.refs if "Patch" in r.get("tags", []) or "Vendor Advisory" in r.get("tags", [])][:3]
         if patches:
             fix += " Références : " + ", ".join(patches)
-        issues.append((f"{f.cve} sur {f.target or f'{f.host}:{f.port}'}", detail, f.detail, fix))
+        issues.append((f"{f.cve} sur {f.target or f'{f.host}:{f.port}'}", detail, text_proof(f.detail) + proof_lines(f), fix, grade(f)))
+    done = {id(f) for f in confirmed}
+    for f in proven:
+        if id(f) not in done:
+            where = f.url or f.target or f.host
+            issues.append((f.title + (f" sur {where}" if where else ""), f.detail, proof_lines(f), "_À compléter._", grade(f)))
+    told = {f"nuclei [{f.severity}] {f.title} sur {f.url}" for f in proven}
     for e in entries:
-        if e.kind == "vuln" and not e.text.startswith("CVE-"):
-            issues.append((e.text, "", e.detail, "_À compléter._"))
+        if e.kind == "vuln" and not e.text.startswith("CVE-") and e.text not in told and not (e.ref and e.ref in proven_refs):
+            issues.append((e.text, "", text_proof(proofs.redact(e.detail) if e.ref else e.detail), "_À compléter._", "à évaluer"))
     cracked = [c for c in state.creds if c.source.startswith("cassé")]
     if cracked:
         issues.append(("Mots de passe faibles (cassés hors ligne)",
-                       ", ".join(sorted({c.user for c in cracked})), "",
-                       "Imposer une politique de mots de passe longs et non triviaux ; surveiller les comptes exposés au roasting."))
+                       ", ".join(sorted({c.user for c in cracked})), [],
+                       "Imposer une politique de mots de passe longs et non triviaux ; surveiller les comptes exposés au roasting.", "à évaluer"))
     if sus_users:
         issues.append(("Mot de passe dans la description d'un compte",
-                       ", ".join(u.name for u in sus_users), "\n".join(f"{u.name} : {u.desc}" for u in sus_users),
-                       "Retirer les secrets des attributs de l'annuaire et changer les mots de passe concernés."))
+                       ", ".join(u.name for u in sus_users), text_proof("\n".join(f"{u.name} : {u.desc}" for u in sus_users)),
+                       "Retirer les secrets des attributs de l'annuaire et changer les mots de passe concernés.", "à évaluer"))
     reused = [c for c in state.creds if c.valid and c.kind == "mot de passe"]
     if reused:
         issues.append(("Identifiants valides obtenus", ", ".join(sorted({c.user + (f' ({c.service})' if c.service else '') for c in reused})),
-                       "", "Changer les mots de passe concernés et vérifier leur réutilisation."))
+                       [], "Changer les mots de passe concernés et vérifier leur réutilisation.", "à évaluer"))
 
     lines = [f"# Rapport de test d'intrusion : {state.name}", "",
              "## 1. Informations générales", "",
@@ -258,13 +285,13 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
              "## 3. Constats", ""]
     if issues:
         lines += ["| # | Constat | Gravité |", "|---|---|---|"]
-        lines += [f"| V{i} | {t} | à évaluer |" for i, (t, *_rest) in enumerate(issues, 1)] + [""]
-        for i, (title, detail, proof, reco) in enumerate(issues, 1):
+        lines += [f"| V{i} | {t} | {g} |" for i, (t, *_rest, g) in enumerate(issues, 1)] + [""]
+        for i, (title, detail, proof, reco, _grade) in enumerate(issues, 1):
             lines += [f"### V{i}. {title}", ""]
             if detail:
                 lines += [f"**Description** : {detail}", ""]
             if proof:
-                lines += ["**Preuve** :", ""] + _fence(proof, "text") + [""]
+                lines += ["**Preuve** :", ""] + proof
             lines += [f"**Recommandation** : {reco}", ""]
     else:
         lines += ["_Aucun constat enregistré._", ""]
@@ -425,8 +452,17 @@ def _path(url: str) -> str:
     return (p.path or "/") + (f"?{p.query}" if p.query else "")
 
 
-def bounty_report(state: State, f) -> str:
-    """Brouillon de rapport au format attendu par HackerOne, YesWeHack ou Intigriti."""
+def _origin_of(url: str) -> str:
+    u = urlsplit(url)
+    return f"{u.scheme}://{u.netloc}"
+
+
+def bounty_report(state: State, f, origin: dict | None = None) -> str:
+    """Brouillon de rapport au format attendu par HackerOne, YesWeHack ou Intigriti.
+
+    Les preuves liées au résultat remplissent les étapes et la section Preuve ; sans preuve liée,
+    `origin` (le job qui a trouvé le résultat, vu comme une preuve) en tient lieu.
+    """
     asset = f.url or f.host or state.target
     sev = (f"{SEVERITY_FR[f.severity]} d'après {f.source}, à recalculer avec CVSS 3.1 "
            "(https://www.first.org/cvss/calculator/3.1)" if f.severity in SEVERITY_FR
@@ -434,6 +470,25 @@ def bounty_report(state: State, f) -> str:
     title = f.title
     for prefix in ("[critical] ", "[high] ", "[medium] ", "[low] ", "[info] "):
         title = title.replace(prefix, "")
+    shown = f.proofs or ([origin] if origin else [])
+    if shown:
+        steps = []
+        for n, p in enumerate(shown, 1):
+            nth = f" {n}" if len(shown) > 1 else ""
+            what = "Envoyer la requête" if p.get("request") else "Lancer la commande" if p.get("command") else "Reprendre l'extrait"
+            steps += [f"{n}. {what} de la preuve{nth} ci-dessous" + (f" vers `{_origin_of(p['url'])}`" if p.get("url") else "") + "."]
+        steps += [f"{len(shown) + 1}. Constater que … (à compléter : ce que la réponse montre, et pourquoi c'est un problème)", ""]
+        proof = (["_Cookies et jetons de session masqués par ChocoScan._", ""]
+                 if any(proofs.masked(p) for p in shown) else [])
+        for n, p in enumerate(shown, 1):
+            proof += ([f"### Preuve {n}", ""] if len(shown) > 1 else []) + proofs.render(p, lambda c: _clean_command(c, "", "", None))
+    else:
+        steps = [f"1. Ouvrir `{asset}`" + (f" avec l'en-tête `{state.header}`" if state.header else "") + ".",
+                 "2. …", "3. Constater que …", "",
+                 "Requête HTTP complète (copiée depuis Burp) :", "", "```http", f"GET {_path(asset)} HTTP/1.1",
+                 f"Host: {urlsplit(asset).netloc if '://' in asset else asset}",
+                 *([state.header] if state.header else []), "```", ""]
+        proof = ["Capture d'écran, réponse du serveur ou vidéo courte. Montre l'impact, pas seulement le symptôme.", ""]
     L = [f"# {title} sur {asset}", "",
          "> Brouillon généré par ChocoScan. Reproduis le problème à la main, retire ce qui n'est pas prouvé "
          "et vérifie que l'asset est bien dans le scope du programme avant d'envoyer.", "",
@@ -443,11 +498,8 @@ def bounty_report(state: State, f) -> str:
          "À réécrire en deux ou trois phrases : quoi, où, et ce que ça permet.", "",
          f"- Piste : {title}", f"- Trouvé par : {f.source}" + (f" ({f.detail})" if f.detail else ""), "",
          "## Étapes pour reproduire", "",
-         f"1. Ouvrir `{asset}`" + (f" avec l'en-tête `{state.header}`" if state.header else "") + ".",
-         "2. …", "3. Constater que …", "",
-         "Requête HTTP complète (copiée depuis Burp) :", "", "```http", f"GET {_path(asset)} HTTP/1.1", f"Host: {urlsplit(asset).netloc if '://' in asset else asset}",
-         *( [state.header] if state.header else [] ), "```", "",
-         "## Preuve (PoC)", "", "Capture d'écran, réponse du serveur ou vidéo courte. Montre l'impact, pas seulement le symptôme.", "",
+         *steps,
+         "## Preuve (PoC)", "", *proof,
          "## Impact", "", _impact_hint(f"{f.title} {f.detail}"), "",
          "## Remédiation proposée", "", "…", "",
          "## Références", ""]

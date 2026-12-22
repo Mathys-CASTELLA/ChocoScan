@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+import contextlib
 import json
 import os
 import re
@@ -19,7 +20,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from chocoscan import cloud, cves, hashes, journal, osint, shells, wifi
+from chocoscan import cloud, cves, hashes, journal, osint, proofs, shells, wifi
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import (Workspace, host_in_scope, merge_hostnames, merge_results, merge_subdomains, merge_users,
@@ -388,6 +389,10 @@ class JobManager:
                 console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
                 result = get_parser(tool.parser)(out_base, console, ws.load())
                 counts = {}
+                for f in result.findings:            # chaque résultat garde le job qui l'a trouvé
+                    f.job = job.id
+                    for p in f.proofs:
+                        p.update(ref=f"job:{job.id}", command=job.command[:2000])
 
                 news = {}
 
@@ -434,6 +439,10 @@ class JobManager:
                         if not vulnerable and job.returncode != 0:
                             continue        # la commande a échoué : on ne conclut rien
                         cves.apply_verdict(st, cve_id, host, port, vulnerable)
+                        for f in st.findings if vulnerable else ():
+                            if (f.source, f.cve, f.host, f.port) == ("cve", cve_id, host, port):
+                                with contextlib.suppress(ValueError):       # déjà 10 preuves
+                                    proofs.attach(f, proofs.from_job(job.to_dict(), proofs.excerpt(console, f)))
                     found[:] = journal.changes(before, st)
                 ws.update(apply)
                 for kind, items in news.items():

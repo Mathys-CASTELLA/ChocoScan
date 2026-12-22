@@ -334,6 +334,11 @@ def refresh(state, lookup=None, known: dict[str, Known] | None = None,
                     continue
             fresh.append(finding_for(svc, cve, conf, reason, known.get(cve.id)))
     fresh += kev_findings(state, fresh, old, known, kev_entries, details)
+    for f in fresh:                                     # un nouveau calcul ne perd pas les preuves liées
+        prev = old.pop((f.cve, f.host, f.port), None)
+        if prev and prev is not f:
+            f.job, f.proofs = prev.job, prev.proofs
+    fresh += [f for f in old.values() if f.proofs]
     state.findings = [f for f in state.findings if f.source != "cve"] + fresh
     return len(fresh)
 

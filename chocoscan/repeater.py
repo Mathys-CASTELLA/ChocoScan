@@ -556,8 +556,8 @@ def set_note(ws, entry_id: str, note: str) -> bool:
     return False
 
 
-def as_text(entry: dict, limit: int = 4000) -> str:
-    """Requête et début de réponse en texte brut (pour le journal de bord et le writeup)."""
+def as_parts(entry: dict, limit: int = 4000) -> tuple[str, str]:
+    """(requête, début de réponse) en texte brut, pour le journal de bord et les preuves."""
     q, r = entry["request"], entry["response"]
     hdr_lines = [x for x in q["headers"].splitlines() if x.strip()]
     has_host = any(x.partition(":")[0].strip().lower() == "host" for x in hdr_lines)
@@ -578,6 +578,13 @@ def as_text(entry: dict, limit: int = 4000) -> str:
         body = "(binaire)" if r.get("binary") else r["body"][:limit]
         resp = "\n".join([f"HTTP/1.1 {r['status']} {r.get('reason', '')}".rstrip()]
                          + [f"{k}: {v}" for k, v in r["headers"]]) + "\n\n" + body
+    return req, resp
+
+
+def as_text(entry: dict, limit: int = 4000) -> str:
+    """Requête et début de réponse dans un seul texte (journal de bord et writeup)."""
+    req, resp = as_parts(entry, limit)
+    r = entry["response"]
     return f"{req}\n\n──────── réponse ({r.get('elapsed_ms', 0)} ms, {r['size']} octets) ────────\n{resp}"
 
 

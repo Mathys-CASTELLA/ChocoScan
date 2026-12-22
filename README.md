@@ -423,7 +423,9 @@ Modifie un paramètre et renvoie : chaque envoi est gardé dans l'**historique**
 
 - **Coller une requête brute** : « Copy request » de Burp ou les en-têtes copiés depuis le navigateur ;
 - **Copier en curl** : la même requête en commande, pour le writeup ;
-- **📌 Épingler au journal** / **⚠ Noter une vulnérabilité** : requête et réponse vont dans le journal de bord ;
+- **📌 Épingler au journal** : requête et réponse vont dans le journal de bord ;
+- **🔗 Lier à un résultat** : note une vulnérabilité, ou complète un résultat, avec cette requête et sa réponse
+  comme preuve (voir [Preuves liées](#preuves-liées)) ;
 - **🔁 Repeater** sur chaque résultat qui a une URL (ffuf, URLs, nuclei…) pour partir de là ;
 - **Envoi brut** : le chemin part octet pour octet, pour les exploits path-based (IIS/ASP.NET) ;
 - **§FUZZ§ (Intruder)** : une série de 200 variations au plus, avec les écarts de taille surlignés.
@@ -828,6 +830,21 @@ chemins raccourcis et **flags masqués** par défaut.
 
 <p align="center"><img src="docs/img/workspace-rapport.png" width="820" alt="Workspace & rapport : fiche complète de la cible"><br><sub><i>Workspace & rapport : fiche complète de la cible</i></sub></p>
 
+#### Preuves liées
+
+Chaque résultat peut porter ses preuves (10 au plus), reprises telles quelles dans le writeup, le rapport de
+pentest et le brouillon bug bounty :
+
+- **automatiquement** : une CVE confirmée par **Vérifier** garde la commande et les lignes qui la prouvent ; un
+  résultat nuclei (sévérité low et plus) garde la requête et la réponse exactes ;
+- **depuis le Repeater** : **🔗 Lier à un résultat**, existant ou nouveau ;
+- **depuis la console** : sélectionne les lignes utiles, puis **🔗 Preuve**.
+
+Le bouton **🔗 Preuve** d'un résultat les affiche, ouvre la console d'origine et permet de les retirer. Ce sont
+des copies : vider l'historique du Repeater ne les efface pas. Dans les rapports, les en-têtes `Cookie`,
+`Authorization` et jetons courants sont masqués, dans les preuves comme dans les commandes. Le corps des réponses ne l'est pas : relis-le
+avant d'envoyer.
+
 ---
 
 ## Personnaliser ChocoScan
@@ -1003,6 +1020,7 @@ chocoscan/
 ├── jobs.py         lancement, sortie en direct, stdin, arrêt, parseurs, fusion des résultats
 ├── playbooks.py    enchaînement d'outils (for_each, conditions, identifiants)
 ├── autopilot.py    pilote automatique et rapport final
+├── proofs.py       preuves liées aux résultats
 ├── workspace.py    fiche de la cible, scopes, fusion des résultats, users.txt
 ├── dashboard.py    carte de la cible, avancement, prochaines actions
 ├── overview.py     vue d'ensemble de toutes les cibles
