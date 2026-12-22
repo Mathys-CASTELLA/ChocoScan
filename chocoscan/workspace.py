@@ -178,6 +178,8 @@ class State:
     osint_infra: dict = field(default_factory=dict)                # IP du client -> pays, ville, fournisseur, ports Shodan
     osint_names: list[dict] = field(default_factory=list)          # noms d'employés (CrossLinked, métadonnées) : name, source
     osint_meta: dict = field(default_factory=dict)                 # dernier résumé des métadonnées de documents
+    mission: str = ""                                              # engagement commun à plusieurs cibles (mission.py)
+    via: str = ""                                                  # cible par laquelle on atteint celle-ci (pivot)
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         # Champs inconnus ignorés : un state.json écrit par une autre version de ChocoScan

@@ -302,6 +302,19 @@ recherche.
 
 <p align="center"><img src="docs/img/vue-ensemble.png" width="820" alt="🗺 Vue d'ensemble : toutes les cibles de la session, rangées par mode puis par réseau"><br><sub><i>🗺 Vue d'ensemble : toutes les cibles de la session, rangées par mode puis par réseau</i></sub></p>
 
+**🔗 Mission : plusieurs cibles d'un même engagement.** Donne le même nom de mission à plusieurs
+cibles (fenêtre « + Nouvelle cible » ou onglet Workspace & rapport), ou indique par quelle cible on
+atteint une machine interne. « + Cible » dans l'onglet Pivot remplit les deux.
+
+- **Coffre partagé** (onglet Identifiants) : tous les identifiants de la mission, où ils ont été trouvés
+  et où ils sont valides. **Utiliser ici** en copie un dans la cible ouverte, « pas testé ».
+- **Chemin d'attaque** (Vue d'ensemble) : qui mène à qui, par un pivot (trait plein) ou par un
+  identifiant trouvé sur une machine et marqué valide sur une autre (pointillés). Un clic ouvre la cible.
+
+Rien n'est partagé entre deux missions, et le scope de chaque cible reste le sien.
+
+<p align="center"><img src="docs/img/mission.png" width="820" alt="Chemin d'attaque d'une mission : du serveur web au contrôleur de domaine, par pivot et par identifiants réutilisés"><br><sub><i>Chemin d'attaque d'une mission : du serveur web au contrôleur de domaine, par pivot et par identifiants réutilisés</i></sub></p>
+
 **💾 Sessions : sauvegarder et reprendre.** Facultatif : la cible s'enregistre déjà toute seule, et
 l'export Markdown reste la voie simple pour un compte rendu. Une **sauvegarde** est un point de
 reprise complet et daté (scope, services, résultats, identifiants, utilisateurs, notes, journal,
@@ -993,6 +1006,7 @@ chocoscan/
 ├── workspace.py    fiche de la cible, scopes, fusion des résultats, users.txt
 ├── dashboard.py    carte de la cible, avancement, prochaines actions
 ├── overview.py     vue d'ensemble de toutes les cibles
+├── mission.py      mission : coffre d'identifiants commun, chemin d'attaque
 ├── nvd.py, cves.py recherche NVD (CPE, cache, débit) et comparaison des versions
 ├── kev.py          catalogue CISA KEV local : techno courante ↔ CVE exploitées récemment
 ├── webapps.py      applis web avec version (WhatWeb, httpx, chocoscan webver) pour leurs CVE
@@ -1045,7 +1059,7 @@ qu'un clic a échoué.
 
 **Tests d'interface.** `tests/e2e` lance le vrai ChocoScan dans Chromium et refait le parcours d'une
 box : créer la cible, nmap (simulé), tous les onglets sur ordinateur et mobile, reverse shell reçu, flag,
-Repeater, writeup. Une erreur JavaScript, une erreur 500 ou une page qui déborde fait échouer le test.
+Repeater, writeup, coffre de mission. Une erreur JavaScript, une erreur 500 ou une page qui déborde fait échouer le test.
 Rien ne sort de la machine. Sans Playwright, ces tests sont ignorés.
 
 ```bash

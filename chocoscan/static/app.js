@@ -724,6 +724,7 @@ function drawOverview() {
       t.by_mode.bounty ? tile(t.pending, "rapports en attente") : null,
       t.by_mode.bounty ? tile(`${t.paid} €`, "primes reçues", t.paid ? "win" : "") : null].filter(Boolean)),
     t.targets ? bar : null,
+    ...(OV.data.missions || []).map((m) => h("div", { class: "panel ov-chain" }, h("h3", {}, `🔗 ${m.mission} : chemin d'attaque`), chainMap(m))),
     h("div", { class: "ov-bar" }, chip("", "Tout", t.targets), chip("ctf", MODE_BTN.ctf, t.by_mode.ctf),
       chip("reel", MODE_BTN.reel, t.by_mode.reel), chip("bounty", MODE_BTN.bounty, t.by_mode.bounty), search),
     sections].filter(Boolean));
@@ -1138,6 +1139,7 @@ function newWorkspaceDialog(prefill) {
         name: f.get("name"), target: f.get("target"), domain: f.get("domain"), mode: f.get("mode"),
         scope: f.get("scope").split(",").map((s) => s.trim()).filter(Boolean),
         exclude: f.get("exclude").split(",").map((s) => s.trim()).filter(Boolean), header: f.get("header").trim(),
+        mission: f.get("mission").trim(), via: f.get("via").trim(),
       }});
       await loadWorkspaces(f.get("name"));
     } catch (e) { toast(e.message, true); }
@@ -3990,9 +3992,13 @@ function revshellChain(r) {
   ];
 }
 
+// L'onglet est redessiné dès qu'un job se termine : la saisie et la commande affichée restent
+const RV = { ws: "", lhost: null, lport: null, os: "linux", chain: null };
+
 function revshellBlock() {
-  const lhost = h("input", { value: S.state.lhost || S.lhost, placeholder: "IP tun0" });
-  const lport = h("input", { value: S.reg.defaults.lport || "4444", size: 6 });
+  if (RV.ws !== S.ws) Object.assign(RV, { ws: S.ws, lhost: null, lport: null, os: "linux", chain: null });
+  const lhost = h("input", { value: RV.lhost ?? (S.state.lhost || S.lhost), placeholder: "IP tun0" });
+  const lport = h("input", { value: RV.lport ?? (S.reg.defaults.lport || "4444"), size: 6 });
   const list = h("div");
   const ws = S.ws;
   const gen = async (save = false) => {
@@ -4011,12 +4017,13 @@ function revshellBlock() {
       }
     } catch (e) { list.replaceChildren(h("p", { class: "error" }, e.message)); }
   };
-  lhost.oninput = () => { clearTimeout(gen._t); gen._t = setTimeout(() => gen(true), 300); };
-  lport.oninput = () => { clearTimeout(gen._t); gen._t = setTimeout(() => gen(false), 300); };
+  lhost.oninput = () => { RV.lhost = lhost.value; clearTimeout(gen._t); gen._t = setTimeout(() => gen(true), 300); };
+  lport.oninput = () => { RV.lport = lport.value; clearTimeout(gen._t); gen._t = setTimeout(() => gen(false), 300); };
   gen(false);
   // Tout en un clic : payload servi, listener lancé, commande à coller sur la cible
-  const osSel = h("select", {}, h("option", { value: "linux" }, "Linux"), h("option", { value: "windows" }, "Windows"));
-  const chain = h("div");
+  const osSel = h("select", { onchange: () => { RV.os = osSel.value; } },
+    [["linux", "Linux"], ["windows", "Windows"]].map(([v, l]) => h("option", { value: v, selected: v === RV.os }, l)));
+  const chain = h("div", {}, RV.chain ? revshellChain(RV.chain) : null);
   const go = h("button", { onclick: async () => {
     const val = lhost.value.trim();
     const port = Number(lport.value);
@@ -4027,12 +4034,13 @@ function revshellBlock() {
       const r = await api(`/api/workspaces/${ws}/revshell`, { method: "POST",
         body: { lhost: val, lport: port, os: osSel.value } });
       if (S.ws !== ws) return;
+      RV.chain = r;
       chain.replaceChildren(...revshellChain(r));
       await refreshJobs();
       if (r.listener_job && S.ws === ws) await selectShell(r.listener_job);
       if (r.notes.length) toast(r.notes.join(" · "), true);
       else toast("Listener prêt : lance la commande sur la cible");
-    } catch (e) { chain.replaceChildren(h("p", { class: "error" }, e.message)); }
+    } catch (e) { RV.chain = null; chain.replaceChildren(h("p", { class: "error" }, e.message)); }
     finally { go.disabled = false; }
   } }, "⚡ Tout préparer");
   // Ports des listeners qui attendent déjà : pratique quand plusieurs shells tournent
@@ -4047,6 +4055,141 @@ function revshellBlock() {
       + "Chaque shell reçu devient une session à part dans la console.") : null,
     h("p", { class: "small" }, h("strong", {}, "Ou un payload à copier, sans serveur ni listener lancés :")),
     list);
+}
+
+// ── Mission : coffre d'identifiants commun et chemin d'attaque ────────────────
+// Une mission relie plusieurs cibles. Le serveur calcule tout (mission.py) ; ici on
+// dessine la carte et on copie les identifiants du coffre dans la cible ouverte.
+function svgEl(tag, attrs = {}, ...children) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v);
+  }
+  el.append(...children.filter((c) => c != null));
+  return el;
+}
+
+function chainMap(m) {
+  const W = 160, H = 48, COL = 290, ROW = 74, PAD = 14;
+  const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+  const kids = {};
+  m.nodes.forEach((n) => (kids[n.parent] = kids[n.parent] || []).push(n));
+  const pos = {};
+  let row = 0;
+  // En profondeur d'abord : chaque machine à droite de celle qui y mène
+  const place = (n) => {
+    const first = row;
+    (kids[n.name] || []).forEach(place);
+    if (row === first) row += 1;
+    pos[n.name] = { x: PAD + (n.depth + 1) * COL, y: PAD + ((first + row - 1) / 2) * ROW };
+  };
+  (kids[""] || []).forEach(place);
+  const me = { x: PAD, y: PAD + ((row - 1) / 2) * ROW };
+  const depthOf = Object.fromEntries(m.nodes.map((n) => [n.name, n.depth]));
+  const sideways = m.edges.some((e) => depthOf[e.from] === depthOf[e.to]);
+  const deepest = Math.max(...m.nodes.map((n) => n.depth));
+  const width = 2 * PAD + (deepest + 1) * COL + W + (sideways ? 170 : 0), height = 2 * PAD + (row - 1) * ROW + H + 26;
+
+  // Un seul trait par couple de machines, avec tous ses motifs
+  const pairs = {};
+  for (const e of m.edges) {
+    const p = pairs[`${e.from}>${e.to}`] = pairs[`${e.from}>${e.to}`] || { from: e.from, to: e.to, pivot: false, creds: [] };
+    if (e.kind === "pivot") p.pivot = true; else p.creds.push(e.label);
+  }
+  const line = (a, b, cls, label) => {
+    const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2;
+    const ahead = x2 > x1, side = a.x === b.x;            // même colonne : on contourne par la droite
+    const low = Math.max(a.y, b.y) + H + 20;
+    const d = side ? `M${x1},${y1} C${x1 + 60},${y1} ${x1 + 60},${y2} ${x1 + 6},${y2}` : ahead ? `M${x1},${y1} C${x1 + 50},${y1} ${x2 - 50},${y2} ${x2 - 6},${y2}`
+      : `M${a.x + W / 2},${a.y + H} C${a.x + W / 2},${low} ${b.x + W / 2},${low} ${b.x + W / 2},${b.y + H + 6}`;
+    const at = side ? [x1 + 50, (y1 + y2) / 2 + 4] : ahead ? [(x1 + x2) / 2, (y1 + y2) / 2 - 6] : [(a.x + b.x + W) / 2, low - 2];
+    return svgEl("g", { class: `chain-edge ${cls}` }, svgEl("path", { d, "marker-end": "url(#chain-arrow)" }),
+      label ? svgEl("text", { x: at[0], y: at[1], "text-anchor": side ? "start" : "middle" }, svgEl("title", {}, label), cut(label, 19)) : null);
+  };
+  const box = (p, cls, title, sub, open) => svgEl("g", { class: `chain-node ${cls}`, transform: `translate(${p.x},${p.y})`,
+    ...(open ? { role: "button", tabindex: 0, onclick: open, onkeydown: (e) => { if (e.key === "Enter") open(); } } : {}) },
+    svgEl("title", {}, `${title}\n${sub}`), svgEl("rect", { width: W, height: H, rx: 8 }),
+    svgEl("text", { x: 12, y: 20, class: "name" }, cut(title, 18)), svgEl("text", { x: 12, y: 37, class: "sub" }, cut(sub, 24)));
+
+  return h("div", { class: "chain" },
+    svgEl("svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": `Chemin d'attaque de ${m.nodes.length} cibles` },
+      svgEl("defs", {}, svgEl("marker", { id: "chain-arrow", viewBox: "0 0 8 8", refX: 6, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" },
+        svgEl("path", { d: "M0,0 L8,4 L0,8 z" }))),
+      ...m.nodes.filter((n) => !n.parent).map((n) => line(me, pos[n.name], "direct", "")),
+      ...Object.values(pairs).map((p) => line(pos[p.from], pos[p.to], p.pivot ? "pivot" : "cred",
+        [p.pivot ? "pivot" : null, p.creds.length ? `🔑 ${p.creds.join(", ")}` : null].filter(Boolean).join(" · "))),
+      box(me, "me", "Toi", "ta machine"),
+      ...m.nodes.map((n) => box(pos[n.name], `${(STAGE[n.stage] || ["", "st-new"])[1]}${n.name === S.ws ? " current" : ""}`,
+        n.name, `${n.target} · ${(STAGE[n.stage] || [n.stage])[0]}`,
+        async () => { $("#dlg-overview").close(); S.phase = "dashboard"; await loadWorkspaces(n.name); }))));
+}
+
+function missionPanel() {
+  const ws = S.ws;
+  const box = h("div", {}, h("p", { class: "muted" }, "Chargement…"));
+  const draw = async () => {
+    let m;
+    try { m = await api(`/api/workspaces/${ws}/mission`); }
+    catch (e) { box.replaceChildren(h("p", { class: "error" }, e.message)); return; }
+    const name = h("input", { value: m.mission, placeholder: "Choco Corp", list: "missions", maxlength: 60 });
+    const via = h("select", {}, h("option", { value: "" }, "directement"),
+      m.targets.map((t) => h("option", { value: t, selected: t === m.via }, t)));
+    const save = async () => {
+      // N'envoyer que ce qui a changé : passer par une cible fait entrer dans SA mission
+      const body = {};
+      if (name.value.trim() !== m.mission) body.mission = name.value.trim();
+      if (via.value !== m.via) body.via = via.value;
+      try {
+        await api(`/api/workspaces/${ws}/mission`, { method: "PUT", body });
+        toast("Mission enregistrée");
+        if (S.ws === ws) await refreshState();
+      } catch (e) { toast(e.message, true); }
+    };
+    box.replaceChildren(...[
+      h("div", { class: "row left" }, h("label", { class: "grow" }, "Nom", name,
+        h("datalist", { id: "missions" }, m.missions.map((x) => h("option", { value: x })))),
+        h("label", {}, "Atteinte en passant par", via), h("button", { onclick: save }, "Enregistrer")),
+      h("p", { class: "muted small" }, "Les cibles d'une même mission partagent un coffre d'identifiants (onglet Identifiants) "
+        + "et une carte du chemin d'attaque. « + Cible » dans l'onglet Pivot remplit tout seul la machine de passage."),
+      m.nodes.length > 1 ? chainMap(m) : null].filter(Boolean));
+  };
+  draw();
+  return h("div", { class: "panel" }, h("h3", {}, "🔗 Mission"), box);
+}
+
+function vaultPanel() {
+  const ws = S.ws;
+  const box = h("div", {}, h("p", { class: "muted" }, "Chargement…"));
+  const show = new Set();
+  const take = async (items) => {
+    try {
+      const r = await api(`/api/workspaces/${ws}/mission/creds`, { method: "POST",
+        body: { refs: items.map((i) => [i.where[0].ws, i.where[0].id]) } });
+      toast(`${r.added} identifiant(s) copié(s), à tester sur cette cible`);
+      if (S.ws === ws) await refreshState();
+    } catch (e) { toast(e.message, true); }
+  };
+  api(`/api/workspaces/${ws}/mission`).then((m) => {
+    const missing = m.vault.filter((i) => !i.here);
+    const draw = () => box.replaceChildren(...[
+      m.vault.length ? h("div", { class: "res-wrap" }, h("table", { class: "creds" },
+        h("tr", {}, ["Utilisateur", "Secret", "Type", "Trouvé sur", "Valide sur", ""].map((x) => h("th", {}, x))),
+        m.vault.map((i, n) => h("tr", {},
+          h("td", {}, h("code", {}, i.user || "—")),
+          h("td", { class: "secret" }, h("code", { title: "Afficher / masquer",
+            onclick: () => { show.has(n) ? show.delete(n) : show.add(n); draw(); } }, !i.secret ? "—" : show.has(n) ? i.secret : "•".repeat(8))),
+          h("td", {}, h("span", { class: "badge" }, i.kind)),
+          h("td", { class: "small", title: i.where[0].source }, i.where[0].ws),
+          h("td", {}, i.valid_on.length ? i.valid_on.flatMap((x) => [h("span", { class: "badge ok" }, x), " "]) : h("span", { class: "muted small" }, "pas encore testé")),
+          h("td", {}, i.here ? h("span", { class: "muted small" }, "déjà ici")
+            : h("button", { class: "small", onclick: () => take([i]) }, "Utiliser ici"))))))
+        : h("p", { class: "muted" }, "Aucun identifiant dans la mission pour l'instant."),
+      missing.length > 1 ? h("div", { class: "row left" }, h("button", { class: "ghost small", onclick: () => take(missing) }, `Tout copier ici (${missing.length})`)) : null,
+      h("p", { class: "muted small" }, "Une copie arrive « pas testé ». Marque-la « valide » quand elle marche : le lien apparaît sur la carte de la mission."),
+    ].filter(Boolean));
+    draw();
+  }).catch((e) => box.replaceChildren(h("p", { class: "error" }, e.message)));
+  return h("div", { class: "panel" }, h("h3", {}, `🔗 Coffre de la mission « ${S.state.mission} »`), box);
 }
 
 // ── Pivot réseau : tunnel, routage des outils, carte de l'interne ─────────────
@@ -4181,7 +4324,8 @@ function mapView(m) {
     h("td", {}, h("code", {}, t.ip)),
     h("td", { class: "muted small" }, t.why),
     h("td", {}, h("button", { class: "ghost small", title: "Créer une cible ChocoScan pour cet hôte interne",
-      onclick: () => newWorkspaceDialog({ name: `interne-${t.ip.replace(/\./g, "-")}`, target: t.ip, scope: t.ip }) }, "+ Cible")));
+      onclick: () => newWorkspaceDialog({ name: `interne-${t.ip.replace(/\./g, "-")}`, target: t.ip, scope: t.ip,
+        mission: S.state.mission || "", via: S.ws }) }, "+ Cible")));
   const subnet = (s) => h("tr", { class: s.pivot ? "c-verify" : "" },
     h("td", {}, h("code", {}, s.subnet)),
     h("td", {}, h("span", { class: `badge${s.kind === "conteneur" ? " warn" : ""}` }, s.kind)),
@@ -4373,6 +4517,7 @@ function workspaceBlock() {
       h("p", { class: "muted small" }, "Un domaine du scope couvre ses sous-domaines (*.site.com s'écrit site.com). Les exclusions passent avant : un outil visant un hôte exclu est refusé, et ses résultats sont ignorés."),
       h("div", { class: "row left" },
         h("button", { class: "ghost small", onclick: scopeImportDialog }, "📥 Importer le scope d'un programme"), burpButton())),
+    missionPanel(),
     bountyLists(st),
     h("div", { class: "panel" }, h("h3", {}, `Services (${st.services.length})`),
       st.services.length ? h("table", {}, h("tr", {}, ["Hôte", "Port", "Service", "Version"].map((c) => h("th", {}, c))),
@@ -4491,7 +4636,8 @@ function openCredTool(toolId, extra) {
 }
 
 function credsBlock() {
-  const creds = S.state.creds;
+  const st = S.state;
+  const creds = st.creds;
   const setValid = (c, v) => saveCred({ ...c, valid: v });
   const del = async (c) => {
     if (!confirmInline(c)) return;
@@ -4538,6 +4684,7 @@ function credsBlock() {
   if (S.state.user_count) tips.push(`nxc smb ${t} -u ${S.state.users_file} -p 'MOT_DE_PASSE' --continue-on-success   # spray sur les ${S.state.user_count} utilisateurs trouvés`);
   return h("div", {},
     h("div", { class: "panel" }, h("h3", {}, "Ajouter un identifiant"), credForm()),
+    st.mission ? vaultPanel() : null,
     usersPanel(),
     h("div", { class: "panel" }, h("h3", {}, `Identifiants (${creds.length})`),
       creds.length ? h("div", { class: "res-wrap" }, h("table", { class: "creds" },

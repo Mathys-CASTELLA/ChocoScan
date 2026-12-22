@@ -83,6 +83,10 @@ def test_reverse_shell_puis_flag_puis_writeup(page, target, api, tmp_path):
     block.get_by_role("button", name="Tout préparer").click()
     expect(block).to_contain_text("Payload servi")
     expect(page.locator("#console")).to_contain_text(re.compile("listening", re.I))
+    # L'onglet se redessine (un job qui finit, par exemple) : la saisie et la commande restent
+    page.evaluate("render()")
+    expect(block).to_contain_text("Payload servi")
+    expect(block.locator("input").first).to_have_value("127.0.0.1")
     # Deuxième clic : rien de plus n'est lancé
     block.get_by_role("button", name="Tout préparer").click()
     expect(block).to_contain_text("réutilisé")
@@ -129,3 +133,32 @@ def test_repeater_envoie_note_la_faille_et_respecte_le_scope(page, target, box):
     page.keyboard.press("Escape")
     tab(page, "Journal")
     expect(page.locator("#extra")).to_contain_text("Injection SQL sur id")
+
+
+def test_mission_coffre_partage_et_chemin_d_attaque(page, target, api):
+    """Un identifiant trouvé sur une cible sert sur la suivante, et la carte relie les deux."""
+    api("POST", f"/api/workspaces/{target}/creds", {"user": "svc_choco", "secret": "Noctali!42", "source": "config.php"})
+    inner = f"{target}-dc"
+    page.locator("#ws-new").click()
+    form = page.locator("#form-ws")
+    form.locator("[name=name]").fill(inner)
+    form.locator("[name=target]").fill("172.16.1.10")
+    form.locator("[name=via]").fill(target)
+    form.get_by_role("button", name="Créer").click()
+    expect(page.locator("#ws-select")).to_have_value(inner)
+
+    tab(page, "Identifiants")
+    vault = panel(page, "Coffre de la mission")
+    expect(vault).to_contain_text("svc_choco")
+    expect(vault).not_to_contain_text("Noctali!42")            # masqué tant qu'on ne clique pas
+    vault.get_by_role("button", name="Utiliser ici").click()
+    expect(panel(page, "Coffre de la mission")).to_contain_text("déjà ici")
+    page.locator("#extra select.valid").select_option("true")
+    expect(panel(page, "Coffre de la mission").locator(".badge.ok")).to_have_text(inner)
+
+    tab(page, "Workspace")
+    expect(page.locator(".chain-node")).to_have_count(3)        # toi, la première cible, le DC
+    expect(page.locator(".chain-edge.pivot")).to_contain_text("svc_choco")
+    page.locator("#overview-btn").click()
+    page.locator("#dlg-overview .chain-node", has_text=target).first.click()
+    expect(page.locator("#ws-select")).to_have_value(target)
