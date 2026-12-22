@@ -402,8 +402,15 @@ comme les autres applis web reconnues.
 | ffuf vhosts | chaque vhost (`dev.box.htb`), qui devient aussi une URL à fuzzer |
 
 Un bandeau propose **Utiliser le domaine** (scope et URLs mis à jour). La fenêtre **Noms d'hôte
-trouvés** lit `/etc/hosts`, montre ce qui manque ou pointe vers une ancienne IP, et donne la ligne
-à copier. ChocoScan ne modifie jamais `/etc/hosts` lui-même.
+trouvés** lit `/etc/hosts`, montre ce qui manque ou pointe vers une ancienne IP, et un bouton
+**Ajouter** met le fichier à jour : l'ancienne IP d'un nom est remplacée, le reste ne change pas, et
+la version d'avant est gardée dans `~/.chocoscan/hosts.bak`. Si `sudo` veut un mot de passe, la
+fenêtre le demande ; il sert une fois et n'est jamais enregistré. La commande à copier reste
+disponible, et sous Windows il faut lancer ChocoScan en administrateur.
+
+Le **pilote automatique** (mode CTF) ajoute les noms tout seul entre deux étapes, mais seulement si
+aucun mot de passe n'est nécessaire (root ou `sudo` sans mot de passe), et seulement les noms de lab
+(`.htb`, `.local`, `.thm`…) vus sur une IP du scope.
 
 <p align="center"><img src="docs/img/fichier-hosts.png" width="640" alt="Noms d'hôte trouvés (redirection HTTP, vhosts ffuf) et la ligne à ajouter dans /etc/hosts"><br><sub><i>Noms d'hôte trouvés (redirection HTTP, vhosts ffuf) et la ligne à ajouter dans /etc/hosts</i></sub></p>
 

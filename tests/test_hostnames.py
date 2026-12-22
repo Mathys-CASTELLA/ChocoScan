@@ -1,8 +1,13 @@
 """Noms d'hôte trouvés (domaine, DC, vhosts) et /etc/hosts."""
 
+import asyncio
+import subprocess
+from types import SimpleNamespace
+
+import pytest
 from fastapi.testclient import TestClient
 
-from chocoscan import hostsfile
+from chocoscan import autopilot, hostsfile
 from chocoscan.parsers.ffuf import parse_json
 from chocoscan.parsers.nmap import parse_xml
 from chocoscan.server import create_app
@@ -145,3 +150,138 @@ def test_hosts_to_scope_endpoint():
         r = c.post("/api/workspaces/dt/hosts/scope", json={}, headers=H).json()
         assert r["added"] == ["darktrust"] and "darktrust" in r["scope"]
         assert c.get("/api/workspaces/dt/hosts", headers=H).json()["scope_missing"] == []
+
+
+# ── Écriture de /etc/hosts ────────────────────────────────────────────────────
+def box_state(**kw):
+    st = State(name="b", target="10.10.11.5", scope=["10.10.11.5"], **kw)
+    merge_hostnames(st, [HostName("dev.box.htb", "10.10.11.5", "vhost (ffuf)", "host"),
+                         HostName("box.htb", "10.10.11.5", "redirection HTTP port 80", "domain")])
+    return st
+
+
+def test_apply_adds_moves_and_keeps_the_rest(isolated_home):
+    before = ("127.0.0.1 localhost\n127.0.1.1\tkali\n\n# perso\n192.168.1.2  nas nas.lan  # NAS\n"
+              "10.10.10.9 box.htb\n10.10.10.9 old.htb Dev.box.htb # vieux\n")
+    hostsfile.HOSTS_PATH.write_text(before)
+    st = box_state()
+    assert hostsfile.apply(st) == ["box.htb", "dev.box.htb"]
+    assert hostsfile.HOSTS_PATH.read_text() == (
+        "127.0.0.1 localhost\n127.0.1.1\tkali\n\n# perso\n192.168.1.2  nas nas.lan  # NAS\n"
+        "10.10.10.9 old.htb  # vieux\n10.10.11.5 box.htb dev.box.htb  # ChocoScan\n")
+    assert (isolated_home / "hosts.bak").read_text() == before
+    assert hostsfile.check(st)["missing"] == 0
+    assert hostsfile.apply(st) == []                        # rien à refaire
+    # Nouveau vhost : il rejoint notre ligne
+    merge_hostnames(st, [HostName("api.box.htb", "10.10.11.5", "vhost (ffuf)", "host")])
+    assert hostsfile.apply(st) == ["api.box.htb"]
+    assert hostsfile.HOSTS_PATH.read_text().endswith("10.10.11.5 api.box.htb box.htb dev.box.htb  # ChocoScan\n")
+
+
+def test_apply_after_box_reset_puts_current_target_first():
+    st = box_state()
+    hostsfile.apply(st)
+    st.target = "10.10.11.77"
+    merge_hostnames(st, [HostName("box.htb", "10.10.11.77", "redirection HTTP port 80", "domain")])
+    hostsfile.apply(st)
+    lines = [x for x in hostsfile.HOSTS_PATH.read_text().splitlines() if "box.htb" in x.split()]
+    assert lines[0].startswith("10.10.11.77 ")
+
+
+def test_apply_never_moves_this_machine_name():
+    hostsfile.HOSTS_PATH.write_text("127.0.1.1 box.htb\n")
+    st = box_state()
+    r = hostsfile.check(st)
+    assert r["protected"] == ["box.htb"] and r["fixable"] == 1
+    assert hostsfile.apply(st) == ["dev.box.htb"]
+    assert hostsfile.HOSTS_PATH.read_text().startswith("127.0.1.1 box.htb\n")
+
+
+def test_merge_text_limits_names_per_line_and_keeps_odd_bytes():
+    text = "10.0.0.9 x  # caf\udce9\x0c fin"
+    out = hostsfile.merge_text(text, {f"h{i}.htb": ["10.0.0.5"] for i in range(11)}).split("\n")
+    assert out[0] == text
+    assert [len(x.split("#")[0].split()) - 1 for x in out[1:3]] == [9, 2]
+
+
+def test_auto_only_lab_names_on_scope_ips():
+    st = box_state()
+    merge_hostnames(st, [HostName("github.com", "10.10.11.5", "redirection HTTP port 80", "domain"),
+                         HostName("evil.htb", "10.10.99.99", "redirection HTTP port 80", "domain")])
+    assert hostsfile.apply(st, auto=True) == ["box.htb", "dev.box.htb"]
+    assert "github.com" not in hostsfile.HOSTS_PATH.read_text()
+
+
+@pytest.fixture
+def fake_sudo(monkeypatch):
+    """Fichier protégé + sudo simulé : note les appels, copie si le mot de passe est bon."""
+    calls = []
+    real_write = type(hostsfile.HOSTS_PATH).write_bytes
+
+    def write_bytes(self, data):
+        if self == hostsfile.HOSTS_PATH:
+            raise PermissionError(13, "Permission denied")
+        return real_write(self, data)
+
+    def run(argv, input="", **kw):
+        calls.append((argv, input))
+        if "-n" in argv:
+            return subprocess.CompletedProcess(argv, 1, "", "sudo: a password is required\n")
+        if input != "bon\n":
+            return subprocess.CompletedProcess(argv, 1, "", "Sorry, try again.\nsudo: no password was provided\n")
+        real_write(hostsfile.HOSTS_PATH, open(argv[-2], "rb").read())
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(hostsfile, "WINDOWS", False)
+    monkeypatch.setattr(type(hostsfile.HOSTS_PATH), "write_bytes", write_bytes)
+    monkeypatch.setattr(hostsfile.shutil, "which", lambda n: f"/usr/bin/{n}")
+    monkeypatch.setattr(hostsfile.subprocess, "run", run)
+    return calls
+
+
+def seeded(c):
+    c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.11.5"})
+    Workspace("box").update(lambda st: merge_hostnames(st, box_state().hostnames))
+    return "/api/workspaces/box/hosts/apply"
+
+
+def test_apply_endpoint_asks_password_and_never_stores_it(fake_sudo, isolated_home):
+    with TestClient(create_app("t"), client=("127.0.0.1", 5000)) as c:
+        url = seeded(c)
+        assert c.post(url, headers=H, json={}).json()["need_password"] is True
+        r = c.post(url, headers=H, json={"password": "faux"}).json()
+        assert r["need_password"] is True and "refusé" in r["message"]
+        assert c.post(url, headers=H, json={"password": "a\nb"}).status_code == 400
+        r = c.post(url, headers=H, json={"password": "bon"}).json()
+        assert r["added"] == ["box.htb", "dev.box.htb"] and not r["need_password"]
+        assert all("bon" not in " ".join(argv) for argv, _ in fake_sudo)       # jamais en argument (visible dans ps)
+        assert "bon" not in hostsfile.HOSTS_PATH.read_text()
+        assert c.get("/api/workspaces/box", headers=H).json()["hosts_missing"] == 0
+        state = (Workspace("box").dir / "state.json").read_text(encoding="utf-8")
+        assert '"bon"' not in state and "dev.box.htb" in state
+
+
+def test_apply_endpoint_refuses_password_from_the_network(fake_sudo):
+    with TestClient(create_app("t"), client=("192.168.1.20", 5000)) as c:
+        url = seeded(c)
+        assert c.post(url, headers=H, json={"password": "bon"}).status_code == 403
+        assert fake_sudo == []
+
+
+def test_autopilot_says_once_why_hosts_is_unchanged(fake_sudo):
+    log, warned = [], set()
+    ws = Workspace("box")
+    ws.create("10.10.11.5")
+    ws.update(lambda st: merge_hostnames(st, box_state().hostnames))
+    for _ in range(2):
+        asyncio.run(autopilot.sync_hosts(ws, SimpleNamespace(log=log), warned))
+    assert len(log) == 1 and "mot de passe" in log[0]
+
+
+def test_autopilot_fills_hosts():
+    log = []
+    ws = Workspace("box")
+    ws.create("10.10.11.5")
+    ws.update(lambda st: merge_hostnames(st, box_state().hostnames))
+    asyncio.run(autopilot.sync_hosts(ws, SimpleNamespace(log=log), set()))
+    assert len(log) == 1 and "box.htb, dev.box.htb" in log[0]
+    assert "10.10.11.5 box.htb dev.box.htb" in hostsfile.HOSTS_PATH.read_text()
