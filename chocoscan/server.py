@@ -21,7 +21,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -62,6 +62,18 @@ from chocoscan.workspace import (Cred, DomUser, Finding, Workspace, all_users, a
 from dataclasses import asdict
 
 STATIC = Path(__file__).with_name("static")
+# Le navigateur garde les fichiers mais demande s'ils ont changé (réponse 304, vide) : sans cela il
+# peut garder un ancien app.js après une mise à jour de ChocoScan.
+REVALIDATE = {"Cache-Control": "no-cache"}
+
+
+class Static(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(REVALIDATE)
+        return response
+
+
 SCHEDULER_EVERY = 15 * 60          # vérification de la recon planifiée, en secondes
 
 
@@ -739,9 +751,9 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         data = asdict(st)
         for f in data["findings"]:
             f["proofs"] = [proofs_mod.brief(p) for p in f["proofs"]]
-        return {**data, "users_file": str(ws.users_file), "user_count": len(all_users(st)),
-                "endpoint_count": len(ws.endpoints()),
-                **hosts_summary(st)}
+        # Déjà du JSON simple : FastAPI n'a pas à reparcourir toute la fiche (relue à chaque résultat)
+        return JSONResponse({**data, "users_file": str(ws.users_file), "user_count": len(all_users(st)),
+                             "endpoint_count": len(ws.endpoints()), **hosts_summary(st)})
 
     def hosts_summary(st) -> dict:
         if not st.hostnames:
@@ -3006,7 +3018,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     # ── Page unique ───────────────────────────────────────────────────────────
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html")
+        return FileResponse(STATIC / "index.html", headers=REVALIDATE)
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", Static(directory=STATIC), name="static")
     return app

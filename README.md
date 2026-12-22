@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="chocoscan/static/logo.png" width="300" alt="ChocoScan">
+<img src="chocoscan/static/logo.webp" width="300" alt="ChocoScan">
 
 # ChocoScan v2
 
@@ -1035,6 +1035,7 @@ chocoscan/
 ├── tools.yaml      registre des 114 outils : phases, options, modes, playbooks
 ├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
+├── filecache.py    fichiers YAML relus seulement quand ils changent
 ├── winsupport.py   Windows : outils sans version Windows lancés dans Kali (WSL2)
 ├── wordlists.py    wordlists connues : où elles sont, téléchargement, valeur par défaut
 ├── jobs.py         lancement, sortie en direct, stdin, arrêt, parseurs, fusion des résultats
@@ -1087,7 +1088,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # environ 570 tests (aussi lancés sous Windows par GitHub Actions)
+pytest                    # environ 630 tests (aussi lancés sous Windows par GitHub Actions)
 ```
 
 **Un bug d'interface ne passe plus inaperçu.** Une erreur JavaScript non rattrapée (bouton qui

@@ -15,6 +15,7 @@ import re
 import threading
 import time
 from dataclasses import asdict, dataclass, field, fields
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -136,6 +137,11 @@ class Entry:
 SUSPICIOUS_DESC = re.compile(r"pass|pwd|mdp|mot de passe|temp|initial|default|\bpw\b", re.I)
 
 
+@lru_cache(maxsize=None)
+def _field_names(kind) -> frozenset:
+    return frozenset(f.name for f in fields(kind))
+
+
 @dataclass
 class State:
     name: str
@@ -193,9 +199,9 @@ class State:
         # Champs inconnus ignorés : un state.json écrit par une autre version de ChocoScan
         # (branche plus récente, retour en arrière) reste lisible au lieu de bloquer la cible.
         def build(kind, x):
-            names = {f.name for f in fields(kind)}
+            names = _field_names(kind)
             return kind(**{k: v for k, v in x.items() if k in names})
-        d = {k: v for k, v in d.items() if k in {f.name for f in fields(cls)}}
+        d = {k: v for k, v in d.items() if k in _field_names(cls)}
         d["services"] = [build(Service, s) for s in d.get("services", [])]
         d["findings"] = [build(Finding, f) for f in d.get("findings", [])]
         d["creds"] = [build(Cred, c) for c in d.get("creds", [])]
@@ -286,17 +292,21 @@ def host_in_scope(host: str, scope: list[str], exclude=()) -> bool:
     return _matches(host, scope) and not (exclude and _matches(host, exclude))
 
 
+@lru_cache(maxsize=8192)
+def _network(value: str):
+    """Le réseau (ou l'IP seule) décrit par `value`, None si c'est un nom. Les mêmes valeurs reviennent
+    des milliers de fois quand on filtre une longue liste d'URLs par le scope."""
+    try:
+        return ipaddress.ip_network(value, strict=False)
+    except ValueError:
+        return None
+
+
 def _matches(host: str, scope) -> bool:
     host = host.lower().strip("[]")
-    try:
-        net_or_ip = ipaddress.ip_network(host, strict=False)
-    except ValueError:
-        net_or_ip = None
+    net_or_ip = _network(host)
     for entry in scope:
-        try:
-            net = ipaddress.ip_network(entry, strict=False)
-        except ValueError:
-            net = None
+        net = _network(entry)
         if net is not None and net_or_ip is not None:
             if net_or_ip.version == net.version and net_or_ip.subnet_of(net):
                 return True

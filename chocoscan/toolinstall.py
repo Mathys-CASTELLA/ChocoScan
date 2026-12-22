@@ -22,9 +22,7 @@ import shutil
 import sys
 from pathlib import Path
 
-import yaml
-
-from chocoscan import winsupport
+from chocoscan import filecache, winsupport
 from chocoscan.installer import REPO_RE
 from chocoscan.registry import Tool, extra_path
 
@@ -51,8 +49,10 @@ def validate_spec(spec: dict) -> dict:
 
 
 def load_specs(path: Path = SPEC_FILE) -> dict[str, dict]:
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return {binary: validate_spec(spec) for binary, spec in data.items()}
+    def read():
+        data = filecache.parse_yaml(path.read_text(encoding="utf-8")) or {}
+        return {binary: validate_spec(spec) for binary, spec in data.items()}
+    return dict(filecache.cached(("install", str(path)), [path], read))
 
 
 def spec_for(tool: Tool, specs: dict[str, dict] | None = None) -> dict:

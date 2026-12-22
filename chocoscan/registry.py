@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from chocoscan import winsupport
+from chocoscan import filecache, winsupport
 from chocoscan.cloud import ACCESS    # badges 🌐 / 🔑 de l'onglet Cloud
 from chocoscan.workspace import home_dir
 
@@ -333,7 +333,7 @@ def _validate_modes(raw) -> dict[str, str]:
 
 def parse_definitions(text: str) -> list[dict]:
     """Accepte un outil seul, une liste d'outils, ou un document `tools: [...]`."""
-    data = yaml.safe_load(text)
+    data = filecache.parse_yaml(text)
     if isinstance(data, dict) and "tools" in data:
         data = data["tools"]
     if isinstance(data, dict):
@@ -344,7 +344,17 @@ def parse_definitions(text: str) -> list[dict]:
 
 
 def load_registry(path: Path = TOOLS_FILE, user_dir: Path | None = None) -> Registry:
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    """Outils et playbooks, fournis et perso. Relus seulement si un des fichiers YAML a changé."""
+    udir = user_dir or user_tools_dir()
+    files = sorted(udir.glob("*.yaml")) if udir.exists() else []
+    reg = filecache.cached(("registry", str(path), str(udir)), [Path(path), *files], lambda: _read_registry(path, files))
+    # Dictionnaires copiés : ajouter ou retirer une entrée ne touche jamais le cache
+    return Registry(tools=dict(reg.tools), phases=dict(reg.phases), defaults=dict(reg.defaults),
+                    playbooks=dict(reg.playbooks))
+
+
+def _read_registry(path: Path, user_files: list[Path]) -> Registry:
+    data = filecache.parse_yaml(Path(path).read_text(encoding="utf-8"))
     phases = data.get("phases", {})
     tools: dict[str, Tool] = {}
     for raw in data.get("tools", []):
@@ -354,24 +364,22 @@ def load_registry(path: Path = TOOLS_FILE, user_dir: Path | None = None) -> Regi
         tools[tool.id] = tool
 
     raw_playbooks = [(pb, False) for pb in data.get("playbooks", [])]
-    udir = user_dir or user_tools_dir()
-    if udir.exists():
-        for f in sorted(udir.glob("*.yaml")):
-            try:
-                doc = yaml.safe_load(f.read_text(encoding="utf-8"))
-                if isinstance(doc, dict) and "playbooks" in doc:
-                    pbs = doc.pop("playbooks")
-                    if pbs is not None:
-                        if not isinstance(pbs, list):
-                            raise ValueError("playbooks doit être une liste")
-                        raw_playbooks += [(pb, True) for pb in pbs]
-                    if not doc:
-                        continue
-                for raw in parse_definitions(yaml.safe_dump(doc)):
-                    tool = validate_tool(raw, phases, custom=True)
-                    tools[tool.id] = tool          # un outil perso peut remplacer un outil fourni
-            except (OSError, ValueError, TypeError, yaml.YAMLError) as e:
-                print(f"[chocoscan] {f.name} ignoré : {e}")
+    for f in user_files:
+        try:
+            doc = filecache.parse_yaml(f.read_text(encoding="utf-8"))
+            if isinstance(doc, dict) and "playbooks" in doc:
+                pbs = doc.pop("playbooks")
+                if pbs is not None:
+                    if not isinstance(pbs, list):
+                        raise ValueError("playbooks doit être une liste")
+                    raw_playbooks += [(pb, True) for pb in pbs]
+                if not doc:
+                    continue
+            for raw in parse_definitions(yaml.safe_dump(doc)):
+                tool = validate_tool(raw, phases, custom=True)
+                tools[tool.id] = tool          # un outil perso peut remplacer un outil fourni
+        except (OSError, ValueError, TypeError, yaml.YAMLError) as e:
+            print(f"[chocoscan] {f.name} ignoré : {e}")
 
     from chocoscan.playbooks import validate_playbook
     playbooks = {}

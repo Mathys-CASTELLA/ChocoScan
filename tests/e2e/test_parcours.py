@@ -226,3 +226,37 @@ def test_quetes_apres_acces(page, target, api):
     # La quête principale « flag utilisateur » n'a pas de case à cocher (validée toute seule)
     user = quests.locator(".quest", has_text="flag utilisateur")
     expect(user.get_by_role("checkbox")).to_have_count(0)
+
+
+def test_console_affichage_progressif_identique_au_complet(page):
+    """Ajouter les lignes au fil de l'eau donne exactement la même console que tout redessiner."""
+    out = page.evaluate(r"""() => {
+      const c = document.querySelector("#console"), count = document.querySelector("#flt-count");
+      const flt = document.querySelector("#flt"), imp = document.querySelector("#flt-imp");
+      const peas = ["linpeas\n", "\x1b[1;31;103mSUID vim\x1b[0m\n", "\x1b[1;31mpiste\x1b[0m\n", "banal\n"];
+      const cases = {
+        simple: [["un\ndeux\n", "trois\nqua", "tre\n", "$ "], "", false],
+        couleurs: [["\x1b[31mrouge\n", "encore rouge\x1b[0m\n", "CVE-2021-41773 password=x\n"], "", false],
+        filtre: [["22/tcp open\nbruit\n", "80/tcp open\n", "443/tcp"], "tcp", false],
+        importants: [["banal\n", "[+] trouvé\n", "banal\n", "[+] fin"], "", true],
+        linpeas: [["\x1b[1;31mavant\x1b[0m\n", ...peas, ...peas], "", false],
+        linpeas_tri: [[...peas, ...peas], "", true],
+        progression: [["debut\n", "1%\r", "2%\r", "3%", "\r4%\r", "fin\n"], "", false],
+        longue: [Array.from({ length: 13 }, (_, i) => Array.from({ length: 499 }, (_, j) => `l${i}-${j}\n`).join("")), "", false],
+      };
+      const bad = [];
+      for (const [name, [chunks, q, only]] of Object.entries(cases)) {
+        flt.value = q; imp.checked = only;
+        C.imp = jobImportant(null);
+        consoleReset();
+        for (const x of chunks) { consoleFeed(x); renderConsole(); }
+        const live = [c.innerHTML, count.textContent];
+        consoleReset(chunks.join("")); renderConsole();
+        if (live[0] !== c.innerHTML || live[1] !== count.textContent) bad.push([name, live[1], count.textContent]);
+        if (name === "longue" && c.children.length !== 5000) bad.push([name, c.children.length]);
+        if (name === "progression" && c.textContent !== "debutfin") bad.push([name, c.textContent]);
+      }
+      flt.value = ""; imp.checked = false; consoleReset(); renderConsole();
+      return bad;
+    }""")
+    assert out == []

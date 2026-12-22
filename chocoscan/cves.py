@@ -39,7 +39,7 @@ from pathlib import Path
 import yaml
 
 from chocoscan import kev as kev_mod
-from chocoscan import nvd
+from chocoscan import filecache, nvd
 from chocoscan.workspace import Finding, Service, home_dir
 
 CHECKS_FILE = Path(__file__).with_name("checks.yaml")
@@ -129,12 +129,17 @@ def validate_known(raw: dict) -> Known:
 
 
 def load_known(path: Path = CHECKS_FILE) -> dict[str, Known]:
+    files = [path, *sorted((home_dir() / "checks.d").glob("*.yaml"))]
+    return dict(filecache.cached(("checks", str(path), str(home_dir())), files, lambda: _read_known(path, files)))
+
+
+def _read_known(path: Path, files: list[Path]) -> dict[str, Known]:
     known: dict[str, Known] = {}
-    for f in [path, *sorted((home_dir() / "checks.d").glob("*.yaml"))]:
+    for f in files:
         if not f.exists():
             continue
         try:
-            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or []
+            doc = filecache.parse_yaml(f.read_text(encoding="utf-8")) or []
             if not isinstance(doc, list):
                 raise ValueError("liste attendue")
         except (OSError, ValueError, yaml.YAMLError) as e:

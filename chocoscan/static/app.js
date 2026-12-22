@@ -1148,21 +1148,21 @@ function newWorkspaceDialog(prefill) {
 
 // ── Mascotte Noctali shiny (une pose dédiée par onglet) ───────────────────────
 const NOCTALI = {
-  dashboard: { img: "/static/noctali/dashboard.png" },
-  osint: { img: "/static/noctali/osint.png" },
-  recon: { img: "/static/noctali/recon.png" },
-  enum: { img: "/static/noctali/enum.png" },
-  ad: { img: "/static/noctali/ad.png" },
-  exploits: { img: "/static/noctali/exploits.png" },
-  access: { img: "/static/noctali/access.png" },
-  pivot: { img: "/static/noctali/pivot.png" },
-  post: { img: "/static/noctali/post.png" },
-  wifi: { img: "/static/noctali/wifi.png" },
-  cloud: { img: "/static/noctali/cloud.png" },
-  creds: { img: "/static/noctali/creds.png" },
-  notes: { img: "/static/noctali/notes.png" },
-  journal: { img: "/static/noctali/journal.png" },
-  workspace: { img: "/static/noctali/workspace.png" },
+  dashboard: { img: "/static/noctali/dashboard.webp" },
+  osint: { img: "/static/noctali/osint.webp" },
+  recon: { img: "/static/noctali/recon.webp" },
+  enum: { img: "/static/noctali/enum.webp" },
+  ad: { img: "/static/noctali/ad.webp" },
+  exploits: { img: "/static/noctali/exploits.webp" },
+  access: { img: "/static/noctali/access.webp" },
+  pivot: { img: "/static/noctali/pivot.webp" },
+  post: { img: "/static/noctali/post.webp" },
+  wifi: { img: "/static/noctali/wifi.webp" },
+  cloud: { img: "/static/noctali/cloud.webp" },
+  creds: { img: "/static/noctali/creds.webp" },
+  notes: { img: "/static/noctali/notes.webp" },
+  journal: { img: "/static/noctali/journal.webp" },
+  workspace: { img: "/static/noctali/workspace.webp" },
 };
 
 function noctaliFor(phaseId) {
@@ -2812,16 +2812,22 @@ function styleSpan(text, st) {
 // Motifs toujours considérés comme importants, quel que soit l'outil.
 const GENERIC_IMP = [/\b(password|passwd|pwd|secret|token|api[_-]?key|credential)s?\b/i,
   /CVE-\d{4}-\d+/, /VULNERABLE/, /\[\+\]/, /(flag|HTB|THM|RM)\{/i];
-const C = { lines: [], tail: "", st: BLANK, imp: [], peas: false, pending: false };
+// gen change quand l'importance des lignes déjà lues est à revoir ; dom = ce que la page affiche déjà
+const C = { lines: [], tail: "", st: BLANK, imp: [], peas: false, pending: false, gen: 0, hot: 0, dom: null };
+const MAX_SHOWN = 5000;                         // on garde le navigateur fluide
 
-function consoleReset(text = "") { C.lines = []; C.tail = ""; C.st = BLANK; C.peas = false; consoleFeed(text); }
+function consoleReset(text = "") { C.lines = []; C.tail = ""; C.st = BLANK; C.peas = false; C.gen++; C.hot = 0; consoleFeed(text); }
 
 function consoleFeed(data) {
   const parts = (C.tail + data).split("\n");
   C.tail = parts.pop();
+  // Barre de progression (ffuf…) réécrite des milliers de fois par \r : seule la dernière version sert
+  const cr = C.tail.length > 1 ? C.tail.lastIndexOf("\r", C.tail.length - 2) : -1;
+  if (cr >= 0) C.tail = C.tail.slice(cr + 1);
   for (const raw of parts) {
     const r = parseLine(raw, C.st); C.st = r.st; C.lines.push(r.line);
-    if (!C.peas && C.lines.length < 400 && /linpeas|winpeas|PEASS-ng/i.test(r.line.plain)) C.peas = true;
+    if (r.line.level === 2) C.hot++;
+    if (!C.peas && C.lines.length < 400 && /linpeas|winpeas|PEASS-ng/i.test(r.line.plain)) { C.peas = true; C.gen++; }
   }
 }
 
@@ -2851,13 +2857,14 @@ function filterFn() {
 
 // Niveau d'importance d'une ligne : 2 = linpeas 95 %, 1 = important, 0 = normal
 function importance(l) {
-  if (l.level === 2) return 2;
-  if (l.level === 1 && C.peas) return 1;
-  return C.imp.some((re) => re.test(l.plain)) ? 1 : 0;
+  if (l.gen !== C.gen) {                         // regex testées une seule fois par ligne
+    l.gen = C.gen;
+    l.imp = l.level === 2 ? 2 : (l.level === 1 && C.peas) || C.imp.some((re) => re.test(l.plain)) ? 1 : 0;
+  }
+  return l.imp;
 }
 
-function visibleLines() {
-  const lines = allLines();
+function visibleLines(lines = allLines()) {
   const f = filterFn(), inv = $("#flt-inv").checked, onlyImp = $("#flt-imp").checked;
   let out = [];
   for (const l of lines) {
@@ -2871,30 +2878,52 @@ function visibleLines() {
   return { out, total: lines.length };
 }
 
+function lineDiv([l, imp]) {
+  const div = document.createElement("div");
+  if (imp) div.className = imp === 2 ? "imp imp2" : "imp";
+  if (!l.segs.length) div.textContent = " ";
+  for (const [t, st] of l.segs) div.append(isPlain(st) && !/CVE-|EDB-/i.test(t) ? t : styleSpan(t, st));
+  return div;
+}
+
+// Pendant un scan, seules les nouvelles lignes sont ajoutées à la page. On ne redessine tout que si
+// le job, le filtre ou l'importance des lignes change (ou si les « 95 % » de linpeas sont remontés en tête).
 function renderConsole() {
-  C.pending = false;
+  C.pending = false; C.drawn = performance.now();
   const c = $("#console");
   const stick = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
-  const { out, total } = visibleLines();
-  const shown = out.slice(-5000);              // on garde le navigateur fluide
+  const onlyImp = $("#flt-imp").checked;
+  const key = JSON.stringify([C.gen, $("#flt").value, $("#flt-inv").checked, onlyImp]);
+  let d = C.dom;
+  if (!d || d.key !== key || (onlyImp && C.peas) || C.lines.length - d.done > MAX_SHOWN) d = null;
+  if (d && d.tail) d.tail.remove();
+  const { out } = visibleLines(d ? C.lines.slice(d.done) : C.lines);
   const frag = document.createDocumentFragment();
-  for (const [l, imp] of shown) {
-    const div = document.createElement("div");
-    if (imp) div.className = imp === 2 ? "imp imp2" : "imp";
-    if (!l.segs.length) div.textContent = " ";
-    for (const [t, st] of l.segs) div.append(isPlain(st) && !/CVE-|EDB-/i.test(t) ? t : styleSpan(t, st));
-    frag.append(div);
+  for (const x of out.slice(-MAX_SHOWN)) frag.append(lineDiv(x));
+  if (d) c.append(frag); else c.replaceChildren(frag);
+  d = C.dom = { key, done: C.lines.length, matched: (d ? d.matched : 0) + out.length, tail: null };
+  let total = C.lines.length, matched = d.matched, hot = C.hot;
+  if (C.tail) {                                   // ligne en cours (prompt d'un shell) : refaite à chaque fois
+    const line = parseLine(C.tail, C.st).line;
+    const [shown] = visibleLines([line]).out;
+    if (shown) { d.tail = lineDiv(shown); c.append(d.tail); matched++; }
+    if (line.level === 2) hot++;
+    total++;
   }
-  c.replaceChildren(frag);
-  const filtered = $("#flt").value || $("#flt-imp").checked;
-  const hot = C.peas ? allLines().filter((l) => l.level === 2).length : 0;
-  $("#flt-count").textContent = (filtered ? `${out.length} / ${total} lignes` : `${total} lignes`) +
-    (hot ? ` · ${hot} vecteur(s) 95 %` : "");
+  while (c.childNodes.length > MAX_SHOWN) c.firstChild.remove();
+  const filtered = $("#flt").value || onlyImp;
+  $("#flt-count").textContent = (filtered ? `${matched} / ${total} lignes` : `${total} lignes`) +
+    (C.peas && hot ? ` · ${hot} vecteur(s) 95 %` : "");
   if (stick) c.scrollTop = c.scrollHeight;
 }
 
+// Tout de suite si la console était calme (shell), sinon 10 fois par seconde au plus (scan bavard)
 function scheduleConsole() {
-  if (!C.pending) { C.pending = true; requestAnimationFrame(renderConsole); }
+  if (C.pending) return;
+  C.pending = true;
+  const wait = 100 - (performance.now() - (C.drawn || 0));
+  if (wait > 0) setTimeout(() => requestAnimationFrame(renderConsole), wait);
+  else requestAnimationFrame(renderConsole);
 }
 
 // ── Shells reçus : plusieurs sessions en parallèle ────────────────────────────
