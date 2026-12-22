@@ -51,7 +51,8 @@ Une case par test. Quand toutes les cases d'une phase sont cochées, la machine 
 - [ ] Session invité :: nxc smb $IP -u guest -p '' --shares
 - [ ] Utilisateurs, groupes, politique de mots de passe :: nxc smb $IP -u '' -p '' --users --groups --pass-pol --rid-brute {auto: nxc-users}
 - [ ] Outils complémentaires :: enum4linux-ng -A $IP ; smbmap -H $IP -u '' -p '' {auto: enum4linux}
-- [ ] Contenu de chaque partage lisible téléchargé :: smbclient //$IP/PARTAGE -N -c 'recurse ON; prompt OFF; mget *' puis grep -riE 'pass|pwd|secret' .
+- [ ] Session invité, partages :: nxc smb $IP -u guest -p '' --shares ; smbclient -U guest% -L //$IP {auto: smb-null}
+- [ ] Contenu de chaque partage lisible téléchargé :: smbclient //$IP/PARTAGE -N -c 'recurse ON; prompt OFF; mget *' puis grep -riE 'pass|pwd|secret' . {auto: smb-grab}
 - [ ] Partages inscriptibles :: colonne WRITE de smbmap ; test smbclient //$IP/PARTAGE -N -c 'put test.txt'
 - [ ] Signature SMB :: nxc smb $IP --gen-relay-list relay.txt (hôte listé = signature non exigée, relais NTLM possible)
 - [ ] MS17-010 et autres failles SMB :: nmap -p445 --script 'smb-vuln*' $IP

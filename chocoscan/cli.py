@@ -307,6 +307,8 @@ def main(argv: list[str] | None = None) -> None:
     cracktools.add_parsers(sub)            # chocoscan crack-file / crack-hash (ssh2john, zip2john, keepass2john + john)
     from chocoscan import kerberos_clock
     kerberos_clock.add_parsers(sub)        # chocoscan clock-check (écart d'horloge avec le DC, NTP UDP/123)
+    from chocoscan import smbtools
+    smbtools.add_parsers(sub)              # chocoscan smb-grab (rapatrie les fichiers d'un partage SMB)
 
     args = p.parse_args(argv)
     if not args.cmd:
