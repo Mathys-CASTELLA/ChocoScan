@@ -44,12 +44,17 @@ def parse_json(data: dict, state=None) -> ParseResult:
         if is_vhost:
             title = f"vhost {r.get('host', '')} ({r.get('status')}, {r.get('length')} octets)"
             name = vhost_name(r, domain)
-            if name and ip:
-                res.hostnames.append(HostName(name, ip, "vhost (ffuf)", "host"))
+            if name:
+                if ip:
+                    res.hostnames.append(HostName(name, ip, "vhost (ffuf)", "host"))
                 # Le vhost devient une URL à fuzzer à son tour
-                parts = urlsplit(url)
-                port = f":{parts.port}" if parts.port else ""
-                res.urls.append(urlunsplit((parts.scheme or "http", name + port, "", "", "")))
+                try:
+                    parts = urlsplit(url)
+                    port = f":{parts.port}" if parts.port else ""
+                    scheme = parts.scheme or "http"
+                except ValueError:
+                    port, scheme = "", "http"
+                res.urls.append(urlunsplit((scheme, name + port, "", "", "")))
         res.findings.append(Finding(
             source="ffuf", title=title, url=url,
             status=r.get("status"), size=r.get("length"),

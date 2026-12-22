@@ -118,7 +118,7 @@ def transform(op: str, text: str) -> dict:
     if op == "hex_encode":
         return {"op": op, "output": raw.encode("utf-8").hex(), "notes": []}
     if op == "hex_decode":
-        cleaned = re.sub(r"[^0-9a-fA-F]", "", raw)
+        cleaned = re.sub(r"[^0-9a-fA-F]", "", re.sub(r"(?i)(?:0x|\\x)", "", raw))
         if len(cleaned) % 2:
             raise ValueError("Chaîne hexadécimale de longueur impaire")
         data = bytes.fromhex(cleaned)
@@ -135,15 +135,19 @@ def transform(op: str, text: str) -> dict:
         return {"op": op, "output": f"{label} ({note})", "mode": mode, "label": label, "notes": [note]}
     if op == "timestamp":
         s = raw.strip()
-        if re.fullmatch(r"\d{9,13}", s):
-            ts = int(s) / (1000.0 if len(s) >= 12 else 1.0)
-            dt = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc)
+        if re.fullmatch(r"-?\d{9,13}", s):
+            try:
+                ts = int(s) / (1000.0 if len(s.lstrip("-")) >= 12 else 1.0)
+                dt = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc)
+            except (OSError, OverflowError, ValueError):
+                raise ValueError("Timestamp hors plage valide") from None
             return {"op": op, "output": dt.strftime("%Y-%m-%d %H:%M:%S UTC"), "notes": [f"Unix : {int(ts)}"]}
         try:
             dt = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=datetime.timezone.utc)
-            return {"op": op, "output": str(int(dt.timestamp())), "notes": [dt.isoformat()]}
-        except ValueError:
-            raise ValueError("Donne un timestamp Unix (ex : 1735000000) ou une date ISO (ex : 2026-12-21T12:00:00Z)")
+            ts_int = int(dt.timestamp())
+            return {"op": op, "output": str(ts_int), "notes": [dt.isoformat()]}
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("Donne un timestamp Unix (ex : 1735000000) ou une date ISO (ex : 2026-12-21T12:00:00Z)") from None
     raise ValueError(f"Opération inconnue : {op}")

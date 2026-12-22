@@ -30,7 +30,9 @@ def safe_ccache_name(name: str) -> str:
     clean = re.sub(r"[^A-Za-z0-9._@-]", "_", raw).lstrip(".")[:120]
     if not clean:
         raise ValueError("Nom de ticket invalide")
-    if not clean.lower().endswith(".ccache"):
+    if clean.lower().endswith(".ccache"):
+        clean = clean[:-7] + ".ccache"
+    else:
         clean += ".ccache"
     return clean
 
@@ -42,16 +44,31 @@ def load_meta(ws) -> dict:
         data = {}
     if not isinstance(data, dict):
         data = {}
-    return {"active": str(data.get("active") or "")}
+    dismissed = data.get("dismissed") if isinstance(data.get("dismissed"), dict) else {}
+    return {
+        "active": str(data.get("active") or ""),
+        "dismissed": {str(k): float(v) for k, v in dismissed.items() if isinstance(v, (int, float))},
+    }
 
 
 def save_meta(ws, meta: dict) -> dict:
     ws.dir.mkdir(parents=True, exist_ok=True)
     p = _meta_path(ws)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps({"active": str(meta.get("active") or "")}, indent=2), encoding="utf-8")
-    tmp.replace(p)
-    return {"active": str(meta.get("active") or "")}
+    clean = {
+        "active": str(meta.get("active") or ""),
+        "dismissed": dict(meta.get("dismissed") or {}),
+    }
+    lock = getattr(ws, "_lock", None)
+    if lock is not None:
+        with lock:
+            tmp = p.with_name(p.name + ".tmp")
+            tmp.write_text(json.dumps(clean, indent=2), encoding="utf-8")
+            tmp.replace(p)
+    else:
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(json.dumps(clean, indent=2), encoding="utf-8")
+        tmp.replace(p)
+    return clean
 
 
 def sync_from_jobs(ws) -> list[str]:
@@ -59,16 +76,30 @@ def sync_from_jobs(ws) -> list[str]:
     copied: list[str] = []
     if not ws.jobs_dir.is_dir():
         return copied
+    meta = load_meta(ws)
+    dismissed = meta["dismissed"]
     dest_dir = krb_dir(ws)
-    for src in ws.jobs_dir.glob("*.ccache"):
-        if not src.is_file() or src.stat().st_size == 0 or src.stat().st_size > MAX_CCACHE:
+    for src in ws.jobs_dir.iterdir():
+        if not src.is_file() or not src.name.lower().endswith(".ccache"):
             continue
-        dest = dest_dir / safe_ccache_name(src.name)
-        if not dest.exists() or src.stat().st_mtime > dest.stat().st_mtime:
+        try:
+            st = src.stat()
+        except OSError:
+            continue
+        if st.st_size == 0 or st.st_size > MAX_CCACHE:
+            continue
+        name = safe_ccache_name(src.name)
+        if name in dismissed and st.st_mtime <= dismissed[name]:
+            continue
+        dest = dest_dir / name
+        if not dest.exists() or st.st_mtime > dest.stat().st_mtime:
             tmp = dest.with_name(dest.name + ".tmp")
             tmp.write_bytes(src.read_bytes())
             tmp.replace(dest)
-            dest.chmod(0o600)
+            try:
+                dest.chmod(0o600)
+            except OSError:
+                pass
             copied.append(dest.name)
     return copied
 
@@ -83,7 +114,14 @@ def save_ticket(ws, filename: str, data: bytes) -> Path:
     tmp = dest.with_name(dest.name + ".tmp")
     tmp.write_bytes(data)
     tmp.replace(dest)
-    dest.chmod(0o600)
+    try:
+        dest.chmod(0o600)
+    except OSError:
+        pass
+    meta = load_meta(ws)
+    if name in meta["dismissed"]:
+        meta["dismissed"].pop(name, None)
+        save_meta(ws, meta)
     return dest
 
 
@@ -91,8 +129,11 @@ def ticket_path(ws, filename: str) -> Path | None:
     d = (ws.dir / "kerberos").resolve()
     if not d.is_dir():
         return None
-    f = (d / str(filename or "")).resolve()
-    if not f.is_relative_to(d) or not f.is_file():
+    try:
+        f = (d / str(filename or "")).resolve()
+    except (ValueError, OSError):
+        return None
+    if f.parent != d or not f.is_file() or not f.name.lower().endswith(".ccache"):
         return None
     return f
 
@@ -109,13 +150,14 @@ def active_path(ws) -> str:
 def set_active(ws, filename: str) -> dict:
     sync_from_jobs(ws)
     name = str(filename or "").strip()
+    meta = load_meta(ws)
     if name:
         p = ticket_path(ws, name)
         if p is None:
             raise ValueError("Ticket Kerberos introuvable")
-        save_meta(ws, {"active": p.name})
+        save_meta(ws, {**meta, "active": p.name})
     else:
-        save_meta(ws, {"active": ""})
+        save_meta(ws, {**meta, "active": ""})
     return view(ws)
 
 
@@ -125,8 +167,18 @@ def delete_ticket(ws, filename: str) -> dict:
         raise ValueError("Ticket Kerberos introuvable")
     p.unlink()
     meta = load_meta(ws)
-    if meta["active"] == p.name:
-        save_meta(ws, {"active": ""})
+    dismissed = dict(meta["dismissed"])
+    # Empêche sync_from_jobs de recopier immédiatement un ticket supprimé depuis jobs/
+    if ws.jobs_dir.is_dir():
+        for src in ws.jobs_dir.iterdir():
+            if src.is_file() and src.name.lower().endswith(".ccache"):
+                if safe_ccache_name(src.name) == p.name:
+                    try:
+                        dismissed[p.name] = max(dismissed.get(p.name, 0.0), src.stat().st_mtime)
+                    except OSError:
+                        pass
+    active = "" if meta["active"] == p.name else meta["active"]
+    save_meta(ws, {"active": active, "dismissed": dismissed})
     return view(ws)
 
 
@@ -138,7 +190,7 @@ def view(ws) -> dict:
     active = meta["active"]
     items: list[dict] = []
     if d.is_dir():
-        files = [f for f in d.iterdir() if f.is_file() and f.name.endswith(".ccache")]
+        files = [f for f in d.iterdir() if f.is_file() and f.name.lower().endswith(".ccache")]
         files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
         for f in files:
             items.append({
@@ -150,7 +202,7 @@ def view(ws) -> dict:
             })
     active_full = next((it["path"] for it in items if it["active"]), "")
     if active and not active_full:
-        save_meta(ws, {"active": ""})
+        save_meta(ws, {**meta, "active": ""})
         active = ""
     return {
         "tickets": items,

@@ -8,6 +8,19 @@ from chocoscan.hashes import normalize
 from chocoscan.parsers import ParseResult
 
 
+def _wpa_prefix(h: str) -> str:
+    """Hashcat -m 22000 écrit `<mic_or_pmkid>:<ap>:<sta>:<essid>:<pass>` plutôt que `WPA*01*...`."""
+    parts = h.split("*")
+    if len(parts) >= 6 and parts[0].lower() == "wpa" and parts[1] in ("01", "02"):
+        mic, ap, sta, essid_hex = parts[2], parts[3], parts[4], parts[5]
+        try:
+            essid = bytes.fromhex(essid_hex).decode("utf-8", errors="replace")
+        except ValueError:
+            essid = essid_hex
+        return f"{mic}:{ap}:{sta}:{essid}".lower()
+    return ""
+
+
 def parse(base: Path, console: str, state) -> ParseResult:
     out = Path(f"{base}.cracked")
     if not out.exists():
@@ -15,11 +28,22 @@ def parse(base: Path, console: str, state) -> ParseResult:
     lines = [l for l in out.read_text(errors="replace", encoding="utf-8").splitlines() if l]
     cracked = []
     # Le hash peut contenir des « : » : on cherche les hashes connus en préfixe de la ligne.
-    known = {normalize(c.secret, c.kind).lower() for c in state.creds if "hash" in c.kind}
+    prefixes: dict[str, str] = {}
+    for c in state.creds:
+        if "hash" not in c.kind:
+            continue
+        h = normalize(c.secret, c.kind).lower()
+        if not h:
+            continue
+        prefixes[h] = h
+        wpa_p = _wpa_prefix(h)
+        if wpa_p:
+            prefixes[wpa_p] = h
+    ordered = sorted(prefixes.keys(), key=len, reverse=True)
     for line in lines:
         low = line.lower()
-        for h in known:
-            if low.startswith(h + ":"):
-                cracked.append((h, line[len(h) + 1:]))
+        for pref in ordered:
+            if low.startswith(pref + ":"):
+                cracked.append((prefixes[pref], line[len(pref) + 1:]))
                 break
     return ParseResult(cracked=cracked)

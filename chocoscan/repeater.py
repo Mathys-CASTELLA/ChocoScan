@@ -13,7 +13,6 @@ exacte et un extrait de la réponse, pour la rejouer ou la modifier plus tard.
 from __future__ import annotations
 
 import base64
-import gzip
 import http.client
 import json
 import re
@@ -91,6 +90,25 @@ def parse_raw(raw: str, scheme: str = "") -> dict:
     return {"method": method, "url": url, "headers": "\n".join(f"{k}: {v}" for k, v in headers), "body": body}
 
 
+def _validate_host_header(value: str, scope: list[str], exclude: list[str]) -> str:
+    """Valide strictement l'en-tête Host (sans userinfo `@`, chemin `/` ou port invalide) et vérifie le scope."""
+    v = (value or "").strip()
+    if not v or any(c in v for c in "@/?# \t\r\n"):
+        raise PermissionError(f"En-tête Host invalide ou hors scope : {value}")
+    try:
+        p = urlsplit("//" + v)
+        host = p.hostname or ""
+        if p.username is not None or p.password is not None or p.path or p.query or p.fragment:
+            raise PermissionError(f"En-tête Host invalide : {value}")
+        if p.port is not None and p.port == 0:
+            raise PermissionError(f"Port invalide dans l'en-tête Host : {value}")
+    except ValueError:
+        raise PermissionError(f"En-tête Host invalide : {value}") from None
+    if not host or not host_in_scope(host, scope, exclude):
+        raise PermissionError(f"En-tête Host hors scope ou exclu : {value}")
+    return host
+
+
 def validate(state, method: str, url: str, headers_text: str, body: str) -> tuple[str, list[tuple[str, str]]]:
     """Contrôles avant envoi. ValueError = requête mal formée ; PermissionError = hors scope."""
     method = (method or "GET").strip().upper()
@@ -100,6 +118,11 @@ def validate(state, method: str, url: str, headers_text: str, body: str) -> tupl
     p = urlsplit(url)
     if p.scheme not in ("http", "https") or not p.hostname:
         raise ValueError("URL attendue : http(s)://hôte/chemin")
+    try:
+        if p.port is not None and p.port == 0:
+            raise ValueError("Port invalide dans l'URL (1 à 65535)")
+    except ValueError:
+        raise ValueError("Port invalide dans l'URL (1 à 65535)") from None
     if any(c in url for c in " \r\n\x00"):
         raise ValueError("Espace ou retour à la ligne dans l'URL : encode-les (%20)")
     if len((body or "").encode()) > MAX_REQ_BODY:
@@ -111,23 +134,29 @@ def validate(state, method: str, url: str, headers_text: str, body: str) -> tupl
         raise PermissionError(str(e))
     for k, v in headers:       # vhost : le Host envoyé doit lui aussi être dans le scope
         if k.lower() == "host":
-            host = urlsplit("//" + v).hostname or ""
-            if not host or not host_in_scope(host, state.scope, state.exclude):
-                raise PermissionError(f"En-tête Host hors scope ou exclu : {v}")
+            _validate_host_header(v, state.scope, state.exclude)
     return method, headers
 
 
+def _bounded_decompress(raw: bytes, wbits: int) -> bytes:
+    d = zlib.decompressobj(wbits)
+    out = d.decompress(raw, MAX_RESP_BODY + 1)
+    if len(out) <= MAX_RESP_BODY:
+        out += d.flush(MAX_RESP_BODY + 1 - len(out))
+    return out[:MAX_RESP_BODY]
+
+
 def decode_body(raw: bytes, encoding: str) -> tuple[bytes, str]:
-    """Décompresse gzip / deflate ; renvoie (corps, note éventuelle)."""
+    """Décompresse gzip / deflate de manière bornée en mémoire ; renvoie (corps, note éventuelle)."""
     enc = (encoding or "").lower().strip()
     try:
         if enc in ("gzip", "x-gzip"):
-            return gzip.decompress(raw)[:MAX_RESP_BODY], ""
+            return _bounded_decompress(raw, 16 + zlib.MAX_WBITS), ""
         if enc == "deflate":
             try:
-                return zlib.decompress(raw)[:MAX_RESP_BODY], ""
+                return _bounded_decompress(raw, zlib.MAX_WBITS), ""
             except zlib.error:
-                return zlib.decompress(raw, -zlib.MAX_WBITS)[:MAX_RESP_BODY], ""
+                return _bounded_decompress(raw, -zlib.MAX_WBITS), ""
     except (OSError, EOFError, zlib.error):
         return raw, f"corps {enc} illisible (tronqué ?), montré tel quel"
     if enc and enc != "identity":
@@ -230,10 +259,19 @@ def split_target(url: str) -> tuple[str, int, str, str, str]:
     if not host:
         raise ValueError("Hôte absent dans l'URL")
     try:
-        port = p.port or (443 if scheme == "https" else 80)
+        raw_port = p.port
     except ValueError:
         raise ValueError("Port invalide dans l'URL")
-    return host, port, scheme, target, authority
+    if raw_port is not None:
+        if raw_port == 0:
+            raise ValueError("Port invalide dans l'URL")
+        port = raw_port
+    else:
+        port = 443 if scheme == "https" else 80
+    host_fmt = f"[{host}]" if ":" in host else host
+    default_port = 443 if scheme == "https" else 80
+    clean_authority = host_fmt if port == default_port else f"{host_fmt}:{port}"
+    return host, port, scheme, target, clean_authority
 
 
 def segment_warnings(target: str) -> list[str]:
@@ -262,6 +300,8 @@ def _dechunk(body: bytes) -> bytes:
         try:
             size = int(body[i:j].split(b";", 1)[0].strip(), 16)
         except ValueError:
+            return bytes(body)
+        if size < 0:
             return bytes(body)
         if size == 0:
             return bytes(out)
@@ -330,9 +370,7 @@ def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "
         raise PermissionError(str(e))
     for k, v in headers:                 # vhost : le Host envoyé doit aussi être dans le scope
         if k.lower() == "host":
-            vhost = urlsplit("//" + v).hostname or ""
-            if not vhost or not host_in_scope(vhost, state.scope, state.exclude):
-                raise PermissionError(f"En-tête Host hors scope ou exclu : {v}")
+            _validate_host_header(v, state.scope, state.exclude)
 
     names = {k.lower() for k, _ in headers}
     out_headers = [(k, v) for k, v in headers if k.lower() not in DROPPED]
@@ -360,6 +398,7 @@ def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "
                   "raw": True, "request_line": req_line, "warnings": segment_warnings(target)}
     t0 = time.monotonic()
     raw = b""
+    hit_limit = False
     sock = None
     try:
         if socks:
@@ -386,6 +425,7 @@ def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "
                 break
             chunks.append(b)
             total += len(b)
+        hit_limit = total > MAX_RESP_BODY
         raw = b"".join(chunks)
     except (OSError, ConnectionError, ssl.SSLError, ValueError) as e:
         err = str(getattr(e, "reason", e)) or type(e).__name__
@@ -400,7 +440,7 @@ def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "
     resp["elapsed_ms"] = round((time.monotonic() - t0) * 1000)
     if not resp["error"]:
         status, reason, rheaders, rbody = parse_response_bytes(raw)
-        if len(rbody) > MAX_RESP_BODY:
+        if hit_limit or len(rbody) > MAX_RESP_BODY:
             rbody, resp["truncated"] = rbody[:MAX_RESP_BODY], True
         enc = next((v for k, v in rheaders if k.lower() == "content-encoding"), "")
         rbody, resp["note"] = decode_body(rbody, enc)
@@ -461,7 +501,7 @@ def load_history(ws) -> list[dict]:
         return []
     try:
         items = json.loads(f.read_text(encoding="utf-8"))
-    except ValueError:
+    except (OSError, ValueError):
         return []
     return items if isinstance(items, list) else []
 
@@ -576,11 +616,26 @@ def fuzz(state, method: str, url: str, headers_text: str = "", body: str = "",
     if FUZZ_MARKER not in (url or "") and FUZZ_MARKER not in (headers_text or "") and FUZZ_MARKER not in (body or ""):
         raise ValueError(f"Place le marqueur {FUZZ_MARKER} dans l'URL, un en-tête ou le corps")
     values = parse_fuzz_values(values_text)
-    rows: list[dict] = []
+    expanded: list[tuple[str, str, str, str]] = []
     for val in values:
         u = (url or "").replace(FUZZ_MARKER, val)
         hdrs = (headers_text or "").replace(FUZZ_MARKER, val)
         b = (body or "").replace(FUZZ_MARKER, val)
+        if raw:
+            _h, _p, sc, _t, auth = split_target(u)
+            parsed_hdrs = parse_headers(hdrs)
+            try:
+                check_scope({"url": f"{sc}://{auth}/"}, state.scope, state.exclude)
+            except ValueError as e:
+                raise PermissionError(str(e))
+            for k, v in parsed_hdrs:
+                if k.lower() == "host":
+                    _validate_host_header(v, state.scope, state.exclude)
+        else:
+            validate(state, method, u, hdrs, b)
+        expanded.append((val, u, hdrs, b))
+    rows: list[dict] = []
+    for val, u, hdrs, b in expanded:
         if raw:
             entry = send_raw(state, method, u, hdrs, b, insecure=insecure, timeout=timeout, socks=socks)
         else:

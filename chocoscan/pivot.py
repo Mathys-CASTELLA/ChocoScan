@@ -374,7 +374,7 @@ def network_commands(os_name: str = "linux") -> list[dict]:
 _IP = r"(?:\d{1,3}\.){3}\d{1,3}"
 _RE_BRIEF = re.compile(rf"^(\S+)\s+\S+\s+((?:{_IP}/\d{{1,2}}\s*)+)", re.M)          # ip -br a
 _RE_INET = re.compile(rf"\binet\s+({_IP})(?:/(\d{{1,2}})|\s+netmask\s+({_IP}))", re.I)
-_RE_WIN_IP = re.compile(rf"IP(?:v4)?[^:\n]*:\s*({_IP}).*?(?:\n[^\n]*?(?:Mask|masque)[^:\n]*:\s*({_IP}))?", re.I | re.S)
+_RE_WIN_IP = re.compile(rf"IP(?:v4)?[^:\n]*:\s*({_IP})[^\n]*(?:\r?\n[^\n]*?(?:Mask|masque)[^:\n]*:\s*({_IP}))?", re.I)
 _RE_ROUTE = re.compile(rf"^({_IP}/\d{{1,2}}|default)\s+(?:via\s+({_IP})\s+)?dev\s+(\S+)", re.M)
 _RE_WIN_ROUTE = re.compile(rf"^\s*({_IP})\s+({_IP})\s+(?:({_IP})|On-link)\s+({_IP})", re.M)
 _RE_NEIGH = re.compile(rf"^({_IP})\s+dev\s+(\S+).*?(?:lladdr\s+([0-9a-f:]{{17}}))?\s*(\w+)?\s*$", re.M | re.I)
@@ -383,6 +383,7 @@ _RE_ARP_WIN = re.compile(rf"^\s*({_IP})\s+([0-9a-f]{{2}}(?:-[0-9a-f]{{2}}){{5}})
 _RE_LISTEN = re.compile(r"(?:LISTEN|LISTENING)\s*.*?|^\S*\s+LISTEN\s+", re.M)
 _RE_SS_LISTEN = re.compile(r"^(tcp|udp)\s+\S*LISTEN\S*\s+\S+\s+\S+\s+(\S+):(\d{1,5})", re.M | re.I)
 _RE_NETSTAT_LISTEN = re.compile(r"^(tcp|udp)\S*\s+\d+\s+\d+\s+(\S+):(\d{1,5})\s+\S+\s+(?:LISTEN|LISTENING)", re.M | re.I)
+_RE_NETSTAT_WIN_LISTEN = re.compile(r"^\s*(tcp|udp)\s+(\S+):(\d{1,5})\s+\S+\s+LISTENING\b", re.M | re.I)
 _RE_ESTAB = re.compile(rf"({_IP}):(\d{{1,5}})\s+({_IP}):(\d{{1,5}})")
 _RE_DNS = re.compile(rf"^\s*nameserver\s+({_IP})", re.M)
 _RE_HOSTS = re.compile(rf"^\s*({_IP})\s+([^\s#][^\n#]*)", re.M)
@@ -399,6 +400,13 @@ _HOST_STOP = frozenset({
 })
 _DEAD_NEIGH = re.compile(r"\b(FAILED|INCOMPLETE)\b", re.I)
 _CONTAINER = re.compile(r"\.dockerenv|\[!\]\s*conteneur|kubepods|containerd|docker", re.I)
+
+
+def _valid_ip(ip: str) -> str:
+    try:
+        return str(ipaddress.ip_address(str(ip or "").strip()))
+    except ValueError:
+        return ""
 
 
 def parse_net(text: str):
@@ -429,8 +437,8 @@ def classify_subnet(net: str, reachable: list[str] | None = None) -> dict:
     if n is None:
         return {"subnet": str(net), "kind": "inconnu", "note": "", "pivot": False}
     known = [parse_net(x) for x in (reachable or [])]
-    direct = any(k is not None and (n.subnet_of(k) or k.subnet_of(n)) for k in known if k)
-    docker = n.network_address in ipaddress.ip_network("172.16.0.0/12") and n.prefixlen <= 16
+    direct = any(k is not None and k.version == n.version and (n.subnet_of(k) or k.subnet_of(n)) for k in known if k)
+    docker = n.version == 4 and n.network_address in ipaddress.ip_network("172.16.0.0/12") and n.prefixlen <= 16
     if n.network_address.is_loopback:
         kind, note = "local", "La machine elle-même."
     elif docker:
@@ -467,52 +475,68 @@ def parse_network(text: str, reachable: list[str] | None = None) -> dict:
             continue
         for addr in re.findall(rf"{_IP}/\d{{1,2}}", addrs):
             ip, _, pref = addr.partition("/")
+            ip = _valid_ip(ip)
+            if not ip:
+                continue
             ifaces.setdefault(iface, {"iface": iface, "ips": []})
             ifaces[iface]["ips"].append(ip)
             add_subnet(_net_of(ip, pref))
 
     # ifconfig / ip addr complet
     for ip, pref, mask in _RE_INET.findall(text):
+        ip = _valid_ip(ip)
         bits = int(pref) if pref else _mask_bits(mask) if mask else None
-        if bits is not None:
+        if ip and bits is not None:
             add_subnet(_net_of(ip, bits))
 
     # ipconfig (Windows)
     for ip, mask in _RE_WIN_IP.findall(text):
+        ip = _valid_ip(ip)
         bits = _mask_bits(mask) if mask else 24
-        if bits is not None:
+        if ip and bits is not None:
             add_subnet(_net_of(ip, bits))
 
     # Routes : « default via 172.17.0.1 dev eth0 », « 10.0.0.0/8 via … »
     for dest, via, iface in _RE_ROUTE.findall(text):
         if dest != "default":
             add_subnet(str(parse_net(dest) or ""))
-        if via:
-            gateways.append({"ip": via, "iface": iface, "default": dest == "default"})
+        via_ok = _valid_ip(via) if via else ""
+        if via_ok:
+            gateways.append({"ip": via_ok, "iface": iface, "default": dest == "default"})
     for dest, mask, via, _iface in _RE_WIN_ROUTE.findall(text):
         bits = _mask_bits(mask)
-        if bits is not None and dest != "0.0.0.0":
-            add_subnet(_net_of(dest, bits))
-        elif dest == "0.0.0.0" and via:
-            gateways.append({"ip": via, "iface": "", "default": True})
+        dest_ok = _valid_ip(dest)
+        via_ok = _valid_ip(via) if via else ""
+        if bits is not None and dest_ok and dest_ok != "0.0.0.0":
+            add_subnet(_net_of(dest_ok, bits))
+        elif dest_ok == "0.0.0.0" and via_ok:
+            gateways.append({"ip": via_ok, "iface": "", "default": True})
 
     # Voisins ARP : des hôtes internes vivants, sans scanner
     neighbors: dict[str, dict] = {}
     # Une entrée FAILED / INCOMPLETE n'est pas une machine vivante : l'ARP a échoué.
     live_lines = "\n".join(l for l in text.splitlines() if not _DEAD_NEIGH.search(l))
     for ip, iface, mac, _state in _RE_NEIGH.findall(live_lines):
-        neighbors[ip] = {"ip": ip, "iface": iface, "mac": (mac or "").lower(), "source": "arp"}
+        ip = _valid_ip(ip)
+        if ip:
+            neighbors[ip] = {"ip": ip, "iface": iface, "mac": (mac or "").lower(), "source": "arp"}
     for ip, mac in _RE_ARP.findall(text):
-        neighbors.setdefault(ip, {"ip": ip, "iface": "", "mac": mac.lower(), "source": "arp"})
+        ip = _valid_ip(ip)
+        if ip:
+            neighbors.setdefault(ip, {"ip": ip, "iface": "", "mac": mac.lower(), "source": "arp"})
     for ip, mac, _kind in _RE_ARP_WIN.findall(text):
-        neighbors.setdefault(ip, {"ip": ip, "iface": "", "mac": mac.lower().replace("-", ":"), "source": "arp"})
+        ip = _valid_ip(ip)
+        if ip:
+            neighbors.setdefault(ip, {"ip": ip, "iface": "", "mac": mac.lower().replace("-", ":"), "source": "arp"})
 
     # Ports en écoute sur la machine compromise (souvent invisibles du VPN)
     listening: list[dict] = []
     seen_listen: set[tuple[str, int]] = set()
-    for proto, addr, port in _RE_SS_LISTEN.findall(text) + _RE_NETSTAT_LISTEN.findall(text):
+    for proto, addr, port in _RE_SS_LISTEN.findall(text) + _RE_NETSTAT_LISTEN.findall(text) + _RE_NETSTAT_WIN_LISTEN.findall(text):
+        if not port.isdigit() or not (0 < int(port) <= 65535):
+            continue
         key = (addr.strip("[]"), int(port))
-        if key in seen_listen or not port.isdigit() or int(port) > 65535:
+        if key in seen_listen:
             continue
         seen_listen.add(key)
         listening.append({"proto": proto.lower(), "address": key[0], "port": key[1],
@@ -520,20 +544,27 @@ def parse_network(text: str, reachable: list[str] | None = None) -> dict:
 
     # Connexions établies : avec qui la machine travaille (BDD, API internes)
     established: list[dict] = []
-    for lip, lport, rip, rport in _RE_ESTAB.findall(text):
-        if rip.startswith("127.") or len(established) >= MAX_ROWS:
+    for line in text.splitlines():
+        if re.search(r"\bLISTEN(?:ING)?\b", line, re.I):
             continue
-        established.append({"local": f"{lip}:{lport}", "remote": rip, "port": int(rport)})
-        neighbors.setdefault(rip, {"ip": rip, "iface": "", "mac": "", "source": "connexion"})
+        for lip, lport, rip, rport in _RE_ESTAB.findall(line):
+            lip_ok, rip_ok = _valid_ip(lip), _valid_ip(rip)
+            if not lip_ok or not rip_ok or rip_ok.startswith("127.") or rip_ok in ("0.0.0.0", "::"):
+                continue
+            if not (0 < int(rport) <= 65535) or len(established) >= MAX_ROWS:
+                continue
+            established.append({"local": f"{lip_ok}:{lport}", "remote": rip_ok, "port": int(rport)})
+            neighbors.setdefault(rip_ok, {"ip": rip_ok, "iface": "", "mac": "", "source": "connexion"})
 
-    dns = list(dict.fromkeys(_RE_DNS.findall(text)))
+    dns = list(dict.fromkeys(ip for ip in (_valid_ip(x) for x in _RE_DNS.findall(text)) if ip))
     # /etc/hosts : « 10.0.0.5  db.interne.lan ». On exige de vrais noms d'hôte, sinon une
     # ligne d'ARP ou de netstat passerait pour une entrée de hosts.
     hosts = []
     host_lines = "\n".join(l for l in text.splitlines() if not _NOT_HOSTS_LINE.search(l))
     for ip, names in _RE_HOSTS.findall(host_lines):
+        ip = _valid_ip(ip)
         found = [n for n in names.split() if _HOSTNAME.fullmatch(n) and n.lower() not in _HOST_STOP]
-        if found and not ip.startswith("127.") and ip not in [h["ip"] for h in hosts]:
+        if ip and found and not ip.startswith("127.") and ip not in [h["ip"] for h in hosts]:
             hosts.append({"ip": ip, "names": found})
     hosts = hosts[:MAX_ROWS]
     container = bool(_CONTAINER.search(text))

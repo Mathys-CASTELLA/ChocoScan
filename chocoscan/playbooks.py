@@ -82,6 +82,8 @@ def validate_playbook(raw: dict, phases: dict, tools: dict[str, Tool], custom: b
         raise ValueError("id de playbook invalide")
     if raw["phase"] not in phases:
         raise ValueError(f"Phase inconnue '{raw['phase']}'")
+    if not isinstance(raw.get("steps"), list):
+        raise ValueError("steps doit être une liste")
     steps = []
     for i, st in enumerate(raw["steps"], 1):
         if isinstance(st, str):
@@ -90,13 +92,29 @@ def validate_playbook(raw: dict, phases: dict, tools: dict[str, Tool], custom: b
             raise ValueError(f"Étape {i} invalide")
         when = st.get("when") or []
         when = [when] if isinstance(when, str) else when
+        if not isinstance(when, list):
+            raise ValueError(f"Étape {i} : when doit être une liste")
         opts = st.get("options")
+        if opts is not None and not isinstance(opts, list):
+            raise ValueError(f"Étape {i} : options doit être une liste")
+        when_port_raw = st.get("when_port")
+        if when_port_raw is not None and not isinstance(when_port_raw, list):
+            raise ValueError(f"Étape {i} : when_port doit être une liste")
+        vals_raw = st.get("values")
+        if vals_raw is not None and not isinstance(vals_raw, dict):
+            raise ValueError(f"Étape {i} : values doit être un dictionnaire")
+        max_raw = 10 if st.get("max") is None else st.get("max")
+        try:
+            max_val = int(max_raw)
+            when_port = [int(p) for p in (when_port_raw or [])]
+        except (TypeError, ValueError):
+            raise ValueError(f"Étape {i} : entier invalide pour max ou when_port") from None
         step = Step(tool=str(st.get("tool", "")), for_each=st.get("for_each"),
                     when=[str(w) for w in when],
                     options=[str(o) for o in opts] if opts is not None else None,
-                    when_port=[int(p) for p in st.get("when_port", [])],
-                    values={str(k): str(v) for k, v in (st.get("values") or {}).items()},
-                    max=int(st.get("max", 10)))
+                    when_port=when_port,
+                    values={str(k): str(v) for k, v in (vals_raw or {}).items()},
+                    max=max_val)
         if step.tool not in tools:
             raise ValueError(f"Étape {i} : outil inconnu « {step.tool} »")
         if step.for_each not in FOR_EACH:
@@ -110,7 +128,11 @@ def validate_playbook(raw: dict, phases: dict, tools: dict[str, Tool], custom: b
         if not 1 <= step.max <= 50:
             raise ValueError(f"Étape {i} : max doit être entre 1 et 50")
         steps.append(step)
-    parallel = int(raw.get("parallel", 3))
+    par_raw = 3 if raw.get("parallel") is None else raw.get("parallel")
+    try:
+        parallel = int(par_raw)
+    except (TypeError, ValueError):
+        raise ValueError("parallel doit être un entier entre 1 et 8") from None
     if not 1 <= parallel <= 8:
         raise ValueError("parallel doit être entre 1 et 8")
     return Playbook(id=str(raw["id"]), name=str(raw["name"]), phase=raw["phase"],
@@ -228,6 +250,9 @@ class PlaybookRunner:
                         self._emit(run)
                         return
                     run.jobs.append(job.id)
+                    if run.status != "running":
+                        await self.jobs.cancel(job.id)
+                        return
                     self._emit(run)
                     await self.jobs.wait(job.id)
 

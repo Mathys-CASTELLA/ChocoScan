@@ -1,6 +1,7 @@
 """Onglet OSINT (scope, garde-fous, identifiants, SPF/DMARC, parseurs) et outils Docker / Kubernetes."""
 
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -183,7 +184,8 @@ def test_container_tools_in_enum_with_checked_ports_and_token():
         assert r.status_code == 200 and r.json()["command"] == "docker -H tcp://10.0.0.5:2375 version"
         r = prev("k8s-api", k8s_token="eyJhbGciOi.abc-_x")
         cmd = r.json()["command"]
-        assert "--kubeconfig=/dev/null" in cmd and "--server=https://10.0.0.5:6443" in cmd and "auth can-i --list" in cmd
+        expected_kc = "--kubeconfig=NUL" if os.name == "nt" else "--kubeconfig=/dev/null"
+        assert expected_kc in cmd and "--server=https://10.0.0.5:6443" in cmd and "auth can-i --list" in cmd
         assert prev("kubelet").json()["command"] == "kubeletctl pods -s 10.0.0.5 -i"
         assert prev("docker-api", docker_port="99999").status_code == 400
         assert prev("k8s-api", k8s_token="a b; id").status_code == 400

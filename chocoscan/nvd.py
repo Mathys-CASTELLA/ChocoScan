@@ -223,6 +223,7 @@ def _http_get(params: dict) -> dict:
                 time.sleep(wait)
             _last_call[0] = time.time()
         try:
+            import http.client
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=40) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
@@ -230,9 +231,9 @@ def _http_get(params: dict) -> dict:
                 time.sleep(10 * (attempt + 1))
                 continue
             raise NvdError(f"le NVD a répondu {e.code}") from e
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as e:
             raise NvdError(f"NVD injoignable ({getattr(e, 'reason', e)})") from e
-        except json.JSONDecodeError as e:
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
             raise NvdError("réponse du NVD illisible") from e
     raise NvdError("le NVD limite les requêtes : réessaie dans une minute")
 
@@ -242,6 +243,13 @@ def cache_file(vendor: str, product: str):
     return home_dir() / "cache" / "nvd" / f"{safe}.json"
 
 
+def _atomic_write(path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(payload), encoding="utf-8")
+    tmp.replace(path)
+
+
 def cached(vendor: str, product: str, max_age: float | None = None) -> list[NvdCve] | None:
     """CVE en cache pour ce produit, ou None. max_age=None : peu importe l'âge."""
     f = cache_file(vendor, product)
@@ -249,11 +257,19 @@ def cached(vendor: str, product: str, max_age: float | None = None) -> list[NvdC
         data = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if max_age is not None and (time.time() - data.get("fetched", 0) > max_age
-                                or data.get("format", 1) < CACHE_FORMAT):
+    if not isinstance(data, dict):
+        return None
+    fetched = data.get("fetched")
+    fetched_num = float(fetched) if isinstance(fetched, (int, float)) else 0.0
+    if max_age is not None and (time.time() - fetched_num > max_age
+                                or (data.get("format") or 1) < CACHE_FORMAT):
         return None                 # trop vieux, ou ancien format sans les détails : on recharge
-    names = {f.name for f in fields(NvdCve)}
-    return [NvdCve(**{k: v for k, v in c.items() if k in names}) for c in data.get("cves", [])]
+    names = {x.name for x in fields(NvdCve)}
+    raw_cves = data.get("cves")
+    if not isinstance(raw_cves, list):
+        return None
+    return [NvdCve(**{k: v for k, v in c.items() if k in names})
+            for c in raw_cves if isinstance(c, dict) and c.get("id")]
 
 
 def fetch(vendor: str, product: str, force: bool = False) -> list[NvdCve]:
@@ -271,10 +287,9 @@ def fetch(vendor: str, product: str, force: bool = False) -> list[NvdCve]:
         start += len(items)
         if not items or start >= int(data.get("totalResults", 0)):
             break
-    f = cache_file(vendor, product)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps({"format": CACHE_FORMAT, "fetched": time.time(), "vendor": vendor, "product": product,
-                             "cves": [asdict(c) for c in out]}), encoding="utf-8")
+    _atomic_write(cache_file(vendor, product),
+                  {"format": CACHE_FORMAT, "fetched": time.time(), "vendor": vendor, "product": product,
+                   "cves": [asdict(c) for c in out]})
     return out
 
 
@@ -289,11 +304,15 @@ def cached_cve(cve_id: str, max_age: float | None = None) -> NvdCve | None:
         data = json.loads(cve_cache_file(cve_id).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if max_age is not None and time.time() - data.get("fetched", 0) > max_age:
+    if not isinstance(data, dict):
         return None
-    names = {f.name for f in fields(NvdCve)}
+    fetched = data.get("fetched")
+    fetched_num = float(fetched) if isinstance(fetched, (int, float)) else 0.0
+    if max_age is not None and time.time() - fetched_num > max_age:
+        return None
+    names = {x.name for x in fields(NvdCve)}
     c = data.get("cve")
-    return NvdCve(**{k: v for k, v in c.items() if k in names}) if isinstance(c, dict) else None
+    return NvdCve(**{k: v for k, v in c.items() if k in names}) if isinstance(c, dict) and c.get("id") else None
 
 
 def fetch_cve(cve_id: str, force: bool = False) -> NvdCve | None:
@@ -307,7 +326,5 @@ def fetch_cve(cve_id: str, force: bool = False) -> NvdCve | None:
     if not items:
         return None
     out = parse_cve(items[0], "", "")
-    f = cve_cache_file(cve_id)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps({"fetched": time.time(), "cve": asdict(out)}), encoding="utf-8")
+    _atomic_write(cve_cache_file(cve_id), {"fetched": time.time(), "cve": asdict(out)})
     return out

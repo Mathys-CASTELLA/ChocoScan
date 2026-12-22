@@ -898,9 +898,9 @@ tools:
     cmd: redis-cli -h {target} -p {redis_port} {options}
     help: "Interroge un serveur Redis (port 6379) : INFO, KEYS *, ou session interactive."
     options:
+      - {id: tls, label: "Connexion TLS (--tls)", args: "--tls"}
       - {id: info, label: "Informations serveur (INFO)", args: "INFO", group: cmd}
       - {id: keys, label: "Lister les clés (KEYS *)", args: "KEYS '*'", group: cmd}
-      - {id: tls, label: "Connexion TLS (--tls)", args: "--tls"}
 
   - id: git-dumper
     name: Extraction dépôt .git (git-dumper)
@@ -1148,8 +1148,8 @@ tools:
     cmd: impacket-getTGT {domain}/{user}:{password} -dc-ip {target} {options}
     help: Demande un ticket Kerberos (.ccache) au contrôleur de domaine. Le fichier .ccache apparaît automatiquement dans le gestionnaire Kerberos ci-dessous.
     options:
-      - {id: dc, label: "Utiliser le contrôleur de domaine cible", args: "-no-pass", group: auth}
-      - {id: aes, label: "Debug / verbeux (-debug)", args: "-debug"}
+      - {id: nopass, label: "Sans mot de passe / hash ou clé (-no-pass)", args: "-no-pass"}
+      - {id: debug, label: "Sortie détaillée (-debug)", args: "-debug"}
     highlight:
       - 'Saving ticket in'
       - '\.ccache'
@@ -1320,8 +1320,8 @@ tools:
       - {id: level2, label: "Tests approfondis (--level=2 --risk=2)", args: "--level=2 --risk=2"}
       - {id: randua, label: "User-Agent aléatoire (--random-agent)", args: "--random-agent", default: true}
     modes:
-      ctf: "--threads=4"
-      reel: "--threads=1 --delay=1"
+      ctf: "--threads 4"
+      reel: "--threads 1 --delay 1"
     highlight:
       - 'is vulnerable|available databases|Parameter:'
 
@@ -1342,7 +1342,7 @@ tools:
     phase: access
     needs: ssh
     pty: true
-    cmd: ssh -tt -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p {ssh_port} {options} {user}@{target}
+    cmd: ssh -tt -o StrictHostKeyChecking=no -o UserKnownHostsFile=none -p {ssh_port} {options} {user}@{target}
     help: Ouvre une session SSH interactive (PTY) dans la console ChocoScan. Saisis le mot de passe directement dans la console.
     options:
       - {id: pwonly, label: "Forcer l'auth par mot de passe (-o PubkeyAuthentication=no)", args: "-o PubkeyAuthentication=no"}
@@ -1356,7 +1356,7 @@ tools:
     phase: access
     needs: ssh
     pty: true
-    cmd: ssh -tt -i {ssh_key} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p {ssh_port} {options} {user}@{target}
+    cmd: ssh -tt -i {ssh_key} -o StrictHostKeyChecking=no -o UserKnownHostsFile=none -p {ssh_port} {options} {user}@{target}
     help: Connexion SSH interactive par clé privée (chmod 600 automatique depuis l'onglet Identifiants, bouton « SSH »).
     options:
       - {id: identonly, label: "N'essayer que cette clé (-o IdentitiesOnly=yes)", args: "-o IdentitiesOnly=yes", default: true}
@@ -1493,7 +1493,7 @@ tools:
     phase: pivot
     needs: ssh
     pty: true
-    cmd: ssh -D {socks_port} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null {user}@{target}
+    cmd: ssh -D {socks_port} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=none {user}@{target}
     help: >-
       Proxy SOCKS dynamique via un accès SSH à la cible : un SOCKS écoute sur 127.0.0.1:{socks_port},
       à mettre dans proxychains (socks5 127.0.0.1 {socks_port}). Le mot de passe se tape dans la console du job.

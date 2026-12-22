@@ -9,6 +9,7 @@ qu'aucun autre site ouvert dans ton navigateur ne puisse l'utiliser.
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import shutil
 import shlex
@@ -46,7 +47,7 @@ from chocoscan import hashes as hashes_mod
 from chocoscan import cves as cves_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_known
 from chocoscan.registry import (AUTO_VARS, MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
-                                parse_definitions, quiet, save_user_tool, validate_tool)
+                                parse_definitions, quiet, resolve_binary, save_user_tool, validate_tool)
 from chocoscan import remote as remote_mod
 from chocoscan.remote import RemoteFollower
 from chocoscan.report import autopilot_report, bounty_report, to_markdown, writeup
@@ -698,7 +699,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def capture_file(name: str, path: str):
         ws = ws_or_404(name)
         base = ws.dir.resolve()
-        f = (base / path).resolve()
+        try:
+            f = (base / path).resolve()
+        except (ValueError, OSError):
+            raise HTTPException(404, "Capture introuvable")
         if not f.is_relative_to(base) or f.suffix.lower() not in (".png", ".jpg", ".jpeg") or not f.is_file():
             raise HTTPException(404, "Capture introuvable")
         return FileResponse(f, media_type="image/png" if f.suffix.lower() == ".png" else "image/jpeg")
@@ -845,9 +849,12 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(400, "Le lien doit commencer par https://")
         if not body.title.strip():
             raise HTTPException(400, "Donne un titre au rapport")
+        bounty = float(body.bounty)
+        if not math.isfinite(bounty):
+            raise HTTPException(400, "Montant de prime invalide")
         return {"title": body.title.strip()[:200], "platform": body.platform.strip()[:60],
                 "link": body.link.strip()[:500], "severity": body.severity.strip()[:20], "status": body.status,
-                "bounty": max(0.0, round(float(body.bounty), 2)), "note": body.note.strip()[:2000],
+                "bounty": max(0.0, round(bounty, 2)), "note": body.note.strip()[:2000],
                 "finding": body.finding.strip()[:300]}
 
     @app.post("/api/workspaces/{name}/submissions", dependencies=[api], status_code=201)
@@ -860,16 +867,20 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     @app.patch("/api/workspaces/{name}/submissions/{sub_id}", dependencies=[api])
     def edit_submission(name: str, sub_id: str, body: SubmissionBody):
         ws = ws_or_404(name)
-        if not any(x["id"] == sub_id for x in ws.load().submissions):
-            raise HTTPException(404, "Rapport introuvable")
         data = clean_submission(body)
+        found: dict[str, dict | None] = {"item": None}
 
         def apply(st):
             for x in st.submissions:
                 if x["id"] == sub_id:
                     x.update(data, updated=time.time())
-        st = ws.update(apply)
-        return next(x for x in st.submissions if x["id"] == sub_id)
+                    found["item"] = dict(x)
+                    return
+
+        ws.update(apply)
+        if found["item"] is None:
+            raise HTTPException(404, "Rapport introuvable")
+        return found["item"]
 
     @app.delete("/api/workspaces/{name}/submissions/{sub_id}", dependencies=[api])
     def delete_submission(name: str, sub_id: str):
@@ -1036,7 +1047,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         d = ws.dir / "documents"
         d.mkdir(exist_ok=True)
         home = str(Path.home())
-        return "~" + str(d)[len(home):] if str(d).startswith(home + "/") else str(d)
+        return "~" + str(d)[len(home):] if str(d).startswith(home + os.sep) else str(d)
 
     def osint_defaults(st) -> dict[str, str]:
         domains = [e for e in st.osint_scope if osint.kind_of(e) == "domain"]
@@ -1126,7 +1137,16 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def job_env(ws: Workspace) -> dict[str, str]:
         """Variables d'environnement additionnelles du workspace (ticket Kerberos actif KRB5CCNAME)."""
         cc = kerberos.active_path(ws)
-        return {"KRB5CCNAME": cc} if cc else {}
+        if not cc:
+            return {}
+        env = {"KRB5CCNAME": cc}
+        if winsupport.WINDOWS:
+            prev = os.environ.get("WSLENV", "")
+            parts = [p for p in prev.split(":") if p]
+            if not any(p.split("/", 1)[0] == "KRB5CCNAME" for p in parts):
+                parts.append("KRB5CCNAME/p")
+            env["WSLENV"] = ":".join(parts)
+        return env
 
     # ── Wi-Fi ─────────────────────────────────────────────────────────────────
     @app.get("/api/workspaces/{name}/wifi", dependencies=[api])
@@ -1199,7 +1219,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def cloud_file(name: str, file: str):
         """Télécharge un rapport Prowler (HTML) ou un export AzureHound (JSON) du workspace."""
         ws = ws_or_404(name)
-        if not re.match(r"^[A-Za-z0-9_.-]{1,200}\.(html|json)$", file) or not (
+        if not re.match(r"^[A-Za-z0-9_.-]{1,200}\.(html|json)\Z", file) or not (
                 "-prowler-" in file or "-azurehound-" in file):
             raise HTTPException(400, "Fichier invalide")
         f = ws.jobs_dir / file
@@ -1442,7 +1462,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if check is None:
             raise ValueError("Pas de vérification connue pour cette CVE")
         svc = next((s for s in st.services if s.host == f.host and s.port == f.port), None)
-        if svc is None:
+        app_target = next((a for a in (getattr(st, "webapps", None) or []) if a.host == f.host and a.port == f.port), None) if svc is None else None
+        if svc is None and app_target is None:
             raise ValueError("Service introuvable")
         tool = Tool(id=f"check-{vuln.id.lower()}", name=f"Vérif {vuln.id} ({f.port})",
                     phase="exploits", cmd=check.cmd, needs=check.needs, parser="cvecheck",
@@ -1451,7 +1472,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if not tool.installed:
             raise ValueError(f"{check.needs} n'est pas installé")
         # IP plutôt que domaine : la preuve ne dépend pas du vhost et marche sans /etc/hosts
-        values = {"host": f.host, "port": str(f.port), "url": service_url(svc, f.host)}
+        target_url = service_url(svc, f.host) if svc is not None else app_target.url
+        values = {"host": f.host, "port": str(f.port), "url": target_url}
         out_base = jobs.new_out_base(ws, tool)
         values["out"] = str(out_base)
         check_scope({"target": f.host, "url": values["url"] if "url" in tool.variables else ""}, st.scope, st.exclude)
@@ -1496,11 +1518,13 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if f is None or vuln is None or vuln.check is None:
             raise HTTPException(404, "Pas de vérification connue pour cette CVE")
         svc = next((s for s in st.services if s.host == host and s.port == port), None)
-        if svc is None:
+        app_target = next((a for a in (getattr(st, "webapps", None) or []) if a.host == host and a.port == port), None) if svc is None else None
+        if svc is None and app_target is None:
             raise HTTPException(404, "Service introuvable")
         tool = Tool(id=f"check-{cve.lower()}", name=f"Vérif {cve}", phase="exploits", cmd=vuln.check.cmd)
         tool.variables = list(dict.fromkeys(PLACEHOLDER.findall(vuln.check.cmd)))
-        values = {"host": host, "port": str(port), "url": service_url(svc, host), "out": f"chocoscan-{cve}"}
+        target_url = service_url(svc, host) if svc is not None else app_target.url
+        values = {"host": host, "port": str(port), "url": target_url, "out": f"chocoscan-{cve}"}
         try:
             check_scope({"target": host, "url": values["url"] if "url" in tool.variables else ""}, st.scope, st.exclude)
             argv = build_argv(tool, values)
@@ -1542,7 +1566,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         ws = ws_or_404(name)
         try:
             return exploits.save_script(ws, filename, body.content)
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             raise HTTPException(400, str(e))
 
     @app.delete("/api/workspaces/{name}/exploits/{filename}", dependencies=[api])
@@ -1828,7 +1852,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
 
     @app.delete("/api/workspaces/{name}/jobs/{job_id}", dependencies=[api])
     async def cancel_job(name: str, job_id: str):
-        ws_or_404(name)
+        if name != "_install":
+            ws_or_404(name)
         job = jobs.jobs.get(job_id)
         if job is not None and job.workspace != name:
             raise HTTPException(404, "Job introuvable dans ce workspace")
@@ -2170,11 +2195,11 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
 
     # ── Hub de transfert de fichiers (`files/` + serveur HTTP/SMB) ────────────
     @app.get("/api/workspaces/{name}/filehub", dependencies=[api])
-    def filehub_list(name: str, port: int = 8000):
+    def filehub_list(name: str, port: int = 8000, share: str = "share"):
         ws = ws_or_404(name)
         st = ws.load()
         lhost = st.lhost or detect_lhost()
-        return filehub.listing(ws, lhost=lhost, http_port=port, jobs=jobs.list_jobs(ws))
+        return filehub.listing(ws, lhost=lhost, http_port=port, smb_share=share, jobs=jobs.list_jobs(ws))
 
     @app.post("/api/workspaces/{name}/filehub/upload", dependencies=[api], status_code=201)
     async def filehub_upload(name: str, request: Request, filename: str = Query(...)):
@@ -2205,7 +2230,12 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         f = filehub.path_in_hub(ws_or_404(name), file)
         if f is None:
             raise HTTPException(404, "Fichier introuvable")
-        f.unlink()
+        try:
+            f.unlink()
+        except FileNotFoundError:
+            raise HTTPException(404, "Fichier introuvable")
+        except OSError as e:
+            raise HTTPException(400, f"Suppression impossible : {e}")
         return {"ok": True}
 
     @app.post("/api/workspaces/{name}/filehub/serve", dependencies=[api])
@@ -2221,9 +2251,13 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             tool = Tool(id="filehub-http", name=f"Serveur HTTP (:{int(body.port)})", phase="post", cmd=shlex.join(argv))
         elif kind == "smb":
             share = re.sub(r"[^A-Za-z0-9_-]", "", body.share or "share") or "share"
-            if not shutil.which("impacket-smbserver"):
+            smb_bin = resolve_binary("impacket-smbserver")
+            if smb_bin:
+                argv = [smb_bin, share, str(folder), "-smb2support"]
+            elif winsupport.WINDOWS and winsupport.has("impacket-smbserver"):
+                argv = winsupport.wrap(["impacket-smbserver", share, str(folder), "-smb2support"])
+            else:
                 raise HTTPException(400, "impacket-smbserver n'est pas installé (paquet impacket-scripts)")
-            argv = ["impacket-smbserver", share, str(folder), "-smb2support"]
             tool = Tool(id="filehub-smb", name=f"Serveur SMB (\\\\{share})", phase="post", cmd=shlex.join(argv))
         else:
             raise HTTPException(400, "Type de serveur : http ou smb")
@@ -2385,9 +2419,13 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(409, "Des jobs ou un playbook tournent sur cette cible : arrête-les avant de "
                                      "restaurer, ou restaure dans une nouvelle cible.")
         try:
-            return sessions.restore(name, save_id, body.into.strip())
+            res = sessions.restore(name, save_id, body.into.strip())
         except (KeyError, ValueError, FileExistsError) as e:
             session_error(e)
+        dest = res.get("name", name)
+        for jid in [k for k, j in list(jobs.jobs.items()) if j.workspace == dest and j.status != "running"]:
+            jobs.jobs.pop(jid, None)
+        return res
 
     @app.post("/api/sauvegardes/import", dependencies=[api], status_code=201)
     async def import_save(request: Request, name: str = ""):
@@ -2435,7 +2473,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             while True:
                 try:
                     msg = await websocket.receive_json()
-                except ValueError:          # message illisible : on l'ignore sans couper la connexion
+                except (ValueError, KeyError):          # message illisible ou binaire : on l'ignore sans couper
                     continue
                 if not isinstance(msg, dict):
                     continue

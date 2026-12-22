@@ -9,8 +9,8 @@ from chocoscan.hashes import new_cred
 from chocoscan.parsers import ParseResult
 from chocoscan.workspace import DomUser
 
-ASREP = re.compile(r"^\$krb5asrep\$\d+\$([^@:$]+)@?[^:]*:")
-TGS = re.compile(r"^\$krb5tgs\$\d+\$\*([^$*]+)\$")
+ASREP = re.compile(r"^\$krb5asrep\$\d+\$([^@:$]+)(?:@[^:]*:|\$[^$]+\$)")
+TGS = re.compile(r"^\$krb5tgs\$\d+\$\*?([^$*]+)\$")
 NO_PREAUTH = re.compile(r"User (\S+) doesn't have UF_DONT_REQUIRE_PREAUTH set")   # compte qui existe
 
 

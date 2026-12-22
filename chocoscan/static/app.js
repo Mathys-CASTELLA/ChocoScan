@@ -40,6 +40,15 @@ function toast(msg, bad = false) {
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = ""), 3500);
 }
 
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = h("a", { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 // ── Erreurs JS non rattrapées : visibles sans F12, et remontées au serveur ────
 // (terminal du serveur + ~/.chocoscan/logs/interface.log). Un bouton qui plante
 // ne casse plus en silence.
@@ -128,7 +137,13 @@ async function openWorkspace(name) {
   S.ws = name; localStorage.setItem("chocows", name); S.osintDefaults = null;   // valeurs OSINT de la cible précédente
   S.job = null; consoleReset(); $("#console").textContent = ""; $("#flt-count").textContent = ""; $("#console-title").textContent = "Sélectionne un job";
   $("#stdin-form").hidden = true; $("#shell-tools").hidden = true; $("#console-stop").hidden = true;
+  if ($("#pty-direct")) $("#pty-direct").checked = false;
+  $("#console").classList.remove("pty-direct");
   if ($("#flag-banner")) { $("#flag-banner").hidden = true; $("#flag-banner").replaceChildren(); }
+  R.source = ""; R.status.clear(); R.q = "";
+  PV.map = null; J.preview = null; J.edit = null;
+  for (const url of capCache.values()) URL.revokeObjectURL(url);
+  capCache.clear();
   SH.list = []; SH.active = ""; SH.alive = 0; $("#shells").hidden = true;
   await Promise.all([refreshState(), refreshJobs(), refreshRuns()]);
   await refreshShells();
@@ -481,11 +496,13 @@ function renderRemoteDialog() {
   const roChk = h("input", { type: "checkbox", id: "remote-readonly" });
   roChk.checked = Boolean(st.read_only);
   roChk.onchange = async () => {
+    if (!st.active) return;
     try {
       REMOTE.data = await api("/api/remote/start", { method: "POST", body: { read_only: roChk.checked } });
       renderRemoteDialog();
       toast(roChk.checked ? "Mode lecture seule activé" : "Contrôle complet activé");
     } catch (e) {
+      roChk.checked = !roChk.checked;
       toast(e.message, true);
     }
   };
@@ -736,6 +753,7 @@ async function setAiMode(on) {
 }
 
 async function toggleAi() {
+  if (!S.ws) return toast("Choisis d'abord une cible", true);
   if (aiOn()) return setAiMode(false);
   const cfg = await loadAiCfg();
   if (!cfg.ready) return aiSettingsDialog(() => setAiMode(true));
@@ -828,7 +846,7 @@ function aiNoteActions(n) {
     h("button", { class: "ghost small", onclick: () => copy(n.text) }, "Copier"),
     h("button", { class: "ghost small", title: "Garder cette réponse dans le journal de bord (et donc le writeup)", onclick: () => pinAiNote(n) }, "📌 Journal"),
     n.kind === "report" ? h("button", { class: "ghost small", onclick: () =>
-      h("a", { href: URL.createObjectURL(new Blob([n.text], { type: "text/markdown" })), download: "rapport-ia.md" }).click() }, "Télécharger (.md)") : null);
+      triggerBlobDownload(new Blob([n.text], { type: "text/markdown" }), "rapport-ia.md") }, "Télécharger (.md)") : null);
 }
 
 function showAiNote(n) {
@@ -932,6 +950,7 @@ function imageDialog() {
   const input = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", onchange: (e) => take(e.target.files[0]) });
   const dlg = $("#dlg-ai");
   dlg.onpaste = (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/")); if (f) take(f); };
+  dlg.addEventListener("close", () => { dlg.onpaste = null; }, { once: true });
   $("#ai-title").textContent = "🖼 Analyser une capture";
   $("#ai-body").replaceChildren(
     h("p", { class: "muted small" }, "L'IA décrit ce que la capture révèle pour la sécurité et propose les tests à tenter. Marche avec Claude, Gemini et les modèles locaux qui voient les images (llava, llama3.2-vision…)."),
@@ -968,8 +987,9 @@ function guidedBlock() {
         ? `L'IA te donne une étape à la fois vers « ${st.ai_objective} ». Tu la lances toi-même, tu notes ce que ça a donné, et elle propose la suivante en lisant le dernier job.`
         : "Fixe d'abord un objectif juste au-dessus (ex : obtenir un shell), puis l'IA te guide une étape à la fois. Tu lances chaque étape toi-même."),
       h("button", { class: "small", disabled: !st.ai_objective, onclick: () => aiAsk({ kind: "step" }) }, "▶ Commencer"));
-  const outcome = h("textarea", { rows: 3, maxlength: 5000, value: last.outcome || "",
+  const outcome = h("textarea", { rows: 3, maxlength: 5000,
     placeholder: "Ce que ça a donné : sortie utile, erreur, ce que tu as vu… (le dernier job lancé est lu tout seul)" });
+  outcome.value = last.outcome || "";
   const older = steps.slice(0, -1).reverse();
   return h("div", { class: "ai-guided" }, ...[head,
     h("div", { class: "ai-step" }, mdView(last.text)),
@@ -1108,6 +1128,7 @@ function newWorkspaceDialog(prefill) {
   const dlg = $("#dlg-ws"); $("#form-ws").reset();
   if (prefill && !(prefill instanceof Event))
     for (const [k, v] of Object.entries(prefill)) { const el = $("#form-ws").elements[k]; if (el) el.value = v; }
+  dlg.returnValue = "";
   dlg.showModal();
   dlg.onclose = async () => {
     if (dlg.returnValue !== "ok") return;
@@ -1638,7 +1659,7 @@ async function runInstall() {
     T.installJob = job.id;
     $("#gh-log").hidden = false; $("#gh-log").textContent = `$ ${job.command}\n`;
     $("#gh-after").replaceChildren(h("button", { class: "danger small", onclick: () =>
-      api(`/api/workspaces/_install/jobs/${job.id}`, { method: "DELETE" }) }, "Arrêter"));
+      api(`/api/workspaces/_install/jobs/${job.id}`, { method: "DELETE" }).catch((e) => toast(e.message, true)) }, "Arrêter"));
   } catch (err) { toast(err.message, true); }
 }
 
@@ -1802,12 +1823,13 @@ function newsPanel(d) {
 // Captures d'écran des sites vivants (httpx -ss)
 const capCache = new Map();
 async function captureURL(file) {
-  if (!capCache.has(file)) {
+  const key = `${S.ws}/${file}`;
+  if (!capCache.has(key)) {
     const res = await fetch(`/api/workspaces/${S.ws}/captures/file?path=${encodeURIComponent(file)}`, { headers: { "X-Token": TOKEN } });
     if (!res.ok) throw new Error("capture introuvable");
-    capCache.set(file, URL.createObjectURL(await res.blob()));
+    capCache.set(key, URL.createObjectURL(await res.blob()));
   }
-  return capCache.get(file);
+  return capCache.get(key);
 }
 
 function capturesPanel(d) {
@@ -2334,8 +2356,7 @@ async function cloudDownload(file) {
   try {
     const r = await fetch(`/api/workspaces/${S.ws}/cloud/file?file=${encodeURIComponent(file)}`, { headers: { "X-Token": TOKEN } });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
-    const a = h("a", { href: URL.createObjectURL(await r.blob()), download: file });
-    document.body.append(a); a.click(); a.remove();
+    triggerBlobDownload(await r.blob(), file);
   } catch (e) { toast(e.message, true); }
 }
 
@@ -2674,6 +2695,7 @@ function runDialog(tool, prefill = {}) {
   $("#run-fields").oninput = () => { clearTimeout(timer); timer = setTimeout(preview, 250); };
   drawMode();
   preview();
+  dlg.returnValue = "";
   dlg.showModal();
   dlg.onclose = async () => {
     if (dlg.returnValue !== "ok") return;
@@ -2929,6 +2951,7 @@ function schedulePtyResize() {
 function sendToShell(data) {
   const s = activeShell();
   if (!s) { toast("Aucun shell en vie : lance un listener et attends la connexion", true); return null; }
+  if (!sock || sock.readyState !== 1) { toast("Connexion temps réel fermée : réessaie dans un instant", true); return null; }
   sock.send(JSON.stringify({ type: "stdin", job: s.id, data }));
   return s;
 }
@@ -3033,7 +3056,7 @@ function renderShells() {
     h("span", { class: "dot" }), s.name, s.os === "windows" ? " 🪟" : ""));
   const osBtn = (os, label) => h("button", { type: "button", class: `seg-btn${cur && cur.os === os ? " active ctf" : ""}`,
     onclick: () => setShellOs(cur, os) }, label);
-  box.replaceChildren(
+  box.replaceChildren(...[
     h("span", { class: "muted small" }, `Shells (${SH.alive} en vie)`),
     ...chips,
     h("button", { type: "button", class: "ghost small", title: "Nouveau listener (port libre proposé) : un shell de plus, en parallèle",
@@ -3043,7 +3066,8 @@ function renderShells() {
     cur ? h("button", { type: "button", class: "ghost small", title: "Historique des commandes et upgrade TTY",
       onclick: () => shellHistoryDialog(cur) }, "📜 Historique / TTY") : null,
     cur ? h("span", { class: "seg" }, osBtn("linux", "Linux"), osBtn("windows", "Windows")) : null,
-    h("span", { class: "muted small" }, activeShell() ? `« Lancer » → ${activeShell().name}` : "aucun shell en vie"));
+    h("span", { class: "muted small" }, activeShell() ? `« Lancer » → ${activeShell().name}` : "aucun shell en vie"),
+  ].filter(Boolean));
 }
 
 function consoleSize() {
@@ -3099,17 +3123,25 @@ function renderShellTools(job) {
 }
 
 async function selectJob(id) {
+  const ws = S.ws;
   S.job = id; renderJobs();
   const job = S.jobs.find((j) => j.id === id);
   $("#console-title").textContent = job ? job.command : id;
   const running = job && job.status === "running";
   $("#stdin-form").hidden = !running; $("#console-stop").hidden = !running;
+  if (!running) {
+    if ($("#pty-direct")) $("#pty-direct").checked = false;
+    $("#console").classList.remove("pty-direct");
+  }
   $("#console-ai").hidden = $("#console-triage").hidden = !aiOn();
   renderShellTools(job);
   renderShells();
   C.imp = jobImportant(job);
-  try { consoleReset(await api(`/api/workspaces/${S.ws}/jobs/${id}/log?raw=1`)); }
-  catch { consoleReset(); }
+  let logText = "";
+  try { logText = await api(`/api/workspaces/${ws}/jobs/${id}/log?raw=1`); }
+  catch { logText = ""; }
+  if (S.job !== id || S.ws !== ws) return;
+  consoleReset(logText);
   renderConsole(); scrollConsole(true);
   if (running) sendPtyResize();
 }
@@ -3138,6 +3170,10 @@ function connect() {
       if (msg.job.id === S.job) {
         const running = msg.job.status === "running";
         $("#stdin-form").hidden = !running; $("#console-stop").hidden = !running;
+        if (!running) {
+          if ($("#pty-direct")) $("#pty-direct").checked = false;
+          $("#console").classList.remove("pty-direct");
+        }
         renderShellTools(msg.job);
       }
       // Shell reçu ou shell perdu : la barre des sessions et la cible des
@@ -3260,7 +3296,7 @@ async function bountyReport(f) {
     $("#xpl-body").replaceChildren(
       h("p", { class: "muted small" }, "À compléter : étapes exactes, preuve et impact. Reproduis à la main et vérifie le scope avant d'envoyer."),
       h("div", { class: "row left" },
-        h("button", { class: "small", onclick: () => h("a", { href: URL.createObjectURL(new Blob([text], { type: "text/markdown" })), download: name }).click() }, "Télécharger (.md)"),
+        h("button", { class: "small", onclick: () => triggerBlobDownload(new Blob([text], { type: "text/markdown" }), name) }, "Télécharger (.md)"),
         h("button", { class: "ghost small", onclick: () => copy(text) }, "Copier"),
         h("button", { class: "ghost small", title: "L'ajouter à « Mes rapports » pour suivre son statut et sa prime",
           onclick: () => submissionDialog({ title: f.title, severity: f.severity || "", finding: `${f.source}:${f.title}`, status: "brouillon" }) }, "📌 Suivre ce rapport"),
@@ -3533,7 +3569,7 @@ function fileHubBlock() {
       const r = await fetch(url, { headers: { "X-Token": TOKEN } });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const blob = await r.blob();
-      h("a", { href: URL.createObjectURL(blob), download: fname }).click();
+      triggerBlobDownload(blob, fname);
     } catch (e) { toast(e.message, true); }
   };
 
@@ -3573,16 +3609,18 @@ function fileHubBlock() {
 
   const load = async () => {
     try {
-      const data = await api(`/api/workspaces/${S.ws}/filehub?port=${Number(portIn.value) || 8000}`);
+      const share = encodeURIComponent(shareIn.value.trim() || "share");
+      const data = await api(`/api/workspaces/${S.ws}/filehub?port=${Number(portIn.value) || 8000}&share=${share}`);
       const srvs = data.servers || [];
-      serversEl.replaceChildren(
+      serversEl.replaceChildren(...[
         srvs.length ? h("span", { class: "muted small" }, "Actifs :") : null,
         ...srvs.map((sv) => h("span", { class: "badge" },
           `${sv.tool_name} `,
           h("button", { type: "button", class: "ghost small", onclick: async () => {
             await api(`/api/workspaces/${S.ws}/jobs/${sv.id}`, { method: "DELETE" });
             await refreshJobs(); await load();
-          } }, "Arrêter"))));
+          } }, "Arrêter"))),
+      ].filter(Boolean));
       const files = data.files || [];
       if (!files.length) {
         tableEl.replaceChildren(h("p", { class: "muted small" }, "Aucun fichier dans le hub pour l'instant."));
@@ -3599,7 +3637,7 @@ function fileHubBlock() {
             h("td", {}, h("div", { class: "row left" }, cmds.map((c) => h("span", { class: "nowrap" },
               h("button", { type: "button", class: "ghost small", title: c.cmd, onclick: () => copy(c.cmd) }, `⧉ ${c.label}`),
               activeShell() ? h("button", { type: "button", class: "small", title: `Envoyer dans ${activeShell().name} :\n${c.cmd}`,
-                onclick: () => { sendToShell(c.cmd + "\n"); toast(`Envoyé (${c.label}) → ${activeShell().name}`); } }, "▶") : null)))),
+                onclick: () => { const t = sendToShell(c.cmd + "\n"); if (t) toast(`Envoyé (${c.label}) → ${t.name}`); } }, "▶") : null)))),
             h("td", { class: "nowrap" },
               h("button", { type: "button", class: "ghost small", onclick: () => downloadBlob(`/api/workspaces/${S.ws}/filehub/download?file=${encodeURIComponent(f.name)}`, f.name) }, "⬇"),
               h("button", { type: "button", class: "ghost small danger-text", onclick: async () => {
@@ -3610,7 +3648,7 @@ function fileHubBlock() {
     } catch (e) { tableEl.replaceChildren(h("p", { class: "error" }, e.message)); }
   };
 
-  portIn.onchange = load;
+  portIn.onchange = shareIn.onchange = load;
   onShells(box, load);
   box.append(
     h("h3", {}, "📦 Hub de transfert de fichiers"),
@@ -3746,6 +3784,8 @@ function findingsBlock(sources) {
   const shownCols = cols.filter(([k]) => (hasStatus || (k !== "status" && k !== "size")) && (hasCve || (k !== "confidence" && k !== "score")));
   const srcs = [...new Set(all.map((f) => f.source))];
   const statuses = [...new Set(all.map((f) => f.status).filter((x) => x != null))].sort();
+  if (R.source && !srcs.includes(R.source)) R.source = "";
+  for (const s of [...R.status]) if (!statuses.includes(s)) R.status.delete(s);
 
   const draw = () => {
     const q = R.q.toLowerCase();
@@ -3939,19 +3979,26 @@ function revshellBlock() {
   const lhost = h("input", { value: S.state.lhost || S.lhost, placeholder: "IP tun0" });
   const lport = h("input", { value: S.reg.defaults.lport || "4444", size: 6 });
   const list = h("div");
-  const gen = async () => {
-    if (!lhost.value.trim()) { list.replaceChildren(h("p", { class: "muted" }, "Indique ton IP (tun0 sur HTB) pour générer les shells.")); return; }
+  const ws = S.ws;
+  const gen = async (save = false) => {
+    const val = lhost.value.trim();
+    if (!val) { list.replaceChildren(h("p", { class: "muted" }, "Indique ton IP (tun0 sur HTB) pour générer les shells.")); return; }
     try {
-      const shells = await api(`/api/revshells?lhost=${encodeURIComponent(lhost.value)}&lport=${encodeURIComponent(lport.value)}`);
+      const shells = await api(`/api/revshells?lhost=${encodeURIComponent(val)}&lport=${encodeURIComponent(lport.value)}`);
       list.replaceChildren(...shells.map((s) => h("div", { class: "shell" },
         h("div", { class: "card-head" }, h("strong", {}, s.name), h("span", { class: "badge" }, s.os),
           h("button", { class: "small ghost", onclick: () => copy(s.cmd) }, "Copier")),
         h("pre", { class: "preview" }, s.cmd))));
-      api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { lhost: lhost.value } });
+      if (save && ws && val !== (S.state?.lhost || "")) {
+        api(`/api/workspaces/${ws}`, { method: "PATCH", body: { lhost: val } })
+          .then(() => { if (S.ws === ws && S.state) S.state.lhost = val; })
+          .catch(() => {});
+      }
     } catch (e) { list.replaceChildren(h("p", { class: "error" }, e.message)); }
   };
-  lhost.oninput = lport.oninput = () => { clearTimeout(gen._t); gen._t = setTimeout(gen, 300); };
-  gen();
+  lhost.oninput = () => { clearTimeout(gen._t); gen._t = setTimeout(() => gen(true), 300); };
+  lport.oninput = () => { clearTimeout(gen._t); gen._t = setTimeout(() => gen(false), 300); };
+  gen(false);
   // Ports des listeners qui attendent déjà : pratique quand plusieurs shells tournent
   const live = SH.list.filter((x) => x.alive && x.port);
   return h("div", { class: "panel" }, h("h3", {}, "Reverse shells"),
@@ -3976,7 +4023,7 @@ function pivotBlock() {
     try { v = await api(`/api/workspaces/${S.ws}/pivot`); }
     catch (e) { box.replaceChildren(h("p", { class: "error" }, e.message)); return; }
     if (S.phase !== "pivot") return;
-    PV.map = v.map && Object.keys(v.map).length ? v.map : PV.map;
+    PV.map = v.map && Object.keys(v.map).length ? v.map : null;
     box.replaceChildren(tunnelsPanel(v, render), mapPanel(v, render));
   };
   render();
@@ -4055,8 +4102,12 @@ function mapPanel(v, reload) {
   };
   loadCmds();
   onShells(cmds, loadCmds);
-  const osBtn = (os, label) => h("button", { type: "button", class: `seg-btn${PV.os === os ? " active ctf" : ""}`,
-    onclick: () => { PV.os = os; loadCmds(); } }, label);
+  const osSeg = h("div", { class: "seg" });
+  const drawOs = () => osSeg.replaceChildren(
+    ...[["linux", "Linux"], ["windows", "Windows"]].map(([os, label]) =>
+      h("button", { type: "button", class: `seg-btn${PV.os === os ? " active ctf" : ""}`,
+        onclick: () => { PV.os = os; drawOs(); loadCmds(); } }, label)));
+  drawOs();
 
   const input = h("textarea", { rows: 6, placeholder: "Colle ici la sortie des commandes ci-dessus (ip a, ip route, arp…) ou tout le log du shell." });
   const out = h("div");
@@ -4074,7 +4125,7 @@ function mapPanel(v, reload) {
     h("p", { class: "hint small" },
       "Les commandes ne font que lire. « Lancer » les envoie dans le shell actif, puis « Analyser la console » relit "
       + "ce qui est affiché : ChocoScan en tire les sous-réseaux, les voisins ARP, les ports en écoute et les cibles à viser par le tunnel."),
-    h("div", { class: "seg" }, osBtn("linux", "Linux"), osBtn("windows", "Windows")),
+    osSeg,
     cmds,
     h("h4", {}, "Analyser"),
     input,
@@ -4132,8 +4183,12 @@ function secretsBlock() {
         h("pre", { class: "preview" }, c.cmd))));
     } catch (e) { cmds.replaceChildren(h("p", { class: "error" }, e.message)); }
   };
-  const osBtn = (os, label) => h("button", { type: "button", class: `seg-btn${PE.os === os ? " active ctf" : ""}`,
-    onclick: () => { PE.os = os; localStorage.setItem("chocopeos", os); loadCmds(); } }, label);
+  const osSeg = h("div", { class: "seg" });
+  const drawOs = () => osSeg.replaceChildren(
+    ...[["linux", "Linux"], ["windows", "Windows"]].map(([os, label]) =>
+      h("button", { type: "button", class: `seg-btn${PE.os === os ? " active ctf" : ""}`,
+        onclick: () => { PE.os = os; localStorage.setItem("chocopeos", os); drawOs(); loadCmds(); } }, label)));
+  drawOs();
   loadCmds();
   onShells(cmds, loadCmds);
 
@@ -4157,7 +4212,7 @@ function secretsBlock() {
 
   return h("div", { class: "panel" }, h("h3", {}, "Secrets de l'environnement"),
     h("p", { class: "hint small" }, "Après un shell : lis l'environnement du process, les fichiers de config (.env, config.php…) et les bases SQLite (type langflow.db). Les commandes ne font que lire. « Lancer » les envoie dans le shell actif (barre « Shells » de la console, un clic pour changer de session)."),
-    h("div", { class: "seg" }, osBtn("linux", "Linux"), osBtn("windows", "Windows")),
+    osSeg,
     cmds,
     h("h4", {}, "Analyser une sortie"),
     input,
@@ -4239,10 +4294,13 @@ async function dlLoot(name) {
 
 function workspaceBlock() {
   const st = S.state;
+  const ws = S.ws;
   const notes = h("textarea", { rows: 10, placeholder: "Notes libres : pistes, flags… (les identifiants ont leur onglet)" });
   notes.value = st.notes;
   notes.oninput = () => { clearTimeout(notes._t); notes._t = setTimeout(() =>
-    api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: { notes: notes.value } }).then(() => toast("Notes enregistrées")), 800); };
+    api(`/api/workspaces/${ws}`, { method: "PATCH", body: { notes: notes.value } })
+      .then(() => { if (S.ws === ws && S.state) S.state.notes = notes.value; toast("Notes enregistrées"); })
+      .catch((e) => toast(e.message, true)), 800); };
 
   const domain = h("input", { value: st.domain, placeholder: "box.htb" });
   const scope = h("input", { value: st.scope.join(", ") });
@@ -4259,9 +4317,10 @@ function workspaceBlock() {
     } catch (e) { toast(e.message, true); }
   };
   const exportMd = async () => {
-    const md = await api(`/api/workspaces/${S.ws}/report.md`);
-    const a = h("a", { href: URL.createObjectURL(new Blob([md], { type: "text/markdown" })), download: `${S.ws}.md` });
-    a.click();
+    try {
+      const md = await api(`/api/workspaces/${S.ws}/report.md`);
+      triggerBlobDownload(new Blob([md], { type: "text/markdown" }), `${S.ws}.md`);
+    } catch (e) { toast(e.message, true); }
   };
 
   return h("div", {},
@@ -4338,7 +4397,7 @@ async function download(path, filename) {
   try {
     const data = await api(path);
     const txt = typeof data === "string" ? data : JSON.stringify(data, null, 2);
-    h("a", { href: URL.createObjectURL(new Blob([txt], { type: typeof data === "string" ? "text/plain" : "application/json" })), download: filename }).click();
+    triggerBlobDownload(new Blob([txt], { type: typeof data === "string" ? "text/plain" : "application/json" }), filename);
   } catch (e) { toast(e.message, true); }
 }
 
@@ -4398,7 +4457,7 @@ function credsBlock() {
     if (!confirmInline(c)) return;
     await api(`/api/workspaces/${S.ws}/creds/${c.id}`, { method: "DELETE" }); await refreshState();
   };
-  const masked = (c) => (CR.show.has(c.id) || c.kind === "autre" ? c.secret : "•".repeat(8));
+  const masked = (c) => (!c.secret ? "" : (CR.show.has(c.id) || c.kind === "autre" ? c.secret : "•".repeat(8)));
   const rows = creds.map((c) => CR.edit === c.id
     ? h("tr", {}, h("td", { colspan: 7 }, credForm(c)))
     : h("tr", { class: c.valid === false ? "cred-bad" : "" },
@@ -4778,7 +4837,7 @@ async function downloadZip(path, filename) {
   try {
     const res = await fetch(path, { headers: { "X-Token": TOKEN } });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
-    h("a", { href: URL.createObjectURL(await res.blob()), download: filename }).click();
+    triggerBlobDownload(await res.blob(), filename);
   } catch (e) { toast(e.message, true); }
 }
 
@@ -4963,7 +5022,7 @@ async function repeaterDialog(prefill = null) {
         toast("Ajouté au journal de bord (avec la requête et la réponse)"); await refreshState(); }
       catch (err) { toast(err.message, true); }
     };
-    resp.replaceChildren(
+    resp.replaceChildren(...[
       h("div", { class: "rep-line" },
         h("span", { class: `rep-status ${r.status ? "st-" + String(r.status)[0] : "st-5"}` }, r.error ? "Erreur" : `${r.status} ${r.reason || ""}`),
         h("span", { class: "muted small" }, `${r.size} octets · ${r.elapsed_ms} ms`
@@ -4977,7 +5036,8 @@ async function repeaterDialog(prefill = null) {
       out,
       h("div", { class: "rep-line" },
         h("button", { class: "ghost small", onclick: () => pin("pin"), title: "Garder la requête et la réponse dans le journal (et le writeup)" }, "📌 Épingler au journal"),
-        h("button", { class: "ghost small", onclick: () => pin("vuln"), title: "Noter une vulnérabilité, preuve à l'appui" }, "⚠ Noter une vulnérabilité")));
+        h("button", { class: "ghost small", onclick: () => pin("vuln"), title: "Noter une vulnérabilité, preuve à l'appui" }, "⚠ Noter une vulnérabilité")),
+    ].filter(Boolean));
     draw();
   };
 
@@ -5108,7 +5168,7 @@ function setupTerminalControls() {
     };
   }
   $("#console").addEventListener("keydown", (ev) => {
-    if (!$("#pty-direct") || !$("#pty-direct").checked || !S.job) return;
+    if (!$("#pty-direct") || !$("#pty-direct").checked || !S.job || $("#stdin-form").hidden) return;
     if (ev.ctrlKey && !ev.altKey && !ev.metaKey) {
       const k = ev.key.toLowerCase();
       if (k === "c") { ev.preventDefault(); sendStdin("\x03"); return; }
@@ -5118,7 +5178,9 @@ function setupTerminalControls() {
       return;
     }
     if (ev.metaKey || ev.altKey) return;
-    const map = { Enter: "\r", Backspace: "\x7f", Tab: "\t", ArrowUp: "\x1b[A", ArrowDown: "\x1b[B", ArrowRight: "\x1b[C", ArrowLeft: "\x1b[D", Escape: "\x1b" };
+    const job = S.jobs.find((j) => j.id === S.job);
+    const enter = job && job.pty ? "\r" : "\n";
+    const map = { Enter: enter, Backspace: "\x7f", Tab: "\t", ArrowUp: "\x1b[A", ArrowDown: "\x1b[B", ArrowRight: "\x1b[C", ArrowLeft: "\x1b[D", Escape: "\x1b" };
     if (map[ev.key]) { ev.preventDefault(); sendStdin(map[ev.key]); }
     else if (ev.key.length === 1) { ev.preventDefault(); sendStdin(ev.key); }
   });
@@ -5163,7 +5225,7 @@ function repeaterBatchBox(readCur, fillCur) {
       const modeSize = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
       tbl.replaceChildren(h("table", { class: "fuzz-table" },
         h("tr", {}, ["Valeur", "Statut", "Taille", "Temps", ""].map((x) => h("th", {}, x))),
-        items.map((x) => h("tr", { class: x.size !== modeSize ? "outlier" : "" },
+        items.map((x) => h("tr", { class: x.size !== modeSize ? "fuzz-diff" : "" },
           h("td", { class: "mono" }, x.value),
           h("td", {}, h("span", { class: x.status ? `st-${String(x.status)[0]}` : "st-5" }, x.error ? "err" : String(x.status))),
           h("td", {}, `${x.size} o`),
