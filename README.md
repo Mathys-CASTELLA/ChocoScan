@@ -262,7 +262,7 @@ Chaque onglet a sa pose de Noctali shiny.
 | **Recherche d'exploits** | CVE du NVD, searchsploit, nmap `--script vuln`, nuclei, sqlmap, badsecrets, exploits copiés |
 | **Accès initial** | Reverse shells (⚡ Tout préparer), listener nc, client SSH (mot de passe ou clé), hydra SSH, NetExec, hashcat, Evil-WinRM |
 | **Pivot** | chisel, ligolo-ng, sshuttle, proxy SOCKS SSH |
-| **Post-exploitation** | Triage PrivEsc, hub de transfert de fichiers, serveur pour linpeas/winPEAS/deepce/CDK, ChocoPrivesc |
+| **Post-exploitation** | Journal de quêtes (missions à valider après l'accès), triage PrivEsc, hub de transfert de fichiers, serveur pour linpeas/winPEAS/deepce/CDK, ChocoPrivesc |
 | **Wi-Fi** | airmon-ng, airodump-ng, wash, aireplay-ng, hcxdumptool, hcxpcapngtool, aircrack-ng, reaver, bully, nmcli |
 | **Cloud** | cloud-recon, cloud_enum, aws s3, Qui suis-je, Prowler, Pacu, AzureHound, ROADrecon |
 | **Identifiants** | Identifiants et hashes, utilisateurs récoltés, commandes de réutilisation |
@@ -565,9 +565,19 @@ récupère-les sur [PEASS-ng](https://github.com/peass-ng/PEASS-ng/releases). **
 linpeas/winPEAS avec GTFOBins et LOLBAS. Dans la console, « Importants » lit les couleurs de
 linpeas : les vecteurs à 95 % (rouge sur jaune) remontent en tête.
 
+**🗺️ Quêtes (après l'accès)** : un journal de missions à valider, façon RPG, pour ne jamais rester
+sans « prochaine action » une fois le shell obtenu. Une **ligne principale** donne le cap (prendre
+pied → user.txt → élever les privilèges → root.txt) et se coche toute seule quand le journal et les
+shells montrent que l'étape est faite. Chaque piste de la sonde PrivEsc devient une **quête
+secondaire** avec sa commande concrète (par exemple la commande GTFOBins pour un `sudo NOPASSWD`),
+que **▶ Shell** envoie dans le shell actif — tu valides toujours en cliquant. Les mots de passe
+trouvés deviennent des quêtes « rejouer sur les autres comptes », et la sonde repère aussi les
+services internes, les tâches cron root et le fait d'être dans un conteneur. Tu coches ou masques
+les pistes secondaires à la main ; la progression est rappelée sur le tableau de bord.
+
 **Triage PrivEsc** : **🔍 Sonder le shell actif** lance des commandes de lecture dans le shell et en
-tire les pistes (sudo, SUID, capabilities, groupes et docker.sock sous Linux ; privilèges sous Windows).
-Tu peux aussi coller une sortie à la main.
+tire les pistes (sudo, SUID, capabilities, groupes, docker.sock, cron root, ports internes et
+conteneur sous Linux ; privilèges sous Windows). Tu peux aussi coller une sortie à la main.
 
 **📦 Hub de transfert de fichiers** : dépose tes outils, sers-les en HTTP ou en SMB, puis copie la
 commande de téléchargement adaptée à la cible ou envoie-la dans le shell actif.
@@ -1051,6 +1061,7 @@ chocoscan/
 ├── shells.py       shells reçus : sessions, historique, ports
 ├── pivot.py        tunnels, routage des outils, carte du réseau interne
 ├── postexploit.py, loot.py        secrets, triage PrivEsc, flags ; fichiers rapatriés
+├── quests.py                      quêtes après l'accès : pistes PrivEsc → missions à valider
 ├── filehub.py      hub de transfert de fichiers (HTTP, SMB)
 ├── kerberos.py     tickets .ccache
 ├── codec.py        décodeur / encodeur

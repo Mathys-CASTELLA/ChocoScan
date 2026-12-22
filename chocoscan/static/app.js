@@ -1301,7 +1301,7 @@ function render() {
     $("#extra").append(cloudBlock());
   }
   if (S.phase === "access") $("#extra").append(revshellBlock(), secretsBlock(), lootBlock());
-  if (S.phase === "post") $("#extra").append(privescTriageBlock(), fileHubBlock());
+  if (S.phase === "post") $("#extra").append(questsBlock(), privescTriageBlock(), fileHubBlock());
   if (S.phase === "pivot") {
     $("#phase-actions").prepend(h("p", { class: "hint" },
       "Dans l'ordre : obtiens un shell sur la machine qui voit le réseau interne, cartographie ce qu'elle voit "
@@ -2128,11 +2128,13 @@ function renderDashboard(d) {
               p.cves_verify ? h("span", { class: "muted small" }, `+${p.cves_verify} à vérifier`) : null) : null))))));
   }) : [h("p", { class: "muted" }, "Aucun service découvert. Lance la Recon complète pour remplir la carte.")];
 
+  const footIn = !b && (S.state.journal || []).some((e) => ["foothold", "privesc", "flag"].includes(e.kind) || (S.jobs || []).some((j) => j.connected));
   return [b ? bountyBar(d) : autopilotBar(d), tiles,
     !b ? flagsPanel() : null,
     h("div", { class: "dash-row" },
       h("div", { class: "panel grow" }, h("h3", {}, "Avancement"), steps),
       h("div", { class: "panel next" }, h("h3", {}, "Prochaines actions"), actions)),
+    footIn ? questsBlock() : null,
     b ? newsPanel(d) : null,
     b && !d.hosts.length ? bountyMap(d) : h("div", { class: "panel" }, h("h3", {}, "Carte de la cible"), ...hosts),
     b && d.hosts.length ? bountyMap(d) : null,
@@ -3550,6 +3552,93 @@ function scriptsBlock() {
 }
 
 // ── Triage PrivEsc (Linux & Windows) ──────────────────────────────────────────
+const QUEST = { render: null };
+
+// Sonde lecture seule dans le shell actif, puis mémorisée pour alimenter les quêtes.
+async function probeActiveShell(os) {
+  const s = activeShell();
+  if (!s) throw new Error("Aucun shell actif : ouvre un listener, SSH ou WinRM");
+  const probe = await api(`/api/postexploit/privesc-probe?os=${os}`);
+  const res = await api(`/api/workspaces/${S.ws}/shells/${s.id}/exec`, { method: "POST", body: { cmd: probe.cmd, timeout: 30 } });
+  const out = res.stdout || "";
+  if (out.trim()) {
+    try { await api(`/api/workspaces/${S.ws}/quests/probe`, { method: "POST", body: { text: out, os } }); if (QUEST.render) QUEST.render(); }
+    catch (e) { toast(e.message, true); }
+  }
+  return out;
+}
+
+const QUEST_CAT = { foothold: "🚪", stabilize: "⌨️", user: "🚩", privesc: "🪜", root: "👑", loot: "💰", pivot: "🌐", creds: "🔑" };
+
+// Journal de quêtes : chaque piste devient une mission à valider, façon RPG.
+function questsBlock() {
+  const box = h("div", { class: "panel quests" });
+  const body = h("div", {});
+
+  const sendCmd = (cmd) => {
+    const line = cmd.split("  #")[0].trim();
+    if (!line) return;
+    if (sendToShell(line + "\n")) toast(`Envoyé au shell : ${line.slice(0, 50)}`);
+  };
+
+  const questItem = (q) => {
+    const done = q.status === "done";
+    const row = h("div", { class: `quest sev-${q.severity}${done ? " done" : ""}${q.current ? " current" : ""}` },
+      h("div", { class: "row left" },
+        h("span", { class: "quest-icon" }, done ? "✓" : (QUEST_CAT[q.cat] || "•")),
+        h("strong", { class: "grow" }, q.title),
+        q.ref ? h("a", { href: q.ref, target: "_blank", rel: "noreferrer", class: "small" }, "GTFOBins ↗") : null,
+        !q.auto ? h("label", { class: "chk small", title: "Marquer cette quête comme faite" },
+          h("input", { type: "checkbox", checked: done, onchange: (e) => toggleQuest(q, e.target.checked) }), "fait") : null,
+        !q.auto ? h("button", { class: "ghost small", title: "Masquer cette quête", onclick: () => hideQuest(q) }, "✕") : null),
+      q.why ? h("p", { class: "muted small" }, q.why) : null,
+      q.command ? h("div", { class: "row left quest-cmd" },
+        h("code", { class: "grow mono" }, q.command),
+        h("button", { class: "small", onclick: () => sendCmd(q.command), title: "Envoyer au shell actif (tu valides en cliquant)" }, "▶ Shell"),
+        h("button", { class: "ghost small", onclick: () => copyText(q.command, "Commande copiée") }, "Copier")) : null);
+    return row;
+  };
+
+  const toggleQuest = async (q, done) => {
+    try { draw(await api(`/api/workspaces/${S.ws}/quests/${encodeURIComponent(q.id)}`, { method: "POST", body: { done } })); }
+    catch (e) { toast(e.message, true); }
+  };
+  const hideQuest = async (q) => {
+    try { draw(await api(`/api/workspaces/${S.ws}/quests/${encodeURIComponent(q.id)}`, { method: "DELETE" })); }
+    catch (e) { toast(e.message, true); }
+  };
+
+  const draw = (d) => {
+    const main = d.quests.filter((q) => q.line === "main");
+    const side = d.quests.filter((q) => q.line === "side");
+    const pct = d.main_total ? Math.round((d.main_done / d.main_total) * 100) : 0;
+    const probeBtn = h("button", { class: "small", onclick: async () => {
+      probeBtn.disabled = true; probeBtn.textContent = "Sondage…";
+      try { await probeActiveShell(d.os); if (!activeShell()) toast("Aucun shell actif", true); }
+      catch (e) { toast(e.message, true); }
+      finally { probeBtn.textContent = "🔍 Sonder le shell actif"; probeBtn.disabled = false; }
+    } }, "🔍 Sonder le shell actif");
+    body.replaceChildren(
+      h("div", { class: "quest-head" },
+        h("div", { class: "grow" }, h("strong", {}, `Objectif : ${d.current}`),
+          h("div", { class: "quest-bar" }, h("span", { style: `width:${pct}%` }))),
+        h("span", { class: "muted small" }, `${d.main_done}/${d.main_total}`)),
+      ...main.map(questItem),
+      side.length ? h("h4", {}, `Pistes (${side.filter((q) => q.status !== "done").length})`) : null,
+      ...side.map(questItem),
+      !d.probed && !side.length ? h("p", { class: "muted small" }, "Une fois ton shell reçu, clique sur « Sonder le shell actif » : ChocoScan liste les pistes d'élévation et la prochaine commande à tenter.") : null,
+      h("div", { class: "row left" }, probeBtn));
+  };
+
+  QUEST.render = async () => {
+    try { draw(await api(`/api/workspaces/${S.ws}/quests`)); } catch (e) { body.replaceChildren(h("p", { class: "muted" }, e.message)); }
+  };
+  box.append(h("div", { class: "row left" }, h("h3", { class: "grow" }, "🗺️ Quêtes (après l'accès)"),
+    h("button", { class: "ghost small", onclick: () => QUEST.render() }, "↻")), body);
+  QUEST.render();
+  return box;
+}
+
 function privescTriageBlock() {
   const box = h("div", { class: "panel" });
   let os = shellOs() === "windows" ? "windows" : "linux";
@@ -3618,13 +3707,10 @@ function privescTriageBlock() {
   };
 
   probeBtn.onclick = async () => {
-    const s = activeShell();
-    if (!s) return toast("Aucun shell actif", true);
     probeBtn.disabled = true; probeBtn.textContent = "Sondage…";
     try {
-      const probe = await api(`/api/postexploit/privesc-probe?os=${os}`);
-      const res = await api(`/api/workspaces/${S.ws}/shells/${s.id}/exec`, { method: "POST", body: { cmd: probe.cmd, timeout: 25 } });
-      ta.value = res.stdout || "";
+      const out = await probeActiveShell(os);
+      ta.value = out || "";
       if (ta.value.trim()) await analyze();
       else toast("Sonde terminée sans sortie (vérifie la console du shell)", true);
     } catch (e) { toast(e.message, true); }
