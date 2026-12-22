@@ -168,6 +168,10 @@ class JobManager:
         self._done: dict[str, asyncio.Event] = {}
         self._pumps: set[asyncio.Task] = set()    # asyncio ne garde qu'une référence faible aux tâches
         self.after_scan = None        # rappel après un scan nmap (recherche des CVE en ligne)
+        # Jobs d'une session précédente, lus sur le disque : le .job.json d'un job fini ne
+        # change plus, donc list_jobs() (appelée plusieurs fois par requête, sur tout job en cours
+        # ou passé) ne le reparse pas tant que son mtime n'a pas bougé.
+        self._disk_cache: dict[str, tuple[float, dict]] = {}
 
     # ── Diffusion vers les navigateurs ────────────────────────────────────────
     def subscribe(self) -> asyncio.Queue:
@@ -745,21 +749,30 @@ class JobManager:
             job_id = meta.name[: -len(".job.json")]
             if job_id in self.jobs:
                 out.append(self.jobs[job_id].to_dict())
-            else:
-                try:
-                    d = json.loads(meta.read_text(encoding="utf-8", errors="replace"))
-                except (OSError, ValueError):
-                    continue        # fichier abîmé : on ne bloque pas toute la liste (et le tableau de bord)
-                if not isinstance(d, dict) or "id" not in d:
-                    continue
-                # .job.json incomplet (autre version, sauvegarde importée) : le tableau de bord lit ces clés
-                for key, default in (("tool", ""), ("tool_name", ""), ("argv", []), ("command", ""),
-                                     ("status", "interrupted"), ("started", 0.0), ("workspace", ws.name),
-                                     ("parsed", ""), ("shell_connected", False), ("diagnostic", ""), ("pty", False)):
-                    d.setdefault(key, default)
-                if d.get("status") == "running":   # serveur redémarré pendant le job
-                    d["status"] = "interrupted"
-                out.append(d)
+                continue
+            try:
+                mtime = meta.stat().st_mtime
+            except OSError:
+                continue
+            cached = self._disk_cache.get(job_id)
+            if cached and cached[0] == mtime:
+                out.append(dict(cached[1]))   # copie : l'appelant ne touche jamais l'entrée du cache
+                continue
+            try:
+                d = json.loads(meta.read_text(encoding="utf-8", errors="replace"))
+            except (OSError, ValueError):
+                continue        # fichier abîmé : on ne bloque pas toute la liste (et le tableau de bord)
+            if not isinstance(d, dict) or "id" not in d:
+                continue
+            # .job.json incomplet (autre version, sauvegarde importée) : le tableau de bord lit ces clés
+            for key, default in (("tool", ""), ("tool_name", ""), ("argv", []), ("command", ""),
+                                 ("status", "interrupted"), ("started", 0.0), ("workspace", ws.name),
+                                 ("parsed", ""), ("shell_connected", False), ("diagnostic", ""), ("pty", False)):
+                d.setdefault(key, default)
+            if d.get("status") == "running":   # serveur redémarré pendant le job
+                d["status"] = "interrupted"
+            self._disk_cache[job_id] = (mtime, d)
+            out.append(dict(d))
         return out
 
     @staticmethod

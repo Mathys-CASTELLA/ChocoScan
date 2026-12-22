@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+import os
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -73,6 +75,29 @@ def test_corrupt_job_meta_does_not_break_job_list():
     (ws.jobs_dir / "20200101-000000-broken-ab12.job.json").write_text('{"id": "20200101-0')
     ids = [j["id"] for j in JobManager().list_jobs(ws)]
     assert ids == [job.id]
+
+
+def test_list_jobs_cache_reused_until_file_changes():
+    """Un job fini, lu sur le disque, n'est reparsé que si son .job.json a vraiment changé."""
+    ws = Workspace("cachebox")
+    ws.create("10.10.10.9")
+    meta_path = ws.jobs_dir / "fixedid.job.json"
+    ws.jobs_dir.mkdir(parents=True, exist_ok=True)
+    meta_path.write_text(json.dumps({"id": "fixedid", "workspace": "cachebox", "tool": "nmap-full",
+                                     "tool_name": "Nmap", "argv": ["nmap"], "status": "done", "started": 1.0}))
+    jm = JobManager()
+    a = jm.list_jobs(ws)
+    assert a[0]["tool_name"] == "Nmap"
+    assert len(jm._disk_cache) == 1
+    # Même mtime : on ne retouche pas le fichier -> la copie en cache est réutilisée telle quelle.
+    b = jm.list_jobs(ws)
+    assert b == a and b[0] is not a[0]        # même contenu, mais jamais le même objet (copie à chaque appel)
+    # Le fichier change vraiment (contenu ET mtime) : la nouvelle valeur doit ressortir.
+    meta_path.write_text(json.dumps({"id": "fixedid", "workspace": "cachebox", "tool": "nmap-full",
+                                     "tool_name": "Nmap (relancé)", "argv": ["nmap"], "status": "done", "started": 1.0}))
+    os.utime(meta_path, (time.time() + 5, time.time() + 5))
+    c = jm.list_jobs(ws)
+    assert c[0]["tool_name"] == "Nmap (relancé)"
 
 
 def test_nmap_cancelled_scan_keeps_finished_hosts(tmp_path):
