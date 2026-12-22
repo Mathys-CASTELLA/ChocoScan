@@ -1043,6 +1043,16 @@ serveur (`[interface] error : …`) et reste dans `~/.chocoscan/logs/interface.l
 la cible et l'onglet ouverts : joins cette ligne à ton issue. Plus besoin d'ouvrir F12 pour voir
 qu'un clic a échoué.
 
+**Tests d'interface.** `tests/e2e` lance le vrai ChocoScan dans Chromium et refait le parcours d'une
+box : créer la cible, nmap (simulé), tous les onglets sur ordinateur et mobile, reverse shell reçu, flag,
+Repeater, writeup. Une erreur JavaScript, une erreur 500 ou une page qui déborde fait échouer le test.
+Rien ne sort de la machine. Sans Playwright, ces tests sont ignorés.
+
+```bash
+pip install -e '.[dev,e2e]' && playwright install chromium
+pytest tests/e2e          # environ 30 secondes, sous Linux
+```
+
 Les parseurs sont testés sur des sorties types de chaque outil, les garde-fous (scopes, bug
 bounty, valeurs piégées) ont leurs propres tests, et ceux du serveur lancent de vrais processus.
 Sur GitHub, les tests tournent à chaque pull request et à chaque push sur `main` (Python 3.10,
