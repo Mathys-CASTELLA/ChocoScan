@@ -214,6 +214,39 @@ def test_sonde_windows_fait_apparaitre_des_quetes():
     assert "SeImpersonatePrivilege" in titles
 
 
+def test_les_quetes_windows_portent_une_commande_concrete():
+    """Chaque piste du triage Windows doit livrer une commande à tenter (GodPotato pour
+    SeImpersonate, msiexec pour AlwaysInstallElevated…) : sans elle, la quête n'était pas
+    actionnable, contrairement à une piste Linux (commande GTFOBins)."""
+    from chocoscan.postexploit import analyze_windows_priv, windows_findings
+    out = ("SeImpersonatePrivilege  Impersonate a client  Enabled\n"
+           "SeBackupPrivilege  Back up files  Disabled\n"
+           "AlwaysInstallElevated: 1\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "windows", "raw": out,
+                 "findings": windows_findings(analyze_windows_priv(out))}
+    side = [q for q in quests.build(s, [])["quests"] if q["line"] == "side"]
+    cmd = {q["title"]: q["command"] for q in side}
+    assert "GodPotato" in cmd["SeImpersonatePrivilege"]
+    assert "reg save HKLM\\SAM" in cmd["SeBackupPrivilege"]
+    assert "msiexec" in cmd["AlwaysInstallElevated"]
+    # Toute piste Windows reconnue est actionnable (aucune commande vide).
+    assert all(q["command"] for q in side)
+
+
+def test_une_piste_windows_a_identifiants_est_classee_en_creds():
+    """AutoLogon / Unattend donnent des identifiants, pas une exécution : catégorie « creds »."""
+    from chocoscan.postexploit import analyze_windows_priv, windows_findings
+    out = "DefaultPassword : Sup3rS3cret!\n"
+    s = st()
+    s.privesc = {"ts": 1, "os": "windows", "raw": out,
+                 "findings": windows_findings(analyze_windows_priv(out))}
+    q = next(q for q in quests.build(s, [])["quests"]
+             if q["line"] == "side" and q["title"] == "AutoLogon Windows")
+    assert q["cat"] == "creds"
+    assert "Winlogon" in q["command"]
+
+
 def test_le_mot_de_passe_ne_finit_pas_dans_l_identifiant_de_quete():
     s = st(creds=[Cred(id="c1", user="bob", secret="Winter2024!", kind="mot de passe")])
     q = next(q for q in quests.build(s, [])["quests"] if q["cat"] == "creds")
