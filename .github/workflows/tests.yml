@@ -47,3 +47,28 @@ jobs:
           if ($errors) { $errors; exit 1 }
       - name: chocoscan tools (sans Kali)
         run: chocoscan tools
+
+  # Le parcours d'une box, clic par clic, dans un vrai navigateur (tests/e2e)
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Installer ChocoScan, Chromium et netcat
+        run: |
+          pip install ".[dev,e2e]"
+          playwright install --with-deps chromium
+          sudo apt-get install -y netcat-openbsd
+      - name: Lancer le parcours
+        run: pytest -q tests/e2e
+        env:
+          E2E_SHOTS: captures
+      - name: Garder les captures d'écran en cas d'échec
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: captures-e2e
+          path: captures

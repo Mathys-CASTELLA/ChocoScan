@@ -1,0 +1,131 @@
+"""Le parcours d'une box, clic par clic : cible, recon, reverse shell, flag, Repeater, writeup."""
+import re
+import subprocess
+
+import pytest
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect
+
+from .conftest import needs_nc
+
+
+def tab(page, label):
+    page.locator("#tabs button", has_text=label).click()
+
+
+def panel(page, title):
+    return page.locator(".panel", has=page.locator("h3", has_text=title)).first
+
+
+def test_creer_une_cible_depuis_la_fenetre(page):
+    page.locator("#ws-new, #ws-new-2").locator("visible=true").first.click()
+    form = page.locator("#form-ws")
+    form.locator("[name=name]").fill("creee-a-la-main")
+    form.locator("[name=target]").fill("127.0.0.1")
+    form.get_by_role("button", name="Créer").click()
+    expect(page.locator("#ws-select")).to_have_value("creee-a-la-main")
+    expect(page.locator("#ws-info")).to_contain_text("127.0.0.1")
+
+
+def run_nmap(page):
+    tab(page, "Recon")
+    page.locator("#tool-grid .card", has_text="Nmap rapide").get_by_role("button", name="Lancer").click()
+    expect(page.locator("#run-preview")).to_contain_text("-oX")
+    page.locator("#run-go").click()
+    expect(page.locator("#ws-info")).to_contain_text("2 services")
+
+
+def test_recon_remplit_la_fiche(page, target):
+    run_nmap(page)
+    tab(page, "Workspace")
+    expect(page.locator("#extra")).to_contain_text("OpenSSH")
+    expect(page.locator("#extra")).to_contain_text("nginx")
+
+
+@pytest.mark.parametrize("width", [1440, 390], ids=["bureau", "mobile"])
+def test_tous_les_onglets_s_ouvrent(page, target, width):
+    run_nmap(page)
+    page.set_viewport_size({"width": width, "height": 900})
+    tabs = page.locator("#tabs button")
+    assert tabs.count() >= 15
+    too_wide = []
+    for i in range(tabs.count()):
+        tabs.nth(i).click()
+        expect(tabs.nth(i)).to_have_class(re.compile("active"))
+        # Un onglet vide = un rendu qui a planté en route
+        page.wait_for_function("document.querySelector('#extra').childElementCount"
+                               " + document.querySelector('#tool-grid').childElementCount > 0")
+        try:                                    # la mise en page finit de se poser après le rendu
+            page.wait_for_function("document.documentElement.scrollWidth <= innerWidth", timeout=2000)
+        except PlaywrightTimeout:
+            too_wide.append(tabs.nth(i).inner_text())
+    assert not too_wide, f"débordement horizontal à {width} px : {too_wide}"
+
+
+@pytest.mark.parametrize("button, dialog", [
+    ("#overview-btn", "#dlg-overview"), ("#sessions-btn", "#dlg-sessions"), ("#repeater-btn", "#dlg-repeater"),
+    ("#codec-btn", "#dlg-codec"), ("#prefs-btn", "#dlg-prefs"), ("#remote-btn", "#dlg-remote")])
+def test_les_fenetres_du_haut_s_ouvrent_et_se_ferment(page, target, button, dialog):
+    page.locator(button).click()
+    expect(page.locator(dialog)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(dialog)).to_be_hidden()
+
+
+@needs_nc
+def test_reverse_shell_puis_flag_puis_writeup(page, target, api, tmp_path):
+    flag = "3f9a1c7be2d84056a1b2c3d4e5f60718"
+    (tmp_path / "user.txt").write_text(flag + "\n")
+    tab(page, "Accès initial")
+    block = panel(page, "Reverse shells")
+    block.locator("input").first.fill("127.0.0.1")
+    port = api("GET", f"/api/workspaces/{target}/shells")["next_port"]
+    block.locator("input").nth(1).fill(str(port))
+    block.get_by_role("button", name="Tout préparer").click()
+    expect(block).to_contain_text("Payload servi")
+    expect(page.locator("#console")).to_contain_text(re.compile("listening", re.I))
+    # Deuxième clic : rien de plus n'est lancé
+    block.get_by_role("button", name="Tout préparer").click()
+    expect(block).to_contain_text("réutilisé")
+    assert sorted(j["tool"] for j in api("GET", f"/api/workspaces/{target}/jobs")) == ["listener", "serve-peas"]
+
+    # La « cible » exécute exactement la commande affichée
+    cmd = block.locator(".shell pre").first.inner_text()
+    victim = subprocess.Popen(["bash", "-c", cmd], cwd=tmp_path, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        page.wait_for_function("SH.list.some((s) => s.connected)")
+        page.locator("#stdin").fill("echo choco$((40+2))")
+        page.locator("#stdin").press("Enter")
+        expect(page.locator("#console")).to_contain_text("choco42")
+        page.locator("#stdin").fill("cat user.txt")
+        page.locator("#stdin").press("Enter")
+        banner = page.locator("#flag-banner")
+        expect(banner).to_contain_text(flag)
+        banner.get_by_role("button", name="Enregistrer le flag").click()
+        expect(banner).to_be_hidden()
+    finally:
+        victim.kill()
+
+    tab(page, "Journal")
+    page.locator("#extra label", has_text="Inclure les flags en clair").locator("input").check()
+    page.locator("#extra").get_by_role("button", name="Aperçu").click()
+    expect(page.locator(".j-preview")).to_contain_text(flag)
+
+
+def test_repeater_envoie_note_la_faille_et_respecte_le_scope(page, target, box):
+    page.locator("#repeater-btn").click()
+    dlg = page.locator("#dlg-repeater")
+    dlg.locator(".rep-urlin").fill(f"{box}/?id=choco")
+    dlg.get_by_role("button", name="Envoyer").click()
+    expect(dlg.locator(".rep-out")).to_contain_text("chemin=/?id=choco")
+    page.once("dialog", lambda d: d.accept("Injection SQL sur id"))
+    dlg.get_by_role("button", name="Noter une vulnérabilité").click()
+    expect(page.locator("#toast")).to_contain_text("journal")
+
+    dlg.locator(".rep-urlin").fill("http://hors-scope.example/")
+    dlg.get_by_role("button", name="Envoyer").click()
+    expect(page.locator("#toast")).to_contain_text(re.compile("scope", re.I))
+
+    page.keyboard.press("Escape")
+    tab(page, "Journal")
+    expect(page.locator("#extra")).to_contain_text("Injection SQL sur id")
