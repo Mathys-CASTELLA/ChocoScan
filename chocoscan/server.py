@@ -51,7 +51,7 @@ from chocoscan.registry import (AUTO_VARS, MODES, PLACEHOLDER, Tool, build_argv,
 from chocoscan import remote as remote_mod
 from chocoscan.remote import RemoteFollower
 from chocoscan.report import autopilot_report, bounty_report, to_markdown, writeup
-from chocoscan.revshells import build_shells, detect_lhost
+from chocoscan.revshells import build_shells, detect_lhost, staging as revshell_staging
 from chocoscan.workspace import (Cred, DomUser, Workspace, all_users, apply_domain, check_scope,
                                  check_target_not_excluded, merge_users, parse_ab_request, validate_session_headers, validate_header, validate_host,
                                  host_in_scope, validate_scope_entry)
@@ -337,6 +337,12 @@ class ShellOs(BaseModel):
 class ShellExec(BaseModel):
     cmd: str
     timeout: float = 15.0
+
+
+class RevShell(BaseModel):
+    lhost: str = ""                       # IP d'écoute (vide = détection auto : tun0 en priorité)
+    lport: int = 4444                     # port du listener
+    os: str = "linux"                     # linux | windows : forme du payload servi et du trigger
 
 
 class RepeaterFuzzBody(BaseModel):
@@ -2043,6 +2049,47 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             return build_shells(lhost, lport)
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+    @app.post("/api/workspaces/{name}/revshell", dependencies=[api])
+    async def revshell_setup(name: str, body: RevShell):
+        """Monte la chaîne reverse shell en une fois : payload servi, listener, trigger.
+
+        Dépose le payload (rev.sh / rev.ps1) dans un dossier servi du workspace, lance le
+        serveur HTTP qui le sert et le listener qui attend la connexion, puis renvoie
+        l'URL de staging et le one-liner à exécuter sur la cible.
+        """
+        ws = ws_or_404(name)
+        if remote.read_only:
+            raise HTTPException(403, "Suiveur en lecture seule : commandes désactivées")
+        lhost = body.lhost or ws.load().lhost or detect_lhost()
+        sess = shells_mod.sessions(ws, jobs.list_jobs(ws))["sessions"]
+        http_port = shells_mod.next_port(sess, preferred=8000)
+        if http_port == body.lport:
+            http_port = shells_mod.next_port([*sess, {"alive": True, "port": body.lport}], preferred=8001)
+        try:
+            plan = revshell_staging(lhost, body.lport, body.os, http_port)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        serve_dir = ws.dir / "revshell"
+        serve_dir.mkdir(parents=True, exist_ok=True)
+        (serve_dir / plan["filename"]).write_text(plan["content"], encoding="utf-8")
+        reg = load_registry()
+        notes: list[str] = []
+
+        async def launch_tool(tool_id: str, values: dict):
+            try:
+                return await launch(ws, reg.get(tool_id), values)
+            except (KeyError, RuntimeError, ValueError, PermissionError) as e:
+                notes.append(f"{tool_id} non lancé : {e}")
+                return None
+
+        serve_job = await launch_tool("serve-peas", {"http_port": str(http_port), "peas_dir": str(serve_dir)})
+        listener_job = await launch_tool("listener", {"lport": str(body.lport)})
+        return {**plan, "lhost": lhost, "lport": body.lport, "http_port": http_port,
+                "serve_dir": str(serve_dir),
+                "serve_job": serve_job.id if serve_job else None,
+                "listener_job": listener_job.id if listener_job else None,
+                "notes": notes}
 
     # ── Pivot réseau : tunnel, routage des outils, carte de l'interne ─────────
     def pivot_view(ws) -> dict:
