@@ -330,6 +330,18 @@ def next_port(session_list: list[dict], preferred: int = 4444) -> int:
     return start
 
 
+def payload_server(jobs: Iterable[dict], folder, avoid: int = 0) -> tuple[str | None, int]:
+    """Serveur HTTP déjà lancé sur ce dossier : (id du job, port), ou (None, 0)."""
+    for job in jobs:
+        argv = [str(a) for a in (job.get("argv") or [])]
+        if job.get("tool") != "serve-peas" or job.get("status") != RUNNING or str(folder) not in argv:
+            continue
+        port = next((int(a) for a in argv if a.isdigit() and 0 < int(a) < 65536), 0)
+        if port and port != avoid:
+            return str(job.get("id") or ""), port
+    return None, 0
+
+
 def summary(view: dict[str, Any]) -> str:
     """Phrase courte pour le journal / les toasts : « 2 shells en vie, actif : DC01 »."""
     alive = view.get("alive", 0)

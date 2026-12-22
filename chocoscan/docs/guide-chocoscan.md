@@ -63,7 +63,7 @@ L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réut
 
 ## 7. Shells
 
-- [ ] Préparer un reverse shell >> Onglet Accès initial : choisis le payload, l'IP tun0 est détectée. Lance le « Listener netcat » sur le même port.
+- [ ] Préparer un reverse shell >> Onglet Accès initial : l'IP tun0 est détectée. « ⚡ Tout préparer » sert le payload, lance le listener et donne la commande à exécuter sur la cible. Sinon, copie un payload de la liste et lance le « Listener netcat » sur le même port.
 - [ ] Stabiliser le shell reçu >> Sous la console du listener : « 1. PTY python3 », puis « 2. TERM + taille ». Ensuite su, sudo, nano et Ctrl-C fonctionnent. {auto: listener}
 - [ ] Garder plusieurs shells en parallèle >> La barre « Shells » au-dessus de la console liste toutes les sessions reçues (un listener par port : le bouton « + Shell » propose un port libre). Un clic bascule la console sur une session ; « ✏️ Nommer » lui donne un nom (« conteneur web », « DC01 ») et le segment Linux / Windows choisit ses commandes. La session visée par les boutons « Lancer » des panneaux est affichée en bout de barre, et si ce shell tombe, ChocoScan bascule tout seul sur une session encore en vie.
 - [ ] Taper des commandes >> Le champ sous la console envoie une ligne dans le shell. Les boutons « Qui suis-je », « linpeas » et « winPEAS » envoient les commandes classiques.

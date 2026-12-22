@@ -9,6 +9,7 @@ qu'aucun autre site ouvert dans ton navigateur ne puisse l'utiliser.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import math
 import os
 import shutil
@@ -2062,17 +2063,29 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if remote.read_only:
             raise HTTPException(403, "Suiveur en lecture seule : commandes désactivées")
         lhost = body.lhost or ws.load().lhost or detect_lhost()
-        sess = shells_mod.sessions(ws, jobs.list_jobs(ws))["sessions"]
-        http_port = shells_mod.next_port(sess, preferred=8000)
-        if http_port == body.lport:
-            http_port = shells_mod.next_port([*sess, {"alive": True, "port": body.lport}], preferred=8001)
+        serve_dir = ws.dir / "revshell"
+        job_list = jobs.list_jobs(ws)
+        sess = shells_mod.sessions(ws, job_list)["sessions"]
+        # Deuxième clic : on garde le serveur du payload et le listener qui attend encore,
+        # au lieu d'empiler des serveurs HTTP et des nc sur un port déjà pris.
+        serve_id, http_port = shells_mod.payload_server(job_list, serve_dir, avoid=body.lport)
+        listener_id = next((s["id"] for s in sess if s["tool"] == "listener" and s["alive"]
+                            and not s["connected"] and s["port"] == body.lport), None)
+        if not serve_id:
+            http_port = shells_mod.next_port(sess, preferred=8000)
+            if http_port == body.lport:
+                http_port = shells_mod.next_port([*sess, {"alive": True, "port": body.lport}], preferred=8001)
         try:
             plan = revshell_staging(lhost, body.lport, body.os, http_port)
         except ValueError as e:
             raise HTTPException(400, str(e))
-        serve_dir = ws.dir / "revshell"
+        taken = any(x["alive"] and x["port"] == body.lport for x in sess)     # un shell déjà reçu l'occupe
+        if not listener_id and (taken or not shells_mod.port_is_free(body.lport)):
+            free = shells_mod.next_port(sess)
+            raise HTTPException(400, f"Port {body.lport} déjà utilisé (ou réservé à root) : essaie {free}")
         serve_dir.mkdir(parents=True, exist_ok=True)
-        (serve_dir / plan["filename"]).write_text(plan["content"], encoding="utf-8")
+        # LF même sous Windows : un \r dans rev.sh ferait échouer bash sur la cible
+        (serve_dir / plan["filename"]).write_text(plan["content"], encoding="utf-8", newline="\n")
         reg = load_registry()
         notes: list[str] = []
 
@@ -2083,12 +2096,19 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 notes.append(f"{tool_id} non lancé : {e}")
                 return None
 
-        serve_job = await launch_tool("serve-peas", {"http_port": str(http_port), "peas_dir": str(serve_dir)})
-        listener_job = await launch_tool("listener", {"lport": str(body.lport)})
+        reused = [name for name, jid in (("serveur", serve_id), ("listener", listener_id)) if jid]
+        if not serve_id:
+            job = await launch_tool("serve-peas", {"http_port": str(http_port), "peas_dir": str(serve_dir)})
+            serve_id = job.id if job else None
+        if not listener_id:
+            job = await launch_tool("listener", {"lport": str(body.lport)})
+            listener_id = job.id if job else None
+        if listener_id:                       # les boutons sous la console suivent l'OS de la cible
+            with contextlib.suppress(ValueError):
+                shells_mod.set_os(ws, jobs.list_jobs(ws), listener_id, plan["os"])
         return {**plan, "lhost": lhost, "lport": body.lport, "http_port": http_port,
-                "serve_dir": str(serve_dir),
-                "serve_job": serve_job.id if serve_job else None,
-                "listener_job": listener_job.id if listener_job else None,
+                "serve_dir": str(serve_dir), "serve_job": serve_id, "listener_job": listener_id,
+                "reused": reused,
                 "notes": notes}
 
     # ── Pivot réseau : tunnel, routage des outils, carte de l'interne ─────────

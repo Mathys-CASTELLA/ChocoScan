@@ -57,6 +57,7 @@ def test_revshell_monte_la_chaine(client, monkeypatch):
         self.jobs[job.id] = job
         return job
     monkeypatch.setattr("chocoscan.jobs.JobManager.start", fake_start)
+    monkeypatch.setattr("chocoscan.shells.port_is_free", lambda *a, **k: True)
 
     r = client.post("/api/workspaces/box/revshell", headers=H,
                     json={"lhost": "10.10.14.2", "lport": 4444, "os": "linux"})
@@ -71,6 +72,74 @@ def test_revshell_monte_la_chaine(client, monkeypatch):
     from chocoscan.workspace import Workspace
     payload = Workspace("box").dir / "revshell" / "rev.sh"
     assert payload.is_file() and "/dev/tcp/10.10.14.2/4444" in payload.read_text()
+
+
+def _fake_jobs(monkeypatch):
+    started = []
+
+    async def fake_start(self, ws, tool, argv, out_base, **kwargs):
+        from chocoscan.jobs import Job
+        job = Job(id=f"{tool.id}-{len(started)}", workspace=ws.name, tool=tool.id,
+                  tool_name=tool.name, argv=argv)
+        self.jobs[job.id] = job
+        self._save_meta(ws, job)               # list_jobs part des .job.json
+        started.append(job)
+        return job
+    monkeypatch.setattr("chocoscan.jobs.JobManager.start", fake_start)
+    monkeypatch.setattr("chocoscan.shells.port_is_free", lambda *a, **k: True)
+    return started
+
+
+def _revshell(client, **body):
+    return client.post("/api/workspaces/box/revshell", headers=H,
+                       json={"lhost": "10.10.14.2", "lport": 4444, **body})
+
+
+def test_deuxieme_clic_reutilise_serveur_et_listener_en_attente(client, monkeypatch):
+    _make_ws(client)
+    started = _fake_jobs(monkeypatch)
+    first = _revshell(client).json()
+    again = _revshell(client).json()
+    assert first["reused"] == [] and again["reused"] == ["serveur", "listener"]
+    assert (again["serve_job"], again["listener_job"]) == (first["serve_job"], first["listener_job"])
+    assert again["url"] == first["url"] and len(started) == 2
+
+
+def test_autre_port_nouveau_listener_et_shell_deja_recu_propose_un_port_libre(client, monkeypatch):
+    _make_ws(client)
+    started = _fake_jobs(monkeypatch)
+    _revshell(client)
+    assert _revshell(client, lport=4445).json()["reused"] == ["serveur"]      # autre port
+    for job in started:
+        job.shell_connected = job.tool == "listener"
+    r = _revshell(client)                                                     # 4444 a déjà son shell
+    assert r.status_code == 400 and "essaie 4446" in r.json()["detail"]
+    assert [j.tool for j in started].count("serve-peas") == 1
+
+
+def test_os_de_la_session_suit_la_cible(client, monkeypatch):
+    _make_ws(client)
+    _fake_jobs(monkeypatch)
+    data = _revshell(client, os="windows").json()
+    sess = client.get("/api/workspaces/box/shells", headers=H).json()["sessions"]
+    assert [s["os"] for s in sess if s["id"] == data["listener_job"]] == ["windows"]
+
+
+def test_port_occupe_refuse_sans_rien_lancer(client, monkeypatch):
+    _make_ws(client)
+    started = _fake_jobs(monkeypatch)
+    monkeypatch.setattr("chocoscan.shells.port_is_free", lambda port, *a: port != 4444)
+    r = _revshell(client)
+    assert r.status_code == 400 and "4444" in r.json()["detail"]
+    assert started == []
+
+
+def test_payload_linux_sans_retour_chariot(client, monkeypatch):
+    _make_ws(client)
+    _fake_jobs(monkeypatch)
+    _revshell(client)
+    from chocoscan.workspace import Workspace
+    assert b"\r" not in (Workspace("box").dir / "revshell" / "rev.sh").read_bytes()
 
 
 def test_revshell_port_invalide_refuse(client, monkeypatch):
