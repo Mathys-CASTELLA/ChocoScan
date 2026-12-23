@@ -396,6 +396,12 @@ class Workspace:
         return self.dir / "users.txt"
 
     @property
+    def osint_passwords_file(self) -> Path:
+        """Mots de passe candidats générés à la demande (nom de la box/société, employés trouvés) :
+        pas réécrit à chaque save() comme users.txt, puisque ce n'est qu'une proposition."""
+        return self.dir / "osint-passwords.txt"
+
+    @property
     def subdomains_file(self) -> Path:
         """Hôtes à sonder (httpx) : la cible si c'est un nom, puis les sous-domaines trouvés."""
         return self.dir / "subdomains.txt"

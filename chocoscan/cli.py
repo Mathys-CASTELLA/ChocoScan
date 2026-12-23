@@ -301,6 +301,8 @@ def main(argv: list[str] | None = None) -> None:
     webprobe.add_parsers(sub)              # chocoscan webprobe (tests web guidés)
     from chocoscan import webupload
     webupload.add_parsers(sub)             # chocoscan upload-probe (contournement de filtre d'upload)
+    from chocoscan import graphql
+    graphql.add_parsers(sub)               # chocoscan graphql-probe (introspection, batching)
     from chocoscan import wifitools
     wifitools.add_parsers(sub)             # chocoscan wifi-pmkid (hcxdumptool limité à un BSSID)
     from chocoscan import cloudtools

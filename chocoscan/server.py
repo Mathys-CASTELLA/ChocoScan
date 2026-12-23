@@ -345,6 +345,11 @@ class OsintUsers(BaseModel):
     from_emails: bool = False             # ou : les adresses trouvées (partie avant @)
 
 
+class OsintPasswords(BaseModel):
+    keywords: list[str] | None = None     # mots-clés (nom de la box/société, projet…), un par ligne
+    names: list[str] | None = None        # « Prénom Nom » : prénom et nom en tirent des bases
+
+
 class PostExploitScan(BaseModel):
     text: str = ""                        # sortie collée (env, fichier de config, dump SQLite…)
 
@@ -772,7 +777,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         for f in data["findings"]:
             f["proofs"] = [proofs_mod.brief(p) for p in f["proofs"]]
         # Déjà du JSON simple : FastAPI n'a pas à reparcourir toute la fiche (relue à chaque résultat)
+        pwd_count = (len(ws.osint_passwords_file.read_text(encoding="utf-8").splitlines())
+                     if ws.osint_passwords_file.exists() else 0)
         return JSONResponse({**data, "users_file": str(ws.users_file), "user_count": len(all_users(st)),
+                             "osint_passwords_file": str(ws.osint_passwords_file), "osint_password_count": pwd_count,
                              "endpoint_count": len(ws.endpoints()), **hosts_summary(st)})
 
     def hosts_summary(st) -> dict:
@@ -1292,6 +1300,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         # qui sert justement à la remplir à partir d'une grosse wordlist)
         if req.tool != "kerbrute-users" and all_users(st):
             ctx["wordlist_users"] = str(ws.users_file)
+        if ws.osint_passwords_file.exists():
+            ctx["wordlist_passwords"] = str(ws.osint_passwords_file)
         # Wi-Fi : interfaces par défaut, et le réseau visé (choisi dans le tableau des réseaux)
         tgt = st.wifi_target or {}
         ctx.update({"bssid": tgt.get("bssid", ""), "channel": tgt.get("channel", ""), "essid": tgt.get("essid", "")})
@@ -1568,6 +1578,19 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             added["total"] = len(users)
         ws.update(apply)
         return {"added": added["n"], "total": added["total"], "sample": names[:5]}
+
+    @app.post("/api/workspaces/{name}/osint/passwords", dependencies=[api])
+    def osint_passwords(name: str, body: OsintPasswords):
+        """Mots de passe candidats (nom de la box/société, employés trouvés) : proposition, pas
+        des identifiants confirmés ; prêts pour un spray (nxc, hydra)."""
+        if body.keywords and len(body.keywords) > osint.MAX_PASSWORD_WORDS:
+            raise HTTPException(400, f"{osint.MAX_PASSWORD_WORDS} mots-clés au plus")
+        if body.names and len(body.names) > osint.MAX_NAMES:
+            raise HTTPException(400, f"{osint.MAX_NAMES} noms au plus")
+        pwds = osint.passwords(body.keywords or [], body.names or [])
+        ws = ws_or_404(name)
+        ws.osint_passwords_file.write_text("\n".join(pwds) + ("\n" if pwds else ""), encoding="utf-8")
+        return {"added": len(pwds), "sample": pwds[:8]}
 
     # ── Playbooks ─────────────────────────────────────────────────────────────
     async def launch(ws: Workspace, tool, overrides: dict[str, str], options: list[str] | None = None):

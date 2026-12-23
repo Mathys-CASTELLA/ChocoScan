@@ -439,7 +439,28 @@ def parse_upload(base: Path, console: str, state) -> ParseResult:
     return res
 
 
-PARSERS = {"webprobe": parse_webprobe, "upload": parse_upload,
+def parse_graphql(base: Path, console: str, state) -> ParseResult:
+    """Introspection et batching trouvés par `chocoscan graphql-probe`."""
+    res = ParseResult()
+    for r in _jsonl(base, ".json"):
+        url = str(r.get("url") or "")
+        if not url or not _in_scope(url, state):
+            continue
+        ops = r.get("operations") or []
+        if r.get("introspection") and ops:
+            shown = ", ".join(ops[:20]) + (", …" if len(ops) > 20 else "")
+            res.findings.append(Finding(
+                source="graphql", severity="medium", url=url,
+                title=f"Introspection GraphQL activée : {len(ops)} opération(s)", detail=shown))
+        if r.get("batching"):
+            res.findings.append(Finding(
+                source="graphql", severity="low", url=url, title="Batching GraphQL accepté",
+                detail="Plusieurs requêtes passent dans un seul POST : utile pour contourner une "
+                       "limite de tentatives (brute force sur une mutation de connexion)."))
+    return res
+
+
+PARSERS = {"webprobe": parse_webprobe, "upload": parse_upload, "graphql": parse_graphql,
            "subdomains": parse_subdomains, "httpx": parse_httpx, "urls": parse_urls,
            "nuclei": parse_nuclei, "arjun": parse_arjun, "takeover": parse_takeover,
            "captures": parse_captures, "jsscan": parse_jsscan, "abcompare": parse_abcompare,
