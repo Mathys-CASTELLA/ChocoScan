@@ -103,7 +103,8 @@ def test_every_tool_with_flags_has_options():
                        "osint-mail", "osint-ip", "osint-meta", "osint-spiderfoot",
                        "clock-check", "dns-reverse", "bloodyad-add-member", "bloodyad-dcsync", "tomcat-deploy",
                        "defaultcreds-ssh", "defaultcreds-ftp", "defaultcreds-mysql", "defaultcreds-postgres",
-                       "defaultcreds-mssql", "defaultcreds-vnc", "defaultcreds-redis"}
+                       "defaultcreds-mssql", "defaultcreds-vnc", "defaultcreds-redis",
+                       "mongo-noauth", "mongo-client", "rsync-list", "rsync-grab"}
     for t in reg.tools.values():                 # chaque option se construit seule
         vals = {v: "x" for v in t.variables}
         for o in t.options:

@@ -65,6 +65,8 @@ defaults:
   mssql_port: "1433"
   vnc_port: "5900"
   redis_port: "6379"
+  mongo_port: "27017"
+  rsync_port: "873"
   wordlist_dirs: /usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt
   wordlist_vhosts: /usr/share/seclists/Discovery/DNS/subdomains-top1million-5000.txt
   wordlist_users: /usr/share/seclists/Usernames/xato-net-10-million-usernames.txt
@@ -1030,6 +1032,37 @@ tools:
     highlight:
       - 'SQL>'
       - '\[!\]'
+
+  - id: mongo-noauth
+    name: MongoDB (accès sans identifiant)
+    phase: enum
+    needs: mongosh
+    cmd: mongosh --host {target} --port {mongo_port} --quiet --eval "db.adminCommand({listDatabases:1})"
+    parser: mongo
+    help: "Teste l'accès sans authentification et liste les bases (souvent exposé par défaut avant MongoDB 3.6)."
+
+  - id: mongo-client
+    name: Client MongoDB (mongosh)
+    phase: enum
+    needs: mongosh
+    pty: true
+    cmd: mongosh --host {target} --port {mongo_port}
+    help: "Session interactive (show dbs, use <base>, db.<collection>.find()). Avec un identifiant : db.auth('user', 'pass') une fois connecté."
+
+  - id: rsync-list
+    name: rsync (modules exposés)
+    phase: enum
+    needs: rsync
+    cmd: rsync -av --list-only rsync://{target}:{rsync_port}/
+    parser: rsync
+    help: Liste les modules rsync exposés, sans identifiant (démon rsync, port 873).
+
+  - id: rsync-grab
+    name: rsync (copier un module)
+    phase: enum
+    needs: rsync
+    cmd: rsync -av rsync://{target}:{rsync_port}/{module}/ {out_dir}/
+    help: Copie le contenu d'un module rsync (vu avec « rsync (modules exposés) ») dans le dossier du job.
 
   - id: redis-cli
     name: Client Redis

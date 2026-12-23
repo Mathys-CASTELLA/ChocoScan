@@ -549,7 +549,7 @@ class JobManager:
                 elif tool.parser in ("writable", "certipy", "delegation"):
                     n = len(result.findings)
                     job.parsed = f"{n} résultat(s) : voir les quêtes" if n else "rien à exploiter"
-                elif tool.parser in ("snmp", "showmount"):
+                elif tool.parser in ("snmp", "showmount", "mongo", "rsync"):
                     job.parsed = (f"{len(result.findings)} résultat(s)" if result.findings else "rien à relever") + (
                         f", {counts['creds']} identifiant(s)" if counts["creds"] else "")
                 elif tool.parser == "users":

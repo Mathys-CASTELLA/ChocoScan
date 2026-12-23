@@ -464,6 +464,10 @@ ajouté à chaque envoi.
 surtout les mots de passe passés en argument d'un processus, rangés dans les identifiants. Chaque partage de
 `showmount` devient une quête avec la commande pour le monter.
 
+**MongoDB et rsync.** `mongo-noauth` teste l'accès sans identifiant et liste les bases ; `mongo-client` ouvre une
+session mongosh interactive. `rsync-list` liste les modules exposés par un démon rsync (port 873) et `rsync-grab`
+copie le contenu d'un module dans le dossier du job.
+
 ### Active Directory
 
 Rangé dans l'ordre d'une attaque, avec un rappel en haut de l'onglet :

@@ -21,7 +21,7 @@ CATEGORIES = [
     ("db", "Bases de données", ("mysql", "postgresql", "ms-sql-s", "oracle", "mongodb", "redis"),
      {1433, 1521, 3306, 5432, 6379, 27017}),
     ("mail", "Mail", ("smtp", "pop3", "imap", "submission", "imaps", "pop3s"), {25, 110, 143, 465, 587, 993, 995}),
-    ("files", "Fichiers", ("ftp", "nfs", "rpcbind", "tftp", "mountd"), {21, 69, 111, 2049}),
+    ("files", "Fichiers", ("ftp", "nfs", "rpcbind", "tftp", "mountd", "rsync"), {21, 69, 111, 873, 2049}),
 ]
 ENUM_PORTS = {139, 445, 389, 636, 3268, 2049, 161}
 
