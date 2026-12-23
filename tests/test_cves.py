@@ -10,7 +10,7 @@ from chocoscan import cves, nvd
 from chocoscan.cves import CONFIRMED, DISMISSED, PROBABLE, VERIFY, in_range, match_criteria
 from chocoscan.parsers.nmap import parse_xml
 from chocoscan.server import create_app
-from chocoscan.workspace import Service, State, Workspace
+from chocoscan.workspace import Finding, Service, State, Workspace
 
 H = {"X-Token": "t"}
 FIX = Path(__file__).parent / "fixtures"
@@ -309,6 +309,42 @@ def test_script_nmap_vuln_devient_cve_confirmee_avec_exploit():
     plan = access.plan(st, load_known(), access.MsfContext(lhost="10.10.14.5"))
     mods = [c["ref"] for row in plan for c in row["candidates"] if c["kind"] == "metasploit"]
     assert "exploit/windows/smb/ms17_010_eternalblue" in mods
+
+
+def test_script_cgi_trouve_propose_shellshock_a_verifier():
+    """Un .sh sous /cgi-bin/ (gobuster, ffuf, feroxbuster) : nmap http-shellshock ne teste que
+    « / » par défaut et ne le trouverait jamais tout seul (cas Shocker) : on le propose à vérifier
+    directement sur le script trouvé."""
+    from chocoscan.cves import cgi_shellshock_findings, load_known
+    st = State("shocker", "10.10.10.56", services=[Service(host="10.10.10.56", port=80,
+                                                           product="Apache httpd", version="2.4.18")])
+    st.findings = [
+        Finding(source="gobuster", title="200 /cgi-bin/user.sh", url="http://10.10.10.56/cgi-bin/user.sh", status=200),
+        Finding(source="gobuster", title="403 /cgi-bin/blocked.sh", url="http://10.10.10.56/cgi-bin/blocked.sh", status=403),
+        Finding(source="ffuf", title="200 /index.php", url="http://10.10.10.56/index.php", status=200),
+    ]
+    out = cgi_shellshock_findings(st, load_known(), set())
+    assert len(out) == 1
+    f = out[0]
+    assert (f.cve, f.host, f.port, f.target, f.checkable) == (
+        "CVE-2014-6271", "10.10.10.56", 80, "http://10.10.10.56/cgi-bin/user.sh", True)
+
+
+def test_verification_shellshock_vise_le_script_precis_pas_la_racine(isolated_home):
+    """La commande de vérification doit cibler l'URL exacte du script trouvé (dans `target`),
+    pas juste host:port, sinon le curl -A tape sur « / » et ne prouve jamais rien (Shocker)."""
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "shocker", "target": "10.10.10.56"})
+        Workspace("shocker").update(lambda st: (
+            st.services.append(Service("10.10.10.56", 80, product="Apache httpd", version="2.4.18")),
+            st.findings.append(Finding(source="cve", title="CVE-2014-6271 — Shellshock", cve="CVE-2014-6271",
+                                      confidence=VERIFY, host="10.10.10.56", port=80, checkable=True,
+                                      target="http://10.10.10.56/cgi-bin/user.sh"))))
+        r = c.post("/api/workspaces/shocker/cves/verify", headers=H,
+                   json={"cve": "CVE-2014-6271", "host": "10.10.10.56", "port": 80})
+        assert r.status_code == 200, r.text
+        job = r.json()["jobs"][0]
+        assert "http://10.10.10.56/cgi-bin/user.sh" in job["command"] and job["command"].count("10.10.10.56") == 1
 
 
 def test_cve_du_nvd_prime_sur_le_script_nmap():

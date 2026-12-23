@@ -1746,6 +1746,12 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         jobs.publish({"type": "state", "workspace": ws.name})
         return {"started": started, "products": len(cves_mod.products_needed(ws.load()))}
 
+    def _finding_url(f) -> str:
+        """URL précise à vérifier (ex. le script cgi-bin trouvé), si `target` en contient une
+        (nmap_vuln_findings y met « host:port », pas d'URL : rien ne change pour ces CVE-là)."""
+        m = re.match(r"^(https?://\S+)", getattr(f, "target", "") or "")
+        return m.group(1) if m else ""
+
     async def start_check(ws: Workspace, st, vuln, f):
         """Lance la commande de vérification d'une CVE comme un job normal."""
         check = vuln.check
@@ -1762,7 +1768,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if not tool.installed:
             raise ValueError(f"{check.needs} n'est pas installé")
         # IP plutôt que domaine : la preuve ne dépend pas du vhost et marche sans /etc/hosts
-        target_url = service_url(svc, f.host) if svc is not None else app_target.url
+        target_url = _finding_url(f) or (service_url(svc, f.host) if svc is not None else app_target.url)
         values = {"host": f.host, "port": str(f.port), "url": target_url}
         out_base = jobs.new_out_base(ws, tool)
         values["out"] = str(out_base)
@@ -1813,7 +1819,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(404, "Service introuvable")
         tool = Tool(id=f"check-{cve.lower()}", name=f"Vérif {cve}", phase="exploits", cmd=vuln.check.cmd)
         tool.variables = list(dict.fromkeys(PLACEHOLDER.findall(vuln.check.cmd)))
-        target_url = service_url(svc, host) if svc is not None else app_target.url
+        target_url = _finding_url(f) or (service_url(svc, host) if svc is not None else app_target.url)
         values = {"host": host, "port": str(port), "url": target_url, "out": f"chocoscan-{cve}"}
         try:
             check_scope({"target": host, "url": values["url"] if "url" in tool.variables else ""}, st.scope, st.exclude)

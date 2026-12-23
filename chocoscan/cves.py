@@ -35,6 +35,7 @@ import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -345,6 +346,7 @@ def refresh(state, lookup=None, known: dict[str, Known] | None = None,
             f.job, f.proofs = prev.job, prev.proofs
     fresh += [f for f in old.values() if f.proofs]
     fresh += nmap_vuln_findings(state, known, {f.cve for f in fresh})
+    fresh += cgi_shellshock_findings(state, known, {f.cve for f in fresh})
     state.findings = [f for f in state.findings if f.source != "cve"] + fresh
     return len(fresh)
 
@@ -390,6 +392,44 @@ def nmap_vuln_findings(state, known: dict[str, Known], already: set[str]) -> lis
             source="cve", title=f"{kn.id} — {kn.title}" if kn.title else kn.id, url=nvd_url(kn.id),
             detail=" · ".join(bits), cve=kn.id, confidence=CONFIRMED, host=f.host, port=f.port,
             checkable=bool(kn.check), exploit=kn.exploit, target=where,
+        ))
+    return out
+
+
+# ── Script CGI découvert → Shellshock à tester (Shocker) ─────────────────────
+# http-shellshock de nmap ne teste que « / » par défaut : il ne trouve jamais le
+# script réel (cgi-bin/user.sh...). Dès qu'un .sh/.cgi/.pl est trouvé sous cgi-bin
+# par gobuster/ffuf/feroxbuster, on propose de le tester directement (checks.yaml).
+
+_CGI_SCRIPT = re.compile(r"/cgi-bin/[^/]+\.(?:sh|cgi|pl)$", re.I)
+
+
+def cgi_shellshock_findings(state, known: dict[str, Known], already: set[str]) -> list[Finding]:
+    """Un résultat « cve » Shellshock par script CGI trouvé (hôte:port), à vérifier à la main."""
+    kn = known.get("CVE-2014-6271")
+    if kn is None or kn.id in already:
+        return []
+    out, seen = [], set()
+    for f in state.findings:
+        if f.source not in ("gobuster", "ffuf", "feroxbuster") or not f.url:
+            continue
+        if f.status is not None and f.status >= 400:
+            continue
+        p = urlsplit(f.url)
+        if not _CGI_SCRIPT.search(p.path):
+            continue
+        host = p.hostname or f.host
+        port = p.port or (443 if p.scheme == "https" else 80)
+        if (host, port) in seen:
+            continue
+        seen.add((host, port))
+        bits = [f.url, "en-tête HTTP forgé (User-Agent)"]
+        if kn.exploit:
+            bits.append(kn.exploit)
+        out.append(Finding(
+            source="cve", title=f"{kn.id} — {kn.title}" if kn.title else kn.id, url=nvd_url(kn.id),
+            detail=" · ".join(bits), cve=kn.id, confidence=VERIFY, host=host, port=port,
+            checkable=bool(kn.check), exploit=kn.exploit, target=f.url,
         ))
     return out
 

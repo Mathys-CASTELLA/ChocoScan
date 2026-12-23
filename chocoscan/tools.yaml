@@ -486,6 +486,7 @@ tools:
       - {id: ext, label: "Extensions PHP .php .txt .html (-e)", args: "-e .php,.txt,.html", group: ext}
       - {id: ext_aspx, label: "Extensions IIS / ASP.NET .aspx .asmx .ashx .asp .config .axd (-e)", args: "-e .aspx,.asmx,.ashx,.asp,.config,.axd,.txt", group: ext}
       - {id: ext_java, label: "Extensions Java .jsp .do .action (-e)", args: "-e .jsp,.do,.action,.txt", group: ext}
+      - {id: ext_cgi, label: "Extensions scripts CGI .sh .cgi .pl (-e)", args: "-e .sh,.cgi,.pl", group: ext}
       - {id: recursion, label: "Récursif, profondeur 2", args: "-recursion -recursion-depth 2"}
       - {id: follow, label: "Suivre les redirections (-r)", args: "-r"}
       - {id: mcall, label: "Tous les codes sauf 404 (-mc all -fc 404)", args: "-mc all -fc 404"}
@@ -527,6 +528,7 @@ tools:
       - {id: ext, label: "Extensions PHP php, txt, html (-x)", args: "-x php,txt,html", group: ext}
       - {id: ext_aspx, label: "Extensions IIS / ASP.NET aspx, asmx, ashx, asp, config, axd (-x)", args: "-x aspx,asmx,ashx,asp,config,axd,txt", group: ext}
       - {id: ext_java, label: "Extensions Java jsp, do, action (-x)", args: "-x jsp,do,action,txt", group: ext}
+      - {id: ext_cgi, label: "Extensions scripts CGI sh, cgi, pl (-x)", args: "-x sh,cgi,pl", group: ext}
       - {id: insecure, label: "Ignorer le certificat TLS (-k)", args: "-k"}
       - {id: follow, label: "Suivre les redirections (-r)", args: "-r"}
       - {id: expanded, label: "Afficher les URL complètes (-e)", args: "-e"}
@@ -548,6 +550,7 @@ tools:
       - {id: ext, label: "Extensions PHP php, txt, html (-x)", args: "-x php,txt,html", group: ext}
       - {id: ext_aspx, label: "Extensions IIS / ASP.NET aspx, asmx, ashx, asp, config, axd (-x)", args: "-x aspx,asmx,ashx,asp,config,axd,txt", group: ext}
       - {id: ext_java, label: "Extensions Java jsp, do, action (-x)", args: "-x jsp,do,action,txt", group: ext}
+      - {id: ext_cgi, label: "Extensions scripts CGI sh, cgi, pl (-x)", args: "-x sh,cgi,pl", group: ext}
       - {id: norecurse, label: "Pas de récursion (-n)", args: "-n", group: depth}
       - {id: depth2, label: "Récursion limitée à 2 niveaux (-d 2)", args: "-d 2", group: depth}
       - {id: insecure, label: "Ignorer le certificat TLS (-k)", args: "-k"}
