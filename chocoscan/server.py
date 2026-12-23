@@ -60,8 +60,7 @@ from chocoscan.revshells import build_shells, build_war, detect_lhost, staging a
 from chocoscan.workspace import (Cred, DomUser, Finding, Workspace, all_users, apply_domain, check_scope,
                                  check_target_not_excluded, merge_users, parse_ab_request,
                                  validate_session_headers, validate_header, validate_host,
-                                 host_in_scope, validate_scope_entry)
-from dataclasses import asdict
+                                 host_in_scope, only_new_findings, validate_scope_entry)
 
 STATIC = Path(__file__).with_name("static")
 # Le navigateur garde les fichiers mais demande s'ils ont changé (réponse 304, vide) : sans cela il
@@ -770,18 +769,20 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(400, str(e))
 
     @app.get("/api/workspaces/{name}", dependencies=[api])
-    def get_ws(name: str):
+    def get_ws(name: str, connus: str = ""):
+        """La fiche. `connus` : étiquette des résultats que l'interface a déjà, pour n'envoyer que la suite."""
         ws = ws_or_404(name)
         st = ws.load()
-        data = asdict(st)
+        data = st.to_dict()
         for f in data["findings"]:
             f["proofs"] = [proofs_mod.brief(p) for p in f["proofs"]]
+        data.update(only_new_findings(data["findings"], connus))
         # Déjà du JSON simple : FastAPI n'a pas à reparcourir toute la fiche (relue à chaque résultat)
         pwd_count = (len(ws.osint_passwords_file.read_text(encoding="utf-8").splitlines())
                      if ws.osint_passwords_file.exists() else 0)
         return JSONResponse({**data, "users_file": str(ws.users_file), "user_count": len(all_users(st)),
                              "osint_passwords_file": str(ws.osint_passwords_file), "osint_password_count": pwd_count,
-                             "endpoint_count": len(ws.endpoints()), **hosts_summary(st)})
+                             "endpoint_count": ws.endpoint_count(), **hosts_summary(st)})
 
     def hosts_summary(st) -> dict:
         if not st.hostnames:
@@ -930,16 +931,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def get_news(name: str, limit: int = Query(200, ge=1, le=5000)):
         """Sous-domaines, sites et URLs apparus depuis la dernière visite (toujours filtrés par le scope)."""
         ws = ws_or_404(name)
-        st = ws.load()
-        news = ws.news(st.seen_ts, limit=100_000)
-
-        def keep(e):
-            item = e["item"]
-            host = urlsplit(item).hostname if "://" in item else item
-            return bool(host) and host_in_scope(host, st.scope, st.exclude)
-        items = {k: [e for e in v if keep(e)] for k, v in news["items"].items()}
-        return {"since": st.seen_ts, "counts": {k: len(v) for k, v in items.items()},
-                "items": {k: v[:limit] for k, v in items.items()}}
+        return ws.news_in_scope(ws.load(), limit)
 
     @app.post("/api/workspaces/{name}/nouveautes/vu", dependencies=[api])
     def mark_news_seen(name: str):
@@ -2262,7 +2254,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def get_dashboard(name: str):
         ws = ws_or_404(name)
         st = ws.load()
-        news = get_news(name, limit=1) if st.mode == "bounty" else None
+        news = ws.news_in_scope(st, limit=1) if st.mode == "bounty" else None
         js_count = len(webtools.js_targets(ws, st, 100_000)) if st.mode == "bounty" else 0
         return dashboard.build(st, jobs.list_jobs(ws), runner.list(name), load_registry(), news, js_count)
 

@@ -154,8 +154,17 @@ async function refreshRuns() {
   renderRun();
 }
 
+// La fiche de la cible. On dit au serveur quels résultats on a déjà : il n'envoie que les nouveaux.
+async function fetchState() {
+  const had = S.state;
+  const st = await api(`/api/workspaces/${S.ws}${had ? `?connus=${had.findings_tag}` : ""}`);
+  if (st.findings_from) st.findings = had.findings.slice(0, st.findings_from).concat(st.findings);
+  delete st.findings_from;
+  return st;
+}
+
 async function refreshState() {
-  S.state = await api(`/api/workspaces/${S.ws}`);
+  S.state = await fetchState();
   const st = S.state;
   renderModeSwitch(); renderAiToggle(); renderQuestToggle();
   $("#ws-info").textContent = `${st.target}${st.domain ? " · " + st.domain : ""} · ${st.services.length} services · ${st.findings.length} résultats`;
@@ -2010,7 +2019,7 @@ function abPanel() {
   const save = async (quiet = false) => {
     try { const r = await api(`/api/workspaces/${S.ws}/ab`, { method: "PUT", body: body() });
       if (!quiet) toast(`Comparateur enregistré (${r.requests} requête(s))`);
-      S.state = await api(`/api/workspaces/${S.ws}`); return true; }
+      S.state = await fetchState(); return true; }
     catch (e) { toast(e.message, true); return false; }
   };
   const suggest = async () => {

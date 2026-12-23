@@ -1,5 +1,5 @@
 """
-Fichiers YAML relus seulement quand ils changent.
+Fichiers relus seulement quand ils changent.
 
 tools.yaml fait près de 90 Ko : le lire et le valider prend environ 100 ms, et presque chaque
 clic de l'interface en a besoin. On garde donc le résultat tant qu'aucun fichier n'a bougé.
@@ -34,14 +34,15 @@ def _stamp(path: Path) -> tuple:
     return (str(path), st.st_mtime_ns, st.st_size, st.st_ino)
 
 
-def cached(key: Any, files: Iterable[Path], build: Callable[[], Any]) -> Any:
-    """Résultat de build(), recalculé si un des fichiers est ajouté, retiré ou modifié."""
+def cached(key: Any, files: Iterable[Path], build: Callable[[], Any], depends: Any = None) -> Any:
+    """Résultat de build(), recalculé si un des fichiers est ajouté, retiré ou modifié, ou si `depends`
+    (les réglages dont dépend le calcul) change. Un seul résultat gardé par clé."""
     stamps = tuple(_stamp(f) for f in files)
     hit = _cache.get(key)
-    if hit is not None and hit[0] == stamps:
+    if hit is not None and hit[0] == (stamps, depends):
         return hit[1]
     value = build()
     limit = time.time_ns() - FRESH_NS
     if all(s[1] is None or s[1] < limit for s in stamps):
-        _cache[key] = (stamps, value)
+        _cache[key] = ((stamps, depends), value)
     return value
