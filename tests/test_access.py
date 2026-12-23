@@ -86,6 +86,24 @@ def test_msf_resource_refuse_module_invalide():
         access.msf_resource("exploit/foo", access.MsfContext())   # pas assez de segments
 
 
+def test_msf_launch_argv_pose_les_options_sans_lancer():
+    """Le bouton « lancer » ouvre msfconsole avec les mêmes options que le bloc à coller
+    (y compris `check`), mais sans jamais taper `run` : l'utilisateur garde la main."""
+    argv = access.msf_launch_argv("exploit/windows/smb/ms17_010_eternalblue",
+                                  access.MsfContext(rhost="10.10.10.40", rport=445, lhost="10.10.14.5", lport="9001"))
+    assert argv[:3] == ["msfconsole", "-q", "-x"]
+    oneliner = argv[3]
+    assert "use exploit/windows/smb/ms17_010_eternalblue" in oneliner
+    assert "set RHOSTS 10.10.10.40" in oneliner and "set LHOST 10.10.14.5" in oneliner and "check" in oneliner
+    assert "run" not in oneliner.split(";")[-1] and not oneliner.rstrip().endswith("run")
+
+
+def test_msf_launch_argv_refuse_module_invalide():
+    import pytest
+    with pytest.raises(ValueError):
+        access.msf_launch_argv("rm -rf /", access.MsfContext())
+
+
 # ── Classement des failles ────────────────────────────────────────────────────
 
 def test_rank_confirmee_avant_probable_et_ecartee_exclue():

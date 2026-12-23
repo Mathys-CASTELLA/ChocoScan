@@ -442,6 +442,12 @@ class ScriptRunBody(BaseModel):
     interpreter: str = "auto"
 
 
+class MsfLaunchBody(BaseModel):
+    module: str
+    rhost: str = ""
+    rport: int | None = None
+
+
 class FileHubServeBody(BaseModel):
     kind: str = "http"                    # http | smb
     port: int = 8000
@@ -1920,6 +1926,34 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         lhost, lport = _access_lhost_lport(st)
         ctx = access.MsfContext(rhost=f.host or "", rport=f.port, lhost=lhost, lport=lport)
         return access.advise(f, load_known().get(cve), ctx)
+
+    @app.post("/api/workspaces/{name}/access/msf/launch", dependencies=[api])
+    async def access_msf_launch(name: str, body: MsfLaunchBody):
+        """Ouvre msfconsole sur le module proposé, options déjà posées (job interactif, pty) :
+        évite de retaper le bloc à la main. Rien n'est lancé tout seul — l'exploit (`run`) reste
+        à taper dans la console qui s'ouvre."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        if not shutil.which("msfconsole"):
+            raise HTTPException(400, "msfconsole n'est pas installé (paquet metasploit-framework)")
+        rhost = body.rhost or st.target
+        try:
+            check_scope({"target": rhost}, st.scope, st.exclude)
+        except (ValueError, PermissionError) as e:
+            raise HTTPException(400, str(e))
+        lhost, lport = _access_lhost_lport(st)
+        ctx = access.MsfContext(rhost=rhost, rport=body.rport, lhost=lhost, lport=lport)
+        try:
+            argv = access.msf_launch_argv(body.module, ctx)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        tool = Tool(id="msf-launch", name=f"Metasploit : {body.module}", phase="access", cmd=shlex.join(argv))
+        out_base = jobs.new_out_base(ws, tool)
+        try:
+            job = await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws, tool), use_pty=True)
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        return job.to_dict()
 
     @app.get("/api/workspaces/{name}/exploits/{filename}/adapt", dependencies=[api])
     def adapt_exploit(name: str, filename: str, host: str = "", port: int = 0, url: str = ""):

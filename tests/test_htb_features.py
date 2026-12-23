@@ -166,6 +166,47 @@ def test_workspace_script_studio_crud_and_run(client):
     assert client.get("/api/workspaces/box/exploits/check.py", headers=H).status_code == 404
 
 
+# ── Point 8 : lancer le module Metasploit proposé en Accès ──────────────────
+
+def test_access_msf_launch_ouvre_msfconsole_sans_lancer_lexploit(client, monkeypatch):
+    """Le bouton ouvre msfconsole sur le module, RHOSTS/RPORT/LHOST/LPORT déjà posés (et
+    `check` pour un exploit), mais ne tape jamais `run` : l'exploitation reste un geste
+    de l'utilisateur, tapé dans la console qui s'ouvre (job interactif, pty)."""
+    from chocoscan.registry import bin_dir
+    bin_dir().mkdir(parents=True, exist_ok=True)
+    fake = bin_dir() / "msfconsole"
+    fake.write_text("#!/bin/sh\necho \"ARGS:$@\"\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir()}:{os.environ.get('PATH', '')}")
+
+    r = client.post("/api/workspaces/box/access/msf/launch", headers=H,
+                    json={"module": "exploit/windows/smb/ms17_010_eternalblue", "rport": 445})
+    assert r.status_code == 200, r.text
+    job_id = r.json()["id"]
+
+    log_text = ""
+    for _ in range(60):
+        cur = next((j for j in client.get("/api/workspaces/box/jobs", headers=H).json() if j["id"] == job_id), None)
+        if cur and cur["status"] != "running":
+            log_text = client.get(f"/api/workspaces/box/jobs/{job_id}/log?raw=1", headers=H).text
+            break
+        time.sleep(0.05)
+    assert "use exploit/windows/smb/ms17_010_eternalblue" in log_text
+    assert "set RHOSTS 127.0.0.1" in log_text and "set RPORT 445" in log_text
+    assert "set LHOST" in log_text and "check" in log_text
+    assert "; run" not in log_text and not log_text.strip().endswith("run")
+
+    # Module invalide : refusé avant tout lancement
+    bad = client.post("/api/workspaces/box/access/msf/launch", headers=H,
+                      json={"module": "not-a-module; rm -rf /"})
+    assert bad.status_code == 400
+
+    # Hors scope : refusé
+    out = client.post("/api/workspaces/box/access/msf/launch", headers=H,
+                      json={"module": "exploit/windows/smb/ms17_010_eternalblue", "rhost": "8.8.8.8"})
+    assert out.status_code == 400 and "scope" in out.text
+
+
 # ── Point 4 : Hub de transfert de fichiers ───────────────────────────────────
 
 def test_filehub_upload_list_download_delete_and_serve(client):
