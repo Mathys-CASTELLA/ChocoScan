@@ -50,7 +50,7 @@ PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashc
            "abcompare", "leadcheck", "webprobe", "airodump", "hcxcapture", "wpahash", "wifikey",
            "cloudrecon", "cloudenum", "cloudident", "prowler", "harvester", "osintmail", "holehe", "trufflehog",
            "osintip", "osintmeta", "crosslinked", "whatweb", "webver", "badsecrets",
-           "gobuster", "feroxbuster", "nikto", "filecrack", "johncrack", "responder", "wpscan"}
+           "gobuster", "feroxbuster", "nikto", "filecrack", "johncrack", "responder", "wpscan", "dns"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
 AUTO_VARS = {"out", "out_dir", "out_name", "subdomains_file", "urls_file", "ws_dir"}

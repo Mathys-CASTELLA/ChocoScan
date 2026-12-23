@@ -101,9 +101,11 @@ playbooks:
   - id: recon-complete
     name: Recon complète
     phase: recon
-    help: Nmap, puis WhatWeb et ffuf sur chaque URL HTTP trouvée (extensions choisies selon la techno vue, .aspx sur IIS), vhosts si un domaine est défini, version des applis web (Langflow, Grafana…) pour leurs CVE, WPScan et nuclei sur ce qui est trouvé, puis searchsploit sur les versions.
+    help: Nmap, reverse DNS si le port 53 est ouvert (pour trouver le domaine), puis WhatWeb et ffuf sur chaque URL HTTP trouvée (extensions choisies selon la techno vue, .aspx sur IIS), vhosts si un domaine est défini, version des applis web (Langflow, Grafana…) pour leurs CVE, WPScan et nuclei sur ce qui est trouvé, puis searchsploit sur les versions.
     steps:
       - tool: nmap-quick
+      - tool: dns-reverse
+        when_port: [53]
       - tool: whatweb
         for_each: url
       - tool: ffuf-dirs
@@ -923,14 +925,25 @@ tools:
     phase: enum
     needs: dig
     cmd: dig {options} @{target} {domain}
-    help: Teste un transfert de zone DNS (AXFR) ou interroge les enregistrements du domaine cible.
+    parser: dns
+    help: Teste un transfert de zone DNS (AXFR) ou interroge les enregistrements du domaine cible. Les noms trouvés remplissent /etc/hosts et deviennent des vhosts à fuzzer.
     options:
       - {id: axfr, label: "Transfert de zone (axfr)", args: "axfr", group: qtype, default: true}
       - {id: any, label: "Tous les enregistrements (any)", args: "any", group: qtype}
       - {id: txt, label: "Enregistrements TXT (txt)", args: "txt", group: qtype}
       - {id: tcp, label: "Forcer TCP (+tcp)", args: "+tcp"}
     highlight:
-      - '\sIN\s+(A|CNAME|TXT|SRV|MX)\s'
+      - '\sIN\s+(A|CNAME|TXT|SRV|MX|PTR)\s'
+
+  - id: dns-reverse
+    name: Reverse DNS (dig -x)
+    phase: enum
+    needs: dig
+    cmd: dig +noall +answer -x {target} @{target}
+    parser: dns
+    help: "Nom(s) d'hôte derrière l'IP, via le serveur DNS de la cible (port 53). Révèle souvent le domaine (ex. cronos.htb) quand ni le scan ni le web ne le donnent ; le domaine trouvé débloque le fuzzing de vhosts et le transfert de zone."
+    highlight:
+      - '\sIN\s+(PTR|CNAME)\s'
 
   - id: ftp-client
     name: Client FTP interactif

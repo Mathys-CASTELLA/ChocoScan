@@ -73,3 +73,36 @@ def test_builtin_highlights_match_real_lines():
     for tool_id, line in samples.items():
         assert any(re.search(p, line, re.I) for p in reg.get(tool_id).highlight), tool_id
     assert not any(re.search(p, "999 closed tcp ports (reset)", re.I) for p in reg.get("nmap-quick").highlight)
+
+
+def test_dns_reverse_revele_le_domaine():
+    """Reverse DNS (dig -x) sur Cronos : le PTR donne ns1.cronos.htb et le domaine cronos.htb,
+    classé « domain » pour que l'autopilote l'applique et débloque vhosts + transfert de zone."""
+    from chocoscan.parsers.dns import parse
+    from chocoscan.workspace import State
+    out = "13.10.10.10.in-addr.arpa. 604800 IN PTR ns1.cronos.htb."
+    res = parse(None, out, State("cronos", "10.10.10.13"))
+    names = {h.name: h.kind for h in res.hostnames}
+    assert names.get("cronos.htb") == "domain" and names.get("ns1.cronos.htb") == "host"
+
+
+def test_dns_axfr_liste_les_vhosts():
+    """Transfert de zone : chaque A/NS devient un nom d'hôte (vhost à fuzzer), l'apex SOA = domaine."""
+    from chocoscan.parsers.dns import parse
+    from chocoscan.workspace import State
+    out = ("cronos.htb.\t604800\tIN\tSOA\tcronos.htb. admin.cronos.htb. 3 604800 86400 2419200 604800\n"
+           "cronos.htb.\t604800\tIN\tA\t10.10.10.13\n"
+           "admin.cronos.htb.\t604800\tIN\tA\t10.10.10.13\n"
+           "www.cronos.htb.\t604800\tIN\tA\t10.10.10.13\n")
+    res = parse(None, out, State("cronos", "10.10.10.13"))
+    names = {h.name: h.kind for h in res.hostnames}
+    assert names["cronos.htb"] == "domain"
+    assert names["admin.cronos.htb"] == "host" and names["www.cronos.htb"] == "host"
+
+
+def test_dns_ignore_les_non_noms():
+    """Une sortie dig sans enregistrement exploitable ne crée aucun nom (pas de .in-addr.arpa, pas d'IP)."""
+    from chocoscan.parsers.dns import parse
+    from chocoscan.workspace import State
+    res = parse(None, "; Transfer failed.\n10.10.10.13.in-addr.arpa. IN A 10.10.10.13\n", State("b", "10.10.10.13"))
+    assert res.hostnames == []
