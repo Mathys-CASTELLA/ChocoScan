@@ -459,6 +459,9 @@ class FileHubServeBody(BaseModel):
 class CodecBody(BaseModel):
     op: str
     text: str = ""
+    secret: str = ""
+    payload: str = ""
+    alg: str = ""
 
 
 class KerberosActiveBody(BaseModel):
@@ -2888,7 +2891,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def codec_transform(body: CodecBody):
         """Base64, PowerShell UTF-16LE, URL, Hex, JWT, ViewState, hash et timestamps."""
         try:
-            return codec.transform(body.op, body.text)
+            return codec.transform(body.op, body.text, body.secret, body.payload, body.alg)
         except ValueError as e:
             raise HTTPException(400, str(e))
 

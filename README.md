@@ -737,6 +737,14 @@ le mauvais compte avec un profil oublié. En bug bounty, seuls les outils 🌐 r
 <td width="50%"><img src="docs/img/cloud-resultats.png" alt="Qui suis-je bloque le profil hors scope ; tenant Microsoft 365 et buckets ouverts"><br><sub><i>Qui suis-je bloque le profil hors scope ; tenant Microsoft 365 et buckets ouverts</i></sub></td>
 </tr></table>
 
+
+**Atelier JWT**, depuis le Décodeur (🧪 Décodeur du Repeater, ou le bouton de la barre du haut) : une fois un jeton
+décodé, trois actions. « Essayer alg=none » prépare les variantes (casse de l'algorithme, avec ou sans point final)
+qu'un serveur qui ne vérifie pas l'algorithme accepte sans signature. « Préparer le cassage » donne la commande
+hashcat (mode selon HS256/384/512) pour casser le secret hors ligne. « Forger un jeton » signe un nouveau payload avec
+un secret connu — le même cassé par hashcat, ou la clé publique du serveur pour une confusion RS256 → HS256. Chaque
+jeton obtenu repart au Repeater, remis exactement là où l'original a été trouvé (en-tête, cookie, corps ou URL).
+
 ---
 
 ## Automatiser : playbooks et pilote automatique
