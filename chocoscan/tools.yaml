@@ -772,7 +772,7 @@ tools:
     cmd: chocoscan webprobe --dir {ws_dir} --page {page} --data {data} {options} {mode} {header} -o {out}.json
     parser: webprobe
     noisy: true
-    help: "Sur chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI), injection de commandes (avec variante ${IFS} si les espaces sont filtrés), injection de code Python (eval/exec direct, sans passer par un shell). Détection seulement ; l'exploitation se fait à la main dans le Repeater. « page » : une URL précise avec ses paramètres (vide = toutes celles connues). « data » : corps d'un formulaire POST (ex. ip=127.0.0.1)."
+    help: "Sur chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI), injection de commandes (avec variante ${IFS} si les espaces sont filtrés), injection de code Python (eval/exec direct, sans passer par un shell), XXE (paramètre XML brut ou en base64, ex. BountyHunter). Détection seulement ; l'exploitation se fait à la main dans le Repeater. « page » : une URL précise avec ses paramètres (vide = toutes celles connues). « data » : corps d'un formulaire POST (ex. ip=127.0.0.1)."
     highlight:
       - '^\[\d+/\d+\] !!'
     options:
@@ -782,6 +782,18 @@ tools:
       ctf: "--delay 0 --max 40"
       reel: "--delay 1 --max 20"
       bounty: "--delay 1 --max 20"
+
+  - id: upload-probe
+    name: Contourner un filtre d'upload
+    phase: enum
+    cmd: chocoscan upload-probe --dir {ws_dir} --page {page} --field {field} --upload-dir {upload_dir} --fields {fields} {options} {header} -o {out}.json
+    parser: upload
+    noisy: true
+    help: "Dépose un script qui n'affiche qu'un jeton, en variant extension (.phtml, .phar, .pht, double extension), casse et Content-Type, avec ou sans en-tête GIF89a. Devine ensuite où le fichier a pu atterrir (dossiers usuels, ou nom vu dans la réponse) et vérifie que le jeton s'y lit : un upload simplement accepté sans confirmation ne compte pas. « page » : URL du formulaire. « field » : nom du champ fichier. « upload_dir » : dossier probable si connu (ex. uploads/). « fields » : autres champs du formulaire (a=1&b=2)."
+    highlight:
+      - '^!!'
+    options:
+      - {id: insecure, label: "Ignorer les certificats invalides (-k)", args: "-k"}
 
   # ── Énumération ────────────────────────────────────────────────────────────
   - id: nmap-windows

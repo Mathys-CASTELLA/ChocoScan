@@ -430,6 +430,8 @@ _PROBE_NEXT = {
     "ssti": "Identifie le moteur ({{7*'7'}} donne 7777777 sur Jinja2, 49 sur Twig), puis cherche sa charge "
             "d'exécution de commandes.",
     "cmd": "Essaie « id », puis lance un listener et envoie un reverse shell par le même paramètre.",
+    "xxe": "Relis une clé SSH ou une config sensible avec la même entité. Si rien ne s'affiche, tente "
+           "une XXE aveugle : mets l'URL de ton écoute SSRF dans le SYSTEM et regarde si la requête arrive.",
 }
 
 
@@ -463,6 +465,11 @@ def _enum_quests(state: State, sig: dict) -> list[dict]:
         if f.source == "verif" and test in _PROBE_NEXT:
             out.append(_enum(f"hit:{_key(f.title)}", "high", f"Exploiter : {f.title}",
                              _PROBE_NEXT[test], request=f.request))
+        elif f.source == "upload" and f.url:
+            out.append(_enum(f"upload:{_key(f.url)}", "high", f.title,
+                             f"{f.detail} Le jeton seul s'affiche ; ajoute ?c=<commande> à l'URL pour en lancer "
+                             "une, puis un reverse shell par la même voie.",
+                             request={"test": "upload", "method": "GET", "url": f.url, "body": "", "headers": ""}))
 
     for f in findings:
         if f.url and _GIT.search(f.url):
