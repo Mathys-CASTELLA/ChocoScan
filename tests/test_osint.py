@@ -28,7 +28,7 @@ def test_osint_phase_first_and_tools():
     assert list(reg.phases)[0] == "osint" and reg.phases["osint"] == "OSINT"
     ids = [t.id for t in reg.tools.values() if t.phase == "osint"]
     assert ids == ["osint-harvester", "osint-mail", "osint-trufflehog", "osint-ip", "osint-meta", "osint-crosslinked",
-                   "osint-spiderfoot", "osint-holehe"]
+                   "osint-names-scrape", "osint-spiderfoot", "osint-holehe"]
     assert reg.tools["osint-crosslinked"].nobounty
     assert reg.tools["osint-holehe"].nobounty and reg.tools["osint-holehe"].to_dict()["nobounty"]
     assert not reg.tools["osint-harvester"].nobounty
@@ -281,6 +281,50 @@ def test_crosslinked_names(tmp_path):
     assert res.osint_names == ["Jean Dupont", "Marie-Claire Martin", "LinkedIn Member"][:3]
     st = state()
     assert osint.merge_names(st, res.osint_names, "CrossLinked") == 3 and osint.merge_names(st, ["jean dupont"], "x") == 0
+
+
+def test_scrape_names_filtre_le_menu_et_les_postes():
+    """Fergus Smith / Shaun Coins… dans une page « équipe », sans LinkedIn (cas Sauna) : le menu
+    de navigation et les intitulés de poste (« Systems Administrator ») ne doivent pas ressortir."""
+    html = ("<html><body><nav>Home About Contact</nav>"
+           "<section class=\"team\">"
+           "<h3>Fergus Smith</h3><p>Systems Administrator</p>"
+           "<h3>Shaun Coins</h3><p>Accountant</p>"
+           "<h3>Sophie Driver</h3><p>Office Manager</p>"
+           "</section>"
+           "<footer>Contact Us | Privacy Policy | All Rights Reserved</footer>"
+           "</body></html>")
+    assert osinttools.scrape_names(html) == ["Fergus Smith", "Shaun Coins", "Sophie Driver"]
+
+
+def test_cmd_names_scrape_end_to_end(tmp_path, isolated_home):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from types import SimpleNamespace as NS
+
+    class Team(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"<h3>Fergus Smith</h3><p>Systems Administrator</p><h3>Shaun Coins</h3><p>Accountant</p>")
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Team)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        ws = Workspace("sauna")
+        ws.create("127.0.0.1", scope=["127.0.0.1"])
+        out = tmp_path / "names"
+        osinttools.cmd_names_scrape(NS(dir=str(ws.dir), url=f"http://127.0.0.1:{srv.server_port}/about",
+                                       out=str(out), insecure=False))
+        res = osint_parsers.parse_crosslinked(out, "", state())
+        assert res.osint_names == ["Fergus Smith", "Shaun Coins"]
+        with pytest.raises(SystemExit):
+            osinttools.cmd_names_scrape(NS(dir=str(ws.dir), url="http://8.8.8.8/about", out=str(out), insecure=False))
+    finally:
+        srv.shutdown()
 
 
 def test_api_osint_view_infra_and_defaults():

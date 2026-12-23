@@ -340,6 +340,15 @@ tools:
       - {id: slow, label: "Plus lent pour éviter les blocages (-j 3 -t 20)", args: "-j 3 -t 20", default: true}
       - {id: bing, label: "Bing seulement (--search bing)", args: "--search bing"}
 
+  - id: osint-names-scrape
+    name: Noms sur une page du client (équipe, à propos)
+    phase: osint
+    cmd: chocoscan names-scrape --dir {ws_dir} --url {url} -o {out} {options}
+    parser: crosslinked
+    help: "Certains sites publient eux-mêmes les noms de leurs employés (page « équipe », « à propos »…) : pas besoin de LinkedIn ni de CrossLinked dans ce cas (ex. Sauna). Colle l'URL de cette page ; les noms trouvés arrivent dans « Noms → identifiants » comme CrossLinked."
+    options:
+      - {id: insecure, label: "Ignorer le certificat TLS (-k)", args: "-k"}
+
   - id: osint-spiderfoot
     name: "SpiderFoot : interface web"
     phase: osint

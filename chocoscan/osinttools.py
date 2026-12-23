@@ -15,6 +15,11 @@ Outil intégré de l'onglet OSINT, lancé comme un job (jamais de shell) :
   chocoscan osint-meta --dir DOSSIER -o OUT
       Métadonnées des documents publiés par le client (PDF, Office, images) avec exiftool :
       auteurs, logiciels et versions, chemins internes, adresses, coordonnées GPS.
+
+  chocoscan names-scrape --dir WS --url URL -o OUT
+      Noms de personnes sur une page web du client (page « équipe », « à propos »…) : pas
+      besoin de LinkedIn (CrossLinked) quand le site les publie lui-même (cas Sauna). Les
+      noms trouvés alimentent ensuite « Noms → identifiants » comme CrossLinked.
 """
 
 from __future__ import annotations
@@ -33,9 +38,11 @@ import urllib.request
 from pathlib import Path
 
 from chocoscan import winsupport
-from chocoscan.osint import DOMAIN_RE, mail_security, parse_exif, split_hosts
+from chocoscan.osint import DOMAIN_RE, looks_like_person, mail_security, parse_exif, split_hosts
+from chocoscan.webtools import in_scope, load_workspace, opener, say
 
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) ChocoScan"
+MAX_BODY_NAMES = 2 * 1024 * 1024
 
 
 def add_parsers(sub) -> None:
@@ -51,6 +58,12 @@ def add_parsers(sub) -> None:
     p.add_argument("--dir", required=True)
     p.add_argument("-o", "--out", required=True)
     p.set_defaults(func=cmd_meta)
+    p = sub.add_parser("names-scrape", help="Noms de personnes sur une page du client (équipe, à propos…)")
+    p.add_argument("--dir", required=True)
+    p.add_argument("--url", required=True)
+    p.add_argument("-o", "--out", required=True)
+    p.add_argument("-k", "--insecure", action="store_true")
+    p.set_defaults(func=cmd_names_scrape)
 
 
 def _txt(line: str) -> str:
@@ -223,3 +236,80 @@ def cmd_meta(args, run=subprocess.run) -> None:
     r["dir"] = str(d)
     r["ts"] = time.time()
     Path(f"{args.out}.json").write_text(json.dumps(r, indent=2), encoding="utf-8")
+
+
+# ── names-scrape : noms affichés sur une page web du client (pas de LinkedIn) ─
+
+_SCRIPT_STYLE_RE = re.compile(r"(?is)<(script|style|noscript)\b[^>]*>.*?</\1>")
+# Un nom est presque toujours seul dans sa balise (h1-h6, p, li, td, strong…), séparé du
+# poste par une autre balise : couper une ligne par élément de bloc avant de dépouiller les
+# balises évite qu'un nom et le texte voisin (« Fergus Smith » + « Systems Administrator »)
+# ne soient recollés en un seul candidat.
+_BLOCK_RE = re.compile(r"(?i)</?(h[1-6]|p|div|li|td|tr|section|article|figure|header|footer|nav|ul|ol|table)\b[^>]*>|<br\s*/?>")
+_TAG_RE = re.compile(r"(?s)<[^>]+>")
+_NAME_CANDIDATE_RE = re.compile(r"^([A-ZÀ-Ý][a-zà-ÿ'-]{1,20}(?:\s+[A-ZÀ-Ý][a-zà-ÿ'-]{1,20}){1,2})$")
+# Boilerplate de site qui ressemble à un nom (deux ou trois mots capitalisés) mais n'en est pas un.
+_SCRAPE_STOP = ("read more", "learn more", "contact us", "about us", "privacy policy",
+                "terms of", "all rights", "cookie policy", "sign in", "sign up", "log in",
+                "get started", "meet the", "meet our", "our team", "follow us", "site map",
+                "skip to", "home page", "click here")
+# Un seul de ces mots dans le candidat : menu de navigation ou poste, pas un nom.
+_SCRAPE_STOP_WORDS = {
+    "home", "about", "contact", "services", "blog", "careers", "faq", "news", "events",
+    "administrator", "manager", "director", "officer", "engineer", "accountant", "assistant",
+    "coordinator", "specialist", "analyst", "president", "founder", "executive", "chief",
+    "developer", "designer", "architect", "consultant", "representative", "technician",
+    "supervisor", "web", "team", "staff",
+}
+
+
+def page_lines(html: str) -> list[str]:
+    no_script = _SCRIPT_STYLE_RE.sub(" ", html)
+    with_breaks = _BLOCK_RE.sub("\n", no_script)
+    text = _TAG_RE.sub(" ", with_breaks)
+    return [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines()]
+
+
+def scrape_names(html: str, limit: int = 60) -> list[str]:
+    """Candidats « Prénom Nom » trouvés dans le texte visible d'une page (pas de LinkedIn requis)."""
+    out: list[str] = []
+    seen = set()
+    for line in page_lines(html):
+        if not line:
+            continue
+        m = _NAME_CANDIDATE_RE.match(line)
+        if not m:
+            continue
+        name = m.group(1)
+        low = name.lower()
+        if (low in seen or any(stop in low for stop in _SCRAPE_STOP)
+                or set(low.split()) & _SCRAPE_STOP_WORDS or not looks_like_person(name)):
+            continue
+        seen.add(low)
+        out.append(name)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def cmd_names_scrape(args) -> None:
+    ws, state = load_workspace(args.dir)
+    url = args.url.strip()
+    if not in_scope(url, state):
+        raise SystemExit(f"Hors scope : {url}")
+    op = opener("", insecure=args.insecure, state=state)
+    say(f"$ names-scrape {url}")
+    try:
+        with op.open(url, timeout=15) as r:
+            html = r.read(MAX_BODY_NAMES).decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        sys.exit(f"Requête impossible : {e}")
+    names = scrape_names(html)
+    with open(f"{args.out}.csv", "w", encoding="utf-8", newline="") as f:
+        f.write("name\n")
+        for n in names:
+            f.write(n.replace(",", " ") + "\n")
+    if names:
+        say(f"[+] {len(names)} nom(s) trouvé(s) : " + ", ".join(names[:15]))
+    else:
+        say("Aucun nom reconnu sur cette page (texte trop court, ou pas de page équipe/à propos).")
