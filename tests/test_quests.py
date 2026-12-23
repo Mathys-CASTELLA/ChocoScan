@@ -168,6 +168,44 @@ def test_sudo_all_propose_un_shell_direct():
     assert cmd["sudo NOPASSWD: ALL (ALL : ALL)"] == "sudo su -   # accès sudo complet (ALL) : shell root direct"
 
 
+def test_sudo_une_seule_commande_ne_propose_pas_shell_direct():
+    """« (ALL : ALL) NOPASSWD: /usr/sbin/nginx » n'est PAS un sudo complet : le « ALL » est le
+    contexte utilisateur/groupe. Proposer « sudo su - » ici serait faux (régression Broker)."""
+    from chocoscan.postexploit import analyze_linux_priv
+    out = "uid=1000(bob)\n==SUDO==\n(ALL : ALL) NOPASSWD: /usr/sbin/nginx\n"
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": out, "findings": analyze_linux_priv(out)["findings"]}
+    cmd = {q["title"]: q["command"] for q in quests.build(s, [])["quests"] if q["line"] == "side"}
+    titre = "sudo NOPASSWD: nginx (ALL : ALL)"
+    assert titre in cmd and cmd[titre] != "sudo su -   # accès sudo complet (ALL) : shell root direct"
+    assert "nginx -c" in cmd[titre]            # technique GTFOBins (config servant /)
+
+
+def test_sudo_systemctl_commande_figee_garde_echappement_pager():
+    """systemctl/journalctl ouvrent un pager quel que soit l'argument : l'échappement « !sh »
+    marche même quand sudoers fige la commande (« systemctl status trail.service » — Sau)."""
+    from chocoscan.postexploit import analyze_linux_priv
+    out = "uid=1000(bob)\n==SUDO==\n(ALL : ALL) NOPASSWD: /usr/bin/systemctl status trail.service\n"
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": out, "findings": analyze_linux_priv(out)["findings"]}
+    cmd = {q["title"]: q["command"] for q in quests.build(s, [])["quests"] if q["line"] == "side"}
+    titre = "sudo NOPASSWD: systemctl (ALL : ALL)"
+    assert titre in cmd and "status trail.service" in cmd[titre] and "!/bin/sh" in cmd[titre]
+
+
+def test_sudo_joker_apres_binaire_vs_script_fige():
+    """« ssh * » laisse les arguments libres → échappement GTFOBins. « python3 script.py * » fige
+    le script, seuls SES arguments sont libres → pas de one-liner générique (CozyHosting vs Busqueda)."""
+    from chocoscan.postexploit import analyze_linux_priv
+    out = ("uid=1000(bob)\n==SUDO==\n(root) /usr/bin/ssh *\n"
+           "(root) /usr/bin/python3 /opt/scripts/system-checkup.py *\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": out, "findings": analyze_linux_priv(out)["findings"]}
+    cmd = {q["title"]: q["command"] for q in quests.build(s, [])["quests"] if q["line"] == "side"}
+    assert "ProxyCommand" in cmd["sudo ssh (root)"]
+    assert cmd["sudo python3 (root)"] == "sudo -l   # puis exploiter l'entrée (voir GTFOBins)"
+
+
 def test_binaire_suid_ou_sudo_versionne_reste_reconnu():
     """python3.11, pas juste python3 : sinon un vrai linpeas (qui donne toujours la version
     exacte) ne proposait plus aucune commande pour le binaire le plus courant d'un GTFOBins."""
