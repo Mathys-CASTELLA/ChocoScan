@@ -168,6 +168,7 @@ def test_workspace_script_studio_crud_and_run(client):
 
 # ── Point 8 : lancer le module Metasploit proposé en Accès ──────────────────
 
+@pytest.mark.skipif(os.name == "nt", reason="faux binaire écrit en script shebang : Linux seulement")
 def test_access_msf_launch_ouvre_msfconsole_sans_lancer_lexploit(client, monkeypatch):
     """Le bouton ouvre msfconsole sur le module, RHOSTS/RPORT/LHOST/LPORT déjà posés (et
     `check` pour un exploit), mais ne tape jamais `run` : l'exploitation reste un geste
