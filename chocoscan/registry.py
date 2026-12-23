@@ -50,10 +50,13 @@ PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashc
            "abcompare", "leadcheck", "webprobe", "airodump", "hcxcapture", "wpahash", "wifikey",
            "cloudrecon", "cloudenum", "cloudident", "prowler", "harvester", "osintmail", "holehe", "trufflehog",
            "osintip", "osintmeta", "crosslinked", "whatweb", "webver", "badsecrets",
-           "gobuster", "feroxbuster", "nikto", "filecrack", "johncrack", "responder", "wpscan", "dns", "gpp"}
+           "gobuster", "feroxbuster", "nikto", "filecrack", "johncrack", "responder", "wpscan", "dns", "gpp",
+           "hydra", "defaultcreds"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
-AUTO_VARS = {"out", "out_dir", "out_name", "subdomains_file", "urls_file", "ws_dir"}
+AUTO_VARS = {"out", "out_dir", "out_name", "subdomains_file", "urls_file", "ws_dir",
+             "defaultcreds_ssh", "defaultcreds_ftp", "defaultcreds_mysql5", "defaultcreds_postgres",
+             "defaultcreds_mssql", "defaultcreds_vnc", "defaultcreds_redis"}
 
 
 def quiet(mode: str) -> bool:

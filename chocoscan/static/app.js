@@ -4932,6 +4932,35 @@ async function dlLoot(name) {
   } catch (e) { toast(e.message, true); }
 }
 
+// Service nmap -> outil de mots de passe par défaut (variable de port à préremplir).
+const DEFAULTCREDS_BY_SERVICE = {
+  ssh: { tool: "defaultcreds-ssh", port: "ssh_port" },
+  ftp: { tool: "defaultcreds-ftp", port: "ftp_port" }, "ftp-data": { tool: "defaultcreds-ftp", port: "ftp_port" },
+  mysql: { tool: "defaultcreds-mysql", port: "db_port" },
+  postgresql: { tool: "defaultcreds-postgres", port: "pg_port" },
+  "ms-sql-s": { tool: "defaultcreds-mssql", port: "mssql_port" }, "ms-sql2000": { tool: "defaultcreds-mssql", port: "mssql_port" },
+  vnc: { tool: "defaultcreds-vnc", port: "vnc_port" },
+  redis: { tool: "defaultcreds-redis", port: "redis_port" },
+};
+
+// Bouton « mots de passe par défaut », si ce service en a une liste connue (pas une
+// attaque par force brute : une petite liste de classiques, cf. chocoscan/defaultcreds.py).
+function defaultCredsButton(s) {
+  const prod = `${s.product || ""} ${s.name || ""}`.toLowerCase();
+  if (prod.includes("tomcat") || prod.includes("coyote")) {
+    const tool = S.reg.tools.find((t) => t.id === "defaultcreds-tomcat");
+    if (!tool) return null;
+    return h("button", { class: "ghost small", title: "Essayer les identifiants par défaut du Tomcat Manager (tomcat:s3cret, admin:admin…)",
+      onclick: () => runDialog(tool, { url: `http://${s.host}:${s.port}/manager/html` }) }, "🔑 Défaut");
+  }
+  const kind = DEFAULTCREDS_BY_SERVICE[(s.name || "").toLowerCase()];
+  if (!kind) return null;
+  const tool = S.reg.tools.find((t) => t.id === kind.tool);
+  if (!tool) return null;
+  return h("button", { class: "ghost small", title: "Essayer une petite liste de mots de passe par défaut connus pour ce service",
+    onclick: () => runDialog(tool, { target: s.host, [kind.port]: String(s.port) }) }, "🔑 Défaut");
+}
+
 function workspaceBlock() {
   const st = S.state;
   const ws = S.ws;
@@ -4976,9 +5005,9 @@ function workspaceBlock() {
     missionPanel(),
     bountyLists(st),
     h("div", { class: "panel" }, h("h3", {}, `Services (${st.services.length})`),
-      st.services.length ? h("table", {}, h("tr", {}, ["Hôte", "Port", "Service", "Version"].map((c) => h("th", {}, c))),
+      st.services.length ? h("table", {}, h("tr", {}, ["Hôte", "Port", "Service", "Version", ""].map((c) => h("th", {}, c))),
         st.services.map((s) => h("tr", {}, h("td", {}, s.host), h("td", {}, `${s.port}/${s.protocol}`),
-          h("td", {}, s.name), h("td", {}, `${s.product} ${s.version}`))))
+          h("td", {}, s.name), h("td", {}, `${s.product} ${s.version}`), h("td", {}, defaultCredsButton(s)))))
         : h("p", { class: "muted" }, "Lance un scan Nmap pour remplir cette liste.")),
     st.urls.length ? h("div", { class: "panel" }, h("h3", {}, "URLs"),
       h("ul", {}, st.urls.map((u) => h("li", {}, h("a", { href: u, target: "_blank", rel: "noreferrer" }, u))))) : null,

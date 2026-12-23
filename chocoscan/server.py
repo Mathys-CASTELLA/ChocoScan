@@ -41,7 +41,7 @@ from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import mission as mission_mod
 from chocoscan import access, autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, kerberos_clock, scopeimport, toolinstall, webtools, wifi, wordlists
-from chocoscan import clienterrors, cloud, fuzzext, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
+from chocoscan import clienterrors, cloud, defaultcreds, fuzzext, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
 from chocoscan import pivot as pivot_mod
 from chocoscan import shells as shells_mod
 from chocoscan import docs as docs_mod
@@ -1294,6 +1294,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         ctx.update(cloud_defaults(ws, st))
         ctx.update(osint_defaults(st))
         ctx["docs_dir"] = docs_dir(ws)
+        if req.tool.startswith("defaultcreds-"):
+            kind = req.tool.removeprefix("defaultcreds-")
+            if kind in defaultcreds.HYDRA_CREDS:
+                ctx[f"defaultcreds_{kind}"] = str(defaultcreds.ensure_combo_file(ws.dir, kind))
         ctx.update({k: v for k, v in req.values.items() if v is not None and k not in AUTO_VARS})
         # Un spray sur la wordlist géante par défaut verrouillerait des comptes au hasard
         generic = wordlists.entry_for_path(ctx.get("wordlist_users", ""))
