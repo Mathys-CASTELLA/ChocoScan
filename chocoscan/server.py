@@ -21,7 +21,7 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
@@ -56,7 +56,7 @@ from chocoscan.registry import (AUTO_VARS, MODES, PLACEHOLDER, Tool, build_argv,
 from chocoscan import remote as remote_mod
 from chocoscan.remote import RemoteFollower
 from chocoscan.report import SEVERITY_FR, autopilot_report, bounty_report, to_markdown, writeup
-from chocoscan.revshells import build_shells, detect_lhost, staging as revshell_staging
+from chocoscan.revshells import build_shells, build_war, detect_lhost, staging as revshell_staging
 from chocoscan.workspace import (Cred, DomUser, Finding, Workspace, all_users, apply_domain, check_scope,
                                  check_target_not_excluded, merge_users, parse_ab_request, validate_session_headers, validate_header, validate_host,
                                  host_in_scope, validate_scope_entry)
@@ -2422,6 +2422,18 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             return build_shells(lhost, lport)
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+    @app.get("/api/revshells/war", dependencies=[api])
+    def revshell_war(lhost: str, lport: int = 4444, jsp_name: str = "shell"):
+        """.war prêt à téléverser dans le Tomcat Manager (/manager/text/deploy) : un seul JSP qui
+        ouvre un shell vers lhost:lport en visitant /<app>/<jsp_name>.jsp (Jerry). Rien n'est
+        envoyé à une cible ici — juste le fichier, à déployer soi-même avec ses identifiants."""
+        try:
+            jsp_name, war = build_war(lhost, lport, jsp_name)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return Response(war, media_type="application/java-archive",
+                        headers={"Content-Disposition": f'attachment; filename="{jsp_name}.war"'})
 
     @app.post("/api/workspaces/{name}/revshell", dependencies=[api])
     async def revshell_setup(name: str, body: RevShell):

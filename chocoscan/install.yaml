@@ -16,6 +16,7 @@
 # Un outil perso peut avoir son propre champ « install » (même format).
 # ─────────────────────────────────────────────────────────────────────────────
 
+curl: {apt: curl, winget: cURL.cURL}
 nmap: {apt: nmap, winget: Insecure.Nmap}
 whatweb: {apt: whatweb}
 ffuf: {apt: ffuf, go: "github.com/ffuf/ffuf/v2@latest", github: "https://github.com/ffuf/ffuf"}

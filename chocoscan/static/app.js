@@ -2626,7 +2626,8 @@ const LABELS = { hash_mode: "Mode hashcat (-m)", hashfile: "Fichier de hashes", 
   osint_domain: "Domaine de l'organisation", github_org: "Organisation GitHub", email: "Adresse professionnelle",
   osint_hosts: "IP et noms du client (séparés par des virgules)", docs_dir: "Dossier des documents", company: "Entreprise (nom sur LinkedIn)",
   xl_format: "Format des comptes (CrossLinked)", loot_file: "Fichier protégé (clé SSH, .zip, base KeePass)", page: "Page précise, avec ses paramètres (facultatif)", data: "Corps POST de la page (facultatif)",
-  net_iface: "Interface réseau (eth0, tun0…)", hash: "Hash NTLM (pass-the-hash : LM:NT, ou juste NT)" };
+  net_iface: "Interface réseau (eth0, tun0…)", hash: "Hash NTLM (pass-the-hash : LM:NT, ou juste NT)",
+  ad_group: "Groupe (ex. Exchange Windows Permissions)", ad_member: "Membre (utilisateur ou ordinateur)" };
 
 function defaultValue(v, tool = null) {
   const st = S.state;
