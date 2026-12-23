@@ -57,6 +57,44 @@ def detect(secret: str, kind: str = "") -> tuple[int | None, str]:
     return None, "type inconnu"
 
 
+def _wpa_prefix(h: str) -> str:
+    """Hashcat -m 22000 écrit `<mic_or_pmkid>:<ap>:<sta>:<essid>:<pass>` plutôt que `WPA*01*...`."""
+    parts = h.split("*")
+    if len(parts) >= 6 and parts[0].lower() == "wpa" and parts[1] in ("01", "02"):
+        mic, ap, sta, essid_hex = parts[2], parts[3], parts[4], parts[5]
+        try:
+            essid = bytes.fromhex(essid_hex).decode("utf-8", errors="replace")
+        except ValueError:
+            essid = essid_hex
+        return f"{mic}:{ap}:{sta}:{essid}".lower()
+    return ""
+
+
+def match_cracked(lines: list[str], creds: list[Cred]) -> list[tuple[str, str]]:
+    """
+    Lignes « <hash>:<mot de passe> » -> [(hash, mot de passe)]. Le hash et le mot de passe peuvent
+    tous deux contenir des « : » : on cherche les hashes connus en début de ligne.
+    """
+    prefixes: dict[str, str] = {}
+    for c in creds:
+        h = normalize(c.secret, c.kind).lower() if "hash" in c.kind else ""
+        if not h:
+            continue
+        prefixes[h] = h
+        wpa = _wpa_prefix(h)
+        if wpa:
+            prefixes[wpa] = h
+    ordered = sorted(prefixes, key=len, reverse=True)
+    out = []
+    for line in lines:
+        low = line.lower()
+        for pref in ordered:
+            if low.startswith(pref + ":"):
+                out.append((prefixes[pref], line[len(pref) + 1:]))
+                break
+    return out
+
+
 def same_hash(a: str, b: str) -> bool:
     return a.strip().lower() == b.strip().lower()
 

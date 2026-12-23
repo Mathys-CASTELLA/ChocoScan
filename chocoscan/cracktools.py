@@ -66,6 +66,19 @@ def _show(john: str, hashfile: Path) -> str:
     return show.stdout
 
 
+def _shown_password(shown: str, source: str) -> str:
+    """
+    Mot de passe d'une ligne de « john --show » (« login:motdepasse[:champs suivants] »), « : »
+    compris. `source` : la ligne « login:hash[:champs suivants] » donnée à john, dont il recopie la fin.
+    """
+    rest = shown.partition(":")[2]
+    fields = source.split(":", 2)
+    tail = f":{fields[2]}" if len(fields) > 2 else ""
+    if not tail:
+        return rest
+    return rest[:-len(tail)] if rest.endswith(tail) else rest.split(":")[0]
+
+
 def cmd_crack_file(args) -> None:
     path = Path(args.file)
     if not path.is_file():
@@ -101,8 +114,9 @@ def cmd_crack_file(args) -> None:
     for line in out.splitlines():
         if ":" not in line or line.lower().startswith(NO_PASSWORD):
             continue
-        _, _, rest = line.partition(":")
-        password = rest.split(":")[0]
+        login = line.partition(":")[0]
+        source = next((s for s in hash_text.splitlines() if s.partition(":")[0] == login), "")
+        password = _shown_password(line, source)
         if password:
             print(f"{MARK_FILE}:{kind}:{path.name}:{password}", flush=True)
             return
@@ -132,12 +146,12 @@ def cmd_crack_hash(args) -> None:
     for line in out.splitlines():
         if ":" not in line or line.lower().startswith(NO_PASSWORD):
             continue
-        idx_s, _, rest = line.partition(":")
-        password = rest.split(":")[0] if rest else ""
-        if not (idx_s.isdigit() and password):
+        idx_s = line.partition(":")[0]
+        if not (idx_s.isdigit() and int(idx_s) < len(lines)):
             continue
         idx = int(idx_s)
-        if 0 <= idx < len(lines):
+        password = _shown_password(line, f"{idx}:{lines[idx]}")
+        if password:
             print(f"{MARK_HASH}:{lines[idx]}:{password}", flush=True)
             found = True
     if not found:
