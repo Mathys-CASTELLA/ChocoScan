@@ -40,7 +40,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import mission as mission_mod
-from chocoscan import access, autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, kerberos_clock, scopeimport, toolinstall, webtools, wifi, wordlists
+from chocoscan import access, adpaths, autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, kerberos_clock, scopeimport, toolinstall, webtools, wifi, wordlists
 from chocoscan import clienterrors, cloud, defaultcreds, fuzzext, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
 from chocoscan import pivot as pivot_mod
 from chocoscan import shells as shells_mod
@@ -2656,7 +2656,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def quests_view(ws) -> dict:
         st = ws.load()
         sessions = shells_mod.sessions(ws, jobs.list_jobs(ws))["sessions"]
-        return quests_mod.build(st, sessions)
+        return quests_mod.build(st, sessions, adpaths.load(ws.dir))
 
     @app.get("/api/workspaces/{name}/quests", dependencies=[api])
     def get_quests(name: str):

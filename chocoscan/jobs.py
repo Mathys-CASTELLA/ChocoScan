@@ -20,7 +20,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from chocoscan import cloud, cves, hashes, journal, osint, proofs, shells, wifi
+from chocoscan import adpaths, cloud, cves, hashes, journal, osint, proofs, shells, wifi
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import (Workspace, host_in_scope, merge_hostnames, merge_results, merge_subdomains, merge_users,
@@ -452,9 +452,17 @@ class JobManager:
                     for p in f.proofs:
                         p.update(ref=f"job:{job.id}", command=job.command[:2000])
 
+                if result.ad.get("writable"):        # droits du compte avec lequel l'outil a tourné
+                    who = adpaths.principal_from_argv(job.argv)
+                    entries = result.ad["writable"].pop("", [])
+                    result.ad["writable"] = {who: entries} if who else {}
+                if result.ad.get("adcs"):
+                    for hit in result.ad["adcs"]:
+                        hit["who"] = adpaths.principal_from_argv(job.argv)
                 news = {}
 
                 def apply(st):
+                    adpaths.merge(ws.dir, result.ad)
                     before = journal.snapshot(st)
                     subs0, sites0 = set(st.subdomains), set(st.urls)
                     merge_results(st, result.services, result.urls, result.findings)
@@ -534,6 +542,16 @@ class JobManager:
                     job.parsed = (f"{len(sev)} résultat(s) à vérifier à la main" + "".join(
                         f", {sev.count(x)} {x}" for x in ("high", "medium", "low") if x in sev)) if sev \
                         else "rien de suspect"
+                elif tool.parser == "bloodhound":
+                    bh = result.ad.get("bh")
+                    job.parsed = (f"{len(bh['nodes'])} objets AD lus : voir les quêtes" if bh
+                                  else "zip BloodHound non lu")
+                elif tool.parser in ("writable", "certipy", "delegation"):
+                    n = len(result.findings)
+                    job.parsed = f"{n} résultat(s) : voir les quêtes" if n else "rien à exploiter"
+                elif tool.parser in ("snmp", "showmount"):
+                    job.parsed = (f"{len(result.findings)} résultat(s)" if result.findings else "rien à relever") + (
+                        f", {counts['creds']} identifiant(s)" if counts["creds"] else "")
                 elif tool.parser == "users":
                     job.parsed = f"{len(result.users)} utilisateur(s), {counts['users']} nouveau(x)"
                 elif tool.parser in ("whatweb", "webver"):

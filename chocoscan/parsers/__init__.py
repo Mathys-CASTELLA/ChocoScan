@@ -37,15 +37,16 @@ class ParseResult:
     osint_names: list[str] = field(default_factory=list)     # noms d'employés (CrossLinked, auteurs de documents)
     osint_meta: dict = field(default_factory=dict)           # résumé des métadonnées (osint-meta)
     webapps: list = field(default_factory=list)              # applis web avec version (WhatWeb, httpx, webver)
+    ad: dict = field(default_factory=dict)                   # relations Active Directory -> adgraph.json
 
 
 def get_parser(name: str):
-    from chocoscan.parsers import badsecrets, webenum
+    from chocoscan.parsers import ad, badsecrets, netenum, webenum
     from chocoscan.parsers import (bounty, cloud, cvecheck, dns, ffuf, filecrack, gpp, hashcat, hashes, hydra,
                                    johncrack, nmap, osint, responder, searchsploit, secretsdump, users, webapps,
                                    wifi, wpscan)
     from chocoscan.parsers import defaultcreds
-    return {**bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, **osint.PARSERS, **webenum.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
+    return {**ad.PARSERS, **netenum.PARSERS, **bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, **osint.PARSERS, **webenum.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
             "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
             "hashcat": hashcat.parse, "users": users.parse, "whatweb": webapps.parse_whatweb,
             "webver": webapps.parse_webver, "badsecrets": badsecrets.parse,

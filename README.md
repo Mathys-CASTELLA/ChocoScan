@@ -460,6 +460,10 @@ ajouté à chaque envoi.
 
 <p align="center"><img src="docs/img/repeater.png" width="820" alt="Repeater HTTP : historique, requête modifiable et réponse avec recherche surlignée"><br><sub><i>Repeater HTTP : historique, requête modifiable et réponse avec recherche surlignée</i></sub></p>
 
+**SNMP et NFS.** La sortie de `snmpwalk` est résumée : système, comptes Windows, ports en écoute, autres réseaux, et
+surtout les mots de passe passés en argument d'un processus, rangés dans les identifiants. Chaque partage de
+`showmount` devient une quête avec la commande pour le monter.
+
 ### Active Directory
 
 Rangé dans l'ordre d'une attaque, avec un rappel en haut de l'onglet :
@@ -492,6 +496,14 @@ droits root (ports privilégiés, sockets bruts) et sont marqués **bruyant**.
 <p align="center"><img src="docs/img/active-directory.png" width="820" alt="Active Directory : le playbook dans l'ordre d'une attaque, et kerbrute qui valide 7 comptes"><br><sub><i>Active Directory : le playbook dans l'ordre d'une attaque, et kerbrute qui valide 7 comptes</i></sub></p>
 
 <p align="center"><img src="docs/img/tableau-de-bord-ad.png" width="820" alt="Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré"><br><sub><i>Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré</i></sub></p>
+
+**Chemins d'attaque.** Les sorties de BloodHound (le zip collecté), de `bloodyAD get writable`, de Certipy et de
+findDelegation sont lues et croisées avec les comptes dont tu as un identifiant. Chaque droit exploitable devient une
+quête dans l'onglet : « john : ForceChangePassword sur mary », « AD CS ESC1 », « chemin vers le domaine en 3 étapes »,
+avec la commande à copier ou l'outil à ouvrir. Un mot de passe trouvé plus tard fait apparaître les droits de ce compte
+sans relancer la collecte. Le mot de passe n'est jamais écrit dans la commande (`<MDP>`), et rien n'est lancé sans toi.
+La lecture couvre les cas courants, pas tout ce que montre BloodHound : GPO, relations de confiance et sessions restent
+à regarder dans BloodHound CE.
 
 ### Recherche d'exploits et CVE
 

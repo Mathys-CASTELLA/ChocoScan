@@ -17,6 +17,7 @@ import re
 import shlex
 from urllib.parse import parse_qsl, urlsplit
 
+from chocoscan import adpaths
 from chocoscan.postexploit import GTFOBINS_REF, section
 from chocoscan.postexploit import _gtfo_key as gtfo_key
 from chocoscan.workspace import State
@@ -502,6 +503,19 @@ def _enum_quests(state: State, sig: dict) -> list[dict]:
         out.append(_enum("smb", "medium", "Regarder les partages SMB sans identifiant",
                          "Un partage lisible livre souvent le premier mot de passe.", tool="smb-grab",
                          values={"share": "", "user": "", "password": ""}))
+    for f in findings:
+        if f.source == "snmp" and f.severity == "high":
+            out.append(_enum(f"snmp:{_key(f.detail)}", "high", f.title,
+                             "Un mot de passe en argument se lit par SNMP : essaie-le sur SSH et les autres services.",
+                             goto="creds"))
+        elif f.source == "nfs":
+            share = f.target
+            q = _enum(f"nfs:{_key(share)}", "high" if f.severity == "high" else "medium", f"Monter le partage NFS {share}",
+                      "Cherche des clés SSH et des sauvegardes. Si un fichier refuse de se lire, crée un "
+                      "utilisateur local avec le même UID que son propriétaire.")
+            q.update({"local": True, "command": f"sudo mkdir -p /mnt/nfs && sudo mount -t nfs -o nolock "
+                                                f"{shlex.quote(f'{f.host}:{share}')} /mnt/nfs"})
+            out.append(q)
     if 21 in ports:
         out.append(_enum("ftp", "low", "Essayer la connexion FTP anonyme",
                          "Utilisateur « anonymous », n'importe quel mot de passe.", tool="ftp-client"))
@@ -514,11 +528,12 @@ def _enum_quests(state: State, sig: dict) -> list[dict]:
 
 # ── Assemblage ───────────────────────────────────────────────────────────────
 
-def build(state: State, sessions: list[dict] | None = None) -> dict:
+def build(state: State, sessions: list[dict] | None = None, ad: dict | None = None) -> dict:
     sig = _signals(state, sessions or [])
     done, hidden = set(state.quest_done or []), set(state.quest_hidden or [])
     quests = _main_line(sig)
-    for q in _enum_quests(state, sig) + _side_quests(state) + _entry_quests(state, sig):
+    ad_quests = [] if sig["root_flag"] else adpaths.quests(state, ad or {})
+    for q in ad_quests + _enum_quests(state, sig) + _side_quests(state) + _entry_quests(state, sig):
         if q["id"] in hidden:
             continue
         if q["id"] in done:
