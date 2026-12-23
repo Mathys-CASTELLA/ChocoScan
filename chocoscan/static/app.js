@@ -3727,10 +3727,17 @@ async function accessDialog(f) {
     adv.kev ? h("span", { class: "tag" }, " exploitée dans la nature (KEV)") : null)];
   if (adv.msf.length) {
     blocks.push(h("h4", {}, "Metasploit — prêt à coller dans msfconsole"));
-    adv.msf.forEach((m) => blocks.push(
-      h("div", { class: "row left" }, h("code", { class: "grow" }, m.module),
-        h("button", { class: "ghost small", onclick: () => copy(m.resource) }, "Copier")),
-      h("pre", { class: "xpl-code" }, m.resource)));
+    adv.msf.forEach((m) => {
+      const launchBtn = h("button", { class: "small",
+        title: "Ouvre msfconsole avec le module et les options déjà posés (RHOSTS, LHOST…) ; « run » reste à taper toi-même" },
+        "▶ Ouvrir msfconsole");
+      launchBtn.onclick = () => launchMsf(m.module, adv, launchBtn);
+      blocks.push(
+        h("div", { class: "row left" }, h("code", { class: "grow" }, m.module),
+          launchBtn,
+          h("button", { class: "ghost small", onclick: () => copy(m.resource) }, "Copier")),
+        h("pre", { class: "xpl-code" }, m.resource));
+    });
   }
   const others = adv.candidates.filter((c) => c.kind !== "metasploit");
   if (others.length) {
@@ -3744,8 +3751,23 @@ async function accessDialog(f) {
   if (!adv.msf.length && !others.length) {
     blocks.push(h("p", { class: "muted" }, "Aucun exploit candidat repéré pour cette faille. Vérifie-la (bouton Vérification), ou cherche à la main sur la page du NVD."));
   }
-  blocks.push(h("p", { class: "muted small" }, "ChocoScan ne lance rien : adapte puis exécute toi-même sur une cible autorisée. Les exploits publics copiés s'adaptent dans l'Atelier (bouton « Adapter à la cible »)."));
+  blocks.push(h("p", { class: "muted small" }, "ChocoScan n'exécute rien tout seul : ouvrir msfconsole ou lancer un script récupéré reste un clic de plus, et « run » (ou l'exécution) est toujours le tien."));
   $("#xpl-body").replaceChildren(...blocks);
+}
+
+// Ouvre msfconsole déjà pointé sur le module (RHOSTS/LHOST posés) : le même geste
+// qu'un « ⬇ EDB-xxx » suivi de « ▶ Lancer », pour que tout exploit trouvé se traite pareil.
+async function launchMsf(module, adv, btn) {
+  btn.disabled = true; btn.textContent = "Ouverture…";
+  try {
+    const job = await api(`/api/workspaces/${S.ws}/access/msf/launch`, {
+      method: "POST", body: { module, rhost: adv.host, rport: adv.port } });
+    toast("msfconsole ouvert — tape « run » quand tu es prêt");
+    $("#dlg-exploit").close();
+    await refreshJobs();
+    await selectJob(job.id);
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = "▶ Ouvrir msfconsole"; }
 }
 
 async function fetchExploit(id) {
@@ -3766,9 +3788,14 @@ async function showExploit(info) {
   try { code = await api(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(info.name)}`); }
   catch (e) { code = e.message; }
   const adaptBox = h("div", {});
+  const runInterp = h("select", {}, [["auto", "Auto"], ["python3", "python3"], ["bash", "bash"], ["sh", "sh"], ["ruby", "ruby"], ["perl", "perl"]]
+    .map(([v, l]) => h("option", { value: v }, l)));
+  const runArgs = h("input", { class: "mono grow", placeholder: "Arguments", value: S.state.target || "" });
+  const runBtn = h("button", { class: "small", title: "Lance ce fichier comme un job (routé par le pivot si actif), sans shell" }, "▶ Lancer");
+  runBtn.onclick = () => runExploitFile(info.name, runArgs, runInterp, runBtn);
   $("#xpl-body").replaceChildren(
     h("p", { class: "small" }, "Copié dans ", h("code", {}, info.shown || info.path),
-      ". ChocoScan ne le lance jamais : lis le code, adapte l'IP, le port et la charge, puis lance-le toi-même sur une cible autorisée."),
+      ". ChocoScan ne lance rien tout seul : lis le code, adapte-le (bouton ci-dessous) puis clique sur « Lancer » quand tu es prêt — ou exécute-le toi-même ailleurs."),
     h("div", { class: "row left" },
       h("button", { class: "small", onclick: () => download(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(info.name)}`, info.name) }, "Télécharger"),
       h("button", { class: "ghost small", onclick: () => copy(info.path) }, "Copier le chemin"),
@@ -3776,8 +3803,24 @@ async function showExploit(info) {
         onclick: () => adaptExploit(info.name, adaptBox) }, "🎯 Adapter à la cible"),
       info.url ? h("a", { href: info.url, target: "_blank", rel: "noreferrer", class: "small" }, "Page Exploit-DB") : null),
     adaptBox,
+    h("div", { class: "row left" }, h("span", { class: "muted small" }, "Lancer :"), runInterp, runArgs, runBtn),
     h("pre", { class: "xpl-code" }, code));
   if (!dlg.open) dlg.showModal();
+}
+
+// Lance un exploit déjà copié dans exploits/ — même endpoint que l'Atelier Scripts, pour que
+// « récupéré » mène toujours au même dernier geste, quelle que soit son origine (EDB, msf, script).
+async function runExploitFile(fname, argsIn, interp, btn) {
+  btn.disabled = true; btn.textContent = "Lancement…";
+  try {
+    const job = await api(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(fname)}/run`, {
+      method: "POST", body: { args: argsIn.value, interpreter: interp.value } });
+    toast(`Exploit lancé : ${fname}`);
+    $("#dlg-exploit").close();
+    await refreshJobs();
+    await selectJob(job.id);
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = "▶ Lancer"; }
 }
 
 // Repère, dans un exploit copié, ce qu'il faut adapter à la cible.

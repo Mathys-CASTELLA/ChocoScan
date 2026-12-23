@@ -275,6 +275,36 @@ def test_adapter_un_exploit(page, target, api):
     expect(page.locator("#xpl-body")).to_contain_text("use exploit/a/b")
 
 
+def test_ouvrir_msfconsole_depuis_un_module(page, target, api):
+    """Le bouton « Ouvrir msfconsole » pose les mêmes options que le bloc à copier."""
+    advice = {"target": "127.0.0.1:21", "host": "127.0.0.1", "port": 21, "kev": False,
+              "candidates": [], "msf": [{"module": "exploit/a/b", "resource": "use exploit/a/b\nrun\n"}]}
+    page.route("**/access/advice*", lambda route: route.fulfill(json=advice))
+    page.evaluate("() => accessDialog({cve: 'CVE-1', host: '127.0.0.1', port: 21})")
+    expect(page.get_by_role("button", name="▶ Ouvrir msfconsole")).to_be_visible()
+
+    sent = []
+
+    def record(route):
+        sent.append(route.request.post_data_json)
+        route.fulfill(status=400, json={"detail": "msfconsole n'est pas installé (paquet metasploit-framework)"})
+
+    page.route("**/access/msf/launch", record)
+    page.get_by_role("button", name="▶ Ouvrir msfconsole").click()
+    expect(page.locator("#toast")).to_contain_text("msfconsole")
+    assert sent == [{"module": "exploit/a/b", "rhost": "127.0.0.1", "rport": 21}]
+
+
+def test_lancer_un_exploit_edb_depuis_sa_fiche(page, target, api):
+    """Un exploit récupéré se lance depuis sa fiche, comme dans l'Atelier Scripts."""
+    api("PUT", f"/api/workspaces/{target}/exploits/hello.py",
+        {"content": "import sys\nprint('cible', sys.argv[1:])\n"})
+    page.evaluate("() => showExploit({name: 'hello.py', edb: '1', path: 'hello.py'})")
+    page.get_by_role("button", name="▶ Lancer").click()
+    expect(page.locator("#jobs li.done")).to_have_count(1)
+    expect(page.locator("#console-title")).to_contain_text("hello.py")
+
+
 def test_par_ou_commencer(page, target):
     plan = {"targets": [{"cve": "CVE-2011-2523", "host": "127.0.0.1", "port": 21, "target": "127.0.0.1:21",
                          "confidence": "probable", "kev": True}]}
