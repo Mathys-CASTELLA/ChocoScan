@@ -339,6 +339,7 @@ def test_tenter_lelevation_envoie_la_meilleure_piste(page, target, api, tmp_path
     block.locator("input").nth(1).fill(str(port))
     block.get_by_role("button", name="Tout préparer").click()
     expect(block).to_contain_text("Payload servi")
+    expect(page.locator("#console")).to_contain_text(re.compile("listening", re.I))   # écoute avant de connecter
     cmd = block.locator(".shell pre").first.inner_text()
     victim = subprocess.Popen(["bash", "-c", cmd], cwd=tmp_path, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
