@@ -89,6 +89,38 @@ def test_registry_has_no_binary_dependency():
     assert tool.parser == "ssrf" and tool.needs == ""
 
 
+def test_ssrf_findings_appear_live_while_the_listener_still_runs():
+    ws = Workspace("box")
+    ws.create("10.10.11.5")
+    port = _free_port()
+    with TestClient(create_app("t")) as client:
+        r = client.post("/api/workspaces/box/jobs", headers=H,
+                        json={"tool": "ssrf-listener", "values": {"ssrf_port": str(port), "ws_dir": ""}})
+        assert r.status_code == 200, r.text
+        job_id = r.json()["id"]
+        for _ in range(50):
+            log = client.get(f"/api/workspaces/box/jobs/{job_id}/log", headers=H).text
+            if "En écoute" in log:
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("le listener n'a pas démarré")
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/live-test", timeout=5).read()
+        job, findings = None, []
+        for _ in range(50):
+            job = next(j for j in client.get("/api/workspaces/box/jobs", headers=H).json() if j["id"] == job_id)
+            findings = [f for f in client.get("/api/workspaces/box", headers=H).json()["findings"]
+                       if f["source"] == "ssrf"]
+            if findings:
+                break
+            time.sleep(0.1)
+        try:
+            assert job["status"] == "running"       # pas besoin d'arrêter l'écoute pour voir le résultat
+            assert len(findings) == 1 and "/live-test" in findings[0]["title"]
+        finally:
+            client.delete(f"/api/workspaces/box/jobs/{job_id}", headers=H)
+
+
 def test_full_job_receives_a_real_request_and_the_finding_appears_after_stopping():
     ws = Workspace("box")
     ws.create("10.10.11.5")
