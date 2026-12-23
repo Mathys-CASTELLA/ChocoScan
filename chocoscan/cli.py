@@ -311,6 +311,8 @@ def main(argv: list[str] | None = None) -> None:
     kerberos_clock.add_parsers(sub)        # chocoscan clock-check (écart d'horloge avec le DC, NTP UDP/123)
     from chocoscan import smbtools
     smbtools.add_parsers(sub)              # chocoscan smb-grab (rapatrie les fichiers d'un partage SMB)
+    from chocoscan import defaultcreds
+    defaultcreds.add_parsers(sub)          # chocoscan default-creds-http (Basic Auth, ex. Tomcat Manager)
 
     args = p.parse_args(argv)
     if not args.cmd:

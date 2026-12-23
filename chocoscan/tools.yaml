@@ -59,8 +59,11 @@
 defaults:
   xl_format: "{first}.{last}"
   ssh_port: "22"
+  ftp_port: "21"
   db_port: "3306"
   pg_port: "5432"
+  mssql_port: "1433"
+  vnc_port: "5900"
   redis_port: "6379"
   wordlist_dirs: /usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt
   wordlist_vhosts: /usr/share/seclists/Discovery/DNS/subdomains-top1million-5000.txt
@@ -1703,6 +1706,108 @@ tools:
     help: "Téléverse un .war dans le Tomcat Manager (identifiants trouvés ou par défaut tomcat:s3cret, admin:admin…). Génère d'abord le .war dans l'onglet Shells (section JSP), lance un listener sur le port choisi, puis visite {url}/{app_path}/<nom>.jsp pour recevoir le shell (Jerry)."
     highlight:
       - 'OK|FAIL|Unauthorized|403'
+
+  # ── Mots de passe par défaut, selon le service (pas une attaque par force brute :
+  # une petite liste de classiques documentés, cf. chocoscan/defaultcreds.py) ───────
+  - id: defaultcreds-tomcat
+    name: Mots de passe par défaut (Tomcat Manager)
+    phase: access
+    cmd: chocoscan default-creds-http --dir {ws_dir} --url {url} --app tomcat -o {out} {options}
+    parser: defaultcreds
+    help: "Essaie les identifiants par défaut les plus courants du Tomcat Manager (tomcat:s3cret, admin:admin…) directement en HTTP Basic Auth, sans hydra. Un seul trouvé suffit (Jerry)."
+    options:
+      - {id: insecure, label: "Ignorer le certificat TLS (-k)", args: "-k"}
+
+  - id: defaultcreds-ssh
+    name: Mots de passe par défaut (SSH)
+    phase: access
+    needs: hydra
+    cmd: hydra -C {defaultcreds_ssh} -s {ssh_port} {options} {mode} ssh://{target}
+    parser: hydra
+    help: "Essaie une petite liste d'identifiants par défaut (root:root, root:toor, admin:admin, pi:raspberry…) sur ce port SSH."
+    modes:
+      ctf: "-t 4"
+      reel: "-t 1 -W 5"
+    highlight:
+      - 'login:\s+\S+\s+password:'
+
+  - id: defaultcreds-ftp
+    name: Mots de passe par défaut (FTP)
+    phase: access
+    needs: hydra
+    cmd: hydra -C {defaultcreds_ftp} -s {ftp_port} {options} {mode} ftp://{target}
+    parser: hydra
+    help: "Essaie anonymous:anonymous, ftp:ftp, admin:admin, root:root sur ce port FTP."
+    modes:
+      ctf: "-t 4"
+      reel: "-t 1 -W 5"
+    highlight:
+      - 'login:\s+\S+\s+password:'
+
+  - id: defaultcreds-mysql
+    name: Mots de passe par défaut (MySQL)
+    phase: access
+    needs: hydra
+    cmd: hydra -C {defaultcreds_mysql5} -s {db_port} {options} {mode} mysql5://{target}
+    parser: hydra
+    help: "Essaie root sans mot de passe, root:root, root:toor, admin:admin sur ce port MySQL."
+    modes:
+      ctf: "-t 4"
+      reel: "-t 1 -W 5"
+    highlight:
+      - 'login:\s+\S+\s+password:'
+
+  - id: defaultcreds-postgres
+    name: Mots de passe par défaut (PostgreSQL)
+    phase: access
+    needs: hydra
+    cmd: hydra -C {defaultcreds_postgres} -s {pg_port} {options} {mode} postgres://{target}
+    parser: hydra
+    help: "Essaie postgres:postgres, postgres sans mot de passe, admin:admin sur ce port PostgreSQL."
+    modes:
+      ctf: "-t 4"
+      reel: "-t 1 -W 5"
+    highlight:
+      - 'login:\s+\S+\s+password:'
+
+  - id: defaultcreds-mssql
+    name: Mots de passe par défaut (MSSQL)
+    phase: access
+    needs: hydra
+    cmd: hydra -C {defaultcreds_mssql} -s {mssql_port} {options} {mode} mssql://{target}
+    parser: hydra
+    help: "Essaie sa:sa, sa sans mot de passe, sa:Password1 sur ce port MSSQL."
+    modes:
+      ctf: "-t 4"
+      reel: "-t 1 -W 5"
+    highlight:
+      - 'login:\s+\S+\s+password:'
+
+  - id: defaultcreds-vnc
+    name: Mots de passe par défaut (VNC)
+    phase: access
+    needs: hydra
+    cmd: hydra -C {defaultcreds_vnc} -s {vnc_port} {options} {mode} vnc://{target}
+    parser: hydra
+    help: "VNC n'a qu'un mot de passe (pas d'utilisateur) : essaie password, vnc, admin, 123456 sur ce port."
+    modes:
+      ctf: "-t 4"
+      reel: "-t 1 -W 5"
+    highlight:
+      - 'login:\s+\S+\s+password:'
+
+  - id: defaultcreds-redis
+    name: Mots de passe par défaut (Redis)
+    phase: access
+    needs: hydra
+    cmd: hydra -C {defaultcreds_redis} -s {redis_port} {options} {mode} redis://{target}
+    parser: hydra
+    help: "Redis n'a qu'un mot de passe (AUTH) : essaie foobared, redis, admin sur ce port. Souvent sans authentification du tout : vérifie aussi redis-cli directement."
+    modes:
+      ctf: "-t 4"
+      reel: "-t 1 -W 5"
+    highlight:
+      - 'login:\s+\S+\s+password:'
 
   # ── Pivot / Mouvement latéral ────────────────────────────────────────────────
   # Ces outils tournent côté attaquant ; la partie à poser sur la cible (client
