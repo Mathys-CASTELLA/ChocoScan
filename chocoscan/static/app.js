@@ -5129,6 +5129,24 @@ function bountyLists(st) {
 // ── Identifiants ──────────────────────────────────────────────────────────────
 const KINDS = ["mot de passe", "hash NTLM", "hash AS-REP", "hash Kerberoast", "hash NetNTLMv2", "hash", "clé SSH", "clé AWS", "token", "autre"];
 
+const ACCESS_LABEL = { admin: "administrateur", ok: "ouvert", partial: "mdp bon, refusé", change: "à changer", no: "refusé", locked: "verrouillé" };
+function accessBadges(c) {
+  const entries = Object.entries(c.access || {});
+  if (!entries.length) return null;
+  return h("div", { class: "access-badges" }, entries.map(([where, r]) =>
+    h("span", { class: `badge access-r access-r-${r}`, title: ACCESS_LABEL[r] || r }, where)));
+}
+
+async function testEverywhere(c) {
+  const pb = S.reg.playbooks.find((p) => p.id === "reuse-creds");
+  if (!pb) return toast("Playbook « reuse-creds » introuvable", true);
+  if (running()) return toast("Un playbook tourne déjà", true);
+  try {
+    const run = await api(`/api/workspaces/${S.ws}/playbooks/reuse-creds?cred_id=${encodeURIComponent(c.id)}`, { method: "POST" });
+    upsertRun(run); toast("Test lancé, voir l'avancement dans les playbooks"); goTab("playbooks");
+  } catch (e) { toast(e.message, true); }
+}
+
 async function crackCred(c, all = false) {
   try {
     const r = await api(`/api/workspaces/${S.ws}/creds/${c.id}/hashfile`, { method: "POST", body: { all } });
@@ -5229,7 +5247,7 @@ function credsBlock() {
         h("td", { class: "secret" }, h("code", { onclick: () => { CR.show.has(c.id) ? CR.show.delete(c.id) : CR.show.add(c.id); render(); }, title: "Afficher / masquer" }, masked(c) || "—"),
           c.secret ? h("button", { class: "ghost small", title: "Copier le secret", onclick: () => copy(c.secret) }, "⧉") : null),
         h("td", {}, h("span", { class: "badge" }, c.kind)),
-        h("td", {}, c.service), h("td", { class: "muted small" }, c.source,
+        h("td", {}, c.service, accessBadges(c)), h("td", { class: "muted small" }, c.source,
           c.note ? h("div", { class: c.note.includes("cassé") ? "cracked" : "" }, c.note) : null),
         h("td", {}, h("select", { class: `valid v-${String(c.valid)}`, onchange: (e) => setValid(c, { "true": true, "false": false }[e.target.value] ?? null) },
           [[null, "pas testé"], [true, "valide"], [false, "invalide"]].map(([v, l]) => h("option", { value: String(v), selected: v === c.valid }, l)))),
@@ -5237,6 +5255,7 @@ function credsBlock() {
           c.kind === "clé SSH" && c.secret ? h("button", { class: "small", title: "Écrire la clé (chmod 600) et ouvrir SSH", onclick: () => openSshKey(c) }, "SSH 🔑") : null,
           c.kind === "mot de passe" && c.valid !== false && c.user ? h("button", { class: "ghost small", title: "Ouvrir une session SSH interactive", onclick: () => openCredTool("ssh-client", { user: c.user }) }, "SSH") : null,
           c.kind === "mot de passe" && c.valid !== false && c.user ? h("button", { class: "ghost small", title: "Ouvrir une session Evil-WinRM", onclick: () => openCredTool("evil-winrm", { user: c.user, password: c.secret }) }, "WinRM") : null,
+          (c.kind === "mot de passe" || c.kind === "hash NTLM") && c.user && c.valid !== false ? h("button", { class: "ghost small", title: "Tester cet identifiant sur chaque service ouvert (SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP)", onclick: () => testEverywhere(c) }, "Tester partout") : null,
           c.kind.includes("hash") ? h("button", { class: "small crack", title: "Casser avec hashcat (mode détecté)", onclick: () => crackCred(c) }, "Casser") : null,
           h("button", { class: "ghost small", title: "Copier utilisateur:secret", onclick: () => copy(`${c.user}:${c.secret}`) }, "u:s"),
           h("button", { class: "ghost small", title: "Modifier", onclick: () => { CR.edit = c.id; render(); } }, "✎"),

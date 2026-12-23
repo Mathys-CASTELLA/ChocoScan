@@ -1630,13 +1630,16 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             await asyncio.sleep(SCHEDULER_EVERY)
 
     @app.post("/api/workspaces/{name}/playbooks/{pb_id}", dependencies=[api])
-    async def start_playbook(name: str, pb_id: str):
+    async def start_playbook(name: str, pb_id: str, cred_id: str = ""):
+        """`cred_id` : ne tester que cet identifiant (bouton « Tester partout »)."""
         ws = ws_or_404(name)
+        if cred_id and not any(c.id == cred_id for c in ws.load().creds):
+            raise HTTPException(404, "Identifiant introuvable")
         reg = load_registry()
         if pb_id not in reg.playbooks:
             raise HTTPException(404, "Playbook inconnu")
         try:
-            return runner.start(ws, reg.playbooks[pb_id], reg.tools).to_dict()
+            return runner.start(ws, reg.playbooks[pb_id], reg.tools, cred_id).to_dict()
         except RuntimeError as e:
             raise HTTPException(409, str(e))
 
@@ -2025,6 +2028,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         def apply(st):
             for i, c in enumerate(st.creds):
                 if c.id == cred.id:
+                    if (c.user, c.secret, c.kind) == (cred.user, cred.secret, cred.kind):
+                        cred.access = c.access          # le formulaire ne les renvoie pas
                     st.creds[i] = cred
                     if cred.valid and not c.valid:
                         journal_mod.add_entry(st, "cred", f"Identifiant valide : {who}", phase="access")

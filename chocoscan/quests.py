@@ -17,7 +17,7 @@ import re
 import shlex
 from urllib.parse import parse_qsl, urlsplit
 
-from chocoscan import adpaths
+from chocoscan import adpaths, logins
 from chocoscan.postexploit import GTFOBINS_REF, section
 from chocoscan.postexploit import _gtfo_key as gtfo_key
 from chocoscan.workspace import State
@@ -580,10 +580,44 @@ def _enum_quests(state: State, sig: dict) -> list[dict]:
     if 21 in ports:
         out.append(_enum("ftp", "low", "Essayer la connexion FTP anonyme",
                          "Utilisateur « anonymous », n'importe quel mot de passe.", tool="ftp-client"))
-    if any(c.secret and c.kind == "mot de passe" and c.valid is None for c in state.creds):
+    if any(c.secret and c.kind in (logins.PASSWORD, logins.NTLM) and c.valid is None and not c.access for c in state.creds):
         out.append(_enum("creds", "high", "Essayer les identifiants trouvés",
                          "Un mot de passe trouvé quelque part sert souvent ailleurs : SSH, SMB, WinRM, page web.",
                          goto="creds"))
+    return out[:12]
+
+
+# ── Accès ouverts par un identifiant (lus dans les réponses de NetExec) ───────
+
+# (service, états utiles, outil avec mot de passe, outil avec hash, titre, pourquoi)
+_ACCESS = (
+    ("ssh", logins.WORKS, "ssh-client", "", "Ouvrir une session SSH", "Le mot de passe se tape dans la console."),
+    ("winrm", logins.WORKS, "evil-winrm", "evil-winrm-hash", "Ouvrir un shell WinRM", "Le compte peut y exécuter des commandes."),
+    ("smb", ("admin",), "secretsdump", "impacket-wmiexec-hash", "Prendre la machine",
+     "Le compte en est administrateur : dump des hashes, ou shell à distance."),
+    ("mssql", logins.WORKS, "mssql-client", "", "Se connecter à MSSQL",
+     "Coche l'authentification Windows. Regarde ensuite xp_cmdshell, les serveurs liés et l'impersonation."),
+    ("rdp", logins.WORKS, "xfreerdp", "", "Ouvrir le bureau à distance", "Le compte a le droit de s'y connecter."),
+)
+
+
+def _access_quests(state: State) -> list[dict]:
+    out = []
+    for c in state.creds:
+        by_hash = c.kind == logins.NTLM
+        for proto, wanted, tool, hash_tool, title, why in _ACCESS:
+            tool = hash_tool if by_hash else tool
+            if c.access.get(proto) in wanted and tool:
+                q = _enum(f"access:{c.id}:{proto}", "high", f"{title} avec {c.user}", why, tool=tool)
+                q["cred_id"] = c.id
+                out.append(q)
+        if "change" in c.access.values():
+            q = _enum(f"access:{c.id}:change", "high", f"Changer le mot de passe de {c.user}",
+                      "Le mot de passe est bon, mais Windows exige de le changer avant toute connexion.")
+            secret = "-H '<HASH_NT>'" if by_hash else "-p '<MDP>'"
+            q.update({"local": True, "command": f"nxc smb {shlex.quote(state.target)} -u {shlex.quote(c.user)} {secret} "
+                                                "-M change-password -o NEWPASS='<NOUVEAU_MDP>'"})
+            out.append(q)
     return out[:12]
 
 
@@ -594,7 +628,8 @@ def build(state: State, sessions: list[dict] | None = None, ad: dict | None = No
     done, hidden = set(state.quest_done or []), set(state.quest_hidden or [])
     quests = _main_line(sig)
     ad_quests = [] if sig["root_flag"] else adpaths.quests(state, ad or {})
-    for q in ad_quests + _enum_quests(state, sig) + _side_quests(state) + _entry_quests(state, sig):
+    access = [] if sig["root_flag"] else _access_quests(state)
+    for q in ad_quests + access + _enum_quests(state, sig) + _side_quests(state) + _entry_quests(state, sig):
         if q["id"] in hidden:
             continue
         if q["id"] in done:
