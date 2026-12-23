@@ -8,7 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from chocoscan import proofs
+from chocoscan import logins, proofs
 from chocoscan.registry import MODE_LABEL
 from chocoscan.workspace import FUZZ_SOURCES, State
 
@@ -401,7 +401,8 @@ def autopilot_report(state: State, run, jobs: list[dict], dash: dict, hosts: dic
         for cr in state.creds:
             valid = {True: "valide", False: "invalide", None: "pas testé"}[cr.valid]
             L.append(f"- `{cr.user or '?'}` : {cr.kind} `{_mask_secret(cr.secret)}` ({valid}"
-                     + (f", {cr.service}" if cr.service else "") + ")")
+                     + (f", {cr.service}" if cr.service else "")
+                     + (f", marche sur : {', '.join(ok)}" if (ok := logins.works_on(cr)) else "") + ")")
         if state.users:
             names = ", ".join(u.name for u in state.users[:20])
             L.append(f"- {len(state.users)} utilisateur(s) : {names}" + ("…" if len(state.users) > 20 else ""))

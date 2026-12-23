@@ -31,9 +31,10 @@ import time
 import uuid
 from dataclasses import asdict, dataclass, field
 
+from chocoscan import logins
 from chocoscan.registry import ID_RE, MODE_LABEL, Tool, quiet
 
-FOR_EACH = {None, "url", "service"}
+FOR_EACH = {None, "url", "service", "password", "hash"}
 WHEN = {"domain", "user"}
 STEP_FIELDS = {"tool", "for_each", "when", "when_port", "values", "max", "options"}
 PB_FIELDS = {"id", "name", "phase", "help", "steps", "parallel"}
@@ -118,7 +119,7 @@ def validate_playbook(raw: dict, phases: dict, tools: dict[str, Tool], custom: b
         if step.tool not in tools:
             raise ValueError(f"Étape {i} : outil inconnu « {step.tool} »")
         if step.for_each not in FOR_EACH:
-            raise ValueError(f"Étape {i} : for_each doit valoir url ou service")
+            raise ValueError(f"Étape {i} : for_each doit valoir url, service, password ou hash")
         if set(step.when) - WHEN:
             raise ValueError(f"Étape {i} : when doit valoir domain et/ou user")
         if step.options is not None:
@@ -150,8 +151,9 @@ def pick_cred(state):
     return next((c for c in pw if c.valid), None) or next((c for c in pw if c.valid is None), None)
 
 
-def expand_step(step: Step, state) -> tuple[list[dict], str]:
+def expand_step(step: Step, state, cred_id: str = "") -> tuple[list[dict], str]:
     """
+    `cred_id` : ne tester que cet identifiant (étapes password / hash).
     Renvoie (liste de valeurs à appliquer, raison si l'étape est sautée).
     Chaque élément de la liste donne un job.
     """
@@ -166,6 +168,11 @@ def expand_step(step: Step, state) -> tuple[list[dict], str]:
         open_ports = {s.port for s in state.services}
         if not open_ports & set(step.when_port):
             return [], f"port {'/'.join(map(str, step.when_port))} fermé"
+    if step.for_each in ("password", "hash"):
+        kind = logins.PASSWORD if step.for_each == "password" else logins.NTLM
+        creds = logins.to_test(state, kind, (step.options or [""])[0], cred_id)[: step.max]
+        return ([{**step.values, "user": c.user, step.for_each: c.secret} for c in creds],
+                "" if creds else f"aucun {kind} à y essayer")
     if step.for_each == "url":
         urls = state.urls[: step.max]
         return ([{**step.values, "url": u} for u in urls], "" if urls else "aucune URL HTTP trouvée")
@@ -207,16 +214,16 @@ class PlaybookRunner:
     def _emit(self, run: Run) -> None:
         self.jobs.publish({"type": "playbook", "run": run.to_dict()})
 
-    def start(self, ws, pb: Playbook, tools: dict[str, Tool]) -> Run:
+    def start(self, ws, pb: Playbook, tools: dict[str, Tool], cred_id: str = "") -> Run:
         if any(r.workspace == ws.name and r.status == "running" for r in self.runs.values()):
             raise RuntimeError("Un playbook tourne déjà sur ce workspace")
         run = Run(id=uuid.uuid4().hex[:8], playbook=pb.id, name=pb.name, workspace=ws.name)
         self.runs[run.id] = run
-        self._tasks[run.id] = asyncio.create_task(self._run(ws, pb, tools, run))
+        self._tasks[run.id] = asyncio.create_task(self._run(ws, pb, tools, run, cred_id))
         self._emit(run)
         return run
 
-    async def _steps(self, ws, pb: Playbook, tools: dict[str, Tool], run: Run) -> None:
+    async def _steps(self, ws, pb: Playbook, tools: dict[str, Tool], run: Run, cred_id: str = "") -> None:
         """Les étapes d'un playbook, dans un run (le pilote automatique en enchaîne plusieurs)."""
         sem = asyncio.Semaphore(pb.parallel)
         for i, step in enumerate(pb.steps):
@@ -231,7 +238,7 @@ class PlaybookRunner:
                 run.log.append(f"⏭ {tool.name} : bruyant, sauté en mode {MODE_LABEL[state.mode]}")
                 self._emit(run)
                 continue
-            items, reason = expand_step(step, state)
+            items, reason = expand_step(step, state, cred_id)
             if not items:
                 run.log.append(f"⏭ {tool.name} : {reason}")
                 self._emit(run)
@@ -260,9 +267,9 @@ class PlaybookRunner:
             if run.status != "running":
                 return
 
-    async def _run(self, ws, pb: Playbook, tools: dict[str, Tool], run: Run) -> None:
+    async def _run(self, ws, pb: Playbook, tools: dict[str, Tool], run: Run, cred_id: str = "") -> None:
         try:
-            await self._steps(ws, pb, tools, run)
+            await self._steps(ws, pb, tools, run, cred_id)
             if run.status == "running":
                 run.status = "done"
                 run.log.append("✓ Playbook terminé")

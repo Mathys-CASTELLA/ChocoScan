@@ -248,16 +248,21 @@ playbooks:
   - id: reuse-creds
     name: Réutiliser les identifiants
     phase: access
-    help: Teste l'identifiant (valide, sinon pas encore testé) de l'onglet Identifiants sur chaque service ouvert - SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP.
+    help: Teste chaque identifiant et hash NTLM pas encore essayé sur les services ouverts (SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP) et note où il marche. SMB passe en premier - s'il refuse, les autres services Windows sont sautés pour ne pas verrouiller le compte.
     parallel: 4
     steps:
-      - {tool: nxc-auth, when: user, when_port: [445], options: [smb]}
-      - {tool: nxc-auth, when: user, when_port: [5985, 5986], options: [winrm]}
-      - {tool: nxc-auth, when: user, when_port: [389, 636], options: [ldap]}
-      - {tool: nxc-auth, when: user, when_port: [1433], options: [mssql]}
-      - {tool: nxc-auth, when: user, when_port: [3389], options: [rdp]}
-      - {tool: nxc-auth, when: user, when_port: [22], options: [ssh]}
-      - {tool: nxc-auth, when: user, when_port: [21], options: [ftp]}
+      - {tool: nxc-auth, for_each: password, when_port: [445], options: [smb]}
+      - {tool: nxc-auth-hash, for_each: hash, when_port: [445], options: [smb]}
+      - {tool: nxc-auth, for_each: password, when_port: [5985, 5986], options: [winrm]}
+      - {tool: nxc-auth-hash, for_each: hash, when_port: [5985, 5986], options: [winrm]}
+      - {tool: nxc-auth, for_each: password, when_port: [389, 636], options: [ldap]}
+      - {tool: nxc-auth-hash, for_each: hash, when_port: [389, 636], options: [ldap]}
+      - {tool: nxc-auth, for_each: password, when_port: [1433], options: [mssql]}
+      - {tool: nxc-auth-hash, for_each: hash, when_port: [1433], options: [mssql]}
+      - {tool: nxc-auth, for_each: password, when_port: [3389], options: [rdp]}
+      - {tool: nxc-auth-hash, for_each: hash, when_port: [3389], options: [rdp]}
+      - {tool: nxc-auth, for_each: password, when_port: [22], options: [ssh]}
+      - {tool: nxc-auth, for_each: password, when_port: [21], options: [ftp]}
 
   - id: exploits-auto
     name: Chercher des exploits
@@ -1226,7 +1231,7 @@ tools:
     phase: ad
     needs: nxc
     cmd: nxc smb {target} -u {wordlist_users} -p {password} --continue-on-success {options}
-    parser: users
+    parser: logins
     noisy: true
     help: Essaie UN mot de passe sur tous les comptes trouvés (users.txt de la cible, rempli par kerbrute, rpcclient et NetExec). Vérifie d'abord le seuil de verrouillage (NetExec SMB, --pass-pol) pour ne bloquer personne.
     options:
@@ -1666,7 +1671,8 @@ tools:
     phase: access
     needs: nxc
     cmd: nxc {options} {target} -u {user} -p {password}
-    help: Teste un identifiant sur un protocole. « Pwn3d! » = admin sur la machine.
+    parser: logins
+    help: Teste un identifiant sur un protocole. « Pwn3d! » = admin sur la machine. Le résultat est noté dans l'onglet Identifiants.
     options:
       - {id: smb, label: "SMB (445)", args: "smb", group: proto}
       - {id: winrm, label: "WinRM (5985)", args: "winrm", group: proto, default: true}
@@ -1677,6 +1683,24 @@ tools:
       - {id: ftp, label: "FTP (21)", args: "ftp", group: proto}
       - {id: local, label: "Compte local (--local-auth, SMB/WinRM/MSSQL)", args: "--local-auth"}
       - {id: continue, label: "Continuer après un succès (--continue-on-success)", args: "--continue-on-success"}
+    highlight:
+      - '\[\+\]'
+      - 'Pwn3d!'
+
+  - id: nxc-auth-hash
+    name: NetExec (tester un hash NTLM)
+    phase: access
+    needs: nxc
+    cmd: nxc {options} {target} -u {user} -H {hash}
+    parser: logins
+    help: Teste un hash NTLM (LM:NT ou NT seul) sur un protocole, sans le casser. Le résultat est noté dans l'onglet Identifiants.
+    options:
+      - {id: smb, label: "SMB (445)", args: "smb", group: proto}
+      - {id: winrm, label: "WinRM (5985)", args: "winrm", group: proto, default: true}
+      - {id: ldap, label: "LDAP (389)", args: "ldap", group: proto}
+      - {id: mssql, label: "MSSQL (1433)", args: "mssql", group: proto}
+      - {id: rdp, label: "RDP (3389)", args: "rdp", group: proto}
+      - {id: local, label: "Compte local (--local-auth, SMB/WinRM/MSSQL)", args: "--local-auth"}
     highlight:
       - '\[\+\]'
       - 'Pwn3d!'

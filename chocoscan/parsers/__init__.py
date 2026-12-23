@@ -20,6 +20,7 @@ class ParseResult:
     # Verdicts de vérification de CVE : (cve, host, port, vulnérable ?)
     verdicts: list[tuple] = field(default_factory=list)
     creds: list[Cred] = field(default_factory=list)          # identifiants / hashes trouvés
+    logins: list = field(default_factory=list)               # essais de connexion NetExec (logins.Login)
     cracked: list[tuple] = field(default_factory=list)       # (hash, mot de passe) cassés
     users: list[DomUser] = field(default_factory=list)       # comptes du domaine trouvés
     hostnames: list[HostName] = field(default_factory=list)  # domaine, DC, vhosts (pour /etc/hosts)
@@ -46,10 +47,12 @@ def get_parser(name: str):
                                    johncrack, nmap, osint, responder, searchsploit, secretsdump, users, webapps,
                                    wifi, wpscan)
     from chocoscan.parsers import defaultcreds
+    from chocoscan import logins
     return {**ad.PARSERS, **netenum.PARSERS, **bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, **osint.PARSERS, **webenum.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
             "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
             "hashcat": hashcat.parse, "users": users.parse, "whatweb": webapps.parse_whatweb,
             "webver": webapps.parse_webver, "badsecrets": badsecrets.parse,
             "filecrack": filecrack.parse, "johncrack": johncrack.parse, "responder": responder.parse,
             "wpscan": wpscan.parse, "dns": dns.parse, "gpp": gpp.parse, "hydra": hydra.parse,
+            "logins": lambda base, console, state: ParseResult(logins=logins.parse(console)),
             "defaultcreds": defaultcreds.parse}[name]

@@ -941,6 +941,12 @@ dernier état. Chaque `CVE-…` et `EDB-…` devient un lien.
   métadonnées, sans doublon ni compte machine : `users.txt` est toujours à jour.
 - Descriptions AD piégées (« Password set to Welcome123! ») signalées en tête des prochaines actions.
 - Exports `users.txt`, `passwords.txt`, `hashes.txt` et commandes `nxc` de réutilisation.
+- **Où ça marche** : le bouton **Tester partout** (ou le playbook « Réutiliser les identifiants ») lance NetExec sur
+  SMB, WinRM, LDAP, MSSQL, RDP, SSH et FTP et lit sa réponse. Chaque accès devient un badge (administrateur, ouvert,
+  mot de passe à changer, refusé, compte verrouillé) et une quête avec le bon outil déjà prêt (`ssh-client`,
+  `evil-winrm`, `secretsdump` si administrateur SMB…) ; un hash NTLM se teste de la même façon, sans le casser. Un
+  refus ne rend jamais l'identifiant invalide : il peut encore servir ailleurs (site web, `su`). Si SMB refuse ou
+  verrouille le compte, les autres services Windows du même compte sont sautés.
 
 <p align="center"><img src="docs/img/identifiants.png" width="820" alt="Identifiants : utilisateurs trouvés, hashes AS-REP et NTLM avec « Casser », et hashcat qui retrouve le mot de passe"><br><sub><i>Identifiants : utilisateurs trouvés, hashes AS-REP et NTLM avec « Casser », et hashcat qui retrouve le mot de passe</i></sub></p>
 

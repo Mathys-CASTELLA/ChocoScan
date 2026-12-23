@@ -20,7 +20,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from chocoscan import adpaths, cloud, cves, hashes, journal, osint, proofs, shells, wifi
+from chocoscan import adpaths, cloud, cves, hashes, journal, logins, osint, proofs, shells, wifi
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import (Workspace, host_in_scope, merge_hostnames, merge_results, merge_subdomains, merge_users,
@@ -507,6 +507,7 @@ class JobManager:
                     subs0, sites0 = set(st.subdomains), set(st.urls)
                     merge_results(st, result.services, result.urls, result.findings)
                     counts["creds"] = hashes.merge_creds(st, result.creds)
+                    counts["logins"] = logins.merge(st, result.logins) if result.logins else []
                     counts["users"] = merge_users(st, result.users)
                     counts["hosts"] = merge_hostnames(st, result.hostnames)
                     counts["webapps"] = merge_webapps(st, result.webapps) if result.webapps else 0
@@ -594,6 +595,10 @@ class JobManager:
                 elif tool.parser in ("snmp", "showmount", "mongo", "rsync", "docker", "kubelet", "k8s", "etcd"):
                     job.parsed = (f"{len(result.findings)} résultat(s)" if result.findings else "rien à relever") + (
                         f", {counts['creds']} identifiant(s)" if counts["creds"] else "")
+                elif tool.parser == "logins":
+                    opened = counts["logins"]
+                    job.parsed = ("ça marche : " + ", ".join(opened[:5]) if opened else
+                                  "aucun nouvel accès" if result.logins else "aucune réponse lisible (voir la console)")
                 elif tool.parser == "users":
                     job.parsed = f"{len(result.users)} utilisateur(s), {counts['users']} nouveau(x)"
                 elif tool.parser in ("whatweb", "webver"):

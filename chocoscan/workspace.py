@@ -101,6 +101,7 @@ class Cred:
     source: str = ""             # où il a été trouvé
     valid: bool | None = None    # testé et valide / invalide / pas encore testé
     note: str = ""
+    access: dict[str, str] = field(default_factory=dict)    # service -> admin | ok | partial | change | no | locked (logins.py)
 
 
 @dataclass

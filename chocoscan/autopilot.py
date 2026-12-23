@@ -16,9 +16,9 @@ import time
 import uuid
 from pathlib import Path
 
-from chocoscan import hostsfile, journal
+from chocoscan import hostsfile, journal, logins
 from chocoscan.dashboard import ENUM_PORTS
-from chocoscan.playbooks import Run, pick_cred
+from chocoscan.playbooks import Run
 
 DC_PORTS = {88, 389, 3268}
 # API Docker, Kubernetes et etcd exposées sans authentification (voir enum-conteneurs)
@@ -45,7 +45,7 @@ PLAN = [
     ("enum-conteneurs", lambda st: bool(_ports(st) & CONTAINER_PORTS),
      "aucun port Docker, Kubernetes ou etcd ouvert", False),
     ("active-directory", lambda st: bool(_ports(st) & DC_PORTS), "pas de contrôleur de domaine (ports 88/389 fermés)", True),
-    ("reuse-creds", lambda st: pick_cred(st) is not None, "aucun identifiant à réutiliser", False),
+    ("reuse-creds", logins.reusable, "aucun identifiant à réutiliser", False),
 ]
 
 # Playbooks à rejouer après avoir cassé des hashes : ils ont besoin d'un identifiant valide
