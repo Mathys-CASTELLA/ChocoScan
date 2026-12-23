@@ -22,7 +22,6 @@ Aucune écriture sur la cible : seules les commandes smbclient `ls` et `get` son
 
 from __future__ import annotations
 
-import argparse
 import re
 import subprocess
 import sys
@@ -52,8 +51,9 @@ INTERESTING = re.compile(
 )
 
 # Ligne d'un `ls` smbclient : « <nom>  <attrs>  <taille>  <jour mois jj hh:mm:ss aaaa> »
+# Attributs : une lettre chacun, casse comprise (R lecture seule, n non indexé, r point d'analyse…)
 _LS_RE = re.compile(
-    r"^\s{2}(?P<name>.+?)\s+(?P<attr>[DHSArN]+)\s+(?P<size>\d+)\s+"
+    r"^\s{2}(?P<name>.+?)\s+(?P<attr>[VDAHSNRdtsrcone]+)\s+(?P<size>\d+)\s+"
     r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+.*\d{4}\s*$"
 )
 
@@ -180,8 +180,10 @@ def walk_share(target: str, share: str, auth: list[str], nt1: list[str], *,
     if "NT_STATUS_BAD_NETWORK_NAME" in probe.stdout + probe.stderr:
         out["error"] = "partage inexistant"
         return out
-    if "NT_STATUS_" in probe.stderr and "ls" not in probe.stdout.lower():
-        out["error"] = probe.stderr.strip().splitlines()[-1][:120] if probe.stderr.strip() else "connexion refusée"
+    # Mauvais mot de passe, hôte injoignable… : smbclient le dit sur l'une ou l'autre sortie, sans rien lister
+    failed = [ln.strip() for ln in (probe.stdout + "\n" + probe.stderr).splitlines() if "NT_STATUS_" in ln]
+    if failed and not any(_LS_RE.match(ln) for ln in probe.stdout.splitlines()):
+        out["error"] = failed[-1][:120]
         return out
 
     out["accessible"] = True

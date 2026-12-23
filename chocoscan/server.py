@@ -160,6 +160,8 @@ class AiAsk(BaseModel):
     source: str = ""
     title: str = ""
     url: str = ""
+    host: str | None = None         # le même résultat peut toucher deux machines
+    port: int | None = None
     job: str = ""
     question: str = ""
     text: str = ""                  # sortie collée à trier (linpeas…)
@@ -1689,8 +1691,20 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     lookups: dict[str, asyncio.Task] = {}
 
     async def cve_lookup(ws: Workspace, force: bool = False) -> None:
-        """Recherche NVD en tâche de fond, puis recalcul des CVE de la cible."""
-        products = cves_mod.products_needed(ws.load())
+        """Recherche NVD en tâche de fond. Un scan fini entre-temps a pu trouver d'autres produits :
+        on recommence pour eux, sinon leurs CVE manqueraient jusqu'au prochain scan."""
+        done: set = set()
+        while ws.exists():
+            products = cves_mod.products_needed(ws.load())
+            if done and done.issuperset(products):
+                return
+            await lookup_products(ws, products, force and not done)
+            if not products:
+                return
+            done.update(products)
+
+    async def lookup_products(ws: Workspace, products, force: bool) -> None:
+        """Une passe : NVD, KEV, puis recalcul des CVE de la cible."""
 
         def progress(i, n, what):
             ws.update(lambda st: setattr(st, "cve_lookup", {**st.cve_lookup, "status": "running",
@@ -1729,7 +1743,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                                       detail="La version visible ne suffit pas : vérifie le build ou le niveau "
                                       "de correctifs avant de tenter l'exploit.", phase="exploits")
         if ws.exists():
-            ws.update(apply)
+            await asyncio.to_thread(ws.update, apply)      # des milliers de CVE à comparer : hors de la boucle
             jobs.publish({"type": "state", "workspace": ws.name})
 
     def schedule_lookup(ws: Workspace, force: bool = False) -> bool:
@@ -1846,6 +1860,8 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(404, str(e))
         except (ValueError, OSError, subprocess.SubprocessError) as e:
             raise HTTPException(400, str(e))
+        if info.get("kept"):
+            return info
         ws.update(lambda st: journal_mod.add_entry(
             st, "note", f"Exploit EDB-{info['edb']} copié : {info['name']}", detail=info["path"], phase="exploits"))
         jobs.publish({"type": "state", "workspace": ws.name})
@@ -2290,8 +2306,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         title = AI_TITLES[body.kind]
         kw = {}
         if body.kind in ("finding", "report"):
-            f = next((f for f in st.findings if f.source == body.source and f.title == body.title
-                      and f.url == body.url), None)
+            f = proofs_mod.find(st, body.source, body.title, body.url, body.host, body.port)
             if f is None:
                 raise HTTPException(404, "Résultat introuvable")
             kw["finding"] = f
@@ -2682,14 +2697,20 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             [u.split(":", 1)[0] for u in users if u.split(":", 1)[0]] + ([cred.user] if cred.user else [])))
         candidates = [u for u in candidates if re.fullmatch(r"[\w.-]{1,32}", u)][:12] or [cred.user or "root"]
         cmd = "; ".join(
-            f"echo {shlex.quote(cred.secret)} | su {shlex.quote(u)} -c id 2>&1 | grep -q '^uid=' "
+            # L'invite « Password: » part sur stderr, sans retour à la ligne : mélangée à la réponse, elle la cachait
+            f"echo {shlex.quote(cred.secret)} | su {shlex.quote(u)} -c id 2>/dev/null | grep -q '^uid=' "
             f"&& echo OK:{u} || echo NO:{u}" for u in candidates)
+        # root passe su sans mot de passe : tous les comptes sembleraient valides
+        cmd = f'if [ "$(id -u)" = 0 ]; then echo IS:ROOT; else {cmd}; fi'
         try:
-            res = await jobs.exec_shell(job_id, cmd, timeout=25)
+            res = await jobs.exec_shell(job_id, cmd, timeout=60)     # su attend 2 à 3 s après chaque refus
         except KeyError as e:
             raise HTTPException(409, str(e))
         except ValueError as e:
             raise HTTPException(400, str(e))
+        if any(ln.strip() == "IS:ROOT" for ln in res.get("stdout", "").splitlines()):
+            raise HTTPException(409, "Ce shell est déjà root : su n'y demande aucun mot de passe, "
+                                     "le test ne prouverait rien")
         ok = sorted({ln.split(":", 1)[1] for ln in res.get("stdout", "").splitlines() if ln.startswith("OK:")})
         out: dict = {}
 

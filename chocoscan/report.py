@@ -13,6 +13,17 @@ from chocoscan.registry import MODE_LABEL
 from chocoscan.workspace import FUZZ_SOURCES, State
 
 
+def _cell(value) -> str:
+    """Texte dans un tableau Markdown : une barre ou un saut de ligne casserait la colonne."""
+    return " ".join(str(value).splitlines()).replace("|", "\\|")
+
+
+def _code_cell(value) -> str:
+    """Pareil en `code` : un accent grave dans la valeur demande un délimiteur plus long."""
+    text = _cell(value)
+    return f"`` {text} ``" if "`" in text else f"`{text}`"
+
+
 def to_markdown(state: State, jobs: list[dict]) -> str:
     lines = [f"# {state.name}", "",
              f"- **Cible** : `{state.target}`"]
@@ -23,7 +34,7 @@ def to_markdown(state: State, jobs: list[dict]) -> str:
 
     lines += ["## Services", "", "| Hôte | Port | Service | Version |", "|---|---|---|---|"]
     for s in state.services:
-        lines.append(f"| {s.host} | {s.port}/{s.protocol} | {s.name} | {s.product} {s.version} |")
+        lines.append(f"| {s.host} | {s.port}/{s.protocol} | {_cell(s.name)} | {_cell(f'{s.product} {s.version}')} |")
     if state.urls:
         lines += ["", "## URLs", ""] + [f"- {u}" for u in state.urls]
 
@@ -47,7 +58,8 @@ def to_markdown(state: State, jobs: list[dict]) -> str:
                   "|---|---|---|---|---|---|"]
         for c in state.creds:
             valid = {True: "oui", False: "non", None: "?"}[c.valid]
-            lines.append(f"| {c.user} | `{c.secret}` | {c.kind} | {c.service} | {c.source} | {valid} |")
+            lines.append(f"| {_cell(c.user)} | {_code_cell(c.secret)} | {_cell(c.kind)} | {_cell(c.service)} "
+                         f"| {_cell(c.source)} | {valid} |")
         lines.append("")
 
     if state.notes.strip():
@@ -161,7 +173,7 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
             body = []
             if pid == "recon" and state.services:
                 body += ["| Port | Service | Version |", "|---|---|---|"]
-                body += [f"| {s.port}/{s.protocol} | {s.name} | {(s.product + ' ' + s.version).strip()} |"
+                body += [f"| {s.port}/{s.protocol} | {_cell(s.name)} | {_cell((s.product + ' ' + s.version).strip())} |"
                          for s in state.services] + [""]
                 if state.urls:
                     body += ["URLs : " + ", ".join(state.urls), ""]
@@ -188,7 +200,8 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
                         body += [f"**Preuve : {f.title}**" + (f" sur `{f.url}`" if f.url and not f.cve else ""), "", *shown]
             if pid == "access" and valid_creds:
                 body += ["| Utilisateur | Secret | Type | Service | Source |", "|---|---|---|---|---|"]
-                body += [f"| {c.user} | `{c.secret}` | {c.kind} | {c.service} | {c.source} |" for c in valid_creds] + [""]
+                body += [f"| {_cell(c.user)} | {_code_cell(c.secret)} | {_cell(c.kind)} | {_cell(c.service)} "
+                         f"| {_cell(c.source)} |" for c in valid_creds] + [""]
             if body:
                 out += [f"{level} {title}", ""] + body
         loose = [e for e in entries if not e.phase and e.kind in ("note", "pin", "vuln", "cred", "cracked", "user", "foothold", "privesc")]
@@ -285,7 +298,7 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
              "## 3. Constats", ""]
     if issues:
         lines += ["| # | Constat | Gravité |", "|---|---|---|"]
-        lines += [f"| V{i} | {t} | {g} |" for i, (t, *_rest, g) in enumerate(issues, 1)] + [""]
+        lines += [f"| V{i} | {_cell(t)} | {g} |" for i, (t, *_rest, g) in enumerate(issues, 1)] + [""]
         for i, (title, detail, proof, reco, _grade) in enumerate(issues, 1):
             lines += [f"### V{i}. {title}", ""]
             if detail:
@@ -339,7 +352,7 @@ def autopilot_report(state: State, run, jobs: list[dict], dash: dict, hosts: dic
     L += ["## Services", "", "| Port | Service | Version | CVE |", "|---|---|---|---|"]
     for s in state.services:
         n = len([f for f in cves if f.host == s.host and f.port == s.port])
-        L.append(f"| {s.port}/{s.protocol} | {s.name} | {s.product} {s.version}".rstrip() + f" | {n or ''} |")
+        L.append(f"| {s.port}/{s.protocol} | {_cell(s.name)} | {_cell(f'{s.product} {s.version}')}".rstrip() + f" | {n or ''} |")
     if not state.services:
         L.append("| | aucun service trouvé | | |")
     L.append("")

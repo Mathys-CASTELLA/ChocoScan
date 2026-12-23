@@ -128,7 +128,7 @@ def cmd_clock_check(args) -> None:
         sys.exit(f"Pas de réponse NTP de {args.dc} : {e} "
                  "(le service W32Time du DC n'écoute peut-être pas, ou le port 123/UDP est filtré)")
     save(ws, offset, args.dc)
-    direction = "en avance" if offset > 0 else "en retard"
+    direction = "en retard" if offset > 0 else "en avance"      # offset = heure du DC - heure locale
     print(f"Horloge locale {direction} de {abs(offset):.1f} s par rapport à {args.dc} "
           f"(aller-retour {rtt * 1000:.0f} ms)", flush=True)
     if abs(offset) > MAX_SKEW_OK:
