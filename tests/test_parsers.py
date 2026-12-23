@@ -106,3 +106,25 @@ def test_dns_ignore_les_non_noms():
     from chocoscan.workspace import State
     res = parse(None, "; Transfer failed.\n10.10.10.13.in-addr.arpa. IN A 10.10.10.13\n", State("b", "10.10.10.13"))
     assert res.hostnames == []
+
+
+def test_gpp_parser_recupere_le_mot_de_passe_depuis_la_ligne_marqueur():
+    """smb-grab a déjà déchiffré le cpassword et affiché la ligne [GPP] : le parseur n'a plus
+    qu'à la lire pour créer l'identifiant (Active)."""
+    from chocoscan.parsers.gpp import parse
+    from chocoscan.workspace import State
+    console = ("$ smb-grab 10.10.10.100 (session nulle)\n"
+               "[GPP] cpassword déchiffré (smb/SYSVOL/active.htb/Policies/.../Groups.xml) : "
+               "user=active.htb\\SVC_TGS password=GPPstillStandingStrong2k18\n")
+    res = parse(None, console, State("active", "10.10.10.100"))
+    assert len(res.creds) == 1
+    c = res.creds[0]
+    assert c.user == "active.htb\\SVC_TGS" and c.secret == "GPPstillStandingStrong2k18"
+    assert c.kind == "mot de passe" and "GPP" in c.source
+
+
+def test_gpp_parser_sans_ligne_marqueur_ne_cree_rien():
+    from chocoscan.parsers.gpp import parse
+    from chocoscan.workspace import State
+    res = parse(None, "$ smb-grab 10.10.10.100\nTerminé : 3 fichier(s)\n", State("active", "10.10.10.100"))
+    assert res.creds == []

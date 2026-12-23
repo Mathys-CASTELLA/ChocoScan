@@ -791,7 +791,8 @@ tools:
     phase: enum
     needs: smbclient
     cmd: chocoscan smb-grab --target {target} --dir {ws_dir} --share {share} --user {user} --password {password} {options}
-    help: "Télécharge les fichiers lisibles d'un partage dans loot/smb/ (plafond de taille, descend dans les sous-dossiers). Laisse « share » vide pour tous les partages lisibles, et user/password vides pour une session nulle. C'est souvent là qu'on trouve le premier identifiant (web.config, script de sauvegarde, .kdbx…)."
+    parser: gpp
+    help: "Télécharge les fichiers lisibles d'un partage dans loot/smb/ (plafond de taille, descend dans les sous-dossiers). Laisse « share » vide pour tous les partages lisibles, et user/password vides pour une session nulle. C'est souvent là qu'on trouve le premier identifiant (web.config, script de sauvegarde, .kdbx…). Les Groups.xml/ScheduledTasks.xml de SYSVOL (cpassword GPP) sont déchiffrés automatiquement."
     options:
       - {id: guest, label: "Session invité (guest)", args: "--guest"}
       - {id: norecurse, label: "Ne pas descendre dans les sous-dossiers", args: "--no-recurse"}
