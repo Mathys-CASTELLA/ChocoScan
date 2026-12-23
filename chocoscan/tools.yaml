@@ -908,6 +908,7 @@ tools:
     phase: enum
     needs: docker
     cmd: docker -H tcp://{target}:{docker_port} {options}
+    parser: docker
     help: "Port 2375 ouvert = API Docker sans authentification : lister les conteneurs et les images. Si elle répond, c'est root sur l'hôte (docker run -v /:/mnt). 2376 = TLS, souvent avec certificat client."
     options:
       - {id: version, label: "Version et OS de l'hôte (version)", args: "version", group: what, default: true}
@@ -923,6 +924,7 @@ tools:
     phase: enum
     needs: kubeletctl
     cmd: kubeletctl {options} -s {target} -i
+    parser: kubelet
     help: "Port 10250 (HTTPS) ou 10255 (lecture seule) : un kubelet ouvert liste ses pods, et souvent laisse exécuter des commandes dedans. -i ignore ton propre ~/.kube/config."
     options:
       - {id: pods, label: "Pods du nœud (pods)", args: "pods", group: what, default: true}
@@ -937,6 +939,7 @@ tools:
     phase: enum
     needs: kubectl
     cmd: kubectl --kubeconfig=/dev/null --server=https://{target}:{k8s_port} --insecure-skip-tls-verify=true --token={k8s_token} {options}
+    parser: k8s
     help: "Port 6443 (ou 8443) : ce que l'API autorise en anonyme, ou avec un jeton de compte de service volé dans un pod (/var/run/secrets/kubernetes.io/serviceaccount/token). Ta propre config kubectl n'est jamais utilisée."
     options:
       - {id: cani, label: "Mes droits (auth can-i --list)", args: "auth can-i --list", group: what, default: true}
@@ -954,6 +957,7 @@ tools:
     phase: enum
     needs: etcdctl
     cmd: etcdctl --endpoints=http://{target}:2379 get / --prefix --keys-only {options}
+    parser: etcd
     help: "Port 2379 sans authentification : etcd contient tout l'état du cluster Kubernetes, secrets compris (/registry/secrets/…)."
     options:
       - {id: limit, label: "200 clés au plus (--limit=200)", args: "--limit=200", default: true}

@@ -1,6 +1,7 @@
 """
-Sorties Active Directory à croiser (voir adpaths.py) : collecte BloodHound, objets modifiables
-(bloodyAD), vulnérabilités AD CS (Certipy) et délégations (impacket-findDelegation).
+Sorties Active Directory à croiser (voir adpaths.py) : collecte BloodHound (nœuds, droits, GPO
+liées, confiances de domaine, sessions), objets modifiables (bloodyAD), vulnérabilités AD CS
+(Certipy) et délégations (impacket-findDelegation).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from chocoscan.workspace import Finding
 
 MAX_JSON = 200 * 1024 * 1024        # taille décompressée d'un fichier de la collecte
 MAX_EDGES = 200_000
+MAX_SESSIONS = 5_000
 
 # ── BloodHound ───────────────────────────────────────────────────────────────
 
@@ -66,7 +68,11 @@ def read_bloodhound(zip_path: Path) -> dict:
         return ids.get(oid) or oid.lower()
 
     edges: list[list[str]] = []
-    for items in raw.values():
+    contains: dict[str, list[str]] = {}      # OU/domaine -> ce qu'il contient directement
+    gplinks: dict[str, list[list]] = {}      # OU/domaine -> [[gpo, appliquée de force], ...]
+    trusts: list[dict] = []
+    sessions: list[list] = []                # [machine, utilisateur, "session"|"priv"]
+    for kind, items in raw.items():
         for o in items:
             oid = str(o.get("ObjectIdentifier") or "")
             if not oid:
@@ -82,7 +88,34 @@ def read_bloodhound(zip_path: Path) -> dict:
             primary = str(o.get("PrimaryGroupSID") or "")
             if primary:
                 edges.append([dst, "MemberOf", ref(primary)])
-    return {"nodes": nodes, "edges": edges}
+            if kind in ("domains", "ous"):
+                for c in o.get("ChildObjects") or []:
+                    coid = str(c.get("ObjectIdentifier") or "")
+                    if coid:
+                        contains.setdefault(dst, []).append(ref(coid))
+                for link in o.get("Links") or []:
+                    guid = str(link.get("GUID") or "")
+                    if guid:
+                        gplinks.setdefault(dst, []).append([ref(guid), bool(link.get("IsEnforced"))])
+            if kind == "domains":
+                for t in o.get("Trusts") or []:
+                    trusts.append({"from": dst, "target": str(t.get("TargetDomainName") or ""),
+                                   "target_sid": str(t.get("TargetDomainSid") or ""),
+                                   "direction": str(t.get("TrustDirection") or ""),
+                                   "type": str(t.get("TrustType") or ""),
+                                   "transitive": bool(t.get("IsTransitive")),
+                                   "sidfilter": bool(t.get("SidFilteringEnabled"))})
+            if kind == "computers":
+                for s in (o.get("Sessions") or {}).get("Results") or []:
+                    usid = str(s.get("UserSID") or "")
+                    if usid and len(sessions) < MAX_SESSIONS:
+                        sessions.append([dst, ref(usid), "session"])
+                for s in (o.get("PrivilegedSessions") or {}).get("Results") or []:
+                    usid = str(s.get("UserSID") or "")
+                    if usid and len(sessions) < MAX_SESSIONS:
+                        sessions.append([dst, ref(usid), "priv"])
+    return {"nodes": nodes, "edges": edges, "contains": contains, "gplinks": gplinks,
+            "trusts": trusts, "sessions": sessions}
 
 
 def parse_bloodhound(base: Path, console: str, state) -> ParseResult:
