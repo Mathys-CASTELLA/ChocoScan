@@ -88,8 +88,14 @@ Sur Kali / Linux :
 ```bash
 unzip ChocoScan-main.zip && cd ChocoScan-main
 pipx install .            # la première fois (ou après une mise à jour : pipx install --force .)
+pipx ensurepath           # la première fois : ajoute ~/.local/bin au PATH
+exec $SHELL               # recharge le terminal
 chocoscan                 # ensuite, cette seule commande suffit, depuis n'importe quel dossier
 ```
+
+Si `chocoscan` te fait seulement entrer dans le dossier `chocoscan/` sans rien lancer, c'est que la
+commande n'est pas dans le PATH (zsh traite alors le nom comme un `cd`) : refais les deux lignes
+`pipx ensurepath` et `exec $SHELL`.
 
 Si `pipx` manque : `sudo apt install pipx && pipx ensurepath`, puis ouvre un nouveau terminal.
 Sous Windows, après avoir extrait le ZIP, lance [`install-windows.ps1`](install-windows.ps1) depuis le
