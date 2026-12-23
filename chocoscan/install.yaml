@@ -31,6 +31,8 @@ nxc: {apt: netexec, pipx: "git+https://github.com/Pennyw0rth/NetExec"}
 enum4linux-ng: {apt: enum4linux-ng}
 ldapsearch: {apt: ldap-utils}
 showmount: {apt: nfs-common}
+mongosh: {apt: mongodb-mongosh}
+rsync: {apt: rsync}
 snmpwalk: {apt: snmp}
 kerbrute: {apt: kerbrute, github: "https://github.com/ropnop/kerbrute"}
 impacket-GetNPUsers: {apt: impacket-scripts}

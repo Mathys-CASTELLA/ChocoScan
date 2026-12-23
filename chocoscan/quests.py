@@ -508,6 +508,15 @@ def _enum_quests(state: State, sig: dict) -> list[dict]:
             out.append(_enum(f"snmp:{_key(f.detail)}", "high", f.title,
                              "Un mot de passe en argument se lit par SNMP : essaie-le sur SSH et les autres services.",
                              goto="creds"))
+        elif f.source == "mongo":
+            out.append(_enum(f"mongo:{_key(f.detail)}", "high", f.title,
+                             "Pas d'identifiant requis : explore les bases avec le client interactif.",
+                             tool="mongo-client"))
+        elif f.source == "rsync":
+            q = _enum(f"rsync:{_key(f.target)}", "medium", f.title,
+                      "Copie son contenu dans le workspace pour le fouiller à tête reposée.",
+                      tool="rsync-grab", values={"module": f.target})
+            out.append(q)
         elif f.source == "nfs":
             share = f.target
             q = _enum(f"nfs:{_key(share)}", "high" if f.severity == "high" else "medium", f"Monter le partage NFS {share}",

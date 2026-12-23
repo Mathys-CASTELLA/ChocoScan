@@ -72,3 +72,50 @@ def test_the_tools_use_these_parsers():
     reg = load_registry()
     assert reg.get("snmpwalk").parser == reg.get("snmpwalk-ext").parser == "snmp"
     assert reg.get("showmount").parser == "showmount"
+
+
+MONGO_LIST = """\
+test> db.adminCommand({listDatabases:1})
+{
+  databases: [
+    { name: 'admin', sizeOnDisk: 40960, empty: false },
+    { name: 'langflow', sizeOnDisk: 3309568, empty: false },
+    { name: 'config', sizeOnDisk: 61440, empty: false }
+  ],
+  totalSize: 3411968,
+  ok: 1
+}
+"""
+
+MONGO_DENIED = """\
+MongoServerError: command listDatabases requires authentication
+"""
+
+RSYNC_LIST = """\
+backup          Nightly backups
+www             Site web
+"""
+
+
+def test_mongo_lists_databases_without_credentials():
+    res = get_parser("mongo")(None, MONGO_LIST, _state())
+    assert res.findings[0].title == "MongoDB sans identifiant : 3 base(s)"
+    assert "langflow" in res.findings[0].detail
+    assert not get_parser("mongo")(None, MONGO_DENIED, _state()).findings
+
+
+def test_rsync_modules_become_a_grab_quest():
+    st = _state()
+    res = get_parser("rsync")(None, RSYNC_LIST, st)
+    assert [(f.target, f.detail) for f in res.findings] == [("backup", "Nightly backups"), ("www", "Site web")]
+    merge_results(st, findings=res.findings)
+    q = next(q for q in quests.build(st)["quests"] if "backup" in q["title"])
+    assert q["tool"] == "rsync-grab" and q["values"] == {"module": "backup"}
+    assert not get_parser("rsync")(None, "@ERROR: Unknown module 'x'\n", st).findings
+
+
+def test_the_db_and_files_tools_use_their_parsers():
+    reg = load_registry()
+    assert reg.get("mongo-noauth").parser == "mongo"
+    assert reg.get("rsync-list").parser == "rsync"
+    assert reg.get("mongo-client").parser is None and reg.get("rsync-grab").parser is None

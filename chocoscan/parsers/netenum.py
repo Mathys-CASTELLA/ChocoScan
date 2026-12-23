@@ -5,7 +5,9 @@ avec un mot de passe dans leurs arguments, comptes Windows, ports en écoute, au
 
 from __future__ import annotations
 
+import json
 import re
+import time
 from pathlib import Path
 
 from chocoscan.hashes import new_cred
@@ -148,3 +150,75 @@ def parse_showmount(base: Path, console: str, state) -> ParseResult:
 
 
 PARSERS = {"snmp": parse_snmp, "showmount": parse_showmount}
+
+
+# ── MongoDB sans authentification ───────────────────────────────────────────
+
+_MONGO_DB = re.compile(r"^\s*\{?\s*name:\s*'([^']+)',\s*sizeOnDisk:\s*([\d.]+)(?:,\s*empty:\s*(true|false))?",
+                       re.M)
+_MONGO_DENIED = re.compile(r"(?i)requires authentication|command listDatabases requires authentication"
+                           r"|MongoServerError|connect ECONNREFUSED|getaddrinfo ENOTFOUND")
+
+
+def parse_mongo(base: Path, console: str, state) -> ParseResult:
+    dbs = [(name, size, empty == "true") for name, size, empty in _MONGO_DB.findall(console)]
+    if dbs:
+        names = ", ".join(f"{n}{' (vide)' if e else ''}" for n, _, e in dbs)
+        return ParseResult(findings=[Finding(source="mongo", title=f"MongoDB sans identifiant : {len(dbs)} base(s)",
+                                             detail=names, host=state.target, port=27017, severity="high")])
+    if _MONGO_DENIED.search(console):
+        return ParseResult()
+    return ParseResult()
+
+
+# ── rsync : modules exposés ──────────────────────────────────────────────────
+
+_RSYNC_MODULE = re.compile(r"^(\S+)\s*(.*)$", re.M)
+_RSYNC_DENIED = re.compile(r"(?i)connection unexpectedly closed|connection refused|@ERROR")
+
+
+def parse_rsync(base: Path, console: str, state) -> ParseResult:
+    lines = [l for l in console.splitlines() if l.strip() and not l.startswith(("sending ", "receiving "))]
+    if not lines or _RSYNC_DENIED.search(console):
+        return ParseResult()
+    findings = []
+    for line in lines[:200]:
+        m = _RSYNC_MODULE.match(line)
+        if m and not m.group(1).startswith(("total", "rsync")):
+            findings.append(Finding(source="rsync", title=f"Module rsync : {m.group(1)}", target=m.group(1),
+                                    detail=m.group(2).strip(), host=state.target, port=873, severity="medium"))
+    return ParseResult(findings=findings)
+
+
+PARSERS["mongo"] = parse_mongo
+PARSERS["rsync"] = parse_rsync
+
+
+# ── Écoute SSRF / injections aveugles (chocoscan ssrf-listen) ───────────────
+
+_HIT = re.compile(r"^HIT (\{.*\})\s*$", re.M)
+MAX_HITS = 500
+
+
+def parse_ssrf(base: Path, console: str, state) -> ParseResult:
+    findings = []
+    for m in _HIT.finditer(console):
+        try:
+            hit = json.loads(m.group(1))
+        except ValueError:
+            continue
+        when = time.strftime("%H:%M:%S", time.localtime(hit.get("ts", 0)))
+        host = (hit.get("headers") or {}).get("Host", "")
+        title = f"{when} {hit.get('method', '?')} {hit.get('path', '/')} depuis {hit.get('src', '?')}"
+        detail_lines = [f"Host : {host}"] if host else []
+        detail_lines += [f"{k}: {v}" for k, v in (hit.get("headers") or {}).items() if k.lower() != "host"]
+        if hit.get("body"):
+            detail_lines.append(f"Corps : {hit['body'][:2000]}")
+        findings.append(Finding(source="ssrf", title=title[:300], detail="\n".join(detail_lines)[:4000],
+                                host=hit.get("src", ""), severity="high"))
+        if len(findings) >= MAX_HITS:
+            break
+    return ParseResult(findings=findings)
+
+
+PARSERS["ssrf"] = parse_ssrf
