@@ -123,15 +123,20 @@ def test_windows_privilege_triage():
 
 def test_peu_de_correctifs_signale_un_exploit_kernel_possible():
     """systeminfo doit désormais être ramassé (pas seulement whoami /all), sinon rien ne détecte
-    jamais un hôte non patché (Optimum)."""
+    jamais un hôte non patché (Optimum). Le nombre de KB installées ne dit rien à lui seul : Optimum
+    a 31 correctifs installés (pas « peu ») et reste vulnérable à MS16-032 — l'alerte doit donc
+    apparaître À CHAQUE FOIS que systeminfo est présent, pas seulement si le compteur est bas."""
     assert "systeminfo" in postexploit.privesc_probe_command("windows")
 
-    patched = postexploit.analyze_windows_priv("Hotfix(s):                 15 Hotfix(s) Installed.\n")
-    assert not any("correctif" in c["title"] for c in patched["checks"])
+    beaucoup = postexploit.analyze_windows_priv(
+        "OS Name:                   Microsoft Windows Server 2012 R2 Standard\n"
+        "Hotfix(s):                 31 Hotfix(s) Installed.\n")
+    c = next(c for c in beaucoup["checks"] if "correctif" in c["title"].lower())
+    assert c["severity"] == "low" and "31" in c["evidence"] and "Watson" in c["suggestion"]
 
     unpatched = postexploit.analyze_windows_priv(
         "OS Name:                   Microsoft Windows Server 2012 R2 Standard\nHotfix(s):                 N/A\n")
-    c = next(c for c in unpatched["checks"] if "correctif" in c["title"])
+    c = next(c for c in unpatched["checks"] if "correctif" in c["title"].lower())
     assert c["severity"] == "medium" and "Watson" in c["suggestion"]
     assert any(f["kind"] == "winpeas" for f in postexploit.windows_findings(unpatched))
 
