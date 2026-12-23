@@ -409,6 +409,11 @@ def qr_svg(text: str, quiet: int = 3) -> str:
     )
 
 
+def same_token(candidate: str, token: str) -> bool:
+    """Comparaison à temps constant, en octets : sur du texte, compare_digest lève une erreur au premier accent."""
+    return secrets.compare_digest(candidate.encode("utf-8", "surrogatepass"), token.encode("utf-8"))
+
+
 class RemoteFollower:
     """Pilote un accès réseau local temporaire (0.0.0.0) dans le même processus ChocoScan."""
 
@@ -430,13 +435,14 @@ class RemoteFollower:
         if not self.already_exposed and self.active and (self._task is None or self._task.done()):
             self.active = False
             self.token = None
+            self.read_only = False
             self.port = None
             self._server = None
             self._task = None
 
     def is_remote_token(self, candidate: str) -> bool:
         self._sync_alive()
-        return bool(self.active and self.token and candidate and secrets.compare_digest(candidate, self.token))
+        return bool(self.active and self.token and candidate and same_token(candidate, self.token))
 
     async def start(self, app: Any, *, port: int | None = None, read_only: bool = False) -> dict:
         async with self._lock:
@@ -494,6 +500,7 @@ class RemoteFollower:
             self._server = None
             self._task = None
             self.token = None
+            self.read_only = False
             self.active = False
             self.port = None
             if server is not None:

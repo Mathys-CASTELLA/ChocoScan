@@ -508,7 +508,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     app.state.remote = remote
 
     def auth(request: Request, x_token: str = Header(default="")):
-        if secrets.compare_digest(x_token, token):
+        if remote_mod.same_token(x_token, token):
             return
         if remote.is_remote_token(x_token):
             if remote.read_only and request.method not in ("GET", "HEAD", "OPTIONS"):
@@ -520,7 +520,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         raise HTTPException(401, "Jeton invalide : ouvre l'URL affichée au lancement")
 
     def local_only(x_token: str = Header(default="")):
-        if not secrets.compare_digest(x_token, token):
+        if not remote_mod.same_token(x_token, token):
             if remote.is_remote_token(x_token):
                 raise HTTPException(403, "Le partage réseau ne peut être piloté que depuis la machine hôte.")
             raise HTTPException(401, "Jeton invalide : ouvre l'URL affichée au lancement")
@@ -2448,8 +2448,6 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         l'URL de staging et le one-liner à exécuter sur la cible.
         """
         ws = ws_or_404(name)
-        if remote.read_only:
-            raise HTTPException(403, "Suiveur en lecture seule : commandes désactivées")
         lhost = body.lhost or ws.load().lhost or detect_lhost()
         serve_dir = ws.dir / "revshell"
         job_list = jobs.list_jobs(ws)
@@ -3053,7 +3051,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
 
     # ── Sauvegardes de session ────────────────────────────────────────────────
     def busy(name: str) -> bool:
-        return (any(j.workspace == name and j.status == "running" for j in jobs.jobs.values())
+        return (jobs.busy(name)
                 or any(r.workspace == name and r.status == "running" for r in runner.runs.values()))
 
     def session_error(e: Exception):
@@ -3149,7 +3147,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     # ── Temps réel ────────────────────────────────────────────────────────────
     @app.websocket("/ws")
     async def stream(websocket: WebSocket, t: str = Query(default="")):
-        is_local = secrets.compare_digest(t, token)
+        is_local = remote_mod.same_token(t, token)
         is_remote = not is_local and remote.is_remote_token(t)
         if not (is_local or is_remote):
             await websocket.close(code=4401)

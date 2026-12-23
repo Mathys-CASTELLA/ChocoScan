@@ -46,6 +46,19 @@ async def kill_tree(pid: int, force: bool) -> None:
         os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
 
 
+def group_alive(pid: int) -> bool:
+    """Reste-t-il un processus dans le groupe de cet outil ? (jamais sous Windows, qui n'a pas de groupes)"""
+    if WINDOWS:
+        return False
+    try:
+        os.killpg(pid, 0)
+        return True
+    except PermissionError:                       # il en reste, mais lancés par un autre utilisateur
+        return True
+    except OSError:
+        return False
+
+
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>]")
 
 
@@ -156,6 +169,13 @@ def extract_failure_hint(console: str, limit: int = 1200) -> tuple[str, str]:
         hi = min(len(lines), idx + 10)
         return summary, "\n".join(lines[lo:hi])[:limit]
     return lines[-1].strip()[:180], "\n".join(lines[-8:])[:limit]
+
+
+# Outil fini mais sortie encore tenue par un processus détaché : on cesse de lire après EXIT_GRACE s
+# de silence, ou EXIT_MAX s en tout (un démon bavard ne retient pas le job).
+EXIT_GRACE = 1.0
+EXIT_MAX = 5.0
+EXEC_WINDOW = 8192          # fin de sortie où chercher le marqueur d'une commande de shell
 
 
 class JobManager:
@@ -290,14 +310,28 @@ class JobManager:
             if event is not None:
                 event.set()
 
-    async def _iter_chunks(self, proc, master_fd: int | None):
+    async def _iter_chunks(self, proc, master_fd: int | None, job: Job):
         if master_fd is None:
+            exited = 0.0                          # quand on a vu que l'outil était fini
             while True:
-                chunk = await proc.stdout.read(4096)
-                if not chunk:
-                    break
-                yield chunk
-            return
+                try:
+                    chunk = await asyncio.wait_for(proc.stdout.read(4096), EXIT_GRACE)
+                    if not chunk:
+                        return
+                    yield chunk
+                except asyncio.TimeoutError:
+                    chunk = b""
+                # Un enfant resté dans le groupe travaille encore, et « Arrêter » l'atteint : on attend.
+                # Un processus détaché (setsid) garde le tube ouvert mais ne doit pas retenir le job.
+                if proc.returncode is None or (group_alive(proc.pid) and job.status != "cancelled"):
+                    continue
+                now = time.monotonic()
+                if not exited:
+                    exited = now
+                elif not chunk or now - exited > EXIT_MAX:
+                    with contextlib.suppress(Exception):
+                        proc._transport.close()   # sinon le tube reste ouvert jusqu'à la fin du démon
+                    return
         loop = asyncio.get_running_loop()
         q: asyncio.Queue[bytes | None] = asyncio.Queue()
 
@@ -356,7 +390,7 @@ class JobManager:
         with log_path.open("ab") as log:
             log.write(f"$ {job.command}\n".encode())
             log.flush()
-            async for chunk in self._iter_chunks(proc, master_fd):
+            async for chunk in self._iter_chunks(proc, master_fd, job):
                 log.write(chunk)
                 log.flush()
                 text = decoder.decode(chunk)
@@ -382,19 +416,37 @@ class JobManager:
             tail = decoder.decode(b"", final=True)
             if tail:
                 self.publish({"type": "output", "job": job.id, "data": tail, "pos": log.tell()})
-        job.returncode = await proc.wait()
+        job.returncode = proc.returncode if proc.returncode is not None else await proc.wait()
         job.ended = time.time()
         if job.status != "cancelled":
             job.status = "done" if job.returncode == 0 else "failed"
         self._procs.pop(job.id, None)
 
+        # Dans un thread : sur une grosse fiche, l'analyse figerait l'interface et les autres consoles
+        found, counts = await asyncio.to_thread(self._analyse, ws, tool, job, log_path, out_base)
+        # Recherche des CVE du NVD : après nmap, ou quand une appli web (Langflow, Grafana…) a une version
+        if self.after_scan is not None and (tool.parser == "nmap" or counts.get("webapps")):
+            try:
+                self.after_scan(ws)
+            except Exception:
+                pass
+        try:
+            await asyncio.to_thread(ws.update, lambda st: journal.record_job(st, job, tool.phase, found))
+            self.publish({"type": "state", "workspace": ws.name})
+        except Exception:
+            pass                           # le journal ne doit jamais bloquer la fin d'un job
+        self._save_meta(ws, job)
+        self.publish({"type": "job", "job": job.to_dict()})
+        # (l'événement « fini » est levé par _pump, après le parseur : l'étape suivante voit les résultats)
+
+    def _analyse(self, ws, tool, job, log_path: Path, out_base: Path) -> tuple[list, dict]:
+        """Lit les résultats de l'outil et les range dans la fiche : (nouveautés pour le journal, compteurs)."""
         found: list = []
         counts: dict = {}
         if tool.parser:
             try:
                 console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
                 result = get_parser(tool.parser)(out_base, console, ws.load())
-                counts = {}
                 for f in result.findings:            # chaque résultat garde le job qui l'a trouvé
                     f.job = job.id
                     for p in f.proofs:
@@ -556,12 +608,6 @@ class JobManager:
                                   + (f", {counts['hosts']} nom(s) d'hôte" if counts["hosts"] else ""))
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
                 job.parsed = f"échec du parseur : {exc}"
-        # Recherche des CVE du NVD : après nmap, ou quand une appli web (Langflow, Grafana…) a une version
-        if self.after_scan is not None and (tool.parser == "nmap" or counts.get("webapps")):
-            try:
-                self.after_scan(ws)
-            except Exception:
-                pass
         if job.status == "failed":
             try:
                 raw_console = log_path.read_text(encoding="utf-8", errors="replace")
@@ -572,14 +618,12 @@ class JobManager:
                     job.parsed = f"échec (rc={job.returncode}) : {hint}"
             except OSError:
                 pass
-        try:
-            ws.update(lambda st: journal.record_job(st, job, tool.phase, found))
-            self.publish({"type": "state", "workspace": ws.name})
-        except Exception:
-            pass                           # le journal ne doit jamais bloquer la fin d'un job
-        self._save_meta(ws, job)
-        self.publish({"type": "job", "job": job.to_dict()})
-        # (l'événement « fini » est levé par _pump, après le parseur : l'étape suivante voit les résultats)
+        return found, counts
+
+    def busy(self, ws_name: str) -> bool:
+        """Un job de cette cible tourne, ou range encore ses résultats."""
+        return any(j.workspace == ws_name and (j.status == "running" or j.id in self._done)
+                   for j in list(self.jobs.values()))
 
     async def wait(self, job_id: str) -> Job:
         """Attend la fin d'un job (sortie lue ET résultats fusionnés dans le workspace)."""
@@ -656,7 +700,8 @@ class JobManager:
 
         q = self.subscribe()
         t0 = time.monotonic()
-        buf = ""
+        chunks: list[str] = []
+        tail, fresh = "", True           # fin de la sortie ; fresh : marqueur de fin peut-être arrivé
         timed_out = False
         closed = False
         try:
@@ -666,10 +711,14 @@ class JobManager:
                 raise KeyError("Ce shell n'est plus en cours")
             deadline = t0 + timeout
             while True:
-                plain = strip_ansi(buf).replace("\r\n", "\n").replace("\r", "\n")
-                sm = start_re.search(plain)
-                if sm and end_re.search(plain, sm.end()):
-                    break
+                # Toute la sortie n'est relue que si le marqueur de fin vient de passer : la relire à
+                # chaque morceau rendait une commande bavarde (cat d'un gros fichier) très lente.
+                if fresh and end_m in strip_ansi(tail):
+                    plain = strip_ansi("".join(chunks)).replace("\r\n", "\n").replace("\r", "\n")
+                    sm = start_re.search(plain)
+                    if sm and end_re.search(plain, sm.end()):
+                        break
+                fresh = False
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     timed_out = True
@@ -680,7 +729,9 @@ class JobManager:
                     timed_out = True
                     break
                 if ev.get("type") == "output" and ev.get("job") == job_id:
-                    buf += str(ev.get("data") or "")
+                    data = str(ev.get("data") or "")
+                    chunks.append(data)
+                    tail, fresh = (tail + data)[-EXEC_WINDOW:], True
                 elif ev.get("type") == "job" and isinstance(ev.get("job"), dict):
                     j = ev["job"]
                     if j.get("id") == job_id and j.get("status") != "running":
@@ -689,7 +740,7 @@ class JobManager:
         finally:
             self.unsubscribe(q)
 
-        plain = strip_ansi(buf).replace("\r\n", "\n").replace("\r", "\n")
+        plain = strip_ansi("".join(chunks)).replace("\r\n", "\n").replace("\r", "\n")
         sm = start_re.search(plain)
         if sm:
             em = end_re.search(plain, sm.end())
@@ -719,6 +770,11 @@ class JobManager:
         try:
             await kill_tree(proc.pid, force=False)
             await asyncio.wait_for(proc.wait(), timeout=3)
+            for _ in range(30):                   # l'outil est fini, ses enfants pas forcément
+                if not group_alive(proc.pid):
+                    return
+                await asyncio.sleep(0.1)
+            await kill_tree(proc.pid, force=True)
         except (ProcessLookupError, asyncio.TimeoutError):
             try:
                 await kill_tree(proc.pid, force=True)
@@ -728,6 +784,8 @@ class JobManager:
     async def shutdown(self) -> None:
         for job_id in list(self._procs):
             await self.cancel(job_id)
+        if self._pumps:                  # laisse les résultats déjà lus finir de se ranger
+            await asyncio.wait(list(self._pumps), timeout=5)
 
     # ── Historique ────────────────────────────────────────────────────────────
     @staticmethod
