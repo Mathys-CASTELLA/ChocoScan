@@ -46,12 +46,12 @@ les labs, le bug bounty et les missions autorisées.*
 
 | | |
 |---|---|
-| 🖱️ **Un clic par outil** | **122 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
+| 🖱️ **Un clic par outil** | **148 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
 | 🔎 **OSINT** | Adresses et format des identifiants, géolocalisation et fournisseurs de l'infrastructure, ports déjà vus par Shodan, SPF/DMARC, secrets GitHub, métadonnées des documents, employés LinkedIn, puis génération de la liste d'utilisateurs. |
 | 🏰 **Active Directory** | Un onglet rangé dans l'ordre d'une attaque : sans compte, avec un compte, puis domaine compromis (kerbrute, AS-REP, spraying, BloodHound, Kerberoasting, ADCS, délégations, ACL, secretsdump). |
 | 📶 **Wi-Fi** et ☁️ **Cloud** | Du mode moniteur au cassage de la clé ; de la recon Microsoft 365 et des buckets publics à Prowler, Pacu, AzureHound et ROADrecon. |
 | 🐳 **Conteneurs** | API Docker, kubelet, API Kubernetes et etcd exposés en Énumération ; boutons d'évasion de conteneur dans le shell. |
-| ▶️ **Playbooks et pilote automatique** | 8 playbooks enchaînent les outils, et **Tout lancer** enchaîne les playbooks selon les ports trouvés, puis écrit un rapport. |
+| ▶️ **Playbooks et pilote automatique** | 10 playbooks enchaînent les outils, et **Tout lancer** enchaîne les playbooks selon les ports trouvés, casse les hashes, tente un accès et une élévation (CTF), puis écrit un rapport. |
 | 🎯 **CVE sans faux positifs** | Recherchées en ligne sur le NVD pour la version exacte, triées par exploit public et exploitation connue (CISA KEV), avec un bouton **Vérifier**. |
 | 🔑 **Identifiants, hashes, utilisateurs** | Récoltés automatiquement, cassés en un clic avec le bon mode hashcat, réutilisés partout. |
 | 🐞 **Bug bounty** | Scope importé depuis la page du programme, débit et en-tête respectés, recon surveillée, pistes, comparateur deux comptes pour les IDOR, brouillons de rapport. |
@@ -79,6 +79,28 @@ chocoscan                 # ouvre l'interface dans le navigateur
 
 Pour utiliser **Claude** dans le [mode IA](#mode-ia--lia-de-ton-choix), ajoute son paquet (environ 50 Mo, facultatif) :
 `pipx inject chocoscan anthropic`, ou `pip install ".[claude]"`. Gemini, DeepSeek et les modèles locaux n'en ont pas besoin.
+
+### Depuis un ZIP
+
+Sans `git` : sur GitHub, **Code → Download ZIP**, puis ouvre un terminal là où se trouve le fichier.
+Sur Kali / Linux :
+
+```bash
+unzip ChocoScan-main.zip && cd ChocoScan-main
+pipx install .            # la première fois (ou après une mise à jour : pipx install --force .)
+pipx ensurepath           # la première fois : ajoute ~/.local/bin au PATH
+exec $SHELL               # recharge le terminal
+chocoscan                 # ensuite, cette seule commande suffit, depuis n'importe quel dossier
+```
+
+Si `chocoscan` te fait seulement entrer dans le dossier `chocoscan/` sans rien lancer, c'est que la
+commande n'est pas dans le PATH (zsh traite alors le nom comme un `cd`) : refais les deux lignes
+`pipx ensurepath` et `exec $SHELL`.
+
+Si `pipx` manque : `sudo apt install pipx && pipx ensurepath`, puis ouvre un nouveau terminal.
+Sous Windows, après avoir extrait le ZIP, lance [`install-windows.ps1`](install-windows.ps1) depuis le
+dossier extrait (il installe la dernière version depuis GitHub, voir [Sous Windows](#sous-windows)), puis
+tape `chocoscan` dans un nouveau terminal.
 
 Le terminal affiche une URL du type `http://127.0.0.1:8000/#t=…`. Le jeton après `#t=` protège
 l'interface (voir [Sécurité](#sécurité-et-garde-fous)) : garde l'URL complète.
@@ -418,7 +440,9 @@ aucun mot de passe n'est nécessaire (root ou `sudo` sans mot de passe), et seul
 
 ### Énumération
 
-SMB (smbclient, NetExec, enum4linux-ng), NFS, SNMP, et les **conteneurs exposés** :
+SMB (smbclient, NetExec, enum4linux-ng), NFS, SNMP, DNS (reverse et transfert de zone, dont les noms
+rejoignent la fiche), et les **conteneurs exposés**. Les mots de passe GPP (`cpassword`) trouvés dans
+SYSVOL sont déchiffrés et ajoutés aux identifiants :
 
 - **Partages SMB** : lister les partages en session nulle, invité (`-U guest%`) ou avec un
   identifiant, puis **SMB rapatrier les fichiers** (`smb-grab`) descend dans les partages lisibles
@@ -549,7 +573,7 @@ chaque appli par les routes qu'elle expose (`/api/v1/version`, `/health/readines
 - **ⓘ Détails** ouvre ce que renvoie le NVD : description complète, score et vecteur CVSS (lien vers
   la calculatrice du FIRST), CWE, et les liens de référence triés (exploits, correctifs, avis) avec leurs tags.
 - **⬇ Exploit EDB-xxxxx** copie l'exploit public depuis la copie locale d'Exploit-DB dans
-  `workspaces/<cible>/exploits/`, **sans droit d'exécution**. Rien ne se lance tout seul : relis-le, puis utilise l'atelier.
+  `workspaces/<cible>/exploits/`, **sans droit d'exécution**. Relis-le avant de le lancer (**▶ Lancer** ou l'atelier). Seul le [pilote automatique](#automatiser--playbooks-et-pilote-automatique) en lance un sans clic.
 - **🧪 Atelier Scripts / PoC** : écris, modifie et lance un script Python ou shell du workspace.
   `{target}`, `{domain}`, `{url}`, `{lhost}`, `{lport}` et `{ws_dir}` sont remplacés dans les arguments,
   et le script passe par le pivot si le routage est actif.
@@ -617,7 +641,8 @@ pour un module **Metasploit**, le bloc prêt à coller dans `msfconsole` (`use` 
 exploit public **Exploit-DB**, la copie dans le workspace en un clic. Et une fois l'exploit copié,
 **🎯 Adapter à la cible** lit son code et liste les valeurs en dur à régler (RHOST, RPORT, LHOST,
 LPORT, URL) avec la valeur suggérée à côté — fini de relire tout le PoC pour trouver quoi changer.
-ChocoScan ne lance jamais l'exploit : il prépare, tu exécutes sur une cible autorisée.
+**▶ Ouvrir msfconsole** charge le module avec ses options, sans taper `run` ; **▶ Lancer** exécute
+l'exploit Exploit-DB récupéré. Hors pilote automatique, rien ne part sans ton clic.
 
 **Bureau à distance.** NetExec (`nxc rdp`) ne fait que vérifier qu'un identifiant ouvre le RDP ;
 **xfreerdp** ouvre la vraie session graphique, avec le certificat auto-signé ignoré par défaut.
@@ -637,6 +662,14 @@ Plusieurs shells peuvent tourner en parallèle : la barre **Shells** permet de p
 de les nommer et de revoir leur historique. En terminal : `chocoscan shell <job> --ws <cible>`.
 
 <p align="center"><img src="docs/img/console-listener.png" width="820" alt="Listener netcat : shell reçu de la cible, id et sudo -l tapés dans la console, boutons PTY, linpeas, conteneur…"><br><sub><i>Listener netcat : shell reçu de la cible, id et sudo -l tapés dans la console, boutons PTY, linpeas, conteneur…</i></sub></p>
+
+**Autres raccourcis.**
+
+- Dans l'onglet **Services**, le bouton des **mots de passe par défaut** essaie une courte liste de
+  classiques (Tomcat, SSH, FTP, MySQL, PostgreSQL, MSSQL, VNC, Redis), sans force brute.
+- **Pass-the-hash** : Evil-WinRM, PsExec et WmiExec acceptent un hash NTLM récolté.
+- **Scripts `vuln` de nmap** : une faille prouvée (MS17-010, vsftpd…) devient une CVE confirmée, avec
+  son exploit proposé.
 
 #### Reverse shell en un clic
 
@@ -798,7 +831,9 @@ attendre l'arrêt du job (l'écran se met à jour en une ou deux secondes).
 
 | Playbook | Phase | Étapes |
 |---|---|---|
-| **Recon complète** | Recon | nmap → WhatWeb et ffuf sur chaque URL → ffuf vhosts (si domaine) → searchsploit |
+| **Recon complète** | Recon | nmap → reverse DNS (port 53) → WhatWeb, ffuf, versions des applis web, WPScan et nuclei → ffuf vhosts (si domaine) → searchsploit |
+| **Vhosts (domaine détecté)** | Recon | ffuf vhosts → transfert de zone DNS |
+| **Énumération conteneurs** | Énumération | API Docker, API Kubernetes et etcd, chacune si son port est ouvert |
 | **Recon approfondie** | Recon | nmap tous les ports → nmap `--script vuln` |
 | **Recon bug bounty** | Recon | subfinder → httpx → gau → katana (pas de scan de ports ni de vulnérabilités) |
 | **Prises de contrôle de sous-domaines** | Exploits | dnsx → nuclei `-tags takeover` |
@@ -810,11 +845,23 @@ attendre l'arrêt du job (l'écran se met à jour en une ou deux secondes).
 Chaque étape relit la fiche de la cible ; les outils absents sont sautés et signalés, et *Arrêter*
 stoppe tout.
 
-**🚀 Tout lancer** (tableau de bord, mode CTF) enchaîne les playbooks utiles : Recon complète, puis
-SMB/AD si un port s'y prête, Active Directory sur un DC (le domaine trouvé est appliqué), la
-réutilisation des identifiants, et la recon approfondie. Il respecte le scope et ne lance aucun
-exploit. À la fin, il écrit un **rapport Markdown** (services, CVE fiables, noms d'hôte, URLs,
-identifiants masqués, prochaines actions, commandes lancées) dans `workspaces/<cible>/rapports/`.
+**🚀 Tout lancer** (tableau de bord, mode CTF seulement) enchaîne, chacun si la cible s'y prête :
+
+1. Recon complète, recon approfondie (tous les ports), vhosts, SMB/AD, conteneurs, Active Directory
+   sur un DC et réutilisation des identifiants ;
+2. le **cassage des hashes** récoltés avec hashcat (5 minutes au plus par type), puis de nouveau
+   Active Directory et la réutilisation des identifiants si un mot de passe est sorti ;
+3. une **tentative d'accès initial** : le meilleur exploit **Exploit-DB** est copié et **lancé sans
+   clic**. Les modules Metasploit ne sont jamais lancés ;
+4. une **tentative d'élévation** si un shell est connecté : sonde PrivEsc, puis la meilleure piste
+   est envoyée dans le shell.
+
+> ⚠️ À l'étape 3, ChocoScan exécute **sur ta machine** un script public que tu n'as pas relu.
+> Réserve **Tout lancer** aux box de CTF et aux labs, de préférence dans une VM. Pour garder la main,
+> lance les playbooks un par un.
+
+À la fin, il écrit un **rapport Markdown** (services, CVE fiables, noms d'hôte, URLs, identifiants
+masqués, prochaines actions, commandes lancées) dans `workspaces/<cible>/rapports/`.
 
 ---
 
@@ -1158,7 +1205,8 @@ ChocoScan lance des commandes sur ta machine, donc :
   lien de résultat n'est cliquable que s'il est en `http(s)` ;
 - le mode IA n'envoie rien sans ton clic, montre ce qui part, masque les secrets et **n'exécute
   jamais de commande** ;
-- un exploit copié n'est ni rendu exécutable, ni lancé sans ton clic dans l'atelier Scripts / PoC ;
+- un exploit copié n'est pas rendu exécutable et attend ton clic, **sauf avec 🚀 Tout lancer** (mode CTF),
+  qui lance tout seul un exploit Exploit-DB et une tentative d'élévation ;
 - installer un outil depuis GitHub exécute le code de son auteur : seuls les liens `github.com`
   sont acceptés, la commande est affichée avant confirmation, et rien n'est lancé avec `sudo`.
 
@@ -1175,7 +1223,7 @@ Environ 25 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune �
 chocoscan/
 ├── cli.py          chocoscan gui | tools | wordlists | session | shell, et les outils intégrés lancés comme des jobs
 ├── server.py       API FastAPI + WebSocket + page unique
-├── tools.yaml      registre des 122 outils : phases, options, modes, playbooks
+├── tools.yaml      registre des 148 outils : phases, options, modes, playbooks
 ├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
 ├── filecache.py    fichiers YAML relus seulement quand ils changent
