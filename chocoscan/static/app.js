@@ -1327,7 +1327,8 @@ function render() {
       "Dans l'ordre d'une attaque : d'abord sans compte (domaine, utilisateurs, AS-REP roasting, spraying), puis avec un compte "
       + "(onglet Identifiants : NetExec LDAP, BloodHound, Kerberoasting, ADCS, délégations, ACL), enfin secretsdump une fois admin du domaine."
       + (S.state.domain ? "" : " Renseigne d'abord le domaine (ex : corp.local) : « LDAP contextes » le trouve sans compte.")));
-    $("#extra").append(...[clockBlock(), kerberosBlock(), adAlsoBlock()].filter(Boolean));
+    $("#extra").append(...[questsOn() ? questsBlock() : null, clockBlock(), kerberosBlock(), adAlsoBlock(),
+      findingsBlock(["adcs", "ad"])].filter(Boolean));
   }
   if (S.phase === "wifi") {
     $("#phase-actions").prepend(h("p", { class: "hint" },
@@ -3744,7 +3745,7 @@ async function probeActiveShell(os) {
   return out;
 }
 
-const QUEST_CAT = { enum: "🔎", foothold: "🚪", stabilize: "⌨️", user: "🚩", privesc: "🪜", root: "👑", loot: "💰", pivot: "🌐", creds: "🔑", exploit: "💥" };
+const QUEST_CAT = { enum: "🔎", foothold: "🚪", stabilize: "⌨️", user: "🚩", privesc: "🪜", root: "👑", loot: "💰", pivot: "🌐", creds: "🔑", exploit: "💥", ad: "🏰" };
 
 // Journal de quêtes : chaque piste devient une mission à valider, façon RPG.
 function questsBlock() {
@@ -3804,7 +3805,7 @@ function questsBlock() {
 
   // Quêtes d'énumération : ouvrir l'outil, le Repeater ou l'onglet. Rien ne part sans ton clic.
   const enumActions = (q) => {
-    if (q.cat !== "enum") return null;
+    if (q.cat !== "enum" && q.cat !== "ad") return null;
     const tool = q.tool && S.reg.tools.find((t) => t.id === q.tool);
     return h("div", { class: "row left" },
       tool ? h("button", { class: "small", onclick: () => runDialog(tool, q.values) }, `▶ ${tool.name}`) : null,
@@ -3839,7 +3840,8 @@ function questsBlock() {
       q.why ? h("p", { class: "muted small" }, q.why) : null,
       q.command ? h("div", { class: "row left quest-cmd" },
         h("code", { class: "grow mono" }, q.command),
-        h("button", { class: "small", onclick: () => sendCmd(q.command), title: "Envoyer au shell actif (tu valides en cliquant)" }, "▶ Shell"),
+        // Les commandes AD partent de ta machine, pas du shell de la cible
+        q.cat === "ad" ? null : h("button", { class: "small", onclick: () => sendCmd(q.command), title: "Envoyer au shell actif (tu valides en cliquant)" }, "▶ Shell"),
         h("button", { class: "ghost small", onclick: () => copyText(q.command, "Commande copiée") }, "Copier"),
         ...extras) : (extras.length ? h("div", { class: "row left" }, ...extras) : null),
       enumActions(q),

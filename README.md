@@ -493,6 +493,14 @@ droits root (ports privilégiés, sockets bruts) et sont marqués **bruyant**.
 
 <p align="center"><img src="docs/img/tableau-de-bord-ad.png" width="820" alt="Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré"><br><sub><i>Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré</i></sub></p>
 
+**Chemins d'attaque.** Les sorties de BloodHound (le zip collecté), de `bloodyAD get writable`, de Certipy et de
+findDelegation sont lues et croisées avec les comptes dont tu as un identifiant. Chaque droit exploitable devient une
+quête dans l'onglet : « john : ForceChangePassword sur mary », « AD CS ESC1 », « chemin vers le domaine en 3 étapes »,
+avec la commande à copier ou l'outil à ouvrir. Un mot de passe trouvé plus tard fait apparaître les droits de ce compte
+sans relancer la collecte. Le mot de passe n'est jamais écrit dans la commande (`<MDP>`), et rien n'est lancé sans toi.
+La lecture couvre les cas courants, pas tout ce que montre BloodHound : GPO, relations de confiance et sessions restent
+à regarder dans BloodHound CE.
+
 ### Recherche d'exploits et CVE
 
 Il n'y a pas de base de CVE locale (sauf le catalogue KEV, voir plus bas). Après chaque scan nmap, ChocoScan interroge

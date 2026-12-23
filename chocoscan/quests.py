@@ -17,6 +17,7 @@ import re
 import shlex
 from urllib.parse import parse_qsl, urlsplit
 
+from chocoscan import adpaths
 from chocoscan.postexploit import GTFOBINS_REF, section
 from chocoscan.postexploit import _gtfo_key as gtfo_key
 from chocoscan.workspace import State
@@ -514,11 +515,12 @@ def _enum_quests(state: State, sig: dict) -> list[dict]:
 
 # ── Assemblage ───────────────────────────────────────────────────────────────
 
-def build(state: State, sessions: list[dict] | None = None) -> dict:
+def build(state: State, sessions: list[dict] | None = None, ad: dict | None = None) -> dict:
     sig = _signals(state, sessions or [])
     done, hidden = set(state.quest_done or []), set(state.quest_hidden or [])
     quests = _main_line(sig)
-    for q in _enum_quests(state, sig) + _side_quests(state) + _entry_quests(state, sig):
+    ad_quests = [] if sig["root_flag"] else adpaths.quests(state, ad or {})
+    for q in ad_quests + _enum_quests(state, sig) + _side_quests(state) + _entry_quests(state, sig):
         if q["id"] in hidden:
             continue
         if q["id"] in done:

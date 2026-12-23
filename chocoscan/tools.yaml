@@ -1203,6 +1203,7 @@ tools:
     name: BloodHound (collecte CE)
     phase: ad
     needs: bloodhound-ce-python
+    parser: bloodhound
     cmd: bloodhound-ce-python -d {domain} -u {user} -p {password} -ns {target} {options} --zip
     help: Collecte l'AD pour BloodHound CE avec un compte du domaine. Le zip est dans le dossier du job, à importer dans BloodHound.
     options:
@@ -1233,6 +1234,7 @@ tools:
     name: Certipy (ADCS)
     phase: ad
     needs: certipy-ad
+    parser: certipy
     cmd: certipy-ad find -u {user}@{domain} -p {password} -dc-ip {target} -stdout {options}
     help: Cherche les modèles de certificats vulnérables (ESC1 à ESC16) avec un compte du domaine.
     options:
@@ -1247,6 +1249,7 @@ tools:
     name: Délégations (impacket)
     phase: ad
     needs: impacket-findDelegation
+    parser: delegation
     cmd: impacket-findDelegation {domain}/{user}:{password} -dc-ip {target} {options}
     help: Liste les délégations Kerberos (non contrainte, contrainte, RBCD). Une délégation mal placée mène souvent à l'admin du domaine.
     options:
@@ -1260,6 +1263,7 @@ tools:
     name: bloodyAD (objets modifiables)
     phase: ad
     needs: bloodyAD
+    parser: writable
     cmd: bloodyAD --host {target} -d {domain} -u {user} -p {password} get writable {options}
     help: Ce que ton compte peut modifier dans l'AD (droits ACL). Lecture seule, rien n'est changé. Croise avec les chemins BloodHound.
     options:
