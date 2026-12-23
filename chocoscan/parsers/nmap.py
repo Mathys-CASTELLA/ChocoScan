@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from chocoscan.parsers import ParseResult
-from chocoscan.workspace import Finding, HostName, Service
+from chocoscan.workspace import Finding, HostName, Service, serves_domain
 
 HTTP_NAMES = {"http", "https", "http-proxy", "http-alt", "ssl/http", "ssl/https"}
 REDIRECT_RE = re.compile(r"redirect to https?://([A-Za-z0-9.-]+)")
@@ -71,7 +71,8 @@ def _is_vulnerable(output: str) -> bool:
     return bool(output) and bool(_VULN_RE.search(output)) and not _NOT_VULN_RE.search(output)
 
 
-def parse_xml(xml_text: str, domain: str = "") -> ParseResult:
+def parse_xml(xml_text: str, domain: str = "", state=None) -> ParseResult:
+    """`state` : sur une cible réseau, seule la machine qui porte le domaine a ses URLs sur ce nom."""
     res = ParseResult()
     root = ET.fromstring(xml_text)
     for host in root.findall("host"):
@@ -80,9 +81,10 @@ def parse_xml(xml_text: str, domain: str = "") -> ParseResult:
                                  host.find("address")) if a is not None), None)
         ip = addr.get("addr", "unknown") if addr is not None else "unknown"
 
+        web_host = domain if domain and (state is None or serves_domain(state, ip, domain)) else ip
         for port in host.findall("ports/port"):
-            state = port.find("state")
-            if state is None or state.get("state") != "open":
+            st = port.find("state")
+            if st is None or st.get("state") != "open":
                 continue
             s = port.find("service")
             raw_name = s.get("name", "") if s is not None else ""
@@ -101,7 +103,7 @@ def parse_xml(xml_text: str, domain: str = "") -> ParseResult:
             )
             res.services.append(svc)
             if svc.protocol == "tcp" and is_http(svc, tunnel):
-                res.urls.append(service_url(svc, domain or ip, tunnel))
+                res.urls.append(service_url(svc, web_host, tunnel))
 
             m = LDAP_DOMAIN_RE.search(svc.extrainfo)
             if m and svc.name.startswith("ldap"):
@@ -148,12 +150,12 @@ def parse(base: Path, console: str, state) -> ParseResult:
     text = xml.read_text(encoding="utf-8", errors="replace")
     dom = getattr(state, "domain", "") if state is not None else ""
     try:
-        return parse_xml(text, dom)
+        return parse_xml(text, dom, state)
     except ET.ParseError:
         fixed = repair_xml(text)
         if not fixed:
             return ParseResult()            # fichier vide : scan arrêté avant le premier hôte
         try:
-            return parse_xml(fixed, dom)
+            return parse_xml(fixed, dom, state)
         except ET.ParseError:
             return ParseResult()

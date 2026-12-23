@@ -345,8 +345,8 @@ def refresh(state, lookup=None, known: dict[str, Known] | None = None,
         if prev and prev is not f:
             f.job, f.proofs = prev.job, prev.proofs
     fresh += [f for f in old.values() if f.proofs]
-    fresh += nmap_vuln_findings(state, known, {f.cve for f in fresh})
-    fresh += cgi_shellshock_findings(state, known, {f.cve for f in fresh})
+    fresh += nmap_vuln_findings(state, known, _places(fresh), old)
+    fresh += cgi_shellshock_findings(state, known, _places(fresh), old)
     state.findings = [f for f in state.findings if f.source != "cve"] + fresh
     return len(fresh)
 
@@ -372,8 +372,25 @@ def _script_to_known(known: dict[str, Known]) -> dict[str, Known]:
     return out
 
 
-def nmap_vuln_findings(state, known: dict[str, Known], already: set[str]) -> list[Finding]:
-    """Résultats « cve » confirmés tirés des scripts vuln de nmap déjà VULNERABLE dans l'état."""
+def _places(findings: list[Finding]) -> set[tuple]:
+    """Où chaque CVE est déjà signalée : {(cve, hôte, port)}."""
+    return {(f.cve, f.host, f.port) for f in findings}
+
+
+def _covered(places: set[tuple], cve_id: str, host: str, port: int | None) -> bool:
+    """CVE déjà signalée sur cet hôte et ce port (un script nmap « hôte » n'a pas de port : l'hôte suffit)."""
+    return any(c == cve_id and h == host and (p == port or p is None or port is None) for c, h, p in places)
+
+
+def _judged(old: dict | None, cve_id: str, host: str, port: int | None) -> Finding | None:
+    """Le résultat déjà tranché par une vérification (confirmé ou écarté) : un recalcul ne l'oublie pas."""
+    prev = (old or {}).get((cve_id, host, port))
+    return prev if prev and prev.confidence in (CONFIRMED, DISMISSED) else None
+
+
+def nmap_vuln_findings(state, known: dict[str, Known], already: set[tuple], old: dict | None = None) -> list[Finding]:
+    """Résultats « cve » confirmés tirés des scripts vuln de nmap déjà VULNERABLE dans l'état.
+    `already` : (cve, hôte, port) déjà signalés ; `old` : résultats du calcul précédent."""
     by_script = _script_to_known(known)
     out, seen = [], set(already)
     for f in state.findings:
@@ -381,9 +398,13 @@ def nmap_vuln_findings(state, known: dict[str, Known], already: set[str]) -> lis
             continue
         m = _SCRIPT_IN_TITLE.match(f.title)
         kn = by_script.get(m.group(1)) if m else None
-        if kn is None or kn.id in seen:
-            continue                                    # script inconnu, ou CVE déjà trouvée par le NVD
-        seen.add(kn.id)
+        if kn is None or _covered(seen, kn.id, f.host, f.port):
+            continue                                    # script inconnu, ou CVE déjà trouvée ici par le NVD
+        seen.add((kn.id, f.host, f.port))
+        prev = _judged(old, kn.id, f.host, f.port)
+        if prev:
+            out.append(prev)
+            continue
         where = (f"{f.host}:{f.port}" if f.port else f.host) or "la cible"
         bits = [where, "confirmé par le script nmap"]
         if kn.exploit:
@@ -404,12 +425,13 @@ def nmap_vuln_findings(state, known: dict[str, Known], already: set[str]) -> lis
 _CGI_SCRIPT = re.compile(r"/cgi-bin/[^/]+\.(?:sh|cgi|pl)$", re.I)
 
 
-def cgi_shellshock_findings(state, known: dict[str, Known], already: set[str]) -> list[Finding]:
+def cgi_shellshock_findings(state, known: dict[str, Known], already: set[tuple],
+                            old: dict | None = None) -> list[Finding]:
     """Un résultat « cve » Shellshock par script CGI trouvé (hôte:port), à vérifier à la main."""
     kn = known.get("CVE-2014-6271")
-    if kn is None or kn.id in already:
+    if kn is None:
         return []
-    out, seen = [], set()
+    out, seen = [], set(already)
     for f in state.findings:
         if f.source not in ("gobuster", "ffuf", "feroxbuster") or not f.url:
             continue
@@ -420,9 +442,13 @@ def cgi_shellshock_findings(state, known: dict[str, Known], already: set[str]) -
             continue
         host = p.hostname or f.host
         port = p.port or (443 if p.scheme == "https" else 80)
-        if (host, port) in seen:
+        if _covered(seen, kn.id, host, port):
             continue
-        seen.add((host, port))
+        seen.add((kn.id, host, port))
+        prev = _judged(old, kn.id, host, port)
+        if prev:
+            out.append(prev)
+            continue
         bits = [f.url, "en-tête HTTP forgé (User-Agent)"]
         if kn.exploit:
             bits.append(kn.exploit)

@@ -3399,6 +3399,9 @@ const BOUNTY_SOURCES = new Set(["manuel", "nuclei", "urls", "arjun", "takeover",
 // ── Preuves liées ───────────────────────────────────────────────────────────
 
 const findingRef = (f) => ({ source: f.source, title: f.title, url: f.url || "", host: f.host || "", port: f.port ?? null });
+// Machine d'un résultat nmap : « … sur le port 80 » ne dit pas laquelle, sur un réseau
+const nmapPlace = (f) => f.source === "nmap" && f.host && !f.title.includes(f.host)
+  ? (f.port ? `${f.host.includes(":") ? `[${f.host}]` : f.host}:${f.port}` : f.host) : "";
 const sameFinding = (a, b) => JSON.stringify(findingRef(a)) === JSON.stringify(findingRef(b));
 
 /** Les preuves d'un résultat : voir, ouvrir l'origine, retirer. */
@@ -3461,10 +3464,10 @@ function linkProof(origin, url = "") {
   const ul = h("ul", { class: "proof-pick" });
   const draw = () => {
     const q = flt.value.toLowerCase();
-    const hits = known.filter((f) => `${f.source} ${f.title} ${f.url} ${f.target || ""}`.toLowerCase().includes(q));
+    const hits = known.filter((f) => `${f.source} ${f.title} ${f.url} ${f.target || ""} ${nmapPlace(f)}`.toLowerCase().includes(q));
     ul.replaceChildren(...hits.slice(0, 40).map((f) => h("li", {}, h("button", { class: "ghost", onclick: () => link({ finding: findingRef(f) }) },
       h("span", { class: `badge src-${f.source}` }, f.source), " ", f.title,
-      h("span", { class: "muted small" }, ` ${f.source === "cve" ? f.target || "" : f.url || ""}`)))),
+      h("span", { class: "muted small" }, ` ${f.source === "cve" ? f.target || "" : f.url || nmapPlace(f)}`)))),
     hits.length > 40 ? h("li", { class: "muted small" }, `… et ${hits.length - 40} autres : filtre pour les voir`) : hits.length ? "" : h("li", { class: "muted small" }, "Aucun résultat ne correspond."));
   };
   flt.oninput = draw; draw();
@@ -4249,7 +4252,7 @@ function findingsBlock(sources) {
     let rows = all.filter((f) =>
       (!R.source || f.source === R.source) &&
       (!R.status.size || R.status.has(f.status)) &&
-      (!q || `${f.title} ${f.detail} ${f.url} ${f.description || ""} ${(f.cwes || []).join(" ")}`.toLowerCase().includes(q)));
+      (!q || `${f.title} ${f.detail} ${f.url} ${nmapPlace(f)} ${f.description || ""} ${(f.cwes || []).join(" ")}`.toLowerCase().includes(q)));
     const { key, dir } = R.sort;
     const val = (f) => key === "confidence" ? (f.confidence ? CONF_ORDER[f.confidence] * 100 - (f.kev ? 20 : 0) - (f.exploit ? 10 : 0) - (f.score || 0) : null)
       : key === "score" ? (f.score == null ? null : -f.score) : f[key];
@@ -4272,6 +4275,7 @@ function findingsBlock(sources) {
       if (k === "score") return h("td", {}, f.score != null ? h("span", { class: `cvss ${f.score >= 9 ? "crit" : f.score >= 7 ? "high" : f.score >= 4 ? "med" : "low"}` }, f.score.toFixed(1)) : "");
       // Lien seulement vers une vraie URL web (pas un ARN, ni javascript:)
       if (k === "title") return h("td", {}, /^https?:\/\//i.test(f.url || "") ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, linkify(f.title)),
+        nmapPlace(f) ? h("span", { class: "muted small" }, ` ${nmapPlace(f)}`) : null,
         f.severity ? h("span", { class: `badge sev sev-${f.severity}` }, f.severity) : null,
         f.kev ? h("span", { class: "badge kev", title: "Catalogue CISA des vulnérabilités exploitées (KEV)" }, "🔥 exploitée") : null,
         f.kev_recent ? h("span", { class: "badge kev-recent", title: `Ajoutée au KEV le ${f.kev_recent} : techno détectée, mais la version visible ne dit pas si le correctif est appliqué` }, "KEV récente · vérifier le build") : null,

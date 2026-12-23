@@ -8,18 +8,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from chocoscan.hashes import match_cracked
 from chocoscan.parsers import ParseResult
 
 MARK = "CHOCOSCAN_CRACKED_HASH:"
 
 
 def parse(base: Path, console: str, state) -> ParseResult:
-    cracked = []
-    for line in console.splitlines():
-        if not line.startswith(MARK):
-            continue
-        rest = line[len(MARK):]
-        h, _, password = rest.rpartition(":")
-        if h and password:
-            cracked.append((h, password))
-    return ParseResult(cracked=cracked)
+    lines = [line[len(MARK):] for line in console.splitlines() if line.startswith(MARK)]
+    return ParseResult(cracked=[(h, pwd) for h, pwd in match_cracked(lines, state.creds) if pwd])

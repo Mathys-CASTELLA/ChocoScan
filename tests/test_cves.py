@@ -354,5 +354,5 @@ def test_cve_du_nvd_prime_sur_le_script_nmap():
     st = State("box", "10.10.10.3")
     st.findings = [__import__("chocoscan.workspace", fromlist=["Finding"]).Finding(
         source="nmap", title="distcc-cve2004-2687 sur le port 3632", host="10.10.10.3", port=3632)]
-    out = nmap_vuln_findings(st, load_known(), already={"CVE-2004-2687"})
+    out = nmap_vuln_findings(st, load_known(), already={("CVE-2004-2687", "10.10.10.3", 3632)})
     assert out == []

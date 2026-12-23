@@ -10,7 +10,7 @@ import time
 from chocoscan import hostsfile
 from chocoscan.cves import CONFIRMED, PROBABLE, VERIFY
 from chocoscan.parsers.nmap import is_http, service_url
-from chocoscan.workspace import FUZZ_SOURCES, SUSPICIOUS_DESC
+from chocoscan.workspace import FUZZ_SOURCES, SUSPICIOUS_DESC, serves_domain
 
 CATEGORIES = [
     # (id, libellé, noms de service, ports)
@@ -65,7 +65,8 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
         h["ports"].append({
             "port": s.port, "protocol": s.protocol, "name": s.name, "product": s.product,
             "version": s.version, "category": category(s), "cves": port_cves, "cves_verify": to_verify,
-            "urls": [u for u in (service_url(s, state.domain or s.host), service_url(s, s.host))
+            "urls": [u for u in (service_url(s, state.domain if serves_domain(state, s.host) else s.host),
+                                   service_url(s, s.host))
                      if u in state.urls][:1] if is_http(s) else [],
         })
 

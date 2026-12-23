@@ -521,6 +521,24 @@ def merge_users(state: State, users: list[DomUser]) -> int:
     return added
 
 
+def serves_domain(state: State, ip: str, domain: str = "") -> bool:
+    """
+    Vrai si le domaine désigne cette machine : ses URLs passent alors sur le nom. Sur une cible
+    réseau (10.0.0.0/24), une seule machine le porte ; les autres gardent leur IP, sinon tous les
+    sites auraient la même URL.
+    """
+    domain = (domain or state.domain).lower()
+    if not domain:
+        return False
+    target = _network(state.target)
+    if target is None or target.num_addresses == 1:
+        return target is None or _network(ip) == target
+    owner = next((h.ip for h in state.hostnames if h.name.lower() == domain), None)
+    if owner is not None:
+        return ip == owner
+    return {s.host for s in state.services} == {ip}        # une seule machine connue : c'est elle
+
+
 def apply_domain(state: State, domain: str) -> None:
     """Définit le domaine : il entre dans le scope et les URLs web passent sur le nom."""
     from chocoscan.parsers.nmap import is_http, service_url
@@ -529,7 +547,8 @@ def apply_domain(state: State, domain: str) -> None:
         state.scope.append(domain)
     if domain:
         state.urls = list(dict.fromkeys(
-            [service_url(s, domain) for s in state.services if is_http(s)] + state.urls))
+            [service_url(s, domain) for s in state.services if is_http(s) and serves_domain(state, s.host)]
+            + state.urls))
 
 
 def _is_ip(value: str) -> bool:
@@ -582,7 +601,10 @@ FUZZ_SOURCES = ("ffuf", "gobuster", "feroxbuster")
 
 
 def _finding_key(f: Finding) -> tuple:
-    return ("fuzz" if f.source in FUZZ_SOURCES else f.source, f.title, f.url)
+    if f.source in FUZZ_SOURCES:
+        return ("fuzz", f.title, f.url)
+    # Hôte et port : sur un réseau, « http-vuln-x sur le port 80 » peut toucher plusieurs machines
+    return (f.source, f.title, f.url, f.host, f.port)
 
 
 def merge_results(state: State, services=(), urls=(), findings=()) -> None:
