@@ -3496,7 +3496,7 @@ async function bountyReport(f) {
         h("button", { class: "ghost small", title: "L'ajouter à « Mes rapports » pour suivre son statut et sa prime",
           onclick: () => submissionDialog({ title: f.title, severity: f.severity || "", finding: `${f.source}:${f.title}`, status: "brouillon" }) }, "📌 Suivre ce rapport"),
         aiOn() ? h("button", { class: "ghost small", title: "Mode IA : réécrire le résumé et l'impact, marquer ce qui manque (sans rien inventer)",
-          onclick: () => { $("#dlg-exploit").close(); aiAsk({ kind: "report", source: f.source, title: f.title, url: f.url || "" }); } }, "🤖 Améliorer avec l'IA") : null),
+          onclick: () => { $("#dlg-exploit").close(); aiAsk({ kind: "report", ...findingRef(f) }); } }, "🤖 Améliorer avec l'IA") : null),
       h("pre", { class: "xpl-code report-md" }, text));
     if (!$("#dlg-exploit").open) $("#dlg-exploit").showModal();
   } catch (e) { toast(e.message, true); }
@@ -3514,7 +3514,7 @@ function scriptButtons(f) {
     rep ? h("button", { class: "ghost small", title: "Ouvrir cette URL dans le Repeater HTTP pour la modifier et la renvoyer",
       onclick: () => repeaterDialog(f.request && f.request.url ? { ...f.request } : { method: "GET", url: f.url, headers: "", body: "" }) }, "🔁 Repeater") : null,
     aiOn() ? h("button", { class: "ghost small", title: "Mode IA : faux positif ? comment le vérifier à la main ? impact ?",
-      onclick: () => aiAsk({ kind: "finding", source: f.source, title: f.title, url: f.url || "" }) }, "🤖 Analyser") : null,
+      onclick: () => aiAsk({ kind: "finding", ...findingRef(f) }) }, "🤖 Analyser") : null,
     report ? h("button", { class: "ghost small", title: "Brouillon de rapport (HackerOne, YesWeHack, Intigriti)",
       onclick: () => bountyReport(f) }, "📝 Rapport") : null,
     check ? h("button", { class: "ghost small", title: "Script bash qui lance la vérification (ne fait que tester)",
@@ -3564,7 +3564,7 @@ async function accessDialog(f) {
 async function fetchExploit(id) {
   try {
     const info = await api(`/api/workspaces/${S.ws}/exploits`, { method: "POST", body: { edb: id } });
-    toast(`EDB-${id} copié dans le workspace`);
+    toast(info.kept ? `EDB-${id} est déjà dans le workspace : ta version est gardée` : `EDB-${id} copié dans le workspace`);
     await showExploit(info);
     if (S.phase === "exploits") render();
   } catch (e) {

@@ -28,7 +28,7 @@ l'utilisateur (Metasploit à part, l'Atelier Scripts lance les PoC copiés).
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from chocoscan import exploits
 from chocoscan.cves import CONFIRMED, PROBABLE, VERIFY, DISMISSED

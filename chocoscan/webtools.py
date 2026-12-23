@@ -208,6 +208,8 @@ def say(*parts) -> None:
 def js_targets(ws, state, limit: int) -> list[str]:
     seen, out = set(), []
     for u in ws.endpoints():
+        if "js" not in u.lower():                      # des dizaines de milliers d'URLs : on écarte sans découper
+            continue
         p = urlsplit(u)
         if not p.path.lower().endswith((".js", ".mjs")) or not in_scope(u, state):
             continue

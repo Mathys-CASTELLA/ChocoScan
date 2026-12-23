@@ -301,6 +301,8 @@ def mail_security(domain: str, mx: list[str], txt: list[str], dmarc: list[str]) 
     m = re.search(r"([~+?-])all\b", spf)
     if m:
         spf_all = m.group(1) + "all"
+    elif re.search(r"\bredirect=\S", spf, re.I):
+        spf_all = "redirect"                 # la règle finale est dans l'enregistrement de l'autre domaine
     issues = []
     if not spf:
         issues.append("pas d'enregistrement SPF")
