@@ -22,7 +22,8 @@ from urllib.parse import urlsplit
 
 from chocoscan import filecache
 
-NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+NAME_RE = re.compile(r"^(?!\.{1,2}\Z)[A-Za-z0-9_.-]{1,64}\Z")
+RESERVED_NAMES = {"_install"}               # dossier des installations d'outils
 HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$")
 # En-tête imposé par un programme de bug bounty (ex : « X-Bug-Bounty: pseudo »)
 HEADER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}: ?[^\r\n\x00]{1,256}$")
@@ -371,6 +372,13 @@ def check_scope(values: dict[str, str], scope: list[str], exclude=()) -> None:
 
 # ── Stockage ──────────────────────────────────────────────────────────────────
 
+def check_new_name(name: str) -> str:
+    """Nom d'une cible : un nom en « . » est réservé aux dossiers de passage, que la liste cache."""
+    if not NAME_RE.match(name or "") or name.startswith(".") or name in RESERVED_NAMES:
+        raise ValueError("Nom de cible invalide (lettres, chiffres, . _ -, sans point au début)")
+    return name
+
+
 class Workspace:
     _locks: dict[str, threading.Lock] = {}
 
@@ -391,6 +399,7 @@ class Workspace:
 
     def create(self, target: str, domain: str = "", scope: list[str] | None = None,
                mode: str = "ctf", exclude: list[str] | None = None, header: str = "") -> State:
+        check_new_name(self.name)
         target = validate_scope_entry(target)
         scope = [validate_scope_entry(s) for s in (scope or [])] or [target]
         exclude = [validate_scope_entry(s) for s in (exclude or [])]

@@ -11,6 +11,7 @@ et un petit rapport à la fin.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import time
 import uuid
@@ -18,6 +19,7 @@ from pathlib import Path
 
 from chocoscan import hostsfile, journal, logins
 from chocoscan.dashboard import ENUM_PORTS
+from chocoscan.jobs import StopRefused
 from chocoscan.playbooks import Run
 
 DC_PORTS = {88, 389, 3268}
@@ -171,7 +173,8 @@ async def crack_hashes(runner, ws, registry, run_: Run) -> int:
         try:
             await asyncio.wait_for(runner.jobs.wait(job.id), CRACK_WAIT)
         except asyncio.TimeoutError:
-            await runner.jobs.cancel(job.id)
+            with contextlib.suppress(StopRefused):
+                await runner.jobs.cancel(job.id)
             run_.log.append(f"  ⏭ mode {mode} : {CRACK_WAIT}s écoulées, cassage interrompu")
     after = {(c.user, c.secret) for c in ws.load().creds if c.kind == "mot de passe"}
     new = len(after - before)

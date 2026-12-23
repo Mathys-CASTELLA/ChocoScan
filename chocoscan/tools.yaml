@@ -1910,7 +1910,7 @@ tools:
     name: Mots de passe par défaut (MySQL)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_mysql5} -s {db_port} {options} {mode} mysql5://{target}
+    cmd: hydra -C {defaultcreds_mysql} -s {db_port} {options} {mode} mysql://{target}
     parser: hydra
     help: "Essaie root sans mot de passe, root:root, root:toor, admin:admin sur ce port MySQL."
     modes:
@@ -1949,27 +1949,27 @@ tools:
     name: Mots de passe par défaut (VNC)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_vnc} -s {vnc_port} {options} {mode} vnc://{target}
+    cmd: hydra -P {defaultcreds_vnc} -s {vnc_port} {options} {mode} vnc://{target}
     parser: hydra
     help: "VNC n'a qu'un mot de passe (pas d'utilisateur) : essaie password, vnc, admin, 123456 sur ce port."
     modes:
       ctf: "-t 4"
       reel: "-t 1 -W 5"
     highlight:
-      - 'login:\s+\S+\s+password:'
+      - 'host:\s+\S+\s+password:'
 
   - id: defaultcreds-redis
     name: Mots de passe par défaut (Redis)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_redis} -s {redis_port} {options} {mode} redis://{target}
+    cmd: hydra -P {defaultcreds_redis} -s {redis_port} {options} {mode} redis://{target}
     parser: hydra
     help: "Redis n'a qu'un mot de passe (AUTH) : essaie foobared, redis, admin sur ce port. Souvent sans authentification du tout : vérifie aussi redis-cli directement."
     modes:
       ctf: "-t 4"
       reel: "-t 1 -W 5"
     highlight:
-      - 'login:\s+\S+\s+password:'
+      - 'host:\s+\S+\s+password:'
 
   # ── Pivot / Mouvement latéral ────────────────────────────────────────────────
   # Ces outils tournent côté attaquant ; la partie à poser sur la cible (client

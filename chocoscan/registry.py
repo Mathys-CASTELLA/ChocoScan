@@ -56,7 +56,7 @@ PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashc
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.
 AUTO_VARS = {"out", "out_dir", "out_name", "subdomains_file", "urls_file", "ws_dir",
-             "defaultcreds_ssh", "defaultcreds_ftp", "defaultcreds_mysql5", "defaultcreds_postgres",
+             "defaultcreds_ssh", "defaultcreds_ftp", "defaultcreds_mysql", "defaultcreds_postgres",
              "defaultcreds_mssql", "defaultcreds_vnc", "defaultcreds_redis"}
 
 
@@ -77,6 +77,8 @@ if winsupport.WINDOWS:
 WIN_EXT = (".exe", ".com")
 # Windows : où mettre les listes de mots quand l'outil tourne en natif (Kali garde les siennes)
 WIN_PATHS = {"/usr/share/seclists": "~/tools/SecLists", "/usr/share/wordlists": "~/tools/wordlists"}
+# hashcat 7 a renommé best64.rule en best66.rule : avec l'ancien nom, il s'arrête sans rien casser
+HASHCAT_RULES = Path("/usr/share/hashcat/rules")
 # Homonymes à ignorer : /usr/bin/httpx de Kali est le client HTTP Python (python3-httpx),
 # pas le httpx de ProjectDiscovery.
 PYTHON_IMPOSTORS = {"httpx"}
@@ -454,6 +456,13 @@ def mode_args(tool: Tool, mode: str) -> str:
     return tool.modes.get(MODE_FALLBACK.get(mode, ""), "")
 
 
+def _hashcat_rule(arg: str) -> str:
+    if arg == "/usr/share/hashcat/rules/best64.rule" and not (HASHCAT_RULES / "best64.rule").exists() \
+            and (HASHCAT_RULES / "best66.rule").exists():
+        return str(HASHCAT_RULES / "best66.rule")
+    return arg
+
+
 def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = None,
                mode: str = "ctf", header: str = "", rate: float = 0, force_rate: bool = False) -> list[str]:
     """
@@ -475,7 +484,7 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
         from chocoscan.workspace import validate_header
         header = validate_header(header)
     special = {
-        "{options}": [a for o in selected_options(tool, options) for a in shlex.split(o["args"])],
+        "{options}": [_hashcat_rule(a) for o in selected_options(tool, options) for a in shlex.split(o["args"])],
         "{mode}": ratelimit.limit(tool, shlex.split(mode_args(tool, mode)),
                                   rate if force_rate or mode == "bounty" else 0),
         "{header}": [tool.header_flag, header] if header else [],

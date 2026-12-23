@@ -41,6 +41,11 @@ class ParseResult:
     ad: dict = field(default_factory=dict)                   # relations Active Directory -> adgraph.json
 
 
+def output(console: str) -> str:
+    """La sortie de l'outil seule, sans la première ligne du log (« $ commande lancée »)."""
+    return console.partition("\n")[2] if console.startswith("$ ") else console
+
+
 def get_parser(name: str):
     from chocoscan.parsers import ad, badsecrets, netenum, webenum
     from chocoscan.parsers import (bounty, cloud, cvecheck, dns, ffuf, filecrack, gpp, hashcat, hashes, hydra,

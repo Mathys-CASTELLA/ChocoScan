@@ -23,7 +23,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 from chocoscan import __version__
-from chocoscan.workspace import NAME_RE, State, Workspace, home_dir
+from chocoscan.workspace import NAME_RE, State, Workspace, check_new_name, home_dir
 
 SAVE_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}$")
 META_NAME = "chocoscan-sauvegarde.json"      # résumé rangé aussi dans le .zip (pour l'import)
@@ -37,10 +37,7 @@ def saves_root() -> Path:
     return home_dir() / "sauvegardes"
 
 
-def _check_name(name: str) -> str:
-    if not NAME_RE.match(name or "") or name.startswith("."):
-        raise ValueError("Nom de cible invalide (lettres, chiffres, . _ -)")
-    return name
+_check_name = check_new_name
 
 
 def _check_id(save_id: str) -> str:

@@ -1614,12 +1614,9 @@ function wordlistField(v, input, onChange) {
   const fetchOne = async (it) => {
     try {
       const job = await api("/api/wordlists/download", { method: "POST", body: { ids: [it.id] } });
-      log.hidden = false; log.textContent = `$ ${job.command}\n`;
       hint.textContent = `Téléchargement de ${it.label}…`;
       field.classList.add("wl-busy"); onChange();      // « Lancer » grisé tant que la liste n'est pas là
-      T.installJob = job.id;
-      T.installHook = { log, done: async (j) => {
-        T.installHook = null;
+      await trackInstall(job, log, async (j) => {
         field.classList.remove("wl-busy");
         await loadWordlists();
         const fresh = WL.data && WL.data.items.find((x) => x.id === it.id);
@@ -1631,11 +1628,11 @@ function wordlistField(v, input, onChange) {
         } else {
           draw();       // avant le message d'échec : sinon draw() l'efface aussitôt
           hint.className = "wl-hint warn-text small";
-          hint.replaceChildren(`Échec du téléchargement : regarde la sortie ci-dessous (code ${j.returncode}). `,
+          hint.replaceChildren(`Échec du téléchargement : regarde la sortie ci-dessous (${exitText(j)}). `,
             h("button", { type: "button", class: "small", onclick: () => fetchOne(it) }, "Réessayer"));
           onChange();
         }
-      } };
+      });
     } catch (e) { toast(e.message, true); }
   };
   pick.onchange = () => {
@@ -1664,16 +1661,15 @@ async function wordlistDialog(focus = []) {
   const start = async (ids) => {
     try {
       const job = await api("/api/wordlists/download", { method: "POST", body: { ids } });
-      T.installJob = job.id;
-      T.installHook = { log: $("#inst-log"), done: async (j) => {
-        T.installHook = null;
-        S.reg = await api("/api/tools");
-        await wordlistDialog();
-        $("#inst-status").textContent = j.status === "done" ? "✓ Téléchargé" : `Échec (code ${j.returncode}) : regarde la sortie`;
-        render({ keep: true });
-      } };
-      const log = $("#inst-log"); log.hidden = false; log.textContent = `$ ${job.command}\n`;
       $("#inst-status").textContent = "Téléchargement…";
+      await trackInstall(job, $("#inst-log"), async (j) => {
+        S.reg = await api("/api/tools");
+        const log = $("#inst-log"), output = log.textContent;
+        await wordlistDialog();            // redessine la fenêtre, et vide la sortie
+        if (j.status !== "done") { log.hidden = false; log.textContent = output; }
+        $("#inst-status").textContent = j.status === "done" ? "✓ Téléchargé" : `Échec (${exitText(j)}) : regarde la sortie`;
+        render({ keep: true });
+      });
     } catch (e) { toast(e.message, true); }
   };
   const row = (it) => h("div", { class: "method" + (want.has(it.id) ? " focus" : "") },
@@ -1699,22 +1695,46 @@ async function wordlistDialog(focus = []) {
   if (!dlg.open) dlg.showModal();
 }
 
+// ── Suivi des installations (outils, wordlists) ───────────────────────────────
+const INSTALLS = new Map();          // job -> { log, done } : plusieurs peuvent tourner à la fois
+
+async function trackInstall(job, log, done) {
+  log.hidden = false; log.textContent = `$ ${job.command}\n`;
+  INSTALLS.set(job.id, { log, done });
+  await syncInstalls(job.id);        // une installation très courte peut être finie avant la réponse
+}
+
+// La fin d'une installation a pu passer sans être vue (connexion coupée) : on la demande au serveur
+async function syncInstalls(only) {
+  for (const [id, it] of INSTALLS) {
+    if (only && id !== only) continue;
+    try {
+      const r = await api(`/api/install/jobs/${id}`);
+      if (r.job.status === "running" || !INSTALLS.has(id)) continue;
+      it.log.textContent = r.log;
+      await finishInstall(r.job);
+    } catch { /* serveur injoignable : la prochaine reconnexion réessaie */ }
+  }
+}
+
+async function finishInstall(job) {
+  const it = INSTALLS.get(job.id);
+  if (!it) return;
+  INSTALLS.delete(job.id);
+  try { await it.done(job); } catch (e) { toast(e.message, true); }
+}
+// ── Fin du suivi ──────────────────────────────────────────────────────────────
+
 async function runToolInstall(tool, m) {
   try {
     const job = await api(`/api/tools/${tool.id}/install`, { method: "POST", body: { kind: m.kind } });
-    T.installJob = job.id;
-    T.installHook = {
-      log: $("#inst-log"),
-      done: async (j) => {
-        await recheckTools();
-        $("#inst-status").textContent = j.status === "done"
-          ? (S.reg.tools.find((t) => t.id === tool.id)?.installed ? `✓ ${tool.needs} est installé` : `Terminé, mais ${tool.needs} reste introuvable dans le PATH`)
-          : `Échec (code ${j.returncode}) : regarde la sortie ci-dessus`;
-        T.installHook = null;
-      },
-    };
-    const log = $("#inst-log"); log.hidden = false; log.textContent = `$ ${job.command}\n`;
     $("#inst-status").textContent = `Installation de ${tool.needs}…`;
+    await trackInstall(job, $("#inst-log"), async (j) => {
+      await recheckTools();
+      $("#inst-status").textContent = j.status === "done"
+        ? (S.reg.tools.find((t) => t.id === tool.id)?.installed ? `✓ ${tool.needs} est installé` : `Terminé, mais ${tool.needs} reste introuvable dans le PATH`)
+        : `Échec (${exitText(j)}) : regarde la sortie ci-dessus`;
+    });
   } catch (e) { toast(e.message, true); }
 }
 
@@ -1725,7 +1745,7 @@ async function deleteTool(t) {
 }
 
 // ── Ajout d'outils : créer, importer, installer depuis GitHub ─────────────────
-const T = { installJob: null, plan: null, keep: { options: [], modes: {} } };
+const T = { plan: null, keep: { options: [], modes: {} } };
 
 function showPane(id) {
   document.querySelectorAll("#tool-tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.pane === id));
@@ -1818,18 +1838,19 @@ async function runInstall() {
   if (!confirm(`Lancer cette commande sur ta machine ?\n\n${m.command}`)) return;
   try {
     const job = await api("/api/install/run", { method: "POST", body: { url: T.plan.url, kind } });
-    T.installJob = job.id;
-    $("#gh-log").hidden = false; $("#gh-log").textContent = `$ ${job.command}\n`;
     $("#gh-after").replaceChildren(h("button", { class: "danger small", onclick: () =>
       api(`/api/workspaces/_install/jobs/${job.id}`, { method: "DELETE" }).catch((e) => toast(e.message, true)) }, "Arrêter"));
+    await trackInstall(job, $("#gh-log"), installFinished);
   } catch (err) { toast(err.message, true); }
 }
+
+const exitText = (job) => (job.returncode == null ? "interrompu" : `code ${job.returncode}`);
 
 function installFinished(job) {
   const ok = job.status === "done";
   const m = T.plan.methods.find((x) => job.command === x.command) || {};
   $("#gh-after").replaceChildren(...[
-    h("p", { class: ok ? "" : "error" }, ok ? "Installation terminée." : `Échec (code ${job.returncode}). Regarde la sortie ci-dessus.`),
+    h("p", { class: ok ? "" : "error" }, ok ? "Installation terminée." : `Échec (${exitText(job)}). Regarde la sortie ci-dessus.`),
     ok && m.kind !== "clone" ? h("button", { onclick: () => toolDialog({
       name: T.plan.repo.split("/")[1], id: T.plan.suggested_id, needs: m.binary || T.plan.suggested_id,
       phase: S.phase in S.reg.phases ? S.phase : "recon", cmd: `${m.binary || T.plan.suggested_id} `,
@@ -3412,6 +3433,7 @@ function scrollConsole(force) {
 
 // Après une coupure : rien de ce qui s'est passé entre-temps n'a été reçu, tout est relu
 async function resync() {
+  syncInstalls();
   if (!S.ws) return;
   if (!S.state) return openWorkspace(S.ws);
   const ws = S.ws, viewed = S.jobs.find((j) => j.id === S.job);
@@ -3429,10 +3451,10 @@ function connect() {
   sock.onopen = () => { if (lost) { lost = false; resync(); } };
   sock.onmessage = async (ev) => {
     const msg = JSON.parse(ev.data);
-    if (msg.type === "output" && msg.job === T.installJob) {
-      const log = T.installHook ? T.installHook.log : $("#gh-log"); log.append(msg.data.replace(ANSI, "")); log.scrollTop = log.scrollHeight;
-    } else if (msg.type === "job" && msg.job.id === T.installJob && msg.job.status !== "running") {
-      if (T.installHook) T.installHook.done(msg.job); else installFinished(msg.job);
+    if (msg.type === "output" && INSTALLS.has(msg.job)) {
+      const { log } = INSTALLS.get(msg.job); log.append(msg.data.replace(ANSI, "")); log.scrollTop = log.scrollHeight;
+    } else if (msg.type === "job" && INSTALLS.has(msg.job.id) && msg.job.status !== "running") {
+      await finishInstall(msg.job);
     } else if (msg.type === "output" && msg.job === S.job) {
       if (C.load) C.load.queue.push(msg);
       else { consoleFeed(msg.data); scheduleConsole(); }

@@ -21,7 +21,7 @@ from chocoscan.workspace import Service, State, Workspace
 
 def test_guess_kind_reconnait_les_services_reseau_connus():
     assert defaultcreds.guess_kind(Service(host="h", port=22, name="ssh")) == "ssh"
-    assert defaultcreds.guess_kind(Service(host="h", port=3306, name="mysql")) == "mysql5"
+    assert defaultcreds.guess_kind(Service(host="h", port=3306, name="mysql")) == "mysql"
     assert defaultcreds.guess_kind(Service(host="h", port=5432, name="postgresql")) == "postgres"
     assert defaultcreds.guess_kind(Service(host="h", port=1433, name="ms-sql-s")) == "mssql"
     assert defaultcreds.guess_kind(Service(host="h", port=80, name="http")) is None
@@ -31,8 +31,8 @@ def test_combo_text_est_au_format_login_colon_password():
     text = defaultcreds.combo_text("ssh")
     assert "root:root\n" in text
     assert "root:toor\n" in text
-    # VNC/Redis : pas d'utilisateur, le format reste "login:pass" avec login vide
-    assert defaultcreds.combo_text("vnc").startswith(":password\n")
+    # VNC/Redis : pas d'utilisateur, hydra refuse -C et attend les mots de passe seuls (-P)
+    assert defaultcreds.combo_text("vnc").startswith("password\n")
 
 
 def test_ensure_combo_file_ecrit_une_fois_et_reste_stable(tmp_path):
@@ -47,7 +47,7 @@ def test_ensure_combo_file_ecrit_une_fois_et_reste_stable(tmp_path):
 @pytest.mark.parametrize("tool_id,kind,port_var,port,service", [
     ("defaultcreds-ssh", "ssh", "ssh_port", "22", "ssh"),
     ("defaultcreds-ftp", "ftp", "ftp_port", "21", "ftp"),
-    ("defaultcreds-mysql", "mysql5", "db_port", "3306", "mysql5"),
+    ("defaultcreds-mysql", "mysql", "db_port", "3306", "mysql"),
     ("defaultcreds-postgres", "postgres", "pg_port", "5432", "postgres"),
     ("defaultcreds-mssql", "mssql", "mssql_port", "1433", "mssql"),
     ("defaultcreds-vnc", "vnc", "vnc_port", "5900", "vnc"),
@@ -59,7 +59,7 @@ def test_chaque_outil_hydra_construit_la_bonne_commande(tool_id, kind, port_var,
     assert tool is not None and tool.needs == "hydra" and tool.phase == "access"
     argv = build_argv(tool, {"target": "10.10.10.95", port_var: port,
                               f"defaultcreds_{kind}": "/tmp/combo.txt", "options": ""})
-    assert argv == ["hydra", "-C", "/tmp/combo.txt", "-s", port, "-t", "4", f"{service}://10.10.10.95"]
+    assert argv == ["hydra", "-P" if kind in ("vnc", "redis") else "-C", "/tmp/combo.txt", "-s", port, "-t", "4", f"{service}://10.10.10.95"]
 
 
 def test_hydra_parser_extrait_les_identifiants_trouves():
