@@ -366,11 +366,13 @@ cible compte aussi.
 <p align="center"><img src="docs/img/osint.png" width="820" alt="Onglet OSINT : les outils, et les jobs d'une mission (theHarvester, SPF/DMARC, trufflehog, holehe)"><br><sub><i>Onglet OSINT : les outils, et les jobs d'une mission (theHarvester, SPF/DMARC, trufflehog, holehe)</i></sub></p>
 
 Les panneaux de l'onglet : **Noms → identifiants** (colle ou récupère les noms trouvés, choisis le
-format, les logins sans accents partent dans la liste d'utilisateurs de l'AD), **Infrastructure**
-(drapeaux, résumé par pays, lien carte, IP derrière un CDN signalée), **Messagerie**,
-**Métadonnées**, **Google dorks** et **Sites OSINT** (bgp.he.net, crt.sh, Shodan, Censys,
-historique des IP, Wayback, GitHub, Hunter, Pappers), des liens déjà remplis que ChocoScan
-n'interroge pas lui-même.
+format, les logins sans accents partent dans la liste d'utilisateurs de l'AD), **Mots-clés → mots
+de passe** (nom de la box/société, employés trouvés : des mots de passe candidats, capitalisé,
+`+123`, `+année en cours`, proposés ensuite dans le sélecteur de wordlist des outils de spray comme
+NetExec ou hydra), **Infrastructure** (drapeaux, résumé par pays, lien carte, IP derrière un CDN
+signalée), **Messagerie**, **Métadonnées**, **Google dorks** et **Sites OSINT** (bgp.he.net,
+crt.sh, Shodan, Censys, historique des IP, Wayback, GitHub, Hunter, Pappers), des liens déjà
+remplis que ChocoScan n'interroge pas lui-même.
 
 <p align="center"><img src="docs/img/osint-resultats.png" width="820" alt="Résultats OSINT : messagerie usurpable (DMARC p=none), secret AWS valide dans un dépôt, comptes d'une adresse pro"><br><sub><i>Résultats OSINT : messagerie usurpable (DMARC p=none), secret AWS valide dans un dépôt, comptes d'une adresse pro</i></sub></p>
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import time
 import unicodedata
 
 COMPANY_RE = re.compile(r"^[\w][\w &.,'-]{1,79}$")
@@ -245,6 +246,48 @@ def generate(names: list[str], fmt: str) -> list[str]:
         if u and u not in out:
             out.append(u)
     return out
+
+
+# ── Mots de passe sur mesure ───────────────────────────────────────────────────
+# Pas un clone de cupp : juste assez pour un spray réaliste (nom de la box/société,
+# employés trouvés) sans fichier démesuré qui déclenche un verrouillage de compte.
+
+MAX_PASSWORD_WORDS = 200
+MAX_PASSWORDS = 1500
+
+
+def mangle(word: str) -> list[str]:
+    """Un mot de base propre (déjà en minuscules, sans accent) -> quelques variantes courantes."""
+    year = time.strftime("%Y")
+    cap = word[:1].upper() + word[1:]
+    out = [word, cap, f"{word}123", f"{cap}123!", f"{word}{year}", f"{cap}{year}!"]
+    return list(dict.fromkeys(out))
+
+
+def _words(lines: list[str]) -> list[str]:
+    seen, out = set(), []
+    for w in lines:
+        w = re.sub(r"[^a-z0-9]", "", _ascii(w))
+        if len(w) >= 3 and w not in seen:
+            seen.add(w)
+            out.append(w)
+    return out
+
+
+def passwords(keywords: list[str], names: list[str]) -> list[str]:
+    """Mots-clés (nom de la box/société…) et noms (« Prénom Nom », dont on tire prénom et nom)
+    -> une liste de mots de passe candidats, prête pour un spray (nxc, hydra)."""
+    bases = _words(keywords[:MAX_PASSWORD_WORDS])
+    for line in names[:MAX_NAMES]:
+        first, last = split_name(line)
+        bases += _words([first, last])
+    bases = list(dict.fromkeys(bases))[:MAX_PASSWORD_WORDS]
+    out = []
+    for w in bases:
+        for variant in mangle(w):
+            if variant not in out:
+                out.append(variant)
+    return out[:MAX_PASSWORDS]
 
 
 def detect_format(emails: list[str]) -> dict:

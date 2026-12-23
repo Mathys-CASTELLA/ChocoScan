@@ -1487,9 +1487,12 @@ function wordlistField(v, input, onChange) {
   const draw = () => {
     const cur = find(input.value);
     const own = v === "wordlist_users" && S.state.user_count ? [h("option", { value: S.state.users_file, selected: input.value === S.state.users_file },
-      `users.txt de la cible (${S.state.user_count})`)] : [];
+      `users.txt de la cible (${S.state.user_count})`)]
+      : v === "wordlist_passwords" && S.state.osint_password_count ? [h("option", { value: S.state.osint_passwords_file, selected: input.value === S.state.osint_passwords_file },
+      `Mots de passe sur mesure (${S.state.osint_password_count})`)] : [];
+    const ownValue = v === "wordlist_users" ? S.state.users_file : S.state.osint_passwords_file;
     const present = items.filter((x) => x.present), absent = items.filter((x) => !x.present);
-    pick.replaceChildren(h("option", { value: "" }, cur || own.length && input.value === S.state.users_file ? "Changer de liste…" : "Autre fichier (chemin à la main)"),
+    pick.replaceChildren(h("option", { value: "" }, cur || own.length && input.value === ownValue ? "Changer de liste…" : "Autre fichier (chemin à la main)"),
       ...own,
       present.length ? h("optgroup", { label: "Sur ta machine" }, present.map((x) => h("option", { value: x.path, selected: cur && cur.id === x.id && cur.present },
         `${x.label} · ${x.desc}`))) : "",
@@ -2441,7 +2444,7 @@ function osintBlock() {
     try { o = await api(`/api/workspaces/${S.ws}/osint`); } catch (e) { box.replaceChildren(h("p", { class: "muted" }, e.message)); return; }
     if (S.phase !== "osint") return;
     S.osintDefaults = o.defaults || {};
-    box.replaceChildren(osintScopePanel(o), osintEmailsPanel(o), osintUsersPanel(o), osintInfraPanel(o), osintMetaPanel(o),
+    box.replaceChildren(osintScopePanel(o), osintEmailsPanel(o), osintUsersPanel(o), osintPasswordsPanel(o), osintInfraPanel(o), osintMetaPanel(o),
       osintMailPanel(o), osintDorksPanel(o), osintSitesPanel(o), findingsBlock(["osint"]));
   })();
   return box;
@@ -2503,6 +2506,30 @@ function osintUsersPanel(o) {
       h("button", { class: "small ghost", onclick: fill }, "Mettre ces noms dans la liste")) : null,
     h("p", { class: "muted small" }, "Colle les noms des employés trouvés (site, LinkedIn, organigramme), choisis le format : ChocoScan génère les identifiants (accents retirés) et les ajoute à la liste d'utilisateurs de l'onglet AD (kerbrute, AS-REP roasting, spraying)."),
     ta, h("div", { class: "row" }, h("label", {}, "Format ", sel), h("button", { class: "small", onclick: go }, "Générer et ajouter")));
+}
+
+function osintPasswordsPanel(o) {
+  const kw = h("textarea", { rows: 2, placeholder: "nom de la box ou de la société, projet…" });
+  kw.value = [S.state.name, S.state.domain].filter(Boolean).join("\n");
+  const names = h("textarea", { rows: 3, placeholder: "Jean Dupont\nMarie-Claire Martin" });
+  const found = o.names || [];
+  const fill = () => { names.value = found.map((n) => n.name).join("\n"); };
+  const go = async () => {
+    const keywords = kw.value.split("\n").map((x) => x.trim()).filter(Boolean);
+    const list = names.value.split("\n").map((x) => x.trim()).filter(Boolean);
+    if (!keywords.length && !list.length) return toast("Donne au moins un mot-clé ou un nom", true);
+    try {
+      const r = await api(`/api/workspaces/${S.ws}/osint/passwords`, { method: "POST", body: { keywords, names: list } });
+      await refreshState(); toast(`${r.added} mot(s) de passe généré(s) (${r.sample.slice(0, 3).join(", ")}…)`);
+    } catch (e) { toast(e.message, true); }
+  };
+  return h("div", { class: "panel" }, h("h3", {}, "Mots-clés → mots de passe"),
+    found.length ? h("div", { class: "row left" },
+      h("button", { class: "small ghost", onclick: fill }, "Mettre les noms trouvés")) : null,
+    h("p", { class: "muted small" }, "Nom de la box/société, projet, employés trouvés : ChocoScan en tire des mots de passe candidats (capitalisé, +123, +année…), proposés ensuite dans le sélecteur de wordlist des outils de spray (nxc, hydra). Une proposition, pas des identifiants confirmés."),
+    h("label", {}, "Mots-clés", kw), h("label", {}, "Noms (optionnel)", names),
+    h("div", { class: "row" }, h("button", { class: "small", onclick: go }, "Générer"),
+      S.state.osint_password_count ? h("span", { class: "muted small" }, `${S.state.osint_password_count} déjà générés`) : null));
 }
 
 function flag(cc) {
@@ -2633,6 +2660,7 @@ const LABELS = { hash_mode: "Mode hashcat (-m)", hashfile: "Fichier de hashes", 
 function defaultValue(v, tool = null) {
   const st = S.state;
   if (v === "wordlist_users" && st.user_count && !(tool && tool.id === "kerbrute-users")) return st.users_file;
+  if (v === "wordlist_passwords" && st.osint_password_count) return st.osint_passwords_file;
   if (v === "target") return st.target;
   if (v === "domain") return st.domain;
   if (v === "url") return st.urls[0] || `http://${st.domain || st.target}`;

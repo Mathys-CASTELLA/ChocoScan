@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -345,3 +346,34 @@ def test_api_osint_view_infra_and_defaults():
         v = c.get("/api/workspaces/geoloc/osint", headers=H).json()
         assert v["countries"] == [["FR", 1]] and v["infra"][0]["city"] == "Paris"
         assert v["defaults"]["company"] == "Contoso" and v["docs_dir"].endswith("documents")
+
+
+def test_mangle_a_clean_base_word_into_a_few_common_variants():
+    import time
+    year = time.strftime("%Y")
+    assert osint.mangle("corp") == ["corp", "Corp", "corp123", "Corp123!", f"corp{year}", f"Corp{year}!"]
+
+
+def test_passwords_combines_keywords_and_names_dropping_short_words():
+    pwds = osint.passwords(["DarkTrust", "ab"], ["Jean Dupont"])
+    assert "darktrust" in pwds and "Darktrust123!" in pwds
+    assert "jean" in pwds and "dupont" in pwds
+    assert not any(p.lower().startswith("ab") for p in pwds)        # "ab" trop court, ignoré
+
+
+def test_passwords_deduplicates_and_is_empty_without_input():
+    assert osint.passwords([], []) == []
+    assert osint.passwords(["Corp", "corp"], []).count("corp") == 1
+
+
+def test_api_osint_passwords_writes_a_file_and_feeds_the_wordlist_picker():
+    Workspace("motsdepasse").create("10.0.0.5", domain="contoso.com")
+    with TestClient(create_app("t")) as c:
+        r = c.post("/api/workspaces/motsdepasse/osint/passwords", headers=H,
+                   json={"keywords": ["Contoso"], "names": ["Jean Dupont"]})
+        assert r.status_code == 200 and r.json()["added"] > 0 and "contoso" in r.json()["sample"]
+        st = c.get("/api/workspaces/motsdepasse", headers=H).json()
+        assert st["osint_password_count"] == r.json()["added"]
+        assert Path(st["osint_passwords_file"]).read_text().splitlines()[0] == "contoso"
+        assert c.post("/api/workspaces/motsdepasse/osint/passwords", headers=H,
+                      json={"keywords": ["x"] * 300}).status_code == 400
