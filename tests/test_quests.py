@@ -159,6 +159,21 @@ def test_pistes_maison_de_la_sonde():
     assert not any(t.endswith(("mount", " su", " x")) for t in cmd)
 
 
+def test_cron_root_via_un_interpreteur_est_quand_meme_repere():
+    """root ... /bin/bash /opt/x.sh : avant, seul « /bin/bash » était vu (et aussitôt écarté,
+    car toujours présent), le vrai script jamais signalé (Cronos, Networked)."""
+    from chocoscan.postexploit import analyze_linux_priv
+    out = ("uid=33(www)\n==CRON==\n* * * * * root /bin/bash /opt/scripts/backup.sh\n"
+           "*/5 * * * * root /usr/bin/python3 /opt/check.py --verbose\n"
+           "@reboot root run-parts /etc/cron.hourly\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": out, "findings": analyze_linux_priv(out)["findings"]}
+    titles = [q["title"] for q in quests.build(s, [])["quests"] if q["line"] == "side"]
+    assert "Tâche cron root : /opt/scripts/backup.sh" in titles
+    assert "Tâche cron root : /opt/check.py" in titles
+    assert not any("run-parts" in t for t in titles)
+
+
 def test_sudo_all_propose_un_shell_direct():
     from chocoscan.postexploit import analyze_linux_priv
     out = "uid=1000(bob)\n==SUDO==\n(ALL : ALL) NOPASSWD: ALL\n"
@@ -166,6 +181,44 @@ def test_sudo_all_propose_un_shell_direct():
     s.privesc = {"ts": 1, "os": "linux", "raw": out, "findings": analyze_linux_priv(out)["findings"]}
     cmd = {q["title"]: q["command"] for q in quests.build(s, [])["quests"] if q["line"] == "side"}
     assert cmd["sudo NOPASSWD: ALL (ALL : ALL)"] == "sudo su -   # accès sudo complet (ALL) : shell root direct"
+
+
+def test_sudo_une_seule_commande_ne_propose_pas_shell_direct():
+    """« (ALL : ALL) NOPASSWD: /usr/sbin/nginx » n'est PAS un sudo complet : le « ALL » est le
+    contexte utilisateur/groupe. Proposer « sudo su - » ici serait faux (régression Broker)."""
+    from chocoscan.postexploit import analyze_linux_priv
+    out = "uid=1000(bob)\n==SUDO==\n(ALL : ALL) NOPASSWD: /usr/sbin/nginx\n"
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": out, "findings": analyze_linux_priv(out)["findings"]}
+    cmd = {q["title"]: q["command"] for q in quests.build(s, [])["quests"] if q["line"] == "side"}
+    titre = "sudo NOPASSWD: nginx (ALL : ALL)"
+    assert titre in cmd and cmd[titre] != "sudo su -   # accès sudo complet (ALL) : shell root direct"
+    assert "nginx -c" in cmd[titre]            # technique GTFOBins (config servant /)
+
+
+def test_sudo_systemctl_commande_figee_garde_echappement_pager():
+    """systemctl/journalctl ouvrent un pager quel que soit l'argument : l'échappement « !sh »
+    marche même quand sudoers fige la commande (« systemctl status trail.service » — Sau)."""
+    from chocoscan.postexploit import analyze_linux_priv
+    out = "uid=1000(bob)\n==SUDO==\n(ALL : ALL) NOPASSWD: /usr/bin/systemctl status trail.service\n"
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": out, "findings": analyze_linux_priv(out)["findings"]}
+    cmd = {q["title"]: q["command"] for q in quests.build(s, [])["quests"] if q["line"] == "side"}
+    titre = "sudo NOPASSWD: systemctl (ALL : ALL)"
+    assert titre in cmd and "status trail.service" in cmd[titre] and "!/bin/sh" in cmd[titre]
+
+
+def test_sudo_joker_apres_binaire_vs_script_fige():
+    """« ssh * » laisse les arguments libres → échappement GTFOBins. « python3 script.py * » fige
+    le script, seuls SES arguments sont libres → pas de one-liner générique (CozyHosting vs Busqueda)."""
+    from chocoscan.postexploit import analyze_linux_priv
+    out = ("uid=1000(bob)\n==SUDO==\n(root) /usr/bin/ssh *\n"
+           "(root) /usr/bin/python3 /opt/scripts/system-checkup.py *\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": out, "findings": analyze_linux_priv(out)["findings"]}
+    cmd = {q["title"]: q["command"] for q in quests.build(s, [])["quests"] if q["line"] == "side"}
+    assert "ProxyCommand" in cmd["sudo ssh (root)"]
+    assert cmd["sudo python3 (root)"] == "sudo -l   # puis exploiter l'entrée (voir GTFOBins)"
 
 
 def test_binaire_suid_ou_sudo_versionne_reste_reconnu():

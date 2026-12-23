@@ -21,7 +21,7 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
@@ -56,7 +56,7 @@ from chocoscan.registry import (AUTO_VARS, MODES, PLACEHOLDER, Tool, build_argv,
 from chocoscan import remote as remote_mod
 from chocoscan.remote import RemoteFollower
 from chocoscan.report import SEVERITY_FR, autopilot_report, bounty_report, to_markdown, writeup
-from chocoscan.revshells import build_shells, detect_lhost, staging as revshell_staging
+from chocoscan.revshells import build_shells, build_war, detect_lhost, staging as revshell_staging
 from chocoscan.workspace import (Cred, DomUser, Finding, Workspace, all_users, apply_domain, check_scope,
                                  check_target_not_excluded, merge_users, parse_ab_request, validate_session_headers, validate_header, validate_host,
                                  host_in_scope, validate_scope_entry)
@@ -440,6 +440,12 @@ class ScriptSaveBody(BaseModel):
 class ScriptRunBody(BaseModel):
     args: str = ""
     interpreter: str = "auto"
+
+
+class MsfLaunchBody(BaseModel):
+    module: str
+    rhost: str = ""
+    rport: int | None = None
 
 
 class FileHubServeBody(BaseModel):
@@ -1740,6 +1746,12 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         jobs.publish({"type": "state", "workspace": ws.name})
         return {"started": started, "products": len(cves_mod.products_needed(ws.load()))}
 
+    def _finding_url(f) -> str:
+        """URL précise à vérifier (ex. le script cgi-bin trouvé), si `target` en contient une
+        (nmap_vuln_findings y met « host:port », pas d'URL : rien ne change pour ces CVE-là)."""
+        m = re.match(r"^(https?://\S+)", getattr(f, "target", "") or "")
+        return m.group(1) if m else ""
+
     async def start_check(ws: Workspace, st, vuln, f):
         """Lance la commande de vérification d'une CVE comme un job normal."""
         check = vuln.check
@@ -1756,7 +1768,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         if not tool.installed:
             raise ValueError(f"{check.needs} n'est pas installé")
         # IP plutôt que domaine : la preuve ne dépend pas du vhost et marche sans /etc/hosts
-        target_url = service_url(svc, f.host) if svc is not None else app_target.url
+        target_url = _finding_url(f) or (service_url(svc, f.host) if svc is not None else app_target.url)
         values = {"host": f.host, "port": str(f.port), "url": target_url}
         out_base = jobs.new_out_base(ws, tool)
         values["out"] = str(out_base)
@@ -1807,7 +1819,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(404, "Service introuvable")
         tool = Tool(id=f"check-{cve.lower()}", name=f"Vérif {cve}", phase="exploits", cmd=vuln.check.cmd)
         tool.variables = list(dict.fromkeys(PLACEHOLDER.findall(vuln.check.cmd)))
-        target_url = service_url(svc, host) if svc is not None else app_target.url
+        target_url = _finding_url(f) or (service_url(svc, host) if svc is not None else app_target.url)
         values = {"host": host, "port": str(port), "url": target_url, "out": f"chocoscan-{cve}"}
         try:
             check_scope({"target": host, "url": values["url"] if "url" in tool.variables else ""}, st.scope, st.exclude)
@@ -1920,6 +1932,34 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         lhost, lport = _access_lhost_lport(st)
         ctx = access.MsfContext(rhost=f.host or "", rport=f.port, lhost=lhost, lport=lport)
         return access.advise(f, load_known().get(cve), ctx)
+
+    @app.post("/api/workspaces/{name}/access/msf/launch", dependencies=[api])
+    async def access_msf_launch(name: str, body: MsfLaunchBody):
+        """Ouvre msfconsole sur le module proposé, options déjà posées (job interactif, pty) :
+        évite de retaper le bloc à la main. Rien n'est lancé tout seul — l'exploit (`run`) reste
+        à taper dans la console qui s'ouvre."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        if not shutil.which("msfconsole"):
+            raise HTTPException(400, "msfconsole n'est pas installé (paquet metasploit-framework)")
+        rhost = body.rhost or st.target
+        try:
+            check_scope({"target": rhost}, st.scope, st.exclude)
+        except (ValueError, PermissionError) as e:
+            raise HTTPException(400, str(e))
+        lhost, lport = _access_lhost_lport(st)
+        ctx = access.MsfContext(rhost=rhost, rport=body.rport, lhost=lhost, lport=lport)
+        try:
+            argv = access.msf_launch_argv(body.module, ctx)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        tool = Tool(id="msf-launch", name=f"Metasploit : {body.module}", phase="access", cmd=shlex.join(argv))
+        out_base = jobs.new_out_base(ws, tool)
+        try:
+            job = await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws, tool), use_pty=True)
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        return job.to_dict()
 
     @app.get("/api/workspaces/{name}/exploits/{filename}/adapt", dependencies=[api])
     def adapt_exploit(name: str, filename: str, host: str = "", port: int = 0, url: str = ""):
@@ -2382,6 +2422,18 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             return build_shells(lhost, lport)
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+    @app.get("/api/revshells/war", dependencies=[api])
+    def revshell_war(lhost: str, lport: int = 4444, jsp_name: str = "shell"):
+        """.war prêt à téléverser dans le Tomcat Manager (/manager/text/deploy) : un seul JSP qui
+        ouvre un shell vers lhost:lport en visitant /<app>/<jsp_name>.jsp (Jerry). Rien n'est
+        envoyé à une cible ici — juste le fichier, à déployer soi-même avec ses identifiants."""
+        try:
+            jsp_name, war = build_war(lhost, lport, jsp_name)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return Response(war, media_type="application/java-archive",
+                        headers={"Content-Disposition": f'attachment; filename="{jsp_name}.war"'})
 
     @app.post("/api/workspaces/{name}/revshell", dependencies=[api])
     async def revshell_setup(name: str, body: RevShell):

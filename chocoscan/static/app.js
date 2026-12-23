@@ -2626,7 +2626,8 @@ const LABELS = { hash_mode: "Mode hashcat (-m)", hashfile: "Fichier de hashes", 
   osint_domain: "Domaine de l'organisation", github_org: "Organisation GitHub", email: "Adresse professionnelle",
   osint_hosts: "IP et noms du client (séparés par des virgules)", docs_dir: "Dossier des documents", company: "Entreprise (nom sur LinkedIn)",
   xl_format: "Format des comptes (CrossLinked)", loot_file: "Fichier protégé (clé SSH, .zip, base KeePass)", page: "Page précise, avec ses paramètres (facultatif)", data: "Corps POST de la page (facultatif)",
-  net_iface: "Interface réseau (eth0, tun0…)" };
+  net_iface: "Interface réseau (eth0, tun0…)", hash: "Hash NTLM (pass-the-hash : LM:NT, ou juste NT)",
+  ad_group: "Groupe (ex. Exchange Windows Permissions)", ad_member: "Membre (utilisateur ou ordinateur)" };
 
 function defaultValue(v, tool = null) {
   const st = S.state;
@@ -2682,6 +2683,20 @@ function runDialog(tool, prefill = {}) {
       preview();
     };
     $("#run-fields").prepend(h("label", {}, "Utiliser un identifiant trouvé", pick));
+  }
+  // Pass-the-hash : un hash NTLM trouvé (secretsdump, DCSync…) se réutilise comme le mot de passe
+  const usableHash = S.state.creds.filter((c) => c.valid !== false && c.kind === "hash NTLM");
+  if (tool.variables.includes("hash") && usableHash.length) {
+    const pickH = h("select", {}, h("option", { value: "" }, "— choisir —"),
+      usableHash.map((c, i) => h("option", { value: i }, `${c.user || "(vide)"}${c.service ? " · " + c.service : ""}`)));
+    pickH.onchange = () => {
+      const c = usableHash[pickH.value]; if (!c) return;
+      const f = $("#form-run").elements;
+      if (f.user) f.user.value = c.user;
+      if (f.hash) f.hash.value = c.secret;
+      preview();
+    };
+    $("#run-fields").prepend(h("label", {}, "Utiliser un hash NTLM trouvé", pickH));
   }
 
   // Options cochables, mode CTF / réel, confirmation des outils bruyants

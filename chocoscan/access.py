@@ -124,17 +124,8 @@ class MsfContext:
     lport: str = "4444"
 
 
-def msf_resource(module: str, ctx: MsfContext) -> str:
-    """
-    Bloc `msfconsole` prêt à coller pour un module, options pré-remplies depuis le workspace.
-
-    - `set RHOSTS` / `set RPORT` : la cible (toujours).
-    - `set LHOST` / `set LPORT`  : seulement pour un module `exploit/…` (une charge utile
-      inverse en a besoin ; un `auxiliary/…` ou un scanner, non).
-
-    On ne choisit pas la charge utile à la place de l'utilisateur : Metasploit propose une
-    charge par défaut, et LHOST/LPORT s'y appliquent. Rien n'est lancé : à coller dans msfconsole.
-    """
+def _msf_lines(module: str, ctx: MsfContext) -> list[str]:
+    """Les commandes msfconsole communes au bloc à coller et au lancement direct, sans `run`."""
     module = module.strip()
     if not MSF_RE.fullmatch(module):
         raise ValueError("Module Metasploit invalide")
@@ -149,8 +140,31 @@ def msf_resource(module: str, ctx: MsfContext) -> str:
             lines.append(f"set LHOST {ctx.lhost}")
         lines.append(f"set LPORT {ctx.lport or '4444'}")
         lines.append("check")                           # d'abord tester si le module le gère…
-    lines.append("run")                                 # …puis lancer
-    return "\n".join(lines) + "\n"
+    return lines
+
+
+def msf_resource(module: str, ctx: MsfContext) -> str:
+    """
+    Bloc `msfconsole` prêt à coller pour un module, options pré-remplies depuis le workspace.
+
+    - `set RHOSTS` / `set RPORT` : la cible (toujours).
+    - `set LHOST` / `set LPORT`  : seulement pour un module `exploit/…` (une charge utile
+      inverse en a besoin ; un `auxiliary/…` ou un scanner, non).
+
+    On ne choisit pas la charge utile à la place de l'utilisateur : Metasploit propose une
+    charge par défaut, et LHOST/LPORT s'y appliquent. Rien n'est lancé : à coller dans msfconsole.
+    """
+    return "\n".join([*_msf_lines(module, ctx), "run"]) + "\n"                 # …puis lancer
+
+
+def msf_launch_argv(module: str, ctx: MsfContext) -> list[str]:
+    """
+    argv pour ouvrir un msfconsole déjà pointé sur le module, RHOSTS/RPORT/LHOST/LPORT posés
+    (et `check` passé pour un exploit) — mais sans `run` : comme partout dans ChocoScan, rien
+    ne part sans un geste de plus de l'utilisateur, ici tapé dans la console msfconsole qui
+    s'ouvre (job interactif, pty). Évite de retaper le bloc à la main dans un terminal à part.
+    """
+    return ["msfconsole", "-q", "-x", "; ".join(_msf_lines(module, ctx))]
 
 
 # ── Classement des failles à exploiter ────────────────────────────────────────

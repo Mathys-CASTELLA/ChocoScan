@@ -34,7 +34,10 @@ def _ports(st) -> set[int]:
 # (playbook, condition sur l'état, raison si on le saute, a besoin du domaine)
 PLAN = [
     ("recon-complete", lambda st: True, "", False),
-    # La recon complète a pu voir passer un domaine (redirection HTTP, LDAP…) trop tard pour
+    # Tous les ports TCP tôt : un service hors du top 1000 (ActiveMQ sur 61616, cas Broker)
+    # doit être vu AVANT l'énumération et la recherche de CVE, sinon aucun playbook ne l'exploite.
+    ("recon-approfondie", lambda st: True, "", False),
+    # La recon a pu voir passer un domaine (redirection HTTP, LDAP, reverse DNS…) trop tard pour
     # en profiter elle-même (son étape ffuf-vhosts tourne avant) : on l'applique ici et on
     # rattrape les vhosts et le transfert de zone DNS avant de passer à la suite.
     ("vhosts-domaine", lambda st: bool(st.urls), "aucune URL HTTP trouvée", True),
@@ -43,9 +46,30 @@ PLAN = [
      "aucun port Docker, Kubernetes ou etcd ouvert", False),
     ("active-directory", lambda st: bool(_ports(st) & DC_PORTS), "pas de contrôleur de domaine (ports 88/389 fermés)", True),
     ("reuse-creds", lambda st: pick_cred(st) is not None, "aucun identifiant à réutiliser", False),
-    # Toujours : si le top 1000 ne donne rien, c'est justement là qu'il faut tous les ports
-    ("recon-approfondie", lambda st: True, "", False),
 ]
+
+# Playbooks à rejouer après avoir cassé des hashes : ils ont besoin d'un identifiant valide
+# (BloodHound, Kerberoasting, réutilisation des creds). Au premier passage ils étaient sautés.
+AFTER_CRACK = ["active-directory", "reuse-creds"]
+
+# hashcat : modes qu'il vaut la peine de tenter tout seul sur une box (AS-REP, Kerberoast,
+# NetNTLMv2, NTLM, hashes Linux, hashes web courants). On évite le WPA (22000) et l'inconnu.
+CRACK_MODES = frozenset({18200, 32200, 32100, 13100, 19700, 19600, 5600, 1000, 1800, 500, 3200, 1600, 100, 1400, 0})
+CRACK_WAIT = 300        # secondes max par groupe de hashes avant d'abandonner
+
+
+def crackable_groups(state) -> list[tuple[int, list[str]]]:
+    """[(mode hashcat, hashes normalisés)] pour les hashes pas encore cassés, groupés par mode."""
+    from chocoscan import hashes as hashes_mod
+    groups: dict[int, list[str]] = {}
+    for c in state.creds:
+        if "hash" not in c.kind or "cassé" in (c.note or ""):
+            continue
+        mode, _ = hashes_mod.detect(c.secret, c.kind)
+        if mode is None or mode not in CRACK_MODES:
+            continue
+        groups.setdefault(mode, []).append(hashes_mod.normalize(c.secret, c.kind))
+    return [(m, list(dict.fromkeys(hs))) for m, hs in sorted(groups.items())]
 
 
 def report_dir(ws) -> Path:
@@ -77,6 +101,85 @@ async def sync_hosts(ws, run_: Run, warned: set[str]) -> None:
         run_.log.append(f"ℹ {hostsfile.HOSTS_PATH} : {', '.join(added)}")
 
 
+def _tune_playbook(pb, state):
+    """Playbook ajusté à l'état : on retire kerbrute si les utilisateurs sont déjà connus
+    (session nulle, rpcclient, NetExec) — sinon il passe 8 M de noms avant l'AS-REP roasting."""
+    from dataclasses import replace
+    from chocoscan.workspace import all_users
+    if any(s.tool == "kerbrute-users" for s in pb.steps) and all_users(state):
+        steps = [s for s in pb.steps if s.tool != "kerbrute-users"]
+        return replace(pb, steps=steps), "utilisateurs déjà connus, kerbrute sauté"
+    return pb, ""
+
+
+async def _run_playbook(runner, ws, registry, run_, pb_id, cond, why_not, needs_domain, warned) -> bool:
+    """Un playbook du plan : condition, domaine, /etc/hosts, puis ses étapes. False si sauté."""
+    st = ws.load()
+    pb = registry.playbooks.get(pb_id)
+    if pb is None:
+        return False
+    if not cond(st):
+        run_.log.append(f"⏭ {pb.name} : {why_not}")
+        runner._emit(run_)
+        return False
+    # Avant l'AD : le domaine détecté (LDAP, NTLM, reverse DNS…) sert aux outils Kerberos
+    if needs_domain and not st.domain:
+        dom = hostsfile.best_domain(st)
+        if dom:
+            from chocoscan.workspace import apply_domain
+            ws.update(lambda s, _d=dom: (apply_domain(s, _d), journal.add_entry(
+                s, "note", f"Domaine {_d} utilisé par le pilote automatique", phase="enum")))
+            run_.log.append(f"ℹ Domaine {dom} détecté et utilisé")
+            st = ws.load()
+    await sync_hosts(ws, run_, warned)
+    pb, note = _tune_playbook(pb, st)
+    run_.log.append(f"━━ {pb.name}" + (f" ({note})" if note else ""))
+    runner._emit(run_)
+    await runner._steps(ws, pb, registry.tools, run_)
+    return True
+
+
+async def crack_hashes(runner, ws, registry, run_: Run) -> int:
+    """Casse les hashes récoltés (AS-REP, Kerberoast, NTLM…) avec hashcat, par mode. Renvoie le
+    nombre de mots de passe obtenus — qui débloquent la réutilisation des creds et l'AD."""
+    tool = registry.tools.get("hashcat")
+    if tool is None or not tool.installed:
+        run_.log.append("⏭ Cassage des hashes : hashcat n'est pas installé")
+        return 0
+    groups = crackable_groups(ws.load())
+    if not groups:
+        return 0
+    before = {(c.user, c.secret) for c in ws.load().creds if c.kind == "mot de passe"}
+    folder = ws.jobs_dir.parent / "hashes"
+    folder.mkdir(parents=True, exist_ok=True)
+    run_.log.append("━━ Cassage des hashes récoltés")
+    runner._emit(run_)
+    for mode, hs in groups:
+        if run_.status != "running":
+            break
+        path = folder / f"auto-mode-{mode}.hash"
+        path.write_text("\n".join(hs) + "\n", encoding="utf-8")
+        run_.log.append(f"▶ Hashcat mode {mode} × {len(hs)}")
+        runner._emit(run_)
+        try:
+            # force : tourner même sans GPU (VM) ; best64 : variantes (Password1, p@ss…)
+            job = await runner.launch(ws, tool, {"hash_mode": str(mode), "hashfile": str(path)}, ["best64", "force"])
+        except Exception as e:
+            run_.log.append(f"  ✗ hashcat (mode {mode}) : {e}")
+            continue
+        run_.jobs.append(job.id)
+        try:
+            await asyncio.wait_for(runner.jobs.wait(job.id), CRACK_WAIT)
+        except asyncio.TimeoutError:
+            await runner.jobs.cancel(job.id)
+            run_.log.append(f"  ⏭ mode {mode} : {CRACK_WAIT}s écoulées, cassage interrompu")
+    after = {(c.user, c.secret) for c in ws.load().creds if c.kind == "mot de passe"}
+    new = len(after - before)
+    run_.log.append(f"ℹ {new} mot(s) de passe obtenu(s) par cassage" if new else "ℹ aucun hash cassé")
+    runner._emit(run_)
+    return new
+
+
 async def run(runner, ws, registry, run_: Run, wait_cves, build_report) -> None:
     """Corps du run « Pilote automatique » (lancé par PlaybookRunner.start_task)."""
     emit = lambda: runner._emit(run_)       # noqa: E731
@@ -85,26 +188,17 @@ async def run(runner, ws, registry, run_: Run, wait_cves, build_report) -> None:
         for pb_id, cond, why_not, needs_domain in PLAN:
             if run_.status != "running":
                 break
-            st = ws.load()
-            pb = registry.playbooks.get(pb_id)
-            if pb is None:
-                continue
-            if not cond(st):
-                run_.log.append(f"⏭ {pb.name} : {why_not}")
-                emit()
-                continue
-            # Avant l'AD : le domaine détecté (LDAP, NTLM…) sert aux outils Kerberos
-            if needs_domain and not st.domain:
-                dom = hostsfile.best_domain(st)
-                if dom:
-                    from chocoscan.workspace import apply_domain
-                    ws.update(lambda s, _d=dom: (apply_domain(s, _d), journal.add_entry(
-                        s, "note", f"Domaine {_d} utilisé par le pilote automatique", phase="enum")))
-                    run_.log.append(f"ℹ Domaine {dom} détecté et utilisé")
-            await sync_hosts(ws, run_, warned)
-            run_.log.append(f"━━ {pb.name}")
-            emit()
-            await runner._steps(ws, pb, registry.tools, run_)
+            await _run_playbook(runner, ws, registry, run_, pb_id, cond, why_not, needs_domain, warned)
+        # Casser les hashes récoltés, puis rejouer les playbooks qui avaient besoin d'un
+        # identifiant (BloodHound, Kerberoasting, réutilisation des creds) — maintenant qu'un
+        # mot de passe a pu être obtenu (cas Forest, Sauna, Active).
+        if run_.status == "running" and await crack_hashes(runner, ws, registry, run_):
+            plan = {p[0]: p for p in PLAN}
+            for pb_id in AFTER_CRACK:
+                if run_.status != "running":
+                    break
+                _id, cond, why_not, needs_domain = plan[pb_id]
+                await _run_playbook(runner, ws, registry, run_, pb_id, cond, why_not, needs_domain, warned)
         if run_.status == "running":
             await sync_hosts(ws, run_, warned)          # vhosts du dernier playbook
             run_.log.append("… attente de la recherche de CVE")

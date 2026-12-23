@@ -190,6 +190,22 @@ def test_probe_ollama_and_openapi():
     assert [(r["name"], r["version"]) for r in webapps.probe(fetch, "http://x.htb")] == [("Langflow", "1.1.1")]
 
 
+def test_probe_maltrail_par_son_pied_de_page():
+    """Maltrail ne dit sa version nulle part ailleurs que dans son pied de page (pas de route
+    d'API dédiée) : <footer>Powered by <b>Maltrail</b> · <span class="ver">3.7</span>…"""
+    fetch = fake_site({"/": b'<html><head><title>Maltrail</title></head><body>'
+                           b'<footer>Powered by <b>Maltrail</b> \xc2\xb7 <span class="ver">3.7</span> '
+                           b'\xc2\xb7 <a href="#">Shortcuts</a></footer></body></html>'})
+    assert [(r["name"], r["version"]) for r in webapps.probe(fetch, "http://10.10.10.5")] == [("Maltrail", "3.7")]
+
+
+def test_probe_request_baskets_par_son_api_version():
+    fetch = fake_site({"/": b"<html><head><title>Request Baskets</title></head></html>",
+                       "/api/version": {"name": "request-baskets", "version": "1.2.1",
+                                        "commit": "abc", "commit_short": "a", "source_code": "x"}})
+    assert [(r["name"], r["version"]) for r in webapps.probe(fetch, "http://10.10.10.6")] == [("Request Baskets", "1.2.1")]
+
+
 def test_merge_webapps_prefers_webver():
     st = State(name="t", target="x")
     a = webapps.make("http://lf.htb", "Langflow", "1.2.0", "webver")

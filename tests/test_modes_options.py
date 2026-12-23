@@ -101,7 +101,7 @@ def test_every_tool_with_flags_has_options():
                        "cloud-recon", "aws-whoami", "az-whoami", "pacu-privesc",
                        "roadrecon-auth", "roadrecon-device", "roadrecon-gui",
                        "osint-mail", "osint-ip", "osint-meta", "osint-spiderfoot",
-                       "clock-check"}        # pas de case à cocher : juste --dc et --dir
+                       "clock-check", "dns-reverse", "bloodyad-add-member", "bloodyad-dcsync", "tomcat-deploy"}
     for t in reg.tools.values():                 # chaque option se construit seule
         vals = {v: "x" for v in t.variables}
         for o in t.options:

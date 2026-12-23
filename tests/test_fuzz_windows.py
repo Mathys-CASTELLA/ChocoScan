@@ -48,7 +48,7 @@ def test_ext_options_are_exclusive():
     reg = load_registry()
     for tid in ("ffuf-dirs", "gobuster-dir", "feroxbuster"):
         ext = [o for o in reg.get(tid).options if o.get("group") == "ext"]
-        assert {o["id"] for o in ext} == {"ext", "ext_aspx", "ext_java"}, tid
+        assert {o["id"] for o in ext} == {"ext", "ext_aspx", "ext_java", "ext_cgi"}, tid
 
 
 def test_preview_suggests_and_job_refuses_missing_wordlist(tmp_path):
