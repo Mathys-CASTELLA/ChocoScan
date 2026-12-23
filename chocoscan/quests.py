@@ -374,7 +374,8 @@ def _entry_quests(state: State, sig: dict) -> list[dict]:
         q = _quest(f"entry:cve:{f.cve}:{f.host}:{f.port}", "exploit", sev,
                    f"Exploiter {f.cve} sur {where}"[:120],
                    " · ".join(bits) or "Version touchée d'après le NVD.", cmd)
-        q.update({"cve": f.cve, "host": f.host, "port": f.port,
+        # searchsploit tourne sur ta machine : avant l'accès il n'y a pas de shell sur la cible
+        q.update({"local": True, "cve": f.cve, "host": f.host, "port": f.port,
                   "exploit": f.exploit, "checkable": bool(f.checkable), "ref": f.url or f.exploit})
         out.append(q)
     # 2. PoC trouvés par searchsploit : à récupérer puis lancer
@@ -386,7 +387,7 @@ def _entry_quests(state: State, sig: dict) -> list[dict]:
         q = _quest(f"entry:edb:{f.edb_id}", "exploit", "medium", f"PoC : {f.title}"[:120],
                    "Récupère le code, lis-le, puis lance-le avec la cible pré-remplie.",
                    f"searchsploit -m {f.edb_id}")
-        q.update({"edb_id": f.edb_id, "poc_path": f.poc_path, "ref": f.url})
+        q.update({"local": True, "edb_id": f.edb_id, "poc_path": f.poc_path, "ref": f.url})
         out.append(q)
     return out
 
