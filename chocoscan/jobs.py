@@ -27,6 +27,9 @@ from chocoscan.workspace import (Workspace, host_in_scope, merge_hostnames, merg
                                  merge_webapps)
 
 JOB_ID_RE = re.compile(r"^[\w.-]{1,120}$")      # « 20261214-0758-nmap-quick-ab12 » : jamais de « / »
+# Outils qui ne s'arrêtent pas tout seuls : leurs résultats sont lus pendant qu'ils tournent
+LIVE_PARSERS = {"ssrf"}
+LIVE_EVERY = 1.5        # secondes entre deux lectures : une cible qui boucle ne fige pas l'interface
 # Les outils gardent leurs couleurs (la console de l'interface les affiche),
 # mais les parseurs reçoivent toujours du texte brut.
 COLOR_ENV = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "CLICOLOR_FORCE": "1", "PY_COLORS": "1"}
@@ -184,6 +187,7 @@ class JobManager:
         self._procs: dict[str, asyncio.subprocess.Process] = {}
         self._ptys: dict[str, int] = {}             # job_id -> master_fd (POSIX PTY)
         self._exec_locks: dict[str, asyncio.Lock] = {}
+        self._live: dict[str, asyncio.Task] = {}          # lecture des résultats en cours de job
         self._subscribers: set[asyncio.Queue] = set()
         self._done: dict[str, asyncio.Event] = {}
         self._pumps: set[asyncio.Task] = set()    # asyncio ne garde qu'une référence faible aux tâches
@@ -294,6 +298,7 @@ class JobManager:
         finally:
             # Quoi qu'il arrive (disque plein, log illisible…), les playbooks qui
             # attendent ce job ne doivent jamais rester bloqués.
+            self._stop_live(job.id)
             self._procs.pop(job.id, None)
             self._exec_locks.pop(job.id, None)
             fd = self._ptys.pop(job.id, None)
@@ -387,12 +392,16 @@ class JobManager:
         is_shell = shells.is_shell_job({"tool": tool.id})
         seen_flags: set[str] = set()
         recent_plain = ""
+        fresh = asyncio.Event()
+        if tool.parser in LIVE_PARSERS:
+            self._live[job.id] = asyncio.create_task(self._live_results(ws, tool, job, log_path, out_base, fresh))
         with log_path.open("ab") as log:
             log.write(f"$ {job.command}\n".encode())
             log.flush()
             async for chunk in self._iter_chunks(proc, master_fd, job):
                 log.write(chunk)
                 log.flush()
+                fresh.set()
                 text = decoder.decode(chunk)
                 if text:
                     # pos : où ce morceau finit dans le log, pour que l'interface ne le perde ni ne le double
@@ -416,6 +425,7 @@ class JobManager:
             tail = decoder.decode(b"", final=True)
             if tail:
                 self.publish({"type": "output", "job": job.id, "data": tail, "pos": log.tell()})
+        self._stop_live(job.id)            # l'analyse finale relit tout le log
         job.returncode = proc.returncode if proc.returncode is not None else await proc.wait()
         job.ended = time.time()
         if job.status != "cancelled":
@@ -438,6 +448,36 @@ class JobManager:
         self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
         # (l'événement « fini » est levé par _pump, après le parseur : l'étape suivante voit les résultats)
+
+    def _stop_live(self, job_id: str) -> None:
+        task = self._live.pop(job_id, None)
+        if task is not None:
+            task.cancel()
+
+    async def _live_results(self, ws, tool, job, log_path: Path, out_base: Path, fresh: asyncio.Event) -> None:
+        """Range les résultats d'un outil qui ne s'arrête pas tout seul, au fil de sa sortie."""
+        def read() -> bool:
+            console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
+            findings = get_parser(tool.parser)(out_base, console, ws.load()).findings
+            for f in findings:
+                f.job = job.id
+            new = []
+
+            def apply(st):
+                n = len(st.findings)
+                merge_results(st, findings=findings)
+                new[:] = st.findings[n:]
+            if findings:
+                ws.update(apply)
+            return bool(new)
+
+        while True:
+            await fresh.wait()
+            fresh.clear()
+            with contextlib.suppress(Exception):       # une lecture ratée ne doit pas arrêter le suivi
+                if await asyncio.to_thread(read):
+                    self.publish({"type": "state", "workspace": ws.name})
+            await asyncio.sleep(LIVE_EVERY)
 
     def _analyse(self, ws, tool, job, log_path: Path, out_base: Path) -> tuple[list, dict]:
         """Lit les résultats de l'outil et les range dans la fiche : (nouveautés pour le journal, compteurs)."""

@@ -2,11 +2,12 @@
 import re
 import subprocess
 import time
+import urllib.request
 
 import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect
 
-from .conftest import needs_nc
+from .conftest import free_port, needs_nc
 
 
 def tab(page, label):
@@ -291,3 +292,24 @@ def test_mode_quete_se_coupe(page, target):
     expect(page.locator(".quests")).to_have_count(0)
     page.locator("#quest-toggle").click()
     expect(page.locator(".quests")).to_contain_text("Prendre pied sur la machine")
+
+
+def test_ecoute_ssrf_visible_sans_l_arreter(page, target, api):
+    port = free_port()
+    job = api("POST", f"/api/workspaces/{target}/jobs",
+              {"tool": "ssrf-listener", "values": {"ssrf_port": str(port), "ws_dir": ""}})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        for path in ("premiere", "seconde"):       # la seconde arrive pendant la pause entre deux lectures
+            for _ in range(100):                   # l'écoute met un instant à s'ouvrir
+                try:
+                    opener.open(f"http://127.0.0.1:{port}/{path}", timeout=5).read()
+                    break
+                except OSError:
+                    time.sleep(0.1)
+        tab(page, "Workspace")
+        expect(page.locator("#extra")).to_contain_text("/premiere")
+        expect(page.locator("#extra")).to_contain_text("/seconde")
+        assert [j["status"] for j in api("GET", f"/api/workspaces/{target}/jobs") if j["id"] == job["id"]] == ["running"]
+    finally:
+        api("DELETE", f"/api/workspaces/{target}/jobs/{job['id']}")

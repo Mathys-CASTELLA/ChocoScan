@@ -28,7 +28,6 @@ from pydantic import BaseModel, SecretStr
 
 from chocoscan import __version__
 from chocoscan.jobs import JobManager, clean_log
-from chocoscan.parsers import get_parser
 from chocoscan.parsers.nmap import service_url
 from chocoscan.playbooks import PlaybookRunner
 import json
@@ -59,7 +58,7 @@ from chocoscan.remote import RemoteFollower
 from chocoscan.report import SEVERITY_FR, autopilot_report, bounty_report, to_markdown, writeup
 from chocoscan.revshells import build_shells, build_war, detect_lhost, staging as revshell_staging
 from chocoscan.workspace import (Cred, DomUser, Finding, Workspace, all_users, apply_domain, check_scope,
-                                 check_target_not_excluded, merge_results, merge_users, parse_ab_request,
+                                 check_target_not_excluded, merge_users, parse_ab_request,
                                  validate_session_headers, validate_header, validate_host,
                                  host_in_scope, validate_scope_entry)
 from dataclasses import asdict
@@ -769,33 +768,12 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def get_ws(name: str):
         ws = ws_or_404(name)
         st = ws.load()
-        live_ssrf_hits(ws)
-        st = ws.load()
         data = asdict(st)
         for f in data["findings"]:
             f["proofs"] = [proofs_mod.brief(p) for p in f["proofs"]]
         # Déjà du JSON simple : FastAPI n'a pas à reparcourir toute la fiche (relue à chaque résultat)
         return JSONResponse({**data, "users_file": str(ws.users_file), "user_count": len(all_users(st)),
                              "endpoint_count": len(ws.endpoints()), **hosts_summary(st)})
-
-    def live_ssrf_hits(ws) -> None:
-        """Une écoute SSRF en cours fait apparaître ses requêtes sans attendre l'arrêt du job."""
-        if not ws.jobs_dir.exists():
-            return
-        reg = load_registry()
-        for meta in jobs.list_jobs(ws):
-            if meta["status"] != "running":
-                continue
-            tool = reg.tools.get(meta["tool"])
-            if tool is None or tool.parser != "ssrf":
-                continue
-            try:
-                console = clean_log(jobs.read_log(ws, meta["id"]))
-            except KeyError:
-                continue
-            result = get_parser("ssrf")(ws.jobs_dir / meta["id"], console, ws.load())
-            if result.findings:
-                ws.update(lambda s: merge_results(s, findings=result.findings))
 
     def hosts_summary(st) -> dict:
         if not st.hostnames:
