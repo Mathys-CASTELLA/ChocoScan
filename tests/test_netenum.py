@@ -1,5 +1,7 @@
 """SNMP et NFS : ce qui est tiré des sorties, et les quêtes qui en découlent."""
 
+import pytest
+
 from chocoscan import quests
 from chocoscan.parsers import get_parser
 from chocoscan.registry import load_registry
@@ -269,6 +271,15 @@ def test_k8s_admin_rights_become_a_privileged_pod_quest():
     merge_results(st, findings=get_parser("k8s")(None, K8S_CANI_ADMIN, st).findings)
     q = next(q for q in quests.build(st)["quests"] if q["id"].startswith("enum:k8s:cani:"))
     assert q["local"] is True and "nsenter" in q["command"] and "hostPID" in q["command"]
+
+
+@pytest.mark.parametrize("resource, verbs, wanted", [("secrets", "[get]", "get secrets -A"), ("pods", "[*]", "nsenter")])
+def test_k8s_quest_uses_only_the_rights_found(resource, verbs, wanted):
+    st = _state()
+    console = K8S_CANI_LIMITED.splitlines()[0] + f"\n{resource}    []    []    {verbs}\n"
+    merge_results(st, findings=get_parser("k8s")(None, console, st).findings)
+    q = next(q for q in quests.build(st)["quests"] if q["id"].startswith("enum:k8s:cani:"))
+    assert wanted in q["command"] and ("nsenter" in q["command"]) is (resource == "pods")
 
 
 # ── etcd (etcdctl) ───────────────────────────────────────────────────────────

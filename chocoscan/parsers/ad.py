@@ -68,10 +68,10 @@ def read_bloodhound(zip_path: Path) -> dict:
         return ids.get(oid) or oid.lower()
 
     edges: list[list[str]] = []
-    contains: dict[str, list[str]] = {}      # OU/domaine -> ce qu'il contient directement
+    contains: dict[str, list[str]] = {}      # domaine/OU/conteneur -> ce qu'il contient directement
     gplinks: dict[str, list[list]] = {}      # OU/domaine -> [[gpo, appliquée de force], ...]
     trusts: list[dict] = []
-    sessions: list[list] = []                # [machine, utilisateur, "session"|"priv"]
+    sessions: list[list] = []                # [machine, utilisateur]
     for kind, items in raw.items():
         for o in items:
             oid = str(o.get("ObjectIdentifier") or "")
@@ -88,7 +88,7 @@ def read_bloodhound(zip_path: Path) -> dict:
             primary = str(o.get("PrimaryGroupSID") or "")
             if primary:
                 edges.append([dst, "MemberOf", ref(primary)])
-            if kind in ("domains", "ous"):
+            if kind in ("domains", "ous", "containers"):
                 for c in o.get("ChildObjects") or []:
                     coid = str(c.get("ObjectIdentifier") or "")
                     if coid:
@@ -106,14 +106,13 @@ def read_bloodhound(zip_path: Path) -> dict:
                                    "transitive": bool(t.get("IsTransitive")),
                                    "sidfilter": bool(t.get("SidFilteringEnabled"))})
             if kind == "computers":
-                for s in (o.get("Sessions") or {}).get("Results") or []:
-                    usid = str(s.get("UserSID") or "")
-                    if usid and len(sessions) < MAX_SESSIONS:
-                        sessions.append([dst, ref(usid), "session"])
-                for s in (o.get("PrivilegedSessions") or {}).get("Results") or []:
-                    usid = str(s.get("UserSID") or "")
-                    if usid and len(sessions) < MAX_SESSIONS:
-                        sessions.append([dst, ref(usid), "priv"])
+                for field in ("Sessions", "PrivilegedSessions", "RegistrySessions"):
+                    for s in (o.get(field) or {}).get("Results") or []:
+                        usid = str(s.get("UserSID") or "")
+                        # Un serveur voit la session d'un autre poste : la machine est ComputerSID, pas `o`
+                        where = ref(str(s.get("ComputerSID") or oid))
+                        if usid and len(sessions) < MAX_SESSIONS:
+                            sessions.append([where, ref(usid)])
     return {"nodes": nodes, "edges": edges, "contains": contains, "gplinks": gplinks,
             "trusts": trusts, "sessions": sessions}
 

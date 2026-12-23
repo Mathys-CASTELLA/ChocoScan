@@ -515,13 +515,13 @@ avec la commande à copier ou l'outil à ouvrir. Un mot de passe trouvé plus ta
 sans relancer la collecte. Le mot de passe n'est jamais écrit dans la commande (`<MDP>`), et rien n'est lancé sans toi.
 
 La collecte BloodHound est aussi lue pour :
-- les **GPO modifiables** : une GPO où tu as un droit d'écriture devient une quête qui compte les machines concernées
-  (via les OU liées) et prépare la commande pyGPOAbuse pour t'ajouter administrateur local au prochain rafraîchissement ;
-- les **relations de confiance** entre domaines : une confiance qui laisse ton domaine atteindre l'autre devient une
-  quête avec la commande `impacket-ticketer` (ticket doré avec SID history), et prévient si le filtrage SID est
-  désactivé ;
-- les **sessions** : une session d'un administrateur du domaine sur une machine devient une quête — une fois cette
-  machine prise, un dump LSASS récupère ses identifiants.
+- les **GPO modifiables** : la quête compte les machines où la GPO s'applique (OU et conteneurs, `CN=Computers` compris)
+  et prépare la commande pyGPOAbuse qui t'ajoute administrateur local au prochain rafraîchissement ;
+- les **relations de confiance** qui acceptent les comptes de ton domaine. Dans la même forêt et sans filtrage SID :
+  `impacket-ticketer` (ticket doré avec SID history). Sinon les SID d'administration sont filtrés, et la quête propose
+  d'énumérer l'autre domaine avec ton compte, en commençant par le Kerberoasting ;
+- les **sessions** : une session d'un administrateur du domaine sur une machine (hors contrôleur de domaine) devient une
+  quête avec la commande NetExec qui lit LSASS (`-M lsassy`), à lancer avec un compte administrateur local.
 
 Ça reste une lecture simplifiée (blocage d'héritage des GPO et filtres WMI/sécurité ignorés, par exemple), pas un
 remplacement de BloodHound CE pour une analyse fine.
@@ -771,7 +771,7 @@ jeton obtenu repart au Repeater, remis exactement là où l'original a été tro
 requête reçue (méthode, chemin, en-têtes, corps). En CTF ou en labo, l'IP de ton VPN (tun0) suffit comme callback,
 sans service externe (Burp Collaborator, interactsh) : donne-la à la cible dans le paramètre testé (SSRF, webhook,
 import d'URL) ou dans une charge aveugle. Chaque requête reçue apparaît dans les résultats dès qu'elle arrive, sans
-attendre l'arrêt du job.
+attendre l'arrêt du job (l'écran se met à jour en une ou deux secondes).
 
 ---
 
