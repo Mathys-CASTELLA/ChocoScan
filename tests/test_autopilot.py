@@ -120,10 +120,12 @@ def test_plan_uses_existing_playbooks():
 
 
 def test_plan_applique_le_domaine_avant_les_vhosts_et_les_conteneurs():
-    """Un domaine vu par nmap pendant recon-complete (trop tard pour son propre ffuf-vhosts)
-    doit être rattrapé juste après, et les nouveaux outils conteneurs doivent être chaînés."""
+    """Un domaine vu pendant la recon (nmap, reverse DNS) doit être rattrapé par vhosts-domaine,
+    qui vient après recon-complete ET recon-approfondie (tous deux peuvent le révéler)."""
     ids = [pb_id for pb_id, *_ in autopilot.PLAN]
-    assert ids.index("vhosts-domaine") == ids.index("recon-complete") + 1
+    assert ids.index("vhosts-domaine") > ids.index("recon-complete")
+    # Le scan de tous les ports vient tôt (avant l'énumération), pour voir les services hors top 1000
+    assert ids.index("recon-approfondie") < ids.index("enum-smb-ad")
     needs_domain = {pb_id: nd for pb_id, _cond, _why, nd in autopilot.PLAN}
     assert needs_domain["vhosts-domaine"] is True
     assert "enum-conteneurs" in ids
@@ -137,3 +139,40 @@ def test_plan_applique_le_domaine_avant_les_vhosts_et_les_conteneurs():
     st_docker.services.append(Service("10.0.0.1", 2375, name="docker"))
     assert cond_cont(st_docker) is True
     assert cond_cont(State(name="b", target="10.0.0.1")) is False
+
+
+def test_crackable_groups_regroupe_par_mode_et_saute_les_casses():
+    """Les hashes récoltés sont regroupés par mode hashcat ; ceux déjà cassés (note « cassé »)
+    et les types sans mode sont ignorés (base du cassage automatique — Forest, Sauna, Active)."""
+    s = State(name="b", target="10.0.0.1")
+    s.creds = [
+        Cred(id="1", user="svc", secret=r"$krb5asrep$23$svc@HTB:aa", kind="hash AS-REP"),
+        Cred(id="2", user="x", secret=r"$krb5asrep$23$x@HTB:bb", kind="hash AS-REP"),
+        Cred(id="3", user="adm", secret=r"$krb5tgs$23$adm:cc", kind="hash Kerberoast"),
+        Cred(id="4", user="done", secret=r"$krb5asrep$23$done@HTB:dd", kind="hash AS-REP", note="cassé"),
+        Cred(id="5", user="w", secret=r"WPA*01*deadbeef", kind="hash WPA"),
+    ]
+    groups = dict(autopilot.crackable_groups(s))
+    assert sorted(groups) == [13100, 18200]          # Kerberoast RC4 et AS-REP RC4
+    assert len(groups[18200]) == 2                   # 2 AS-REP non cassés, le cassé exclu
+    assert 22000 not in groups                       # WPA (Wi-Fi) non tenté par le pilote
+
+
+def test_tune_playbook_saute_kerbrute_si_utilisateurs_connus():
+    """kerbrute (8 M de noms) est retiré de l'AD dès que des utilisateurs sont déjà connus."""
+    from chocoscan.registry import load_registry
+    from chocoscan.workspace import DomUser
+    ad = load_registry().playbooks["active-directory"]
+    with_users = State(name="b", target="10.0.0.1")
+    with_users.users = [DomUser("svc-alfresco", "nxc-users")]
+    tuned, note = autopilot._tune_playbook(ad, with_users)
+    assert not any(s.tool == "kerbrute-users" for s in tuned.steps) and "kerbrute" in note
+    # Sans utilisateur connu : kerbrute reste (c'est lui qui les découvre)
+    kept, note2 = autopilot._tune_playbook(ad, State(name="b", target="10.0.0.1"))
+    assert any(s.tool == "kerbrute-users" for s in kept.steps) and note2 == ""
+
+
+def test_after_crack_rejoue_les_playbooks_a_identifiants():
+    """Les playbooks rejoués après cassage sont bien dans le plan (sinon KeyError au rejeu)."""
+    plan_ids = {p[0] for p in autopilot.PLAN}
+    assert set(autopilot.AFTER_CRACK) <= plan_ids
