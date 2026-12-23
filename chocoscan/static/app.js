@@ -2729,7 +2729,7 @@ function runDialog(tool, prefill = {}) {
   }
 
   // Options cochables, mode CTF / réel, confirmation des outils bruyants
-  const run = { opts: new Set(tool.options.filter((o) => o.default).map((o) => o.id)), mode: S.state.mode || "ctf", ok: false, force: false };
+  const run = { opts: new Set(tool.options.filter((o) => o.default).map((o) => o.id)), mode: S.state.mode || "ctf", ok: false, force: false, tooFast: "" };
   const boxes = {};
   const optList = tool.options.map((o) => {
     const cb = h("input", { type: "checkbox", checked: run.opts.has(o.id) });
@@ -2748,12 +2748,17 @@ function runDialog(tool, prefill = {}) {
   });
   const extHint = h("p", { class: "muted small" });   // « Techno détectée : Microsoft IIS → extensions ASP.NET »
   const modeBox = h("div", { class: "seg" });
-  const confirm = h("label", { class: "chk noisy-confirm" }, h("input", { type: "checkbox", onchange: (e) => { run.force = e.target.checked; updateGo(); } }),
-    `${tool.name} est bruyant (IDS, logs, blocage possible). Je confirme le lancer dans ce mode.`);
+  const confirm = h("label", { class: "chk noisy-confirm" }, h("input", { type: "checkbox", onchange: (e) => { run.force = e.target.checked; updateGo(); } }), h("span", {}));
+  const mustConfirm = () => (tool.noisy && QUIET.has(run.mode)) || !!run.tooFast;   // bruyant, ou débit du programme non tenu
+  const drawConfirm = () => {
+    confirm.hidden = !mustConfirm();
+    confirm.lastChild.textContent = [tool.noisy && QUIET.has(run.mode) ? `${tool.name} est bruyant (IDS, logs, blocage possible).` : "",
+      run.tooFast, "Je confirme le lancer dans ce mode."].filter(Boolean).join(" ");
+  };
   const drawMode = () => {
     modeBox.replaceChildren(...Object.keys(MODE_BTN).map((m) => h("button", { type: "button", class: `seg-btn${m === run.mode ? " active " + m : ""}`,
       title: MODE_HELP[m], onclick: () => { run.mode = m; drawMode(); preview(); } }, MODE_BTN[m])));
-    confirm.hidden = !(tool.noisy && QUIET.has(run.mode));
+    drawConfirm();
     updateGo();
   };
   $("#run-opts").replaceChildren(
@@ -2763,7 +2768,7 @@ function runDialog(tool, prefill = {}) {
     confirm);
 
   function updateGo() {
-    $("#run-go").disabled = !run.ok || (tool.noisy && QUIET.has(run.mode) && !run.force)
+    $("#run-go").disabled = !run.ok || (mustConfirm() && !run.force)
       || !!$("#dlg-run .wl-busy");         // wordlist en cours de téléchargement
   }
   const values = () => Object.fromEntries(new FormData($("#form-run")).entries());
@@ -2785,6 +2790,10 @@ function runDialog(tool, prefill = {}) {
       }
       extHint.textContent = sg && run.opts.has(sg.option) ? sg.reason : "";
       $("#run-preview").textContent = r.command; run.ok = true;
+      if ((r.too_fast || "") !== run.tooFast) {      // nouvelle raison : il faut reconfirmer
+        run.tooFast = r.too_fast || ""; run.force = false; confirm.firstChild.checked = false;
+      }
+      drawConfirm();
       // une wordlist connue absente est déjà signalée sous son champ, avec le bouton ⬇
       $("#run-error").textContent = $("#dlg-run .wl-hint.warn-text, #dlg-run .wl-busy") ? "" : (r.warnings || []).join(" ");
     } catch (e) {

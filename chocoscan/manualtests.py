@@ -113,7 +113,7 @@ def cmd_ab(args) -> None:
     ha, hb = session_headers(acc.get("a_headers", "")), session_headers(acc.get("b_headers", ""))
     if not ha or not hb:
         raise SystemExit("Renseigne d'abord les sessions des comptes A et B (Cookie, Authorization…)")
-    op = opener(args.header or "", insecure=args.insecure, state=state)
+    op = opener(args.header or "", insecure=args.insecure, state=state, delay=args.delay)
     todo = []
     for line in state.ab_requests[: args.max]:
         try:
@@ -220,7 +220,7 @@ def check_reflection(op, url: str, name: str) -> dict | None:
 
 def cmd_leads(args) -> None:
     ws, state = load_workspace(args.dir)
-    op = opener(args.header or "", insecure=args.insecure, state=state)
+    op = opener(args.header or "", insecure=args.insecure, state=state, delay=args.delay)
     targets = lead_targets(state, args.max)
     if not targets:
         say("Aucune piste avec paramètre : lance d'abord gau / katana (ou Arjun) en bug bounty.")

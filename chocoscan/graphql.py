@@ -97,7 +97,7 @@ def cmd_graphql_probe(args) -> None:
     ws, state = load_workspace(args.dir)
     if not in_scope(args.url, state):
         raise SystemExit(f"Hors scope : {args.url}")
-    op = opener(args.header or "", insecure=args.insecure, state=state)
+    op = opener(args.header or "", insecure=args.insecure, state=state, delay=args.delay)
     say(f"Recherche d'un endpoint GraphQL à partir de {args.url}" + (" (devine le chemin)" if args.guess else ""))
     endpoint = find_endpoint(op, args.url, args.guess, args.delay)
     if endpoint is None:

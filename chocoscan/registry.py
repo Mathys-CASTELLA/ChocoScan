@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from chocoscan import filecache, winsupport
+from chocoscan import filecache, ratelimit, winsupport
 from chocoscan.cloud import ACCESS    # badges 🌐 / 🔑 de l'onglet Cloud
 from chocoscan.workspace import home_dir
 
@@ -28,7 +28,7 @@ PLACEHOLDER = re.compile(r"\{(\w+)\}")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,48}$")
 BIN_RE = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
 FIELDS = {"id", "name", "phase", "cmd", "needs", "help", "parser", "root", "highlight",
-          "options", "modes", "noisy", "install", "header_flag", "hardware", "access", "nobounty", "pty"}
+          "options", "modes", "noisy", "install", "header_flag", "hardware", "access", "nobounty", "pty", "rate"}
 # Matériel conseillé, affiché en badge sur la carte de l'outil
 HARDWARE = {
     "monitor": "📡 Carte Wi-Fi mode moniteur",
@@ -147,6 +147,7 @@ class Tool:
     access: str = ""                                     # onglet Cloud : identifiants nécessaires (clés de ACCESS)
     nobounty: bool = False                               # masqué et refusé en mode bug bounty
     pty: bool = False                                    # terminal interactif (PTY POSIX)
+    rate: str = ""                                       # débit max : "free" / "none" (voir ratelimit.py)
     variables: list[str] = field(default_factory=list)
 
     @property
@@ -186,6 +187,8 @@ class Tool:
             d["nobounty"] = True
         if self.pty:
             d["pty"] = True
+        if self.rate:
+            d["rate"] = self.rate
         return d
 
     def to_dict(self) -> dict:
@@ -258,6 +261,9 @@ def validate_tool(raw: dict, phases: dict[str, str], custom: bool = False) -> To
     tool.access = access
     tool.nobounty = bool(raw.get("nobounty", False))
     tool.pty = bool(raw.get("pty", False))
+    tool.rate = str(raw.get("rate") or "")
+    if tool.rate and tool.rate not in ratelimit.RATE_KINDS:
+        raise ValueError(f"rate : un parmi {', '.join(ratelimit.RATE_KINDS)}")
     if not ID_RE.match(tool.id):
         raise ValueError("id invalide : minuscules, chiffres, . _ - (ex : wpscan-enum)")
     if tool.phase not in phases:
@@ -448,62 +454,8 @@ def mode_args(tool: Tool, mode: str) -> str:
     return tool.modes.get(MODE_FALLBACK.get(mode, ""), "")
 
 
-# Options de débit reconnues dans les arguments de vitesse : (requêtes/s) ou (délai entre requêtes)
-RATE_FLAGS = {"-rl", "-rate", "--rate-limit", "--max-rate"}
-DELAY_FLAGS = {"--delay"}
-
-
-def _fmt(x: float) -> str:
-    return str(int(x)) if x == int(x) else f"{x:.2f}".rstrip("0")
-
-
-def cap_rate(args: list[str], rate: float) -> list[str]:
-    """
-    Applique le débit maximum du programme (requêtes/s) aux arguments de vitesse :
-    ne fait que ralentir (-rl 20 devient -rl 5, --delay 0.5 devient --delay 1 pour 1 req/s).
-    """
-    if not rate or rate <= 0:
-        return args
-    # Déplie --flag=value en [--flag, value] pour les flags de débit/délai
-    out: list[str] = []
-    for a in args:
-        if "=" in a:
-            flag, val = a.split("=", 1)
-            if flag in RATE_FLAGS or flag in DELAY_FLAGS:
-                out.extend([flag, val])
-                continue
-        out.append(a)
-    for i, a in enumerate(out[:-1]):
-        val = out[i + 1]
-        if a in RATE_FLAGS:
-            try:
-                cur = float(val)
-            except ValueError:
-                continue
-            if a == "-rl" and rate < 1:              # outils ProjectDiscovery : par minute
-                out[i], out[i + 1] = "-rlm", str(max(1, int(rate * 60)))
-            elif cur > rate:
-                out[i + 1] = str(max(1, int(rate)))
-        elif a in DELAY_FLAGS:
-            unit = "ms" if val.endswith("ms") else ""
-            try:
-                cur = float(val[:-2] if unit else val)
-            except ValueError:
-                continue
-            threads = 1                               # gobuster : délai par thread
-            if "-t" in out[:-1]:
-                try:
-                    threads = max(1, int(out[out.index("-t") + 1]))
-                except ValueError:
-                    pass
-            need = (1000 if unit else 1) * threads / rate
-            if cur < need:
-                out[i + 1] = _fmt(round(need, 2)) + unit
-    return out
-
-
 def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = None,
-               mode: str = "ctf", header: str = "", rate: float = 0) -> list[str]:
+               mode: str = "ctf", header: str = "", rate: float = 0, force_rate: bool = False) -> list[str]:
     """
     Découpe la commande comme un shell PUIS remplace les variables dans chaque
     argument. Une valeur ne peut donc jamais créer d'argument supplémentaire,
@@ -513,6 +465,9 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
     arguments, mais ceux-ci viennent de la définition de l'outil (fixes,
     sans variable), jamais de ce qui est saisi. {header} devient l'option de
     l'outil suivie de l'en-tête imposé (validé, un seul argument), ou rien.
+
+    `rate` (débit max du programme) ralentit l'outil en mode bug bounty, ou dans tous les
+    modes avec `force_rate` (workspace en bug bounty, autre mode choisi pour ce lancement).
     """
     if mode not in MODES:
         raise ValueError(f"Mode inconnu : {mode}")
@@ -521,7 +476,8 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
         header = validate_header(header)
     special = {
         "{options}": [a for o in selected_options(tool, options) for a in shlex.split(o["args"])],
-        "{mode}": cap_rate(shlex.split(mode_args(tool, mode)), rate if mode == "bounty" else 0),
+        "{mode}": ratelimit.limit(tool, shlex.split(mode_args(tool, mode)),
+                                  rate if force_rate or mode == "bounty" else 0),
         "{header}": [tool.header_flag, header] if header else [],
     }
     missing = [v for v in tool.variables if v not in values and v not in SPECIAL]

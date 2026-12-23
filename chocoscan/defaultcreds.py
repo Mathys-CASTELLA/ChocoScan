@@ -96,6 +96,7 @@ def add_parsers(sub) -> None:
     p.add_argument("--url", required=True)
     p.add_argument("--app", default="tomcat", choices=sorted(HTTP_CREDS))
     p.add_argument("-o", "--out", required=True)
+    p.add_argument("--delay", type=float, default=0.0, help="secondes entre deux essais")
     p.add_argument("-k", "--insecure", action="store_true")
     p.set_defaults(func=cmd_default_creds_http)
 
@@ -105,7 +106,7 @@ def cmd_default_creds_http(args) -> None:
     url = args.url.strip()
     if not in_scope(url, state):
         raise SystemExit(f"Hors scope : {url}")
-    op = opener("", insecure=args.insecure, state=state)
+    op = opener("", insecure=args.insecure, state=state, delay=args.delay)
     creds = HTTP_CREDS[args.app]
     say(f"$ default-creds-http {args.app} {url} ({len(creds)} identifiant(s))")
     for user, password in creds:

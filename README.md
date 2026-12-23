@@ -870,7 +870,11 @@ s'occupe du socle pour te laisser du temps pour ça.
   CSV de HackerOne. ChocoScan en tire domaines, wildcards, URLs, IP et CIDR, in / out of scope,
   l'en-tête et le **débit maximum** ; tu relis avant d'appliquer.
 - **Scope strict, débit et en-tête** : un hôte exclu est refusé, tout ce qui sort du scope est ignoré
-  dans les résultats, chaque outil est ralenti au débit du programme et reçoit l'en-tête imposé.
+  dans les résultats, et les outils reçoivent l'en-tête imposé. Avec un débit maximum, chaque outil
+  est réglé dessus (`-rl`, `--throttle`, `-Pause`…) et **un seul à la fois** touche la cible, playbooks
+  compris. Un outil incapable de tenir la limite (git-dumper, captures d'écran, scripts nmap…) te
+  demande confirmation, et les playbooks le sautent. Les redirections suivies par un outil peuvent
+  s'ajouter à la limite.
 - **🆕 Nouveautés** : sous-domaines, sites et URLs datés à leur apparition ; recon relancée seule
   chaque jour, tous les 3 jours ou chaque semaine.
 - **Pistes** : paramètres à tester (`next=`, `url=`, `file=`, `id=`, `q=`…), fichiers sensibles,
@@ -1185,6 +1189,7 @@ chocoscan/
 ├── dashboard.py    carte de la cible, avancement, prochaines actions
 ├── overview.py     vue d'ensemble de toutes les cibles
 ├── mission.py      mission : coffre d'identifiants commun, chemin d'attaque
+├── ratelimit.py    débit max du bug bounty : options de chaque outil, outils non limitables
 ├── nvd.py, cves.py recherche NVD (CPE, cache, débit) et comparaison des versions
 ├── kev.py          catalogue CISA KEV local : techno courante ↔ CVE exploitées récemment
 ├── webapps.py      applis web avec version (WhatWeb, httpx, chocoscan webver) pour leurs CVE

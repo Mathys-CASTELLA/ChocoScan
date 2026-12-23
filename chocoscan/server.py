@@ -40,6 +40,7 @@ from urllib.parse import urlsplit
 from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import mission as mission_mod
+from chocoscan import ratelimit
 from chocoscan import access, adpaths, autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, kerberos_clock, scopeimport, toolinstall, webtools, wifi, wordlists
 from chocoscan import clienterrors, cloud, defaultcreds, fuzzext, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
 from chocoscan import pivot as pivot_mod
@@ -51,7 +52,7 @@ from chocoscan import quests as quests_mod
 from chocoscan import hashes as hashes_mod
 from chocoscan import cves as cves_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_known
-from chocoscan.registry import (AUTO_VARS, MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry,
+from chocoscan.registry import (AUTO_VARS, MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry, mode_args, selected_options,
                                 parse_definitions, quiet, resolve_binary, save_user_tool, validate_tool)
 from chocoscan import remote as remote_mod
 from chocoscan.remote import RemoteFollower
@@ -1039,14 +1040,21 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         """Série bornée (§FUZZ§) dans le scope du workspace (mini-Intruder)."""
         ws = ws_or_404(name)
         socks = pivot_mod.active_socks(ws, jobs.list_jobs(ws))
+        st = ws.load()
+        if max_rate(st):
+            if busy := rate_busy(ws, st):
+                raise HTTPException(409, busy)
+            fuzzing.add(ws.name)
         try:
-            return repeater.fuzz(ws.load(), body.method, body.url, body.headers, body.body,
+            return repeater.fuzz(st, body.method, body.url, body.headers, body.body,
                                  body.values, follow=body.follow, insecure=body.insecure,
-                                 raw=body.raw, socks=socks)
+                                 raw=body.raw, socks=socks, rate=max_rate(st))
         except PermissionError as e:
             raise HTTPException(403, str(e))
         except ValueError as e:
             raise HTTPException(400, str(e))
+        finally:
+            fuzzing.discard(ws.name)
 
     @app.post("/api/workspaces/{name}/repeater/parse", dependencies=[api])
     def repeater_parse(name: str, body: RepeaterRaw):
@@ -1374,6 +1382,44 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         values["out_dir"] = "<dossier du job>" if preview else str(out_base.parent)
         values["out_name"] = "<job>" if preview else out_base.name
 
+    # ── Débit max du programme (bug bounty) : un seul outil à la fois touche la cible ──
+    # Chaque outil est réglé sur tout le débit : deux en parallèle le doubleraient.
+    rate_locks: dict[str, asyncio.Lock] = {}
+    fuzzing: set[str] = set()                 # workspaces où une série du Repeater est en cours
+
+    def max_rate(st, mode: str = "") -> float:
+        """Débit à tenir (0 = aucun) : celui du programme, même si ce lancement choisit un autre mode."""
+        return st.rate_limit if "bounty" in (st.mode, mode) else 0
+
+    def rate_lock(ws: Workspace) -> asyncio.Lock:
+        return rate_locks.setdefault(ws.name, asyncio.Lock())
+
+    def rate_user(ws: Workspace) -> str:
+        """Nom de l'outil en cours qui utilise déjà le débit du programme ("" si libre)."""
+        if ws.name in fuzzing:
+            return "la série du Repeater"
+        tools = load_registry().tools
+        return next((j.tool_name for j in list(jobs.jobs.values())
+                     if j.workspace == ws.name and jobs.active(j)
+                     and (j.tool.startswith("check-") or (j.tool in tools and ratelimit.counts(tools[j.tool])))), "")
+
+    def rate_busy(ws: Workspace, st) -> str:
+        """Message si le débit est déjà pris, sinon ""."""
+        who = rate_user(ws) or ("un playbook" if rate_lock(ws).locked() else "")
+        return who and (f"Débit max du programme ({st.rate_limit:g} req/s) déjà utilisé par {who} : "
+                        "attends sa fin ou arrête-le, sinon le total dépasserait la limite.")
+
+    @asynccontextmanager
+    async def rate_turn(ws: Workspace, tool: Tool, run_):
+        """Playbooks : attend que le débit soit libre, et le garde le temps de lancer l'outil."""
+        if not max_rate(ws.load()) or not ratelimit.counts(tool):
+            yield
+            return
+        async with rate_lock(ws):
+            while run_.status == "running" and rate_user(ws):
+                await asyncio.sleep(0.2)
+            yield
+
     @app.post("/api/workspaces/{name}/jobs", dependencies=[api])
     async def run(name: str, req: RunRequest):
         ws = ws_or_404(name)
@@ -1407,7 +1453,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             if tool.phase == "osint" or tool.nobounty:
                 osint.check_values(tool, values, st, mode)
             options = fuzzext.auto_options(tool, st, values.get("url", ""), req.options)
-            argv = build_argv(tool, values, options, mode, st.header, st.rate_limit)
+            rate = max_rate(st, mode)
+            argv = build_argv(tool, values, options, mode, st.header, rate, force_rate=bool(rate))
+            picked = selected_options(tool, options)
+            too_fast = ratelimit.problem(tool, picked, shlex.split(mode_args(tool, mode)), rate)
         except PermissionError as e:
             raise HTTPException(403, str(e))
         except ValueError as e:
@@ -1425,9 +1474,12 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                     # outil lancé dans Kali (WSL) : ses listes sont dans Kali, on ne peut pas les vérifier d'ici
                     "warnings": ([] if tool.via_wsl else wordlists.check_values(
                         {k: values.get(k, "") for k in tool.variables}) + peas_warnings(tool, values))
-                    + pivot_notes,
+                    + pivot_notes + ratelimit.notes(tool, picked, rate),
+                    "too_fast": too_fast,          # la fenêtre demande confirmation
                     # Fuzzing : extensions qui collent à la techno du site (la fenêtre coche la case)
                     "suggest": fuzzext.suggest(tool, st, values.get("url", "")) if "url" in tool.variables else None}
+        if too_fast and not req.force:
+            raise HTTPException(409, f"{too_fast} Confirme pour le lancer quand même.")
         if not tool.via_wsl:              # Kali (WSL) : ses listes sont dans Kali, invisibles d'ici
             try:
                 wordlists.check_or_refuse({k: values.get(k, "") for k in tool.variables})
@@ -1435,8 +1487,12 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                 raise HTTPException(400, str(e))
         if not tool.installed:
             raise HTTPException(400, f"{tool.needs} n'est pas installé")
+        shared = bool(rate) and ratelimit.counts(tool)
+        if shared and (busy := rate_busy(ws, st)):
+            raise HTTPException(409, busy)
         try:
-            job = await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws, tool))
+            async with rate_lock(ws) if shared else contextlib.nullcontext():
+                job = await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws, tool))
         except RuntimeError as e:
             raise HTTPException(400, str(e))
         return job.to_dict()
@@ -1615,7 +1671,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
                     ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
         return await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws, tool))
 
-    runner = PlaybookRunner(jobs, launch)
+    runner = PlaybookRunner(jobs, launch, rate_turn)
     app.state.runner = runner
 
     # ── Recon planifiée (bug bounty) : tant que ChocoScan tourne ──────────────
@@ -1829,7 +1885,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         Path(f"{out_base}.check.json").parent.mkdir(parents=True, exist_ok=True)
         Path(f"{out_base}.check.json").write_text(json.dumps(
             {"cve": vuln.id, "host": f.host, "port": f.port, "confirm": check.confirm}), encoding="utf-8")
-        return await jobs.start(ws, tool, argv, out_base)
+        if max_rate(st) and (busy := rate_busy(ws, st)):
+            raise ValueError(busy)
+        async with rate_lock(ws) if max_rate(st) else contextlib.nullcontext():
+            return await jobs.start(ws, tool, argv, out_base)
 
     @app.post("/api/workspaces/{name}/cves/verify", dependencies=[api])
     async def verify_cves(name: str, body: VerifyRequest):
