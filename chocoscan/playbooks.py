@@ -37,6 +37,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 
 from chocoscan import logins, ratelimit
+from chocoscan.jobs import StopRefused
 from chocoscan.registry import ID_RE, MODE_LABEL, Tool, mode_args, quiet, selected_options
 
 FOR_EACH = {None, "url", "service", "password", "hash"}
@@ -329,7 +330,10 @@ class PlaybookRunner:
         run.status = "cancelled"
         run.log.append("■ Arrêté")
         for job_id in run.jobs:
-            await self.jobs.cancel(job_id)
+            try:
+                await self.jobs.cancel(job_id)
+            except StopRefused as e:             # les autres outils s'arrêtent quand même
+                run.log.append(f"  ✗ {e}")
         self._emit(run)
 
     def list(self, ws_name: str) -> list[dict]:

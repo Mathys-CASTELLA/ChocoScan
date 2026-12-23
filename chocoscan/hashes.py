@@ -95,36 +95,42 @@ def match_cracked(lines: list[str], creds: list[Cred]) -> list[tuple[str, str]]:
     return out
 
 
-def same_hash(a: str, b: str) -> bool:
-    return a.strip().lower() == b.strip().lower()
-
-
 def new_cred(**kw) -> Cred:
     return Cred(id=uuid.uuid4().hex[:8], **kw)
 
 
-def merge_creds(state, creds: list[Cred]) -> int:
-    """Ajoute les identifiants absents (même type + même secret = doublon). Renvoie le nombre ajouté."""
+def _cred_key(c: Cred) -> tuple[str, str, str]:
+    """Deux identifiants de même clé sont le même. La casse compte dans un mot de passe, pas dans un hash."""
+    secret = normalize(c.secret, c.kind).strip()
+    return c.kind, c.user.lower(), secret.lower() if "hash" in c.kind else secret
+
+
+def merge_creds(state, creds: list[Cred], known: set | None = None) -> int:
+    """Ajoute les identifiants absents (même type, compte et secret = doublon). Renvoie le nombre ajouté.
+    `known` : clés déjà calculées des identifiants de la fiche, pour des ajouts en série."""
+    known = {_cred_key(x) for x in state.creds} if known is None else known
     added = 0
     for c in creds:
-        key = normalize(c.secret, c.kind)
-        if any(x.kind == c.kind and x.user.lower() == c.user.lower() and same_hash(normalize(x.secret, x.kind), key)
-               for x in state.creds):
-            continue
-        state.creds.append(c)
-        added += 1
+        key = _cred_key(c)
+        if key not in known:
+            known.add(key)
+            state.creds.append(c)
+            added += 1
     return added
 
 
 def apply_cracked(state, cracked: list[tuple[str, str]]) -> int:
     """hash -> mot de passe : ajoute un identifiant « mot de passe » pour chaque hash cassé."""
+    owners: dict[str, list[Cred]] = {}
+    for c in state.creds:
+        if "hash" in c.kind:
+            owners.setdefault(_cred_key(c)[2], []).append(c)
+    known = {_cred_key(c) for c in state.creds}
     found = 0
     for h, plain in cracked:
-        for c in list(state.creds):
-            if "hash" not in c.kind or not same_hash(normalize(c.secret, c.kind), h):
-                continue
+        for c in owners.get(h.strip().lower(), []):
             if "cassé" not in c.note:
                 c.note = (c.note + " · " if c.note else "") + "cassé"
             found += merge_creds(state, [new_cred(user=c.user, secret=plain, kind="mot de passe",
-                                                  service=c.service, source=f"cassé ({c.kind})")])
+                                                  service=c.service, source=f"cassé ({c.kind})")], known)
     return found

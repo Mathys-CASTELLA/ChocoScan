@@ -17,7 +17,7 @@ import secrets
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from chocoscan.manualtests import send
 from chocoscan.webtools import MAX_BODY, in_scope, load_workspace, opener, say
@@ -37,7 +37,7 @@ VARIANTS = [
 ]
 GUESS_DIRS = ("", "uploads/", "upload/", "files/", "media/", "images/", "assets/uploads/")
 # Un nom de fichier que le serveur renvoie dans sa réponse (souvent le vrai chemin stocké)
-NAME_RE = re.compile(r'[\w.\-/]*shell[\w.\-]*\.(?:php\w*|pht|phar|jpg)', re.I)
+NAME_RE = re.compile(r'(?:https?://[\w.\-]+(?::\d+)?)?[\w.\-/]*shell[\w.\-]*\.(?:php\w*|pht\w*|phar|jpg)', re.I)
 
 
 def token() -> str:
@@ -80,9 +80,13 @@ def send_multipart(op, url: str, body: bytes, content_type: str, timeout: float 
 def guesses(page: str, upload_dir: str, resp_text: str, filename: str) -> list[str]:
     """Chemins probables du fichier déposé : celui deviné par l'opérateur d'abord, puis les usuels,
     avec chaque nom de fichier que la réponse du serveur a pu révéler."""
-    names = list(dict.fromkeys([*NAME_RE.findall(resp_text), filename]))
+    told = NAME_RE.findall(resp_text.replace("\\/", "/"))              # JSON de PHP : « \/uploads\/x »
+    host = urlsplit(page).netloc
+    # Chemin complet annoncé par le serveur : pris tel quel, jamais vers un autre hôte
+    full = [u for u in (urljoin(page, n) for n in told if n.startswith(("/", "http"))) if urlsplit(u).netloc == host]
+    names = list(dict.fromkeys([*(n for n in told if not n.startswith(("/", "http"))), filename]))
     dirs = list(dict.fromkeys(([upload_dir] if upload_dir else []) + list(GUESS_DIRS)))
-    return [urljoin(page, d + name.lstrip("/")) for name in names for d in dirs][:16]
+    return list(dict.fromkeys([*full, *(urljoin(page, d + name) for name in names for d in dirs)]))[:16]
 
 
 def probe(op, page: str, field: str, upload_dir: str, extra: dict[str, str], delay: float) -> list[dict]:

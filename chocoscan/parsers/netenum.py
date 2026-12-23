@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from chocoscan.hashes import new_cred
-from chocoscan.parsers import ParseResult
+from chocoscan.parsers import ParseResult, output
 from chocoscan.workspace import DomUser, Finding
 
 MAX_ROWS = 200_000
@@ -178,6 +178,7 @@ _RSYNC_DENIED = re.compile(r"(?i)connection unexpectedly closed|connection refus
 
 
 def parse_rsync(base: Path, console: str, state) -> ParseResult:
+    console = output(console)
     lines = [l for l in console.splitlines() if l.strip() and not l.startswith(("sending ", "receiving "))]
     if not lines or _RSYNC_DENIED.search(console):
         return ParseResult()
@@ -310,6 +311,7 @@ _K8S_DANGEROUS = {"*.*": ("*",), "pods": ("create", "*"), "secrets": ("get", "li
 
 
 def parse_k8s(base: Path, console: str, state) -> ParseResult:
+    console = output(console)
     rows = [m for m in _K8S_CANI_ROW.findall(console) if m[0] != "Resources"]
     if rows:
         dangerous = [(res, verbs) for res, _, _, verbs in rows

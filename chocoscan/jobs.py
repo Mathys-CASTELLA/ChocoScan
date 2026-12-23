@@ -38,6 +38,10 @@ WINDOWS = os.name == "nt"
 GROUP = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True})
 
 
+class StopRefused(RuntimeError):
+    """Le système refuse d'arrêter cet outil (il appartient à un autre utilisateur)."""
+
+
 async def kill_tree(pid: int, force: bool) -> None:
     """Arrête un outil et ses enfants. Windows n'a ni killpg ni SIGKILL : taskkill /T."""
     if WINDOWS:
@@ -835,24 +839,29 @@ class JobManager:
         proc = self._procs.get(job_id)
         if proc is None:
             return
-        self.jobs[job_id].status = "cancelled"
+        job = self.jobs[job_id]
+        before, job.status = job.status, "cancelled"
         try:
-            await kill_tree(proc.pid, force=False)
+            try:
+                await kill_tree(proc.pid, force=False)
+            except PermissionError:               # outil perso lancé par sudo : il appartient à root
+                job.status = before
+                raise StopRefused("Arrêt refusé par le système : l'outil tourne avec d'autres droits (sudo). "
+                                  f"Dans un terminal : sudo kill -- -{proc.pid}") from None
             await asyncio.wait_for(proc.wait(), timeout=3)
             for _ in range(30):                   # l'outil est fini, ses enfants pas forcément
                 if not group_alive(proc.pid):
                     return
                 await asyncio.sleep(0.1)
             await kill_tree(proc.pid, force=True)
-        except (ProcessLookupError, asyncio.TimeoutError):
-            try:
+        except (ProcessLookupError, PermissionError, asyncio.TimeoutError):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 await kill_tree(proc.pid, force=True)
-            except ProcessLookupError:
-                pass
 
     async def shutdown(self) -> None:
         for job_id in list(self._procs):
-            await self.cancel(job_id)
+            with contextlib.suppress(StopRefused):
+                await self.cancel(job_id)
         if self._pumps:                  # laisse les résultats déjà lus finir de se ranger
             await asyncio.wait(list(self._pumps), timeout=5)
 
@@ -874,14 +883,15 @@ class JobManager:
         out = []
         for meta in sorted(ws.jobs_dir.glob("*.job.json"), reverse=True):
             job_id = meta.name[: -len(".job.json")]
-            if job_id in self.jobs:
-                out.append(self.jobs[job_id].to_dict())
+            live = self.jobs.get(job_id)
+            if live is not None and live.workspace == ws.name:     # une copie de cible a les mêmes identifiants de jobs
+                out.append(live.to_dict())
                 continue
             try:
                 mtime = meta.stat().st_mtime
             except OSError:
                 continue
-            cached = self._disk_cache.get(job_id)
+            cached = self._disk_cache.get(str(meta))
             if cached and cached[0] == mtime:
                 out.append(dict(cached[1]))   # copie : l'appelant ne touche jamais l'entrée du cache
                 continue
@@ -898,7 +908,8 @@ class JobManager:
                 d.setdefault(key, default)
             if d.get("status") == "running":   # serveur redémarré pendant le job
                 d["status"] = "interrupted"
-            self._disk_cache[job_id] = (mtime, d)
+            d["workspace"] = ws.name            # cible renommée ou copiée : le fichier garde l'ancien nom
+            self._disk_cache[str(meta)] = (mtime, d)
             out.append(dict(d))
         return out
 

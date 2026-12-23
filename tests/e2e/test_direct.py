@@ -219,3 +219,17 @@ def test_apres_une_coupure_les_jobs_et_la_console_se_rattrapent(page, target, ap
     expect(page.locator("#console")).to_contain_text("/pendant-la-coupure")
     expect(page.locator("#console-stop")).to_be_hidden()
     expect(field(page, "En-tête ajouté")).to_have_value("X-Bug-Bounty: mathys")
+
+
+def test_une_installation_finie_sans_message_se_termine_a_l_ecran(page, target, api):
+    """La fin est passée pendant une coupure : la reconnexion la rattrape, avec la sortie de l'échec."""
+    page.evaluate("""() => { const vrai = finishInstall; window.perdu = 0;
+      window.finishInstall = (j) => { if (window.perdu++ === 0) return; return vrai(j); }; }""")
+    page.evaluate("wordlistDialog()")
+    page.locator("#inst-body button", has_text="Télécharger").last.click()      # le proxy du test ne mène nulle part
+    expect(page.locator("#inst-status")).to_contain_text("Téléchargement")
+    page.wait_for_function("window.perdu > 0")
+    expect(page.locator("#inst-status")).to_contain_text("Téléchargement")
+    page.evaluate("resync()")
+    expect(page.locator("#inst-status")).to_contain_text("Échec (code 1)")
+    expect(page.locator("#inst-log")).to_contain_text("✗")

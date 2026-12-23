@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
 from chocoscan import __version__
-from chocoscan.jobs import JobManager, clean_log
+from chocoscan.jobs import JobManager, StopRefused, clean_log
 from chocoscan.parsers.nmap import service_url
 from chocoscan.playbooks import PlaybookRunner
 import json
@@ -703,6 +703,19 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         job = await jobs.start(ws, tool, method["argv"], jobs.new_out_base(ws, tool))
         return job.to_dict()
 
+    @app.get("/api/install/jobs/{job_id}", dependencies=[api])
+    def install_job(job_id: str):
+        """Où en est une installation : l'interface a pu manquer sa fin (connexion coupée, fin immédiate)."""
+        ws = Workspace("_install")
+        job = next((j for j in jobs.list_jobs(ws) if j["id"] == job_id), None)
+        if job is None:
+            raise HTTPException(404, "Installation introuvable")
+        try:
+            log = clean_log(jobs.read_log(ws, job_id))
+        except KeyError:
+            log = ""
+        return {"job": job, "log": log}
+
     # ── Workspaces ────────────────────────────────────────────────────────────
     @app.get("/api/workspaces", dependencies=[api])
     def list_ws():
@@ -774,6 +787,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         """La fiche. `connus` : étiquette des résultats que l'interface a déjà, pour n'envoyer que la suite."""
         ws = ws_or_404(name)
         st = ws.load()
+        settle_lookup(name, st)
         data = st.to_dict()
         for f in data["findings"]:
             f["proofs"] = [proofs_mod.brief(p) for p in f["proofs"]]
@@ -1824,13 +1838,19 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             await asyncio.to_thread(ws.update, apply)      # des milliers de CVE à comparer : hors de la boucle
             jobs.publish({"type": "state", "workspace": ws.name})
 
+    def settle_lookup(name: str, st) -> None:
+        """« En cours » sans recherche derrière (serveur arrêté pendant, sauvegarde restaurée) : relançable."""
+        task = lookups.get(name)
+        if st.cve_lookup.get("status") == "running" and (task is None or task.done()):
+            st.cve_lookup = {**st.cve_lookup, "status": "offline", "message": "recherche interrompue, à relancer"}
+
     def schedule_lookup(ws: Workspace, force: bool = False) -> bool:
         task = lookups.get(ws.name)
         if task and not task.done():
             return False
+        lookups[ws.name] = asyncio.create_task(cve_lookup(ws, force))      # démarre après cette fonction
         ws.update(lambda st: setattr(st, "cve_lookup", {**st.cve_lookup, "status": "running",
                                                          "message": "recherche sur le NVD…"}))
-        lookups[ws.name] = asyncio.create_task(cve_lookup(ws, force))
         return True
 
     jobs.after_scan = lambda ws: schedule_lookup(ws)
@@ -2313,6 +2333,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def get_dashboard(name: str):
         ws = ws_or_404(name)
         st = ws.load()
+        settle_lookup(name, st)
         news = ws.news_in_scope(st, limit=1) if st.mode == "bounty" else None
         js_count = len(webtools.js_targets(ws, st, 100_000)) if st.mode == "bounty" else 0
         return dashboard.build(st, jobs.list_jobs(ws), runner.list(name), load_registry(), news, js_count)
@@ -2339,7 +2360,10 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         job = jobs.jobs.get(job_id)
         if job is not None and job.workspace != name:
             raise HTTPException(404, "Job introuvable dans ce workspace")
-        await jobs.cancel(job_id)
+        try:
+            await jobs.cancel(job_id)
+        except StopRefused as e:
+            raise HTTPException(409, str(e))
         return {"ok": True}
 
     # ── Mode IA ───────────────────────────────────────────────────────────────
