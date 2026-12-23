@@ -749,6 +749,12 @@ hashcat (mode selon HS256/384/512) pour casser le secret hors ligne. « Forger u
 un secret connu — le même cassé par hashcat, ou la clé publique du serveur pour une confusion RS256 → HS256. Chaque
 jeton obtenu repart au Repeater, remis exactement là où l'original a été trouvé (en-tête, cookie, corps ou URL).
 
+
+**Écoute SSRF / injections aveugles** (onglet Énumération, `ssrf-listener`) : ouvre un serveur HTTP qui note chaque
+requête reçue (méthode, chemin, en-têtes, corps). En CTF ou en labo, l'IP de ton VPN (tun0) suffit comme callback,
+sans service externe (Burp Collaborator, interactsh) : donne-la à la cible dans le paramètre testé (SSRF, webhook,
+import d'URL) ou dans une charge aveugle, puis arrête le job pour voir les requêtes reçues dans les résultats.
+
 ---
 
 ## Automatiser : playbooks et pilote automatique

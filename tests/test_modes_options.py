@@ -104,7 +104,7 @@ def test_every_tool_with_flags_has_options():
                        "clock-check", "dns-reverse", "bloodyad-add-member", "bloodyad-dcsync", "tomcat-deploy",
                        "defaultcreds-ssh", "defaultcreds-ftp", "defaultcreds-mysql", "defaultcreds-postgres",
                        "defaultcreds-mssql", "defaultcreds-vnc", "defaultcreds-redis",
-                       "mongo-noauth", "mongo-client", "rsync-list", "rsync-grab"}
+                       "mongo-noauth", "mongo-client", "rsync-list", "rsync-grab", "ssrf-listener"}
     for t in reg.tools.values():                 # chaque option se construit seule
         vals = {v: "x" for v in t.variables}
         for o in t.options:

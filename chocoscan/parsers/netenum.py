@@ -5,7 +5,9 @@ avec un mot de passe dans leurs arguments, comptes Windows, ports en écoute, au
 
 from __future__ import annotations
 
+import json
 import re
+import time
 from pathlib import Path
 
 from chocoscan.hashes import new_cred
@@ -190,3 +192,33 @@ def parse_rsync(base: Path, console: str, state) -> ParseResult:
 
 PARSERS["mongo"] = parse_mongo
 PARSERS["rsync"] = parse_rsync
+
+
+# ── Écoute SSRF / injections aveugles (chocoscan ssrf-listen) ───────────────
+
+_HIT = re.compile(r"^HIT (\{.*\})\s*$", re.M)
+MAX_HITS = 500
+
+
+def parse_ssrf(base: Path, console: str, state) -> ParseResult:
+    findings = []
+    for m in _HIT.finditer(console):
+        try:
+            hit = json.loads(m.group(1))
+        except ValueError:
+            continue
+        when = time.strftime("%H:%M:%S", time.localtime(hit.get("ts", 0)))
+        host = (hit.get("headers") or {}).get("Host", "")
+        title = f"{when} {hit.get('method', '?')} {hit.get('path', '/')} depuis {hit.get('src', '?')}"
+        detail_lines = [f"Host : {host}"] if host else []
+        detail_lines += [f"{k}: {v}" for k, v in (hit.get("headers") or {}).items() if k.lower() != "host"]
+        if hit.get("body"):
+            detail_lines.append(f"Corps : {hit['body'][:2000]}")
+        findings.append(Finding(source="ssrf", title=title[:300], detail="\n".join(detail_lines)[:4000],
+                                host=hit.get("src", ""), severity="high"))
+        if len(findings) >= MAX_HITS:
+            break
+    return ParseResult(findings=findings)
+
+
+PARSERS["ssrf"] = parse_ssrf
