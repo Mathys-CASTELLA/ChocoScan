@@ -397,7 +397,8 @@ def parse_leadcheck(base: Path, console: str, state) -> ParseResult:
 
 _PROBE_TITLES = {"lfi": "Lecture de fichier (LFI) probable", "ssti": "Injection de template probable",
                  "cmd": "Injection de commandes probable",
-                 "pyeval": "Injection de code Python (eval/exec) probable"}
+                 "pyeval": "Injection de code Python (eval/exec) probable",
+                 "xxe": "Injection d'entité externe XML (XXE) probable"}
 
 
 def parse_webprobe(base: Path, console: str, state) -> ParseResult:
@@ -420,7 +421,26 @@ def parse_webprobe(base: Path, console: str, state) -> ParseResult:
     return res
 
 
-PARSERS = {"webprobe": parse_webprobe, "subdomains": parse_subdomains, "httpx": parse_httpx, "urls": parse_urls,
+def parse_upload(base: Path, console: str, state) -> ParseResult:
+    """Variantes d'upload dont le script déposé s'est vraiment exécuté (jeton relu en GET)."""
+    res = ParseResult()
+    for r in _jsonl(base, ".json"):
+        url, filename = str(r.get("url") or ""), str(r.get("filename") or "")
+        if not url or not _in_scope(url, state):
+            continue
+        ct, magic = r.get("content_type") or "", r.get("magic")
+        tricks = ", ".join(x for x in (
+            "" if filename.lower().endswith((".php", ".pht")) else "extension",
+            f"Content-Type {ct}" if ct and not ct.startswith("application/x-php") else "",
+            "en-tête GIF89a" if magic else "") if x)
+        res.findings.append(Finding(
+            source="upload", severity="high", title=f"Upload exécuté : {filename}", url=url,
+            detail=f"Filtre contourné : {tricks}" if tricks else "Aucun filtre apparent"))
+    return res
+
+
+PARSERS = {"webprobe": parse_webprobe, "upload": parse_upload,
+           "subdomains": parse_subdomains, "httpx": parse_httpx, "urls": parse_urls,
            "nuclei": parse_nuclei, "arjun": parse_arjun, "takeover": parse_takeover,
            "captures": parse_captures, "jsscan": parse_jsscan, "abcompare": parse_abcompare,
            "leadcheck": parse_leadcheck}

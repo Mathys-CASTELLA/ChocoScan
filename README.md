@@ -569,10 +569,20 @@ nuclei (dont `-tags takeover`).
 ### Tests web guidés et mode quête
 
 Quand aucune CVE ne colle, l'outil **Tests web guidés** (onglet Énumération, ou `chocoscan webprobe`)
-essaie chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI) et injection
-de commandes, en option en aveugle. C'est de la détection : une lecture de `/etc/passwd` ou un calcul
-effectué par le serveur. Ce qui réagit s'ouvre dans le **Repeater** avec la requête exacte, et
-l'exploitation reste à toi. Pour un formulaire POST, donne la page et son corps (`ip=127.0.0.1`).
+essaie chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI), injection
+de commandes (en option en aveugle), injection de code Python et **XXE** (quand le paramètre est du
+XML brut ou encodé en base64, comme sur HTB BountyHunter). C'est de la détection : une lecture de
+`/etc/passwd` ou un calcul effectué par le serveur. Ce qui réagit s'ouvre dans le **Repeater** avec
+la requête exacte, et l'exploitation reste à toi. Pour un formulaire POST, donne la page et son
+corps (`ip=127.0.0.1`).
+
+**Contourner un filtre d'upload** (onglet Énumération, ou `chocoscan upload-probe`) dépose un script
+qui n'affiche qu'un jeton, en variant extension (`.phtml`, `.phar`, `.pht`, double extension comme
+`shell.php.jpg`), casse et Content-Type, avec ou sans en-tête `GIF89a`. Un upload simplement accepté
+(code 200) ne suffit pas : l'outil devine ensuite où le fichier a pu atterrir (dossiers usuels, ou
+nom vu dans la réponse) et vérifie que le jeton s'y lit avant de remonter un résultat. Rien ne part
+sans toi : le script accepte un paramètre `?c=` pour lancer une commande, mais seule la quête générée
+le propose.
 
 Les **quêtes** commencent dès l'énumération : paramètres à tester, dépôt `.git` exposé, page de
 connexion, partage SMB, identifiant à essayer, avec à chaque fois pourquoi. Le bouton

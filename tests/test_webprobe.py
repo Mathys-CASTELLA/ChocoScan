@@ -4,7 +4,7 @@ import json
 import re
 import subprocess
 import threading
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlsplit
 
@@ -52,6 +52,15 @@ class Vuln(BaseHTTPRequestHandler):
                 return self.reply(str(eval(value, {"__builtins__": {}})))
             except Exception:                                 # noqa: BLE001
                 return self.reply("error")
+        if path == "/xxe":                                    # simule un parseur XML vulnérable
+            try:
+                xml = b64decode(value + "=" * (-len(value) % 4)).decode("utf-8", "replace")
+            except Exception:                                 # noqa: BLE001
+                return self.reply("bad xml")
+            m = re.search(r'SYSTEM "file://(.*?)"', xml)
+            if m and m.group(1).endswith("passwd"):
+                xml = re.sub(r"&\w+;", "root:x:0:0:root:/root:/bin/bash", xml)
+            return self.reply(xml)
         self.reply("you said " + value)                      # reflet simple : ne doit rien déclencher
 
     def do_GET(self):
@@ -97,6 +106,18 @@ def test_un_simple_reflet_ne_declenche_rien(base):
 def test_post(base):
     (hit,) = run(base + "/ping", data="ip=1.1.1.1")
     assert hit["method"] == "POST" and hit["data"].startswith("ip=") and hit["url"] == base + "/ping"
+
+
+def test_xxe_via_a_base64_encoded_xml_body(base):
+    from urllib.parse import urlencode
+    original = b64encode(b"<bugreport><title>Bob</title></bugreport>").decode()
+    (hit,) = run(base + "/xxe", data=urlencode({"data": original}), tests=("xxe",))
+    assert hit["test"] == "xxe" and "root:x:0:0" in hit["evidence"]
+    assert b64decode(hit["payload"] + "=" * (-len(hit["payload"]) % 4)).startswith(b"<?xml")
+
+
+def test_xxe_is_not_tried_on_a_plain_non_xml_parameter(base):
+    assert run(base + "/xxe", data="data=hello", tests=("xxe",)) == []
 
 
 def test_les_cibles_restent_dans_le_scope():
