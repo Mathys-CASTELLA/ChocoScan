@@ -344,8 +344,54 @@ def refresh(state, lookup=None, known: dict[str, Known] | None = None,
         if prev and prev is not f:
             f.job, f.proofs = prev.job, prev.proofs
     fresh += [f for f in old.values() if f.proofs]
+    fresh += nmap_vuln_findings(state, known, {f.cve for f in fresh})
     state.findings = [f for f in state.findings if f.source != "cve"] + fresh
     return len(fresh)
+
+
+# ── Scripts « vuln » de nmap → CVE confirmées (exploit proposé en Accès) ─────
+# Une faille prouvée par un script nmap (ex. smb-vuln-ms17-010) crée un résultat
+# « nmap », qu'aucune version ne relie au NVD. L'onglet Accès ne regarde que les
+# résultats « cve » : ces failles n'y apparaissaient donc jamais, et aucun exploit
+# n'était proposé (cas Blue, EternalBlue). On convertit ces résultats en CVE
+# confirmées, en reliant l'identifiant du script à l'entrée de checks.yaml qui porte
+# la même commande de vérification (donc son exploit : module Metasploit, EDB).
+
+_SCRIPT_IN_TITLE = re.compile(r"^([\w-]+) sur ")
+_SCRIPT_IN_CHECK = re.compile(r"--script[= ]['\"]?([\w-]+)")
+
+
+def _script_to_known(known: dict[str, Known]) -> dict[str, Known]:
+    """{identifiant de script nmap -> entrée checks.yaml} d'après la commande de vérification."""
+    out: dict[str, Known] = {}
+    for kn in known.values():
+        if kn.check and (m := _SCRIPT_IN_CHECK.search(kn.check.cmd)):
+            out.setdefault(m.group(1), kn)
+    return out
+
+
+def nmap_vuln_findings(state, known: dict[str, Known], already: set[str]) -> list[Finding]:
+    """Résultats « cve » confirmés tirés des scripts vuln de nmap déjà VULNERABLE dans l'état."""
+    by_script = _script_to_known(known)
+    out, seen = [], set(already)
+    for f in state.findings:
+        if f.source != "nmap":
+            continue
+        m = _SCRIPT_IN_TITLE.match(f.title)
+        kn = by_script.get(m.group(1)) if m else None
+        if kn is None or kn.id in seen:
+            continue                                    # script inconnu, ou CVE déjà trouvée par le NVD
+        seen.add(kn.id)
+        where = (f"{f.host}:{f.port}" if f.port else f.host) or "la cible"
+        bits = [where, "confirmé par le script nmap"]
+        if kn.exploit:
+            bits.append(kn.exploit)
+        out.append(Finding(
+            source="cve", title=f"{kn.id} — {kn.title}" if kn.title else kn.id, url=nvd_url(kn.id),
+            detail=" · ".join(bits), cve=kn.id, confidence=CONFIRMED, host=f.host, port=f.port,
+            checkable=bool(kn.check), exploit=kn.exploit, target=where,
+        ))
+    return out
 
 
 # ── Technos courantes ↔ CVE KEV récentes (sans version précise) ──────────────

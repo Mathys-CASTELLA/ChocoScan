@@ -287,3 +287,36 @@ def test_verify_flow_confirms_with_real_job(isolated_home, fake_nvd):
         r = c.post("/api/workspaces/box/cves/verify", headers=H,
                    json={"cve": "CVE-2099-1234", "host": "8.8.8.8", "port": 9000})
         assert r.status_code == 400 and "scope" in r.text
+
+
+def test_script_nmap_vuln_devient_cve_confirmee_avec_exploit():
+    """Une faille prouvée par un script vuln de nmap (ex. smb-vuln-ms17-010 sur Blue) devient une
+    CVE confirmée reliée à checks.yaml, pour que l'onglet Accès propose son module Metasploit."""
+    from chocoscan import access
+    from chocoscan.cves import load_known, refresh
+    xml = ('<nmaprun><host><address addr="10.10.10.40" addrtype="ipv4"/>'
+           '<ports><port protocol="tcp" portid="445"><state state="open"/>'
+           '<service name="microsoft-ds"/></port></ports>'
+           '<hostscript><script id="smb-vuln-ms17-010" '
+           'output="VULNERABLE:&#10;    State: VULNERABLE&#10;    IDs:  CVE:CVE-2017-0143"/>'
+           '</hostscript></host></nmaprun>')
+    r = parse_xml(xml)
+    st = State("blue", "10.10.10.40")
+    st.services, st.findings = r.services, list(r.findings)
+    refresh(st)
+    cve = [f for f in st.findings if f.source == "cve"]
+    assert [f.cve for f in cve] == ["CVE-2017-0144"] and cve[0].confidence == CONFIRMED
+    plan = access.plan(st, load_known(), access.MsfContext(lhost="10.10.14.5"))
+    mods = [c["ref"] for row in plan for c in row["candidates"] if c["kind"] == "metasploit"]
+    assert "exploit/windows/smb/ms17_010_eternalblue" in mods
+
+
+def test_cve_du_nvd_prime_sur_le_script_nmap():
+    """Si le NVD a déjà trouvé la CVE (avec sa description, son score), on ne la duplique pas
+    depuis le script nmap : une seule entrée, celle du NVD."""
+    from chocoscan.cves import nmap_vuln_findings, load_known
+    st = State("box", "10.10.10.3")
+    st.findings = [__import__("chocoscan.workspace", fromlist=["Finding"]).Finding(
+        source="nmap", title="distcc-cve2004-2687 sur le port 3632", host="10.10.10.3", port=3632)]
+    out = nmap_vuln_findings(st, load_known(), already={"CVE-2004-2687"})
+    assert out == []
