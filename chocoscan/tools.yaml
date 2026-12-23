@@ -741,7 +741,7 @@ tools:
     cmd: chocoscan webprobe --dir {ws_dir} --page {page} --data {data} {options} {mode} {header} -o {out}.json
     parser: webprobe
     noisy: true
-    help: "Sur chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI), injection de commandes. Détection seulement ; l'exploitation se fait à la main dans le Repeater. « page » : une URL précise avec ses paramètres (vide = toutes celles connues). « data » : corps d'un formulaire POST (ex. ip=127.0.0.1)."
+    help: "Sur chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI), injection de commandes (avec variante ${IFS} si les espaces sont filtrés), injection de code Python (eval/exec direct, sans passer par un shell). Détection seulement ; l'exploitation se fait à la main dans le Repeater. « page » : une URL précise avec ses paramètres (vide = toutes celles connues). « data » : corps d'un formulaire POST (ex. ip=127.0.0.1)."
     highlight:
       - '^\[\d+/\d+\] !!'
     options:

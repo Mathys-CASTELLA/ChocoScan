@@ -42,6 +42,16 @@ class Vuln(BaseHTTPRequestHandler):
         if path == "/ping":
             m = re.search(r";echo chc\$\(\((\d+)\*(\d+)\)\)$", value)
             return self.reply(f"chc{int(m[1]) * int(m[2])}" if m else "pong")
+        if path == "/ifs":                                    # filtre qui bloque les espaces
+            if " " in value:
+                return self.reply("filtré")
+            m = re.search(r";echo\$\{IFS\}chc\$\(\((\d+)\*(\d+)\)\)$", value)
+            return self.reply(f"chc{int(m[1]) * int(m[2])}" if m else "pong")
+        if path == "/pyeval":                                 # eval() direct, pas de shell
+            try:
+                return self.reply(str(eval(value, {"__builtins__": {}})))
+            except Exception:                                 # noqa: BLE001
+                return self.reply("error")
         self.reply("you said " + value)                      # reflet simple : ne doit rien déclencher
 
     def do_GET(self):
@@ -68,9 +78,16 @@ def run(url, data="", tests=webprobe.TESTS):
 
 
 @pytest.mark.parametrize("path,test", [("/lfi?page=about", "lfi"), ("/php?page=about", "lfi"),
-                                       ("/ssti?name=bob", "ssti"), ("/ping?ip=1.1.1.1", "cmd")])
+                                       ("/ssti?name=bob", "ssti"), ("/ping?ip=1.1.1.1", "cmd"),
+                                       ("/ifs?ip=1.1.1.1", "cmd"), ("/pyeval?x=1", "pyeval")])
 def test_chaque_faille_est_reperee(base, path, test):
     assert [h["test"] for h in run(base + path)] == [test]
+
+
+def test_injection_de_commande_passe_par_ifs_si_lespace_est_filtre(base):
+    """Un WAF qui bloque juste le caractère espace ne bloque pas ${IFS} : la quête reste trouvée."""
+    (hit,) = run(base + "/ifs?ip=1.1.1.1", tests=("cmd",))
+    assert "${IFS}" in hit["payload"] and " " not in hit["payload"].split(";", 1)[-1]
 
 
 def test_un_simple_reflet_ne_declenche_rien(base):

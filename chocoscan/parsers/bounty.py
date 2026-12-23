@@ -396,7 +396,8 @@ def parse_leadcheck(base: Path, console: str, state) -> ParseResult:
 
 
 _PROBE_TITLES = {"lfi": "Lecture de fichier (LFI) probable", "ssti": "Injection de template probable",
-                 "cmd": "Injection de commandes probable"}
+                 "cmd": "Injection de commandes probable",
+                 "pyeval": "Injection de code Python (eval/exec) probable"}
 
 
 def parse_webprobe(base: Path, console: str, state) -> ParseResult:
