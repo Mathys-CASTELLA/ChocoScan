@@ -175,11 +175,20 @@ async function refreshRuns() {
   renderRun();
 }
 
+// La fiche de la cible. On dit au serveur quels résultats on a déjà : il n'envoie que les nouveaux.
+async function fetchState(ws) {
+  const had = S.state;
+  const st = await api(`/api/workspaces/${ws}${had ? `?connus=${had.findings_tag}` : ""}`);
+  if (st.findings_from) st.findings = had.findings.slice(0, st.findings_from).concat(st.findings);
+  delete st.findings_from;
+  return st;
+}
+
 // keep : rafraîchissement venu du serveur (job fini, reconnexion), la saisie en cours est gardée
 let stateSeq = 0, stateShown = 0;
 async function refreshState({ keep = false } = {}) {
   const ws = S.ws, seq = ++stateSeq;
-  const fresh = await api(`/api/workspaces/${ws}`);
+  const fresh = await fetchState(ws);
   if (S.ws !== ws) return;                       // réponse en retard : la cible a changé
   if (seq > stateShown || !S.state) { S.state = fresh; stateShown = seq; }
   const st = S.state;
@@ -2108,7 +2117,7 @@ function abPanel() {
     const ws = S.ws;
     try { const r = await api(`/api/workspaces/${ws}/ab`, { method: "PUT", body: body() });
       if (!quiet) toast(`Comparateur enregistré (${r.requests} requête(s))`);
-      const fresh = await api(`/api/workspaces/${ws}`);
+      const fresh = await fetchState(ws);
       if (S.ws !== ws) return false;
       S.state = fresh; return true; }
     catch (e) { toast(e.message, true); return false; }

@@ -8,16 +8,19 @@ Workspace = un dossier par cible :
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import os
 import re
 import threading
 import time
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import dataclass, field, fields, is_dataclass
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from chocoscan import filecache
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$")
@@ -197,13 +200,20 @@ class State:
     quest_done: list[str] = field(default_factory=list)           # quêtes secondaires cochées à la main
     quest_hidden: list[str] = field(default_factory=list)         # quêtes secondaires masquées
     quests_on: bool = True                                        # mode quête affiché (bouton en haut)
+
+    def to_dict(self) -> dict:
+        """Comme dataclasses.asdict, sans recopier chaque valeur (long avec des milliers de résultats) :
+        à écrire en JSON, pas à modifier."""
+        return {k: [dict(vars(x)) if is_dataclass(x) else x for x in v] if isinstance(v, list) else v
+                for k, v in vars(self).items()}
+
     @classmethod
     def from_dict(cls, d: dict) -> "State":
         # Champs inconnus ignorés : un state.json écrit par une autre version de ChocoScan
         # (branche plus récente, retour en arrière) reste lisible au lieu de bloquer la cible.
         def build(kind, x):
             names = _field_names(kind)
-            return kind(**{k: v for k, v in x.items() if k in names})
+            return kind(**(x if x.keys() <= names else {k: v for k, v in x.items() if k in names}))
         d = {k: v for k, v in d.items() if k in _field_names(cls)}
         d["services"] = [build(Service, s) for s in d.get("services", [])]
         d["findings"] = [build(Finding, f) for f in d.get("findings", [])]
@@ -320,6 +330,21 @@ def _matches(host: str, scope) -> bool:
     return False
 
 
+# Début d'URL sans rien d'ambigu (ni identifiants, ni crochets, ni espace) : l'hôte ne dépend que de lui
+_URL_START = re.compile(r"https?://[A-Za-z0-9._:-]+(?=[/?#]|\Z)", re.I)
+
+
+@lru_cache(maxsize=8192)
+def _start_host(start: str) -> str | None:
+    return urlsplit(start).hostname
+
+
+def url_host(url: str) -> str | None:
+    """urlsplit(url).hostname, sans redécouper les milliers d'URLs d'un même site."""
+    m = _URL_START.match(url)
+    return _start_host(m.group()) if m else urlsplit(url).hostname
+
+
 def _out_of_scope(value: str, host: str, scope, exclude) -> None:
     if not host or not _matches(host, scope):
         raise PermissionError(f"{value} est hors du scope du workspace")
@@ -421,6 +446,10 @@ class Workspace:
             return []
         return self.endpoints_file.read_text(encoding="utf-8", errors="replace").splitlines()
 
+    def endpoint_count(self) -> int:
+        """Nombre d'URLs collectées, recompté seulement si endpoints.txt a changé."""
+        return filecache.cached(("endpoint_count", str(self.dir)), [self.endpoints_file], lambda: len(self.endpoints()))
+
     def add_endpoints(self, urls) -> int:
         """Ajoute les URLs nouvelles à endpoints.txt ; renvoie combien sont nouvelles."""
         with self._lock:
@@ -464,9 +493,27 @@ class Workspace:
         return {"since": since, "counts": counts,
                 "items": {k: sorted(v, key=lambda e: -e["ts"])[:limit] for k, v in out.items()}}
 
+    def news_in_scope(self, state: State, limit: int = 5000) -> dict:
+        """Nouveautés depuis la dernière visite, filtrées par le scope ; recalculées seulement si elles,
+        le scope ou la date de dernière visite ont changé."""
+        def build() -> dict:
+            hosts: dict = {}                      # les mêmes hôtes reviennent sur des milliers d'URLs
+
+            def keep(e) -> bool:
+                host = url_host(e["item"]) if "://" in e["item"] else e["item"]
+                if host not in hosts:
+                    hosts[host] = bool(host) and host_in_scope(host, state.scope, state.exclude)
+                return hosts[host]
+            items = {k: [e for e in v if keep(e)] for k, v in self.news(state.seen_ts, limit=100_000)["items"].items()}
+            return {"counts": {k: len(v) for k, v in items.items()}, "items": {k: v[:5000] for k, v in items.items()}}
+        found = filecache.cached(("news", str(self.dir)), [self.news_file], build,
+                                 depends=(state.seen_ts, tuple(state.scope), tuple(state.exclude)))
+        return {"since": state.seen_ts, "counts": dict(found["counts"]),
+                "items": {k: v[:limit] for k, v in found["items"].items()}}
+
     def save(self, state: State) -> None:
         tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(asdict(state), indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(json.dumps(state.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.state_file)
         # users.txt toujours à jour : prêt pour AS-REP roasting, kerbrute, sprays…
         names = all_users(state)
@@ -494,6 +541,26 @@ class Workspace:
             return []
         # « .restauration-… » / « .ancien-… » : dossiers de passage d'une restauration de session
         return sorted(p.name for p in base.iterdir() if not p.name.startswith(".") and (p / "state.json").exists())
+
+
+# ── Envoi à l'interface ───────────────────────────────────────────────────────
+
+def only_new_findings(findings: list[dict], known: str = "") -> dict:
+    """
+    Résultats à envoyer. `known` est l'étiquette (findings_tag) de la liste que l'interface a déjà :
+    si elle est toujours le début de la liste, seule la suite part, avec sa position (findings_from).
+    Au moindre changement dans les anciens résultats, tout repart.
+    """
+    count = known.split("-", 1)[0]
+    n = int(count) if count.isascii() and count.isdigit() and len(count) < 10 else 0
+    n = n if n <= len(findings) else 0
+    head, tail = findings[:n], findings[n:]
+    digest = hashlib.sha256(json.dumps(head)[1:-1].encode())
+    same = n > 0 and known == f"{n}-{digest.hexdigest()}"
+    # La même étiquette que si toute la liste était écrite d'un coup, sans la relire deux fois
+    digest.update(((", " if head and tail else "") + json.dumps(tail)[1:-1]).encode())
+    out = {"findings": tail if same else findings, "findings_tag": f"{len(findings)}-{digest.hexdigest()}"}
+    return {**out, "findings_from": n} if same else out
 
 
 # ── Fusion des résultats de parseurs ──────────────────────────────────────────
