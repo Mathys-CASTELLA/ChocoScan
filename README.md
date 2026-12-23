@@ -429,6 +429,13 @@ SMB (smbclient, NetExec, enum4linux-ng), NFS, SNMP, et les **conteneurs exposés
   service volé) : `auth can-i --list`, pods, secrets ;
 - **etcd** (`etcdctl`, 2379).
 
+Chacun devient une quête avec sa commande prête, pas juste une ligne « API ouverte » à exploiter à la
+main : une API Docker qui répond devient « monte le disque de l'hôte pour en être root » ; un conteneur
+où `scan rce` a marché devient `kubeletctl exec` avec son pod et son namespace déjà remplis ; des droits
+`*` (ou `create` sur les pods) sur l'API Kubernetes deviennent un pod privilégié avec `hostPID` et
+`nsenter` pour sortir sur le nœud ; une clé `/registry/secrets/…` lisible dans etcd devient sa commande
+`etcdctl get`.
+
 <p align="center"><img src="docs/img/enumeration.png" width="820" alt="Énumération : playbook SMB / AD, outils, et utilisateurs trouvés par enum4linux-ng surlignés dans la console"><br><sub><i>Énumération : playbook SMB / AD, outils, et utilisateurs trouvés par enum4linux-ng surlignés dans la console</i></sub></p>
 
 En bug bounty, l'onglet regroupe aussi les outils de test manuel (voir [Bug bounty](#bug-bounty--recon-pistes-méthodo-et-rapports)).
@@ -506,8 +513,18 @@ findDelegation sont lues et croisées avec les comptes dont tu as un identifiant
 quête dans l'onglet : « john : ForceChangePassword sur mary », « AD CS ESC1 », « chemin vers le domaine en 3 étapes »,
 avec la commande à copier ou l'outil à ouvrir. Un mot de passe trouvé plus tard fait apparaître les droits de ce compte
 sans relancer la collecte. Le mot de passe n'est jamais écrit dans la commande (`<MDP>`), et rien n'est lancé sans toi.
-La lecture couvre les cas courants, pas tout ce que montre BloodHound : GPO, relations de confiance et sessions restent
-à regarder dans BloodHound CE.
+
+La collecte BloodHound est aussi lue pour :
+- les **GPO modifiables** : une GPO où tu as un droit d'écriture devient une quête qui compte les machines concernées
+  (via les OU liées) et prépare la commande pyGPOAbuse pour t'ajouter administrateur local au prochain rafraîchissement ;
+- les **relations de confiance** entre domaines : une confiance qui laisse ton domaine atteindre l'autre devient une
+  quête avec la commande `impacket-ticketer` (ticket doré avec SID history), et prévient si le filtrage SID est
+  désactivé ;
+- les **sessions** : une session d'un administrateur du domaine sur une machine devient une quête — une fois cette
+  machine prise, un dump LSASS récupère ses identifiants.
+
+Ça reste une lecture simplifiée (blocage d'héritage des GPO et filtres WMI/sécurité ignorés, par exemple), pas un
+remplacement de BloodHound CE pour une analyse fine.
 
 ### Recherche d'exploits et CVE
 
@@ -753,7 +770,8 @@ jeton obtenu repart au Repeater, remis exactement là où l'original a été tro
 **Écoute SSRF / injections aveugles** (onglet Énumération, `ssrf-listener`) : ouvre un serveur HTTP qui note chaque
 requête reçue (méthode, chemin, en-têtes, corps). En CTF ou en labo, l'IP de ton VPN (tun0) suffit comme callback,
 sans service externe (Burp Collaborator, interactsh) : donne-la à la cible dans le paramètre testé (SSRF, webhook,
-import d'URL) ou dans une charge aveugle, puis arrête le job pour voir les requêtes reçues dans les résultats.
+import d'URL) ou dans une charge aveugle. Chaque requête reçue apparaît dans les résultats dès qu'elle arrive, sans
+attendre l'arrêt du job.
 
 ---
 

@@ -551,7 +551,7 @@ class JobManager:
                     job.parsed = f"{n} résultat(s) : voir les quêtes" if n else "rien à exploiter"
                 elif tool.parser == "ssrf":
                     job.parsed = f"{len(result.findings)} requête(s) reçue(s)" if result.findings else "aucune requête reçue"
-                elif tool.parser in ("snmp", "showmount", "mongo", "rsync"):
+                elif tool.parser in ("snmp", "showmount", "mongo", "rsync", "docker", "kubelet", "k8s", "etcd"):
                     job.parsed = (f"{len(result.findings)} résultat(s)" if result.findings else "rien à relever") + (
                         f", {counts['creds']} identifiant(s)" if counts["creds"] else "")
                 elif tool.parser == "users":

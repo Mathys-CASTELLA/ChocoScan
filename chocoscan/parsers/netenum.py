@@ -1,6 +1,6 @@
 """
-SNMP (snmpwalk) et NFS (showmount) : ce qu'il y a à retenir d'une longue sortie — système, processus
-avec un mot de passe dans leurs arguments, comptes Windows, ports en écoute, autres réseaux, partages.
+SNMP (snmpwalk), NFS (showmount), MongoDB, rsync, écoute SSRF, et les API de conteneurs exposées
+(Docker, kubelet, Kubernetes, etcd) : ce qu'il y a à retenir d'une longue sortie.
 """
 
 from __future__ import annotations
@@ -222,3 +222,138 @@ def parse_ssrf(base: Path, console: str, state) -> ParseResult:
 
 
 PARSERS["ssrf"] = parse_ssrf
+
+
+# ── API Docker exposée (docker -H) ──────────────────────────────────────────
+
+_DOCKER_DENIED = re.compile(r"(?i)cannot connect to the docker daemon|error during connect")
+
+
+def parse_docker(base: Path, console: str, state) -> ParseResult:
+    if _DOCKER_DENIED.search(console):
+        return ParseResult()
+    lines = console.splitlines()
+    containers, images = [], []
+    for i, line in enumerate(lines):
+        if line.startswith("CONTAINER ID") and "NAMES" in line:
+            at = line.index("NAMES")
+            containers = [l[at:].strip() for l in lines[i + 1:] if l.strip()]
+        elif line.startswith("REPOSITORY") and "TAG" in line:
+            at = line.index("TAG")
+            images = [l[:at].strip() for l in lines[i + 1:] if l.strip()]
+    if not (containers or images or re.search(r"^Server:", console, re.M)):
+        return ParseResult()
+    bits = []
+    if containers:
+        bits.append(f"{len(containers)} conteneur(s) : {', '.join(containers[:20])}")
+    if images:
+        bits.append(f"{len(images)} image(s) : {', '.join(images[:20])}")
+    return ParseResult(findings=[Finding(source="docker", severity="high", host=state.target,
+                       title="API Docker exposée sans authentification",
+                       detail=" · ".join(bits)[:2000] if bits else "Voir la sortie pour le détail.")])
+
+
+PARSERS["docker"] = parse_docker
+
+
+# ── Kubelet exposé (kubeletctl) ──────────────────────────────────────────────
+
+# Tableaux go-pretty (box-drawing) : colonnes séparées par « │ », largeur variable selon le contenu
+_KCTL_RCE_ROW = re.compile(r"^\s*│(.+)│\s*$")
+_KCTL_POD_ROW = re.compile(r"^\s*│\s*(\d+)\s*│(.+)│\s*$")
+
+
+def parse_kubelet(base: Path, console: str, state) -> ParseResult:
+    # Colonnes : #, Node IP, Pods, Namespace, Containers, RCE (certaines sont vides : une même ligne
+    # répétée garde le nom du pod/namespace de sa première ligne seulement)
+    rce, pod, ns = [], "", ""
+    for line in console.splitlines():
+        m = _KCTL_RCE_ROW.match(line)
+        if not m:
+            continue
+        cells = [c.strip() for c in m.group(1).split("│")]
+        if len(cells) != 6 or not cells[0].isdigit():
+            continue
+        pod, ns = cells[2] or pod, cells[3] or ns
+        container, verdict = cells[4], cells[5]
+        if verdict == "+" and container:
+            rce.append((ns, pod, container))
+    if rce:
+        findings = [Finding(source="kubelet", severity="high", host=state.target, target=f"{ns}/{pod}/{c}",
+                            title=f"Exécution possible dans {c} (pod {pod}, namespace {ns})",
+                            detail="kubeletctl scan rce : commandes exécutables sans authentification.")
+                   for ns, pod, c in rce[:50]]
+        return ParseResult(findings=findings)
+    pods = []
+    for line in console.splitlines():
+        m = _KCTL_POD_ROW.match(line)
+        if not m:
+            continue
+        cells = [c.strip() for c in m.group(2).split("│")]
+        if len(cells) == 3 and cells[0]:
+            pods.append((cells[0], cells[1]))                 # pod, namespace
+    if pods:
+        return ParseResult(findings=[Finding(source="kubelet", severity="medium", host=state.target,
+                           target=f"{ns}/{pod}",
+                           title=f"Pod visible sans authentification : {pod} ({ns or 'default'})")
+                           for pod, ns in pods[:50]])
+    return ParseResult()
+
+
+PARSERS["kubelet"] = parse_kubelet
+
+
+# ── API Kubernetes (kubectl) ─────────────────────────────────────────────────
+
+_K8S_CANI_ROW = re.compile(r"^(\S+)\s+(\[.*?\])\s+(\[.*?\])\s+(\[.*?\])\s*$", re.M)
+_K8S_DANGEROUS = {"*.*": "*", "pods": "create", "secrets": "get"}
+
+
+def parse_k8s(base: Path, console: str, state) -> ParseResult:
+    rows = [m for m in _K8S_CANI_ROW.findall(console) if m[0] != "Resources"]
+    if rows:
+        dangerous = [(res, verbs) for res, _, _, verbs in rows
+                    if res in _K8S_DANGEROUS and _K8S_DANGEROUS[res] in verbs]
+        if not dangerous:
+            return ParseResult()
+        bits = "; ".join(f"{res} : {verbs}" for res, verbs in dangerous[:10])
+        return ParseResult(findings=[Finding(source="k8s", severity="high", host=state.target,
+                           title="Droits dangereux sur l'API Kubernetes", detail=bits[:2000], target="cani")])
+    if re.search(r"^NAMESPACE\s+NAME\s+TYPE\s+DATA\s+AGE\b", console, re.M):
+        names = [f"{p[0]}/{p[1]}" for l in console.splitlines() if not l.startswith("NAMESPACE")
+                for p in [l.split()] if len(p) >= 2]
+        if names:
+            return ParseResult(findings=[Finding(source="k8s", severity="high", host=state.target,
+                               title=f"Secrets Kubernetes listés sans authentification : {len(names)}",
+                               detail=", ".join(names[:20])[:2000], target="secrets")])
+        return ParseResult()
+    if re.search(r"^NAMESPACE\s+NAME\s+READY\s+STATUS\b", console, re.M):
+        names = [p[1] for l in console.splitlines() if not l.startswith("NAMESPACE")
+                for p in [l.split()] if len(p) >= 2]
+        if names:
+            return ParseResult(findings=[Finding(source="k8s", severity="medium", host=state.target,
+                               title=f"Pods visibles sans authentification : {len(names)}",
+                               detail=", ".join(names[:20])[:2000], target="pods")])
+    return ParseResult()
+
+
+PARSERS["k8s"] = parse_k8s
+
+
+# ── etcd exposé (etcdctl) ─────────────────────────────────────────────────────
+
+_ETCD_KEY = re.compile(r"^(/\S+)\s*$", re.M)
+
+
+def parse_etcd(base: Path, console: str, state) -> ParseResult:
+    keys = _ETCD_KEY.findall(console)
+    if not keys:
+        return ParseResult()
+    secrets = [k for k in keys if "/registry/secrets/" in k]
+    title = f"etcd exposé sans authentification : {len(keys)} clé(s)"
+    detail = ", ".join(secrets[:20]) if secrets else ", ".join(keys[:20])
+    return ParseResult(findings=[Finding(source="etcd", severity="high", host=state.target, title=title,
+                       detail=detail[:2000], target=secrets[0] if secrets else "")])
+
+
+PARSERS["etcd"] = parse_etcd
