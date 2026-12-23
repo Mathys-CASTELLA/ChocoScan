@@ -306,14 +306,14 @@ PARSERS["kubelet"] = parse_kubelet
 # ── API Kubernetes (kubectl) ─────────────────────────────────────────────────
 
 _K8S_CANI_ROW = re.compile(r"^(\S+)\s+(\[.*?\])\s+(\[.*?\])\s+(\[.*?\])\s*$", re.M)
-_K8S_DANGEROUS = {"*.*": "*", "pods": "create", "secrets": "get"}
+_K8S_DANGEROUS = {"*.*": ("*",), "pods": ("create", "*"), "secrets": ("get", "list", "*")}
 
 
 def parse_k8s(base: Path, console: str, state) -> ParseResult:
     rows = [m for m in _K8S_CANI_ROW.findall(console) if m[0] != "Resources"]
     if rows:
         dangerous = [(res, verbs) for res, _, _, verbs in rows
-                    if res in _K8S_DANGEROUS and _K8S_DANGEROUS[res] in verbs]
+                    if set(_K8S_DANGEROUS.get(res, ())) & set(verbs.strip("[]").split())]
         if not dangerous:
             return ParseResult()
         bits = "; ".join(f"{res} : {verbs}" for res, verbs in dangerous[:10])
