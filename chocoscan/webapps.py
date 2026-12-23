@@ -59,6 +59,9 @@ CATALOG: list[tuple[str, str, str, str]] = [
     (r"^nextcloud$", "Nextcloud", "nextcloud", "nextcloud_server"),
     (r"^roundcube", "Roundcube", "roundcube", "webmail"),
     (r"^phpmyadmin$", "phpMyAdmin", "phpmyadmin", "phpmyadmin"),
+    # Outils CTF reconnus par leur pied de page / leur route de version (pas de bannière nmap)
+    (r"^maltrail$", "Maltrail", "stamparm", "maltrail"),
+    (r"^request[ -]?baskets$", "Request Baskets", "request-baskets_project", "request-baskets"),
     # Serveurs et langages (derrière un reverse proxy, nmap ne les voit pas)
     (r"^php$", "PHP", "php", "php"),
     (r"^nginx$", "nginx", "f5", "nginx"),
@@ -227,6 +230,7 @@ def from_httpx(url: str, tech: list, webserver: str = "") -> list[WebApp]:
 TITLE_RE = re.compile(r"<title[^>]*>([^<]{1,200})</title>", re.I)
 GENERATOR_RE = re.compile(r"""<meta[^>]+name=["']generator["'][^>]+content=["']([^"']{1,120})["']""", re.I)
 GITEA_RE = re.compile(r"Powered by (Gitea|Forgejo)[^<]{0,80}?Version:\s*v?(\d+(?:\.\d+)+)", re.I | re.S)
+MALTRAIL_RE = re.compile(r'Powered by <b>(Maltrail)</b>[^<]*<span class="ver">v?(\d+(?:\.\d+)+)</span>', re.I | re.S)
 
 
 def _json(body: bytes):
@@ -281,12 +285,19 @@ def _mlflow(body: bytes, home) -> tuple[str, str] | None:
     return ("MLflow", text) if "mlflow" in home and clean_version(text) and len(text) < 40 else None
 
 
+def _request_baskets(j, home) -> tuple[str, str] | None:
+    if isinstance(j, dict) and j.get("name") == "request-baskets" and j.get("version"):
+        return "Request Baskets", str(j["version"])
+    return None
+
+
 # (route, lecture de la réponse, n'interroger que si la page d'accueil contient…)
 PROBES = [
     ("/api/v1/version", _langflow, ""),            # Langflow (et Gitea)
     ("/health/readiness", _litellm, ""),           # LiteLLM proxy
     ("/openapi.json", _openapi, ""),               # applis FastAPI : titre + version
     ("/api/version", _api_version, ("ollama", "open webui", "open-webui")),
+    ("/api/version", _request_baskets, ("request bask", "request-bask")),
     ("/api/health", _grafana, ("grafana",)),
     ("/version", _mlflow, ("mlflow",)),
 ]
@@ -327,6 +338,9 @@ def probe(fetch, url: str) -> list[dict]:
         if m:
             add(m.group(1), m.group(2), "balise meta generator")
     m = GITEA_RE.search(text)
+    if m:
+        add(m.group(1), m.group(2), "pied de page")
+    m = MALTRAIL_RE.search(text)
     if m:
         add(m.group(1), m.group(2), "pied de page")
 
