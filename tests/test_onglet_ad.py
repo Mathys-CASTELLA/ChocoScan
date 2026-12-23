@@ -12,7 +12,8 @@ AD_ORDER = ["ldap-base", "rpcclient", "nxc-users", "clock-check", "kerbrute-user
             "responder", "ntlmrelayx", "nxc-spray",
             "nxc-ldap", "bloodhound", "kerberoast", "certipy-find", "find-delegation", "bloodyad-writable",
             "adidnsdump", "ldapdomaindump", "secretsdump",
-            "get-tgt", "certipy-req", "certipy-auth", "impacket-psexec", "impacket-wmiexec", "impacket-smbexec"]
+            "get-tgt", "certipy-req", "certipy-auth", "impacket-psexec", "impacket-psexec-hash",
+            "impacket-wmiexec", "impacket-wmiexec-hash", "impacket-smbexec"]
 
 
 def test_ad_phase_after_enum_with_tools_in_attack_order():
@@ -42,6 +43,22 @@ def test_new_ad_tools_build_safe_commands():
     assert argv == ["adidnsdump", "-u", "corp.local\\svc", "-p", "P@ss w0rd;id", "-r", "ldap://10.10.11.5"]
     spray = reg.tools["nxc-spray"]
     assert spray.noisy and build_argv(spray, v, [])[:5] == ["nxc", "smb", "10.10.11.5", "-u", "/tmp/users.txt"]
+
+
+def test_pass_the_hash_tools_build_safe_commands():
+    """psexec/wmiexec/evil-winrm avec un hash NTLM (secretsdump, DCSync) au lieu d'un mot de
+    passe (Forest, Sauna) : -hashes / -H, et le domaine/user séparés du hash."""
+    reg = load_registry()
+    v = {"target": "10.10.11.5", "domain": "HTB", "user": "Administrator",
+         "hash": "aad3b435b51404eeaad3b435b51404ee:31d6cfe0d16ae931b73c59d7e0c089c0"}
+    argv = build_argv(reg.tools["impacket-psexec-hash"], v, [])
+    assert argv == ["impacket-psexec", "-hashes", v["hash"], "HTB/Administrator@10.10.11.5"]
+    argv = build_argv(reg.tools["impacket-wmiexec-hash"], v, ["ps"])
+    assert argv == ["impacket-wmiexec", "-hashes", v["hash"], "HTB/Administrator@10.10.11.5",
+                    "-shell-type", "powershell"]
+    argv = build_argv(reg.tools["evil-winrm-hash"], v, [])
+    assert argv == ["evil-winrm", "-i", "10.10.11.5", "-u", "Administrator", "-H", v["hash"]]
+    assert reg.tools["evil-winrm-hash"].pty and reg.tools["impacket-psexec-hash"].pty
 
 
 def test_new_binaries_have_an_installer():

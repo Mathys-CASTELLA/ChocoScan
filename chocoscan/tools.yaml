@@ -73,6 +73,7 @@ defaults:
   peas_dir: ~/tools/peas
   user: ""
   password: ""
+  hash: ""
   share: ""
   community: public
   burp_proxy: http://127.0.0.1:8080
@@ -1342,6 +1343,19 @@ tools:
       - 'Microsoft Windows'
       - 'C:\\'
 
+  - id: impacket-psexec-hash
+    name: PsExec (impacket, pass-the-hash)
+    phase: ad
+    needs: impacket-psexec
+    pty: true
+    cmd: impacket-psexec -hashes {hash} {domain}/{user}@{target} {options}
+    help: Shell administratif Windows via SMB, avec un hash NTLM au lieu du mot de passe (secretsdump, DCSync). Format du hash - LM:NT, ou juste le NT (ex. 31d6cfe0d16ae931b73c59d7e0c089c0 pour un compte sans mot de passe).
+    options:
+      - {id: debug, label: "Verbeux (-debug)", args: "-debug"}
+    highlight:
+      - 'Microsoft Windows'
+      - 'C:\\'
+
   - id: impacket-wmiexec
     name: WmiExec (impacket)
     phase: ad
@@ -1351,6 +1365,19 @@ tools:
     help: Shell Windows via WMI (impacket-wmiexec), plus discret que psexec. Supporte KRB5CCNAME avec -k -no-pass.
     options:
       - {id: krb, label: "Ticket Kerberos actif (-k -no-pass)", args: "-k -no-pass"}
+      - {id: ps, label: "Shell PowerShell (-shell-type powershell)", args: "-shell-type powershell"}
+    highlight:
+      - 'C:\\'
+      - 'PS '
+
+  - id: impacket-wmiexec-hash
+    name: WmiExec (impacket, pass-the-hash)
+    phase: ad
+    needs: impacket-wmiexec
+    pty: true
+    cmd: impacket-wmiexec -hashes {hash} {domain}/{user}@{target} {options}
+    help: Shell Windows via WMI, avec un hash NTLM au lieu du mot de passe (secretsdump, DCSync). Format du hash - LM:NT, ou juste le NT.
+    options:
       - {id: ps, label: "Shell PowerShell (-shell-type powershell)", args: "-shell-type powershell"}
     highlight:
       - 'C:\\'
@@ -1601,6 +1628,19 @@ tools:
     pty: true
     cmd: evil-winrm -i {target} -u {user} -p {password} {options}
     help: Shell PowerShell via WinRM (5985/5986). Tape tes commandes dans la console du job.
+    options:
+      - {id: ssl, label: "WinRM en HTTPS, port 5986 (-S)", args: "-S"}
+    highlight:
+      - 'Evil-WinRM shell'
+      - 'PS .*>'
+
+  - id: evil-winrm-hash
+    name: Evil-WinRM (pass-the-hash)
+    phase: access
+    needs: evil-winrm
+    pty: true
+    cmd: evil-winrm -i {target} -u {user} -H {hash} {options}
+    help: "Shell PowerShell via WinRM, avec un hash NTLM au lieu du mot de passe (secretsdump, DCSync, Kerberoasting cassé). Le hash NT seul suffit, pas de LM : -H prend directement le NT."
     options:
       - {id: ssl, label: "WinRM en HTTPS, port 5986 (-S)", args: "-S"}
     highlight:
