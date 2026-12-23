@@ -113,10 +113,10 @@ const S = { ws: "a b", state: null };
 const api = async (p) => { calls.push(p); return answer; };
 %s
 (async () => {
-  answer = { findings: [1, 2], findings_tag: "2-aa" }; S.state = await fetchState();
-  answer = { findings: [3], findings_from: 2, findings_tag: "3-bb" }; S.state = await fetchState();
+  answer = { findings: [1, 2], findings_tag: "2-aa" }; S.state = await fetchState(S.ws);
+  answer = { findings: [3], findings_from: 2, findings_tag: "3-bb" }; S.state = await fetchState(S.ws);
   const joined = S.state;
-  answer = { findings: [9], findings_tag: "1-cc" }; S.state = await fetchState();
+  answer = { findings: [9], findings_tag: "1-cc" }; S.state = await fetchState(S.ws);
   console.log(JSON.stringify({ calls, joined, last: S.state }));
 })();
 """ % fn
