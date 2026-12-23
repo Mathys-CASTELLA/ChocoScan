@@ -273,7 +273,20 @@ def _windows_cat(f: dict) -> str:
 # Détections propres aux quêtes, lues section par section dans la sortie brute de la sonde.
 _CONTAINER = re.compile(r"(?i)/\.dockerenv|docker|kubepods|containerd|lxc")
 _INTERNAL = re.compile(r"(?m)(?:^|\s)(?:127\.0\.0\.1|::1|localhost):(\d{2,5})\b")
-_CRON_ROOT = re.compile(r"^(?:@\w+|(?:[\d*/,\-]+\s+){5})\s*root\s+(\S+)")
+_CRON_ROOT = re.compile(r"^(?:@\w+|(?:[\d*/,\-]+\s+){5})\s*root\s+(.+)$")
+_CRON_INTERPRETERS = {"sh", "bash", "dash", "python", "python3", "python2", "perl", "php", "ruby", "node"}
+
+
+def _cron_script(cmd: str) -> str | None:
+    """Le script réellement exécuté, même lancé via un interpréteur (root ... /bin/bash /opt/x.sh) :
+    sinon il n'était jamais repéré (seul « /bin/bash » était vu, et aussitôt écarté)."""
+    for tok in cmd.split():
+        if tok.startswith("-"):
+            continue
+        if tok.rsplit("/", 1)[-1] in _CRON_INTERPRETERS:
+            continue
+        return tok if tok.startswith("/") else None
+    return None
 _PASSWORD_HUNT = ('grep -rniE "(passw(or)?d|secret|token)[^=:]{0,3}[=:]" /var/www /opt /srv /home '
                   '2>/dev/null | head -n 40')
 
@@ -303,8 +316,8 @@ def _extra_quests(state: State) -> list[dict]:
             out.append(q)
     for line in section(raw, "CRON"):
         m = _CRON_ROOT.match(line)
-        if m and m.group(1).startswith("/") and m.group(1) not in ("/bin/sh", "/bin/bash"):
-            script = m.group(1)
+        script = _cron_script(m.group(1)) if m else None
+        if script:
             out.append(_quest(f"side:cron:{script}", "privesc", "medium", f"Tâche cron root : {script}",
                               "Si le script (ou son dossier) est modifiable, root l'exécute pour toi.",
                               f"ls -la {shlex.quote(script)}"))

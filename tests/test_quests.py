@@ -159,6 +159,21 @@ def test_pistes_maison_de_la_sonde():
     assert not any(t.endswith(("mount", " su", " x")) for t in cmd)
 
 
+def test_cron_root_via_un_interpreteur_est_quand_meme_repere():
+    """root ... /bin/bash /opt/x.sh : avant, seul « /bin/bash » était vu (et aussitôt écarté,
+    car toujours présent), le vrai script jamais signalé (Cronos, Networked)."""
+    from chocoscan.postexploit import analyze_linux_priv
+    out = ("uid=33(www)\n==CRON==\n* * * * * root /bin/bash /opt/scripts/backup.sh\n"
+           "*/5 * * * * root /usr/bin/python3 /opt/check.py --verbose\n"
+           "@reboot root run-parts /etc/cron.hourly\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": out, "findings": analyze_linux_priv(out)["findings"]}
+    titles = [q["title"] for q in quests.build(s, [])["quests"] if q["line"] == "side"]
+    assert "Tâche cron root : /opt/scripts/backup.sh" in titles
+    assert "Tâche cron root : /opt/check.py" in titles
+    assert not any("run-parts" in t for t in titles)
+
+
 def test_sudo_all_propose_un_shell_direct():
     from chocoscan.postexploit import analyze_linux_priv
     out = "uid=1000(bob)\n==SUDO==\n(ALL : ALL) NOPASSWD: ALL\n"

@@ -121,6 +121,21 @@ def test_windows_privilege_triage():
     assert any(ch["title"] == "AlwaysInstallElevated" for ch in r2["checks"])
 
 
+def test_peu_de_correctifs_signale_un_exploit_kernel_possible():
+    """systeminfo doit désormais être ramassé (pas seulement whoami /all), sinon rien ne détecte
+    jamais un hôte non patché (Optimum)."""
+    assert "systeminfo" in postexploit.privesc_probe_command("windows")
+
+    patched = postexploit.analyze_windows_priv("Hotfix(s):                 15 Hotfix(s) Installed.\n")
+    assert not any("correctif" in c["title"] for c in patched["checks"])
+
+    unpatched = postexploit.analyze_windows_priv(
+        "OS Name:                   Microsoft Windows Server 2012 R2 Standard\nHotfix(s):                 N/A\n")
+    c = next(c for c in unpatched["checks"] if "correctif" in c["title"])
+    assert c["severity"] == "medium" and "Watson" in c["suggestion"]
+    assert any(f["kind"] == "winpeas" for f in postexploit.windows_findings(unpatched))
+
+
 BADSECRETS_OUT = """Known Secret Found!
 
 Detecting Module: ASPNET_Viewstate
