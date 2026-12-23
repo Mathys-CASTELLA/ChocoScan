@@ -107,7 +107,7 @@ def test_default_creds_http_trouve_tomcat_s3cret_le_vrai_mot_de_passe_de_jerry(t
     ws.create("127.0.0.1", scope=["127.0.0.1"])
     out = tmp_path / "out"
     url = f"http://127.0.0.1:{tomcat_server.server_port}/manager/html"
-    defaultcreds.cmd_default_creds_http(NS(dir=str(ws.dir), url=url, app="tomcat", out=str(out), insecure=False))
+    defaultcreds.cmd_default_creds_http(NS(dir=str(ws.dir), url=url, app="tomcat", out=str(out), insecure=False, delay=0))
     printed = capsys.readouterr().out
     assert f"{defaultcreds.MARK}tomcat:tomcat:s3cret:{url}" in printed
 
@@ -121,7 +121,7 @@ def test_default_creds_http_hors_scope_refuse(tmp_path, isolated_home):
     ws.create("127.0.0.1", scope=["127.0.0.1"])
     with pytest.raises(SystemExit):
         defaultcreds.cmd_default_creds_http(NS(dir=str(ws.dir), url="http://8.8.8.8/manager/html",
-                                                app="tomcat", out=str(tmp_path / "out"), insecure=False))
+                                                app="tomcat", out=str(tmp_path / "out"), insecure=False, delay=0))
 
 
 def test_aucun_identifiant_valide_ne_cree_pas_de_marqueur(tmp_path, isolated_home, capsys):
@@ -141,7 +141,7 @@ def test_aucun_identifiant_valide_ne_cree_pas_de_marqueur(tmp_path, isolated_hom
         ws.create("127.0.0.1", scope=["127.0.0.1"])
         url = f"http://127.0.0.1:{srv.server_port}/manager/html"
         defaultcreds.cmd_default_creds_http(NS(dir=str(ws.dir), url=url, app="tomcat",
-                                                out=str(tmp_path / "out"), insecure=False))
+                                                out=str(tmp_path / "out"), insecure=False, delay=0))
         printed = capsys.readouterr().out
         assert defaultcreds.MARK not in printed
         assert dc_parser.parse(None, printed, None).creds == []

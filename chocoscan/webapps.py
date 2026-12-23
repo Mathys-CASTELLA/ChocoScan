@@ -419,7 +419,7 @@ def targets(state, limit: int = 50) -> list[str]:
 def cmd_webver(args) -> None:
     from chocoscan.webtools import load_workspace, opener, say
     _, state = load_workspace(args.dir)
-    op = opener(args.header or "", insecure=args.insecure, state=state)
+    op = opener(args.header or "", insecure=args.insecure, state=state, delay=args.delay)
     fetch = _fetcher(op)
     urls = targets(state, args.max)
     if not urls:

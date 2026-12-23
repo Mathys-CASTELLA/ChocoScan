@@ -22,17 +22,22 @@ précédentes (le workspace est relu avant chaque étape).
           when_port: [445]         # seulement si le port 445 est ouvert
 
 Les outils absents de la machine sont sautés (et signalés), jamais bloquants.
+
+Bug bounty avec un débit maximum : les outils qui touchent la cible passent un par un (chacun
+prend tout le débit), et ceux qui ne savent pas le tenir sont sautés.
 """
 
 from __future__ import annotations
 
 import asyncio
+import shlex
 import time
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 
-from chocoscan import logins
-from chocoscan.registry import ID_RE, MODE_LABEL, Tool, quiet
+from chocoscan import logins, ratelimit
+from chocoscan.registry import ID_RE, MODE_LABEL, Tool, mode_args, quiet, selected_options
 
 FOR_EACH = {None, "url", "service", "password", "hash"}
 WHEN = {"domain", "user"}
@@ -183,6 +188,22 @@ def expand_step(step: Step, state, cred_id: str = "") -> tuple[list[dict], str]:
     return [dict(step.values)], ""
 
 
+def fit_rate(tool: Tool, options: list[str] | None, state) -> tuple[list[str] | None, str, str]:
+    """Débit max du programme : (options à utiliser, remarque pour le journal, raison si l'étape est sautée)."""
+    rate = state.rate_limit if state.mode == "bounty" else 0
+    if not rate or not ratelimit.counts(tool):
+        return options, "", ""
+    kept, removed = ratelimit.strict_options(tool, selected_options(tool, options))
+    why = ratelimit.problem(tool, kept, shlex.split(mode_args(tool, state.mode)), rate)
+    note = f"débit max : sans {', '.join(o['args'] for o in removed)}" if removed else ""
+    return [o["id"] for o in kept] if removed else options, note, why
+
+
+@asynccontextmanager
+async def _no_turn(ws, tool, run):
+    yield
+
+
 @dataclass
 class Run:
     id: str
@@ -204,10 +225,12 @@ class Run:
 class PlaybookRunner:
     """Exécute les playbooks en tâche de fond, au-dessus du JobManager."""
 
-    def __init__(self, jobs, launch) -> None:
+    def __init__(self, jobs, launch, turn=_no_turn) -> None:
         # launch(ws, tool, values) -> Job : construit argv (scope compris) et démarre le job
         self.jobs = jobs
+        # turn(ws, tool, run) : attend que le débit max du programme soit libre avant de lancer
         self.launch = launch
+        self.turn = turn
         self.runs: dict[str, Run] = {}
         self._tasks: dict[str, asyncio.Task] = {}
 
@@ -243,15 +266,24 @@ class PlaybookRunner:
                 run.log.append(f"⏭ {tool.name} : {reason}")
                 self._emit(run)
                 continue
-            run.log.append(f"▶ {tool.name}" + (f" × {len(items)}" if len(items) > 1 else ""))
+            options, note, why = fit_rate(tool, step.options, state)
+            if why:
+                run.log.append(f"⏭ {why} Étape sautée, à lancer à la main si le programme l'accepte.")
+                self._emit(run)
+                continue
+            run.log.append(f"▶ {tool.name}" + (f" × {len(items)}" if len(items) > 1 else "")
+                           + (f" ({note})" if note else ""))
             self._emit(run)
 
-            async def one(values: dict, _tool=tool, _step=step):
+            async def one(values: dict, _tool=tool, _options=options):
                 async with sem:
                     if run.status != "running":
                         return
                     try:
-                        job = await self.launch(ws, _tool, values, _step.options)
+                        async with self.turn(ws, _tool, run):
+                            if run.status != "running":
+                                return
+                            job = await self.launch(ws, _tool, values, _options)
                     except Exception as e:
                         run.log.append(f"  ✗ {_tool.name} : {e}")
                         self._emit(run)

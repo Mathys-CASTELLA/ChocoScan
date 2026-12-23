@@ -685,9 +685,13 @@ class JobManager:
                 pass
         return found, counts
 
+    def active(self, job: Job) -> bool:
+        """Le job tourne, s'arrête, ou range encore ses résultats."""
+        return job.status == "running" or job.id in self._done
+
     def busy(self, ws_name: str) -> bool:
         """Un job de cette cible tourne, ou range encore ses résultats."""
-        return any(j.workspace == ws_name and (j.status == "running" or j.id in self._done)
+        return any(j.workspace == ws_name and self.active(j)
                    for j in list(self.jobs.values()))
 
     async def wait(self, job_id: str) -> Job:

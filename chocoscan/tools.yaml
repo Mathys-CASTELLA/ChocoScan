@@ -43,6 +43,10 @@
 #
 #   hardware  (optionnel) matériel conseillé : monitor | injection | laptop | gpu | none
 #   nobounty  (optionnel) true : masqué et refusé en mode bug bounty
+#   rate      (optionnel) débit max du bug bounty (voir ratelimit.py). Un outil connu (ffuf, nuclei…)
+#             est ralenti tout seul par ses options dans {mode}. free : une seule requête, client
+#             interactif ou source passive, pas concerné ; none : dépasse la limite quoi qu'on fasse.
+#             Sans rien, un outil inconnu qui vise la cible demande confirmation.
 #   access    (onglet Cloud) identifiants nécessaires : anon | aws | azure | azcli | token
 #             -> badge 🌐 / 🔑 ; un outil aws / azcli ne part que si « Qui suis-je » a confirmé
 #                que le compte est dans le scope cloud
@@ -611,6 +615,7 @@ tools:
   - id: subfinder
     name: Subfinder
     phase: recon
+    rate: free
     needs: subfinder
     cmd: subfinder -d {target} -silent {options} -o {out}.txt
     parser: subdomains
@@ -639,6 +644,7 @@ tools:
   - id: gau
     name: Gau (URLs archivées)
     phase: recon
+    rate: free
     needs: gau
     cmd: gau {options} {mode} --o {out}.txt {target}
     parser: urls
@@ -700,6 +706,7 @@ tools:
   - id: httpx-captures
     name: Captures d'écran
     phase: recon
+    rate: none
     needs: httpx
     cmd: httpx -l {urls_file} -ss -esb -ehb -srd {out}-captures -silent -nc {options} {mode} {header} -j -o {out}.json
     parser: captures
@@ -786,7 +793,7 @@ tools:
   - id: upload-probe
     name: Contourner un filtre d'upload
     phase: enum
-    cmd: chocoscan upload-probe --dir {ws_dir} --page {page} --field {field} --upload-dir {upload_dir} --fields {fields} {options} {header} -o {out}.json
+    cmd: chocoscan upload-probe --dir {ws_dir} --page {page} --field {field} --upload-dir {upload_dir} --fields {fields} {options} {mode} {header} -o {out}.json
     parser: upload
     noisy: true
     help: "Dépose un script qui n'affiche qu'un jeton, en variant extension (.phtml, .phar, .pht, double extension), casse et Content-Type, avec ou sans en-tête GIF89a. Devine ensuite où le fichier a pu atterrir (dossiers usuels, ou nom vu dans la réponse) et vérifie que le jeton s'y lit : un upload simplement accepté sans confirmation ne compte pas. « page » : URL du formulaire. « field » : nom du champ fichier. « upload_dir » : dossier probable si connu (ex. uploads/). « fields » : autres champs du formulaire (a=1&b=2)."
@@ -798,7 +805,7 @@ tools:
   - id: graphql-probe
     name: Sonder une API GraphQL
     phase: enum
-    cmd: chocoscan graphql-probe --dir {ws_dir} --url {url} {options} {header} -o {out}.json
+    cmd: chocoscan graphql-probe --dir {ws_dir} --url {url} {options} {mode} {header} -o {out}.json
     parser: graphql
     noisy: true
     help: "Introspection (le schéma complet : requêtes, mutations et leurs arguments, en une seule requête) et batching (plusieurs requêtes dans un seul POST, pour contourner une limite de tentatives). Détection seulement ; rejouer une mutation trouvée se fait à la main dans le Repeater. « url » : l'endpoint s'il est connu (/graphql), sinon une URL de base avec l'option deviner."
@@ -831,6 +838,7 @@ tools:
   - id: smb-null
     name: SMB partages (anonyme)
     phase: enum
+    rate: free
     needs: smbclient
     cmd: smbclient -N -L //{target} {options}
     help: Liste les partages SMB sans identifiants (session nulle, ou invité avec l'option).
@@ -899,6 +907,7 @@ tools:
   - id: showmount
     name: NFS exports
     phase: enum
+    rate: free
     needs: showmount
     cmd: showmount {options} {target}
     parser: showmount
@@ -936,6 +945,7 @@ tools:
   - id: docker-api
     name: API Docker exposée (docker -H)
     phase: enum
+    rate: free
     needs: docker
     cmd: docker -H tcp://{target}:{docker_port} {options}
     parser: docker
@@ -952,6 +962,7 @@ tools:
   - id: kubelet
     name: Kubelet exposé (kubeletctl)
     phase: enum
+    rate: free
     needs: kubeletctl
     cmd: kubeletctl {options} -s {target} -i
     parser: kubelet
@@ -967,6 +978,7 @@ tools:
   - id: k8s-api
     name: API Kubernetes (kubectl)
     phase: enum
+    rate: free
     needs: kubectl
     cmd: kubectl --kubeconfig=/dev/null --server=https://{target}:{k8s_port} --insecure-skip-tls-verify=true --token={k8s_token} {options}
     parser: k8s
@@ -985,6 +997,7 @@ tools:
   - id: etcd
     name: etcd exposé (etcdctl)
     phase: enum
+    rate: free
     needs: etcdctl
     cmd: etcdctl --endpoints=http://{target}:2379 get / --prefix --keys-only {options}
     parser: etcd
@@ -998,6 +1011,7 @@ tools:
   - id: dig-axfr
     name: DNS Zone Transfer (dig)
     phase: enum
+    rate: free
     needs: dig
     cmd: dig {options} @{target} {domain}
     parser: dns
@@ -1013,6 +1027,7 @@ tools:
   - id: dns-reverse
     name: Reverse DNS (dig -x)
     phase: enum
+    rate: free
     needs: dig
     cmd: dig +noall +answer -x {target} @{target}
     parser: dns
@@ -1023,6 +1038,7 @@ tools:
   - id: ftp-client
     name: Client FTP interactif
     phase: enum
+    rate: free
     needs: ftp
     pty: true
     cmd: ftp {options} {target}
@@ -1034,6 +1050,7 @@ tools:
   - id: mysql-client
     name: Client MySQL / MariaDB
     phase: enum
+    rate: free
     needs: mysql
     pty: true
     cmd: mysql -h {target} -P {db_port} -u {user} {options}
@@ -1046,6 +1063,7 @@ tools:
   - id: psql-client
     name: Client PostgreSQL (psql)
     phase: enum
+    rate: free
     needs: psql
     pty: true
     cmd: psql -h {target} -p {pg_port} -U {user} {options}
@@ -1057,6 +1075,7 @@ tools:
   - id: mssql-client
     name: Client MSSQL (impacket)
     phase: enum
+    rate: free
     needs: impacket-mssqlclient
     pty: true
     cmd: impacket-mssqlclient {user}:{password}@{target} {options}
@@ -1081,6 +1100,7 @@ tools:
   - id: mongo-noauth
     name: MongoDB (accès sans identifiant)
     phase: enum
+    rate: free
     needs: mongosh
     cmd: mongosh --host {target} --port {mongo_port} --quiet --eval "db.adminCommand({listDatabases:1})"
     parser: mongo
@@ -1089,6 +1109,7 @@ tools:
   - id: mongo-client
     name: Client MongoDB (mongosh)
     phase: enum
+    rate: free
     needs: mongosh
     pty: true
     cmd: mongosh --host {target} --port {mongo_port}
@@ -1097,6 +1118,7 @@ tools:
   - id: rsync-list
     name: rsync (modules exposés)
     phase: enum
+    rate: free
     needs: rsync
     cmd: rsync -av --list-only rsync://{target}:{rsync_port}/
     parser: rsync
@@ -1112,6 +1134,7 @@ tools:
   - id: redis-cli
     name: Client Redis
     phase: enum
+    rate: free
     needs: redis-cli
     pty: true
     cmd: redis-cli -h {target} -p {redis_port} {options}
@@ -1125,11 +1148,13 @@ tools:
     name: Extraction dépôt .git (git-dumper)
     phase: enum
     needs: git-dumper
-    cmd: git-dumper {options} {url} {out_dir}/git-{out_name}
+    cmd: git-dumper {options} {mode} {url} {out_dir}/git-{out_name}
     help: Télécharge un dépôt .git exposé sur un serveur web dans le dossier du job pour lire le code source et l'historique.
     options:
       - {id: retry, label: "3 essais par objet (-r 3)", args: "-r 3", default: true}
       - {id: jobs, label: "10 téléchargements parallèles (-j 10)", args: "-j 10", default: true}
+    modes:
+      bounty: "-j 1"        # après {options} : remplace -j 10
     highlight:
       - 'Fetching|Running git'
 
@@ -1137,6 +1162,7 @@ tools:
   - id: ldap-base
     name: LDAP contextes
     phase: ad
+    rate: free
     needs: ldapsearch
     cmd: ldapsearch -x -H ldap://{target} {options} -s base namingcontexts
     options:
@@ -1147,6 +1173,7 @@ tools:
   - id: rpcclient
     name: rpcclient (session nulle)
     phase: ad
+    rate: free
     needs: rpcclient
     cmd: rpcclient -U '' -N {target} {options}
     parser: users
@@ -1179,6 +1206,7 @@ tools:
   - id: clock-check
     name: Vérifier l'horloge Kerberos
     phase: ad
+    rate: free
     cmd: chocoscan clock-check --dc {target} --dir {ws_dir}
     help: "Mesure l'écart entre l'horloge locale et celle du contrôleur de domaine par une requête NTP (UDP/123 - le service W32Time de Windows y répond par défaut, sans identifiants). Au-delà de 5 minutes, Kerberos refuse tout (KRB_AP_ERR_SKEW) : si libfaketime est installé, ChocoScan corrige alors tout seul l'heure des outils AD de ce workspace, sans toucher à l'horloge système."
     highlight:
@@ -1373,6 +1401,7 @@ tools:
   - id: bloodyad-add-member
     name: bloodyAD (ajouter à un groupe)
     phase: ad
+    rate: free
     needs: bloodyAD
     cmd: bloodyAD --host {target} -d {domain} -u {user} -p {password} add groupMember {ad_group} {ad_member}
     help: "Ajoute un compte à un groupe (ex. « Exchange Windows Permissions », qui a WriteDacl sur le domaine par défaut sur certaines installs Exchange — Forest). Il faut déjà un droit d'écriture sur ce groupe (bloodyAD get writable, ou BloodHound)."
@@ -1380,6 +1409,7 @@ tools:
   - id: bloodyad-dcsync
     name: bloodyAD (s'accorder DCSync)
     phase: ad
+    rate: free
     needs: bloodyAD
     cmd: bloodyAD --host {target} -d {domain} -u {user} -p {password} add dcsync {ad_member}
     help: "Accorde à ce compte les droits DCSync (Replicating Directory Changes [All]) sur le domaine : nécessite d'en être déjà propriétaire ou d'avoir WriteDacl dessus (ex. via le groupe Exchange Windows Permissions, Forest). Ensuite : impacket-secretsdump avec ce compte et -just-dc."
@@ -1426,6 +1456,7 @@ tools:
   - id: get-tgt
     name: Ticket Kerberos TGT (impacket-getTGT)
     phase: ad
+    rate: free
     needs: impacket-getTGT
     cmd: impacket-getTGT {domain}/{user}:{password} -dc-ip {target} {options}
     help: Demande un ticket Kerberos (.ccache) au contrôleur de domaine. Le fichier .ccache apparaît automatiquement dans le gestionnaire Kerberos ci-dessous.
@@ -1439,6 +1470,7 @@ tools:
   - id: certipy-req
     name: Certipy req (demande certificat ADCS)
     phase: ad
+    rate: free
     needs: certipy-ad
     cmd: certipy-ad req -u {user}@{domain} -p {password} -dc-ip {target} -ca {ca_name} -template {template} {options}
     help: Demande un certificat client à une autorité ADCS (le fichier .pfx généré dans le dossier du job sert ensuite avec certipy auth).
@@ -1452,6 +1484,7 @@ tools:
   - id: certipy-auth
     name: Certipy auth (authentification .pfx)
     phase: ad
+    rate: free
     needs: certipy-ad
     cmd: certipy-ad auth -pfx {pfx_file} -dc-ip {target} {options}
     help: S'authentifie via un certificat .pfx pour obtenir le ticket Kerberos (.ccache) et le hash NT du compte.
@@ -1465,6 +1498,7 @@ tools:
   - id: impacket-psexec
     name: PsExec (impacket)
     phase: ad
+    rate: free
     needs: impacket-psexec
     pty: true
     cmd: impacket-psexec {domain}/{user}:{password}@{target} {options}
@@ -1479,6 +1513,7 @@ tools:
   - id: impacket-psexec-hash
     name: PsExec (impacket, pass-the-hash)
     phase: ad
+    rate: free
     needs: impacket-psexec
     pty: true
     cmd: impacket-psexec -hashes {hash} {domain}/{user}@{target} {options}
@@ -1492,6 +1527,7 @@ tools:
   - id: impacket-wmiexec
     name: WmiExec (impacket)
     phase: ad
+    rate: free
     needs: impacket-wmiexec
     pty: true
     cmd: impacket-wmiexec {domain}/{user}:{password}@{target} {options}
@@ -1506,6 +1542,7 @@ tools:
   - id: impacket-wmiexec-hash
     name: WmiExec (impacket, pass-the-hash)
     phase: ad
+    rate: free
     needs: impacket-wmiexec
     pty: true
     cmd: impacket-wmiexec -hashes {hash} {domain}/{user}@{target} {options}
@@ -1519,6 +1556,7 @@ tools:
   - id: impacket-smbexec
     name: SmbExec (impacket)
     phase: ad
+    rate: free
     needs: impacket-smbexec
     pty: true
     cmd: impacket-smbexec {domain}/{user}:{password}@{target} {options}
@@ -1648,6 +1686,7 @@ tools:
   - id: ssh-client
     name: Client SSH interactif
     phase: access
+    rate: free
     needs: ssh
     pty: true
     cmd: ssh -tt -o StrictHostKeyChecking=no -o UserKnownHostsFile=none -p {ssh_port} {options} {user}@{target}
@@ -1662,6 +1701,7 @@ tools:
   - id: ssh-key
     name: SSH par clé privée (-i)
     phase: access
+    rate: free
     needs: ssh
     pty: true
     cmd: ssh -tt -i {ssh_key} -o StrictHostKeyChecking=no -o UserKnownHostsFile=none -p {ssh_port} {options} {user}@{target}
@@ -1694,6 +1734,7 @@ tools:
   - id: nxc-auth
     name: NetExec (tester un identifiant)
     phase: access
+    rate: free
     needs: nxc
     cmd: nxc {options} {target} -u {user} -p {password}
     parser: logins
@@ -1715,6 +1756,7 @@ tools:
   - id: nxc-auth-hash
     name: NetExec (tester un hash NTLM)
     phase: access
+    rate: free
     needs: nxc
     cmd: nxc {options} {target} -u {user} -H {hash}
     parser: logins
@@ -1776,6 +1818,7 @@ tools:
   - id: evil-winrm
     name: Evil-WinRM
     phase: access
+    rate: free
     needs: evil-winrm
     pty: true
     cmd: evil-winrm -i {target} -u {user} -p {password} {options}
@@ -1789,6 +1832,7 @@ tools:
   - id: evil-winrm-hash
     name: Evil-WinRM (pass-the-hash)
     phase: access
+    rate: free
     needs: evil-winrm
     pty: true
     cmd: evil-winrm -i {target} -u {user} -H {hash} {options}
@@ -1802,6 +1846,7 @@ tools:
   - id: xfreerdp
     name: Bureau à distance (RDP)
     phase: access
+    rate: free
     needs: xfreerdp3
     cmd: xfreerdp3 /v:{target} /u:{user} /p:{password} {options}
     help: "Ouvre une vraie session RDP graphique vers la cible (port 3389), avec un identifiant trouvé. NetExec (nxc rdp) ne fait que vérifier l'accès ; ici, la fenêtre s'ouvre sur ton poste. Root pas nécessaire."
@@ -1817,6 +1862,7 @@ tools:
   - id: tomcat-deploy
     name: Déployer un .war (Tomcat Manager)
     phase: access
+    rate: free
     needs: curl
     cmd: curl -s -u {user}:{password} -T {war_path} "{url}/manager/text/deploy?path=/{app_path}&update=true"
     help: "Téléverse un .war dans le Tomcat Manager (identifiants trouvés ou par défaut tomcat:s3cret, admin:admin…). Génère d'abord le .war dans l'onglet Shells (section JSP), lance un listener sur le port choisi, puis visite {url}/{app_path}/<nom>.jsp pour recevoir le shell (Jerry)."
@@ -1828,7 +1874,7 @@ tools:
   - id: defaultcreds-tomcat
     name: Mots de passe par défaut (Tomcat Manager)
     phase: access
-    cmd: chocoscan default-creds-http --dir {ws_dir} --url {url} --app tomcat -o {out} {options}
+    cmd: chocoscan default-creds-http --dir {ws_dir} --url {url} --app tomcat -o {out} {options} {mode}
     parser: defaultcreds
     help: "Essaie les identifiants par défaut les plus courants du Tomcat Manager (tomcat:s3cret, admin:admin…) directement en HTTP Basic Auth, sans hydra. Un seul trouvé suffit (Jerry)."
     options:

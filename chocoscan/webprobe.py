@@ -251,7 +251,7 @@ class Prober:
 
 def cmd_webprobe(args) -> None:
     ws, state = load_workspace(args.dir)
-    op = opener(args.header or "", insecure=args.insecure, state=state)
+    op = opener(args.header or "", insecure=args.insecure, state=state, delay=args.delay)
     page = (args.page or "").strip()
     if args.data and not page:
         raise SystemExit("Avec un corps POST, indique aussi la page (URL)")

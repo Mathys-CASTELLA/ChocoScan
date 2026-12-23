@@ -13,7 +13,7 @@ On ne touche à rien avant d'avoir lu la page du programme en entier. Un asset h
 - [ ] Page du programme lue en entier >> scope, exclusions, types de bugs refusés (DoS, social engineering, « best practices », rate limit…) :: noter tout dans les notes du workspace
 - [ ] Scope et exclusions reportés dans ChocoScan >> colle la section Scope (ou le CSV HackerOne) dans « 📥 Importer le scope », relis puis applique ; un domaine couvre ses sous-domaines, les exclusions passent avant :: tableau de bord, bouton 📥 Importer le scope
 - [ ] En-tête imposé configuré >> beaucoup de programmes demandent un en-tête ou un User-Agent qui t'identifie :: onglet Workspace & rapport, champ En-tête (ex : X-Bug-Bounty: ton_pseudo)
-- [ ] Débit maximum noté >> souvent 5 à 10 requêtes/s ; l'import du scope le lit dans la page du programme, et chaque outil est ralenti à ce débit (-rl, -rate, --delay) :: onglet Workspace & rapport, champ Débit max
+- [ ] Débit maximum noté >> souvent 5 à 10 requêtes/s ; l'import du scope le lit dans la page du programme, chaque outil est ralenti à ce débit et un seul tourne à la fois ; ceux qui ne savent pas le tenir demandent confirmation :: onglet Workspace & rapport, champ Débit max
 - [ ] Scanners automatiques autorisés ? >> si non : pas de nuclei, pas de ffuf, uniquement du passif et du manuel
 - [ ] Comptes de test créés >> deux comptes (A et B) pour tester les IDOR, avec l'adresse e-mail fournie par la plateforme si elle existe
 - [ ] Burp configuré >> charge le fichier « ⬇ Scope Burp » (Settings > Project > Scope > Load), puis ajoute l'en-tête avec une règle « Match and replace » :: tableau de bord, bouton ⬇ Scope Burp

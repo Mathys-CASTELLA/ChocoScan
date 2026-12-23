@@ -112,7 +112,7 @@ def cmd_upload_probe(args) -> None:
     ws, state = load_workspace(args.dir)
     if not in_scope(args.page, state):
         raise SystemExit(f"Hors scope : {args.page}")
-    op = opener(args.header or "", insecure=args.insecure, state=state)
+    op = opener(args.header or "", insecure=args.insecure, state=state, delay=args.delay)
     extra = dict(x.split("=", 1) for x in args.fields.split("&") if "=" in x) if args.fields else {}
     say(f"{len(VARIANTS)} variante(s) sur le champ « {args.field} »"
         + (f", dossier {args.upload_dir}" if args.upload_dir else ""))

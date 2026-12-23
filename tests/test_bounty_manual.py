@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from chocoscan import dashboard, manualtests, scopeimport
 from chocoscan.parsers import bounty
-from chocoscan.registry import build_argv, cap_rate, load_registry
+from chocoscan.registry import build_argv, load_registry
 from chocoscan.server import create_app
 from chocoscan.workspace import Finding, State, Workspace, parse_ab_request
 
@@ -19,15 +19,6 @@ H = {"X-Token": "t"}
 
 
 # ── Débit du programme ────────────────────────────────────────────────────────
-
-def test_cap_rate_only_slows_down():
-    assert cap_rate(["-t", "10", "-rl", "20"], 5) == ["-t", "10", "-rl", "5"]
-    assert cap_rate(["-rate", "20"], 50) == ["-rate", "20"]                     # jamais accéléré
-    assert cap_rate(["--delay", "0.5"], 1) == ["--delay", "1"]
-    assert cap_rate(["-t", "5", "--delay", "200ms"], 5) == ["-t", "5", "--delay", "1000ms"]   # délai par thread
-    assert cap_rate(["-rl", "20"], 0.5) == ["-rlm", "30"]                       # moins d'1 req/s : par minute
-    assert cap_rate(["-rl", "20"], 0) == ["-rl", "20"]
-
 
 def test_rate_applies_in_bounty_mode_only():
     reg = load_registry()

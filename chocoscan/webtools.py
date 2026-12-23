@@ -166,20 +166,37 @@ def socks_handlers(socks: dict, ctx):
     return [SocksHTTPHandler(), SocksHTTPSHandler(context=ctx)]
 
 
-def opener(header: str = "", proxy: str = "", insecure: bool = False, state=None, socks: dict | None = None):
+class Spacing(urllib.request.BaseHandler):
+    """Au moins `delay` secondes entre deux requêtes, redirections comprises (débit max du programme)."""
+
+    def __init__(self, delay: float):
+        self.delay, self.last = delay, None
+
+    def http_request(self, req):
+        if self.last is not None:
+            time.sleep(max(0.0, self.last + self.delay - time.monotonic()))
+        self.last = time.monotonic()
+        return req
+
+    https_request = http_request
+
+
+def opener(header: str = "", proxy: str = "", insecure: bool = False, state=None, socks: dict | None = None,
+           delay: float = 0):
+    spacing = [Spacing(delay)] if delay > 0 else []
     ctx = ssl.create_default_context()
     if insecure or proxy:              # derrière Burp, le certificat est celui de Burp
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
     if socks:                          # pivot : tout sort par le tunnel, Burp n'a pas lieu d'être
-        handlers = [*socks_handlers(socks, ctx), ScopedRedirects(state), urllib.request.ProxyHandler({})]
+        handlers = [*socks_handlers(socks, ctx), ScopedRedirects(state), urllib.request.ProxyHandler({}), *spacing]
         op = urllib.request.build_opener(*handlers)
         op.addheaders = [("User-Agent", USER_AGENT)]
         if header:
             name, _, value = validate_header(header).partition(":")
             op.addheaders.append((name.strip(), value.strip()))
         return op
-    handlers = [urllib.request.HTTPSHandler(context=ctx), ScopedRedirects(state)]
+    handlers = [urllib.request.HTTPSHandler(context=ctx), ScopedRedirects(state), *spacing]
     handlers.append(ForcedProxy({"http": proxy, "https": proxy}) if proxy else urllib.request.ProxyHandler({}))
     op = urllib.request.build_opener(*handlers)
     op.addheaders = [("User-Agent", USER_AGENT)]
@@ -245,7 +262,7 @@ def analyse_js(url: str, text: str) -> list[dict]:
 
 def cmd_js(args) -> None:
     ws, state = load_workspace(args.dir)
-    op = opener(args.header or "", insecure=args.insecure, state=state)
+    op = opener(args.header or "", insecure=args.insecure, state=state, delay=args.delay)
     targets = js_targets(ws, state, args.max)
     if not targets:
         say("Aucun fichier .js dans les URLs collectées : lance d'abord gau ou katana.")
@@ -310,7 +327,7 @@ def cmd_burp(args) -> None:
     proxy = check_proxy(args.proxy)
     urls = burp_urls(ws, state, args.source)[: args.max]
     say(f"{len(urls)} URL(s) envoyée(s) dans Burp via {proxy} (délai {args.delay}s)")
-    op = opener(args.header or "", proxy=proxy, state=state)
+    op = opener(args.header or "", proxy=proxy, state=state, delay=args.delay)
     ok = 0
     for i, url in enumerate(urls, 1):
         if i > 1 and args.delay:

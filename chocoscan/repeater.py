@@ -618,8 +618,9 @@ def parse_fuzz_values(raw: str, limit: int = MAX_FUZZ) -> list[str]:
 
 def fuzz(state, method: str, url: str, headers_text: str = "", body: str = "",
          values_text: str = "", *, follow: bool = False, insecure: bool = True,
-         raw: bool = False, timeout: float = 10, socks: dict | None = None) -> dict:
-    """Remplace §FUZZ§ dans l'URL, les en-têtes ou le corps par chaque valeur (dans le scope)."""
+         raw: bool = False, timeout: float = 10, socks: dict | None = None, rate: float = 0) -> dict:
+    """Remplace §FUZZ§ dans l'URL, les en-têtes ou le corps par chaque valeur (dans le scope).
+    `rate` : débit max du programme (requêtes/s), 0 = sans pause."""
     if FUZZ_MARKER not in (url or "") and FUZZ_MARKER not in (headers_text or "") and FUZZ_MARKER not in (body or ""):
         raise ValueError(f"Place le marqueur {FUZZ_MARKER} dans l'URL, un en-tête ou le corps")
     values = parse_fuzz_values(values_text)
@@ -642,7 +643,9 @@ def fuzz(state, method: str, url: str, headers_text: str = "", body: str = "",
             validate(state, method, u, hdrs, b)
         expanded.append((val, u, hdrs, b))
     rows: list[dict] = []
-    for val, u, hdrs, b in expanded:
+    for i, (val, u, hdrs, b) in enumerate(expanded):
+        if rate and i:
+            time.sleep(1 / rate)
         if raw:
             entry = send_raw(state, method, u, hdrs, b, insecure=insecure, timeout=timeout, socks=socks)
         else:
