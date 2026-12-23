@@ -584,6 +584,13 @@ nom vu dans la réponse) et vérifie que le jeton s'y lit avant de remonter un r
 sans toi : le script accepte un paramètre `?c=` pour lancer une commande, mais seule la quête générée
 le propose.
 
+**Sonder une API GraphQL** (onglet Énumération, ou `chocoscan graphql-probe`) teste l'introspection
+(le schéma complet, requêtes et mutations avec leurs arguments, en une seule requête quand le serveur
+ne l'a pas coupée) et le batching (plusieurs requêtes dans un seul POST, pour contourner une limite
+de tentatives). Donne l'endpoint s'il est connu (`/graphql`), ou une URL de base avec l'option deviner
+pour essayer les chemins usuels. Détection seulement : rejouer une mutation trouvée se fait à la main
+dans le Repeater, où la quête générée pré-remplit déjà la requête.
+
 Les **quêtes** commencent dès l'énumération : paramètres à tester, dépôt `.git` exposé, page de
 connexion, partage SMB, identifiant à essayer, avec à chaque fois pourquoi. Le bouton
 **🗺️ Quêtes** en haut les coupe, cible par cible, pour faire une box sans aide.

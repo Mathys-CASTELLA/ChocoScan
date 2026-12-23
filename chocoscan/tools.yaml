@@ -795,6 +795,19 @@ tools:
     options:
       - {id: insecure, label: "Ignorer les certificats invalides (-k)", args: "-k"}
 
+  - id: graphql-probe
+    name: Sonder une API GraphQL
+    phase: enum
+    cmd: chocoscan graphql-probe --dir {ws_dir} --url {url} {options} {header} -o {out}.json
+    parser: graphql
+    noisy: true
+    help: "Introspection (le schéma complet : requêtes, mutations et leurs arguments, en une seule requête) et batching (plusieurs requêtes dans un seul POST, pour contourner une limite de tentatives). Détection seulement ; rejouer une mutation trouvée se fait à la main dans le Repeater. « url » : l'endpoint s'il est connu (/graphql), sinon une URL de base avec l'option deviner."
+    highlight:
+      - '^!!'
+    options:
+      - {id: guess, label: "Deviner le chemin (/graphql, /api/graphql, /graphiql…)", args: "--guess"}
+      - {id: insecure, label: "Ignorer les certificats invalides (-k)", args: "-k"}
+
   # ── Énumération ────────────────────────────────────────────────────────────
   - id: nmap-windows
     name: Nmap NSE Windows / RDP / TLS

@@ -1320,8 +1320,8 @@ function render() {
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); S.phase = "exploits"; render(); } }, "Voir dans Recherche d'exploits")));
   if (S.phase === "recon") $("#extra").append(findingsBlock(["takeover", "httpx", "urls", "ffuf", "gobuster", "feroxbuster", "nikto", "nmap"]));
   if (S.phase === "enum" && S.state.mode === "bounty") $("#extra").append(abPanel());
-  if (S.phase === "enum" && S.state.findings.some((f) => ["ab", "verif", "upload", "js", "arjun", "snmp", "nfs", "mongo", "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd"].includes(f.source)))
-    $("#extra").append(findingsBlock(["manuel", "ab", "verif", "upload", "js", "arjun", "snmp", "nfs", "mongo", "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd"]));
+  if (S.phase === "enum" && S.state.findings.some((f) => ["ab", "verif", "upload", "graphql", "js", "arjun", "snmp", "nfs", "mongo", "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd"].includes(f.source)))
+    $("#extra").append(findingsBlock(["manuel", "ab", "verif", "upload", "graphql", "js", "arjun", "snmp", "nfs", "mongo", "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd"]));
   if (S.phase === "ad") {
     $("#phase-actions").prepend(h("p", { class: "hint" },
       "Dans l'ordre d'une attaque : d'abord sans compte (domaine, utilisateurs, AS-REP roasting, spraying), puis avec un compte "
@@ -3395,7 +3395,7 @@ function cveDetails(f) {
 const EDB_RE = /exploit-db\.com\/(?:exploits|download)\/(\d{1,7})|\bEDB-(\d{1,7})\b/g;
 const edbIds = (f) => [...new Set([...`${f.exploit || ""} ${f.url || ""} ${f.detail || ""}`.matchAll(EDB_RE)].map((m) => m[1] || m[2]))];
 
-const BOUNTY_SOURCES = new Set(["manuel", "nuclei", "urls", "arjun", "takeover", "js", "ab", "verif", "upload"]);
+const BOUNTY_SOURCES = new Set(["manuel", "nuclei", "urls", "arjun", "takeover", "js", "ab", "verif", "upload", "graphql"]);
 
 // ── Preuves liées ───────────────────────────────────────────────────────────
 
