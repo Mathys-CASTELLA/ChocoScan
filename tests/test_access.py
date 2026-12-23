@@ -1,5 +1,9 @@
 """Accès initial : choisir et adapter le bon exploit à partir des vulnérabilités trouvées."""
 
+import os
+import time
+
+import pytest
 from fastapi.testclient import TestClient
 
 from chocoscan import access
@@ -8,6 +12,30 @@ from chocoscan.server import create_app
 from chocoscan.workspace import Finding, Service, Workspace
 
 H = {"X-Token": "t"}
+
+
+@pytest.fixture
+def client_msf(tmp_path, monkeypatch):
+    """TestClient avec un faux msfconsole sur le PATH (écrit « use … / set … » dans le log)."""
+    from chocoscan.registry import bin_dir
+    bin_dir().mkdir(parents=True, exist_ok=True)
+    fake = bin_dir() / "msfconsole"
+    fake.write_text("#!/bin/sh\necho \"ARGS:$@\"\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir()}:{os.environ.get('PATH', '')}")
+    with TestClient(create_app("t")) as c:
+        yield c
+
+
+def _wait_job(c, job_id, tries=60):
+    log_text = ""
+    for _ in range(tries):
+        cur = next((j for j in c.get("/api/workspaces/box/jobs", headers=H).json() if j["id"] == job_id), None)
+        if cur and cur["status"] != "running":
+            log_text = c.get(f"/api/workspaces/box/jobs/{job_id}/log?raw=1", headers=H).text
+            break
+        time.sleep(0.05)
+    return log_text
 
 
 def _finding(**kw):
@@ -209,3 +237,85 @@ def test_adapt_retrouve_le_port_de_la_faille():
         c.put("/api/workspaces/box/exploits/49757.py", headers=H, json={"content": "rport = 80\n"})
         r = c.get("/api/workspaces/box/exploits/49757.py/adapt", headers=H)
         assert r.json()["fields"][0]["suggested"] == "21"
+
+
+# ── « Tenter l'accès » : prend le meilleur candidat et le lance direct ───────
+
+@pytest.mark.skipif(os.name == "nt", reason="faux binaire écrit en script shebang : Linux seulement")
+def test_access_attempt_ouvre_msfconsole_pour_le_meilleur_candidat(client_msf):
+    c = client_msf
+    c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.10.3"})
+    _make_box()
+    r = c.post("/api/workspaces/box/access/attempt", headers=H,
+               json={"cve": "CVE-2011-2523", "host": "10.10.10.3", "port": 21})
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["kind"] == "metasploit" and data["module"] == "exploit/unix/ftp/vsftpd_234_backdoor"
+    log_text = _wait_job(c, data["id"])
+    assert "use exploit/unix/ftp/vsftpd_234_backdoor" in log_text
+    assert "set RHOSTS 10.10.10.3" in log_text and "set RPORT 21" in log_text
+    assert "; run" not in log_text and not log_text.strip().endswith("run")    # jamais lancé tout seul
+
+
+@pytest.mark.skipif(os.name == "nt", reason="faux binaire écrit en script shebang : Linux seulement")
+def test_access_attempt_sans_cve_prend_la_meilleure_cible_du_plan(client_msf):
+    c = client_msf
+    c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.10.3"})
+    _make_box()
+    r = c.post("/api/workspaces/box/access/attempt", headers=H, json={})
+    assert r.status_code == 200, r.text
+    assert r.json()["module"] == "exploit/unix/ftp/vsftpd_234_backdoor"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="faux binaire écrit en script #! : Linux seulement")
+def test_access_attempt_lance_un_exploit_edb_quand_pas_de_module_msf(tmp_path, monkeypatch):
+    # Copie locale d'exploit-db (searchsploit -p) : un faux binaire qui la simule.
+    db = tmp_path / "exploitdb" / "exploits" / "unix" / "remote"
+    db.mkdir(parents=True)
+    (db / "49757.py").write_text("# vsftpd 2.3.4 - Backdoor\nprint('demo')\n")
+    (db / "49757.py").chmod(0o755)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    out = f"  Exploit: vsftpd 2.3.4 - Backdoor\\n     Path: {db / '49757.py'}\\n"
+    (bindir / "searchsploit").write_text(f'#!/bin/sh\nprintf "{out}"\n')
+    (bindir / "searchsploit").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.10.3"})
+
+        def add(st):
+            st.findings.append(Finding("cve", "faille sans module msf", cve="CVE-9999-0001", host="10.10.10.3",
+                                       port=21, confidence="confirmé", detail="EDB-49757"))
+        Workspace("box").update(add)
+
+        r = c.post("/api/workspaces/box/access/attempt", headers=H,
+                   json={"cve": "CVE-9999-0001", "host": "10.10.10.3", "port": 21})
+        assert r.status_code == 200, r.text
+        data = r.json()
+        assert data["kind"] == "edb" and data["edb"] == "49757" and data["file"] == "49757.py"
+        log_text = _wait_job(c, data["id"])
+        assert "demo" in log_text
+        assert (Workspace("box").dir / "exploits" / "49757.py").is_file()
+
+
+def test_access_attempt_refuse_sans_candidat():
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.10.3"})
+
+        def add(st):
+            st.findings.append(Finding("cve", "sans piste d'exploit", cve="CVE-9999-0002", host="10.10.10.3",
+                                       port=21, confidence="confirmé"))
+        Workspace("box").update(add)
+
+        r = c.post("/api/workspaces/box/access/attempt", headers=H,
+                   json={"cve": "CVE-9999-0002", "host": "10.10.10.3", "port": 21})
+        assert r.status_code == 400 and "candidat" in r.json()["detail"]
+        assert c.post("/api/workspaces/box/access/attempt", headers=H,
+                      json={"cve": "introuvable", "host": "x", "port": 1}).status_code == 404
+
+
+def test_access_attempt_rien_a_tenter_sans_cve_donne():
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.10.3"})
+        r = c.post("/api/workspaces/box/access/attempt", headers=H, json={})
+        assert r.status_code == 400 and "Aucune cible" in r.json()["detail"]

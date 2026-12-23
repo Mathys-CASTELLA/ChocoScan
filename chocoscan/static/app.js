@@ -3725,6 +3725,13 @@ async function accessDialog(f) {
   } catch (e) { $("#xpl-body").replaceChildren(h("p", { class: "danger-text" }, e.message)); return; }
   const blocks = [h("p", { class: "small" }, "Cible : ", h("code", {}, adv.target),
     adv.kev ? h("span", { class: "tag" }, " exploitée dans la nature (KEV)") : null)];
+  if (adv.candidates.length) {
+    const tryBtn = h("button", { class: "small",
+      title: "Prend le meilleur candidat de cette liste (modules Metasploit d'abord) et le lance direct" },
+      "▶ Tenter l'accès");
+    tryBtn.onclick = () => attemptAccess({ cve: f.cve, host: f.host, port: f.port }, tryBtn);
+    blocks.push(h("div", { class: "row left" }, tryBtn));
+  }
   if (adv.msf.length) {
     blocks.push(h("h4", {}, "Metasploit — prêt à coller dans msfconsole"));
     adv.msf.forEach((m) => {
@@ -3846,14 +3853,36 @@ async function adaptExploit(fname, box) {
 }
 
 // Les failles à tenter en premier (confirmées, puis exploit public, KEV, CVSS).
+// Tente l'accès initial en un clic : meilleur exploit candidat de la faille, récupéré et
+// lancé directement (msfconsole ouvert ou exploit EDB lancé comme un script). Partagé par
+// le plan « Par où commencer » et la fiche d'une faille (accessDialog).
+async function attemptAccess(ref, btn) {
+  const was = btn.textContent;
+  btn.disabled = true; btn.textContent = "Tentative…";
+  try {
+    const job = await api(`/api/workspaces/${S.ws}/access/attempt`, { method: "POST", body: ref });
+    toast(job.kind === "metasploit" ? `msfconsole ouvert sur ${job.module} — tape « run » quand tu es prêt`
+      : `Exploit EDB-${job.edb} récupéré et lancé : ${job.file}`);
+    $("#dlg-exploit").close();
+    await refreshJobs();
+    await selectJob(job.id);
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = was; }
+}
+
 function accessPlanPanel() {
   const box = h("div", { class: "panel" });
   api(`/api/workspaces/${S.ws}/access/plan`).then(({ targets }) => {
     if (!targets.length) return box.remove();
     box.replaceChildren(h("h3", {}, "🎯 Par où commencer"),
-      h("ul", { class: "xpl-list" }, targets.slice(0, 5).map((t) => h("li", {},
-        h("button", { class: "ghost small", onclick: () => accessDialog(t) }, "Adapter l'exploit"),
-        h("code", {}, t.cve), h("span", { class: "muted small" }, ` ${t.target} · ${t.confidence}${t.kev ? " · KEV" : ""}`)))));
+      h("ul", { class: "xpl-list" }, targets.slice(0, 5).map((t) => {
+        const tryBtn = h("button", { class: "small",
+          title: "Prend le meilleur exploit candidat et le lance direct (msfconsole ou script EDB)" }, "▶ Tenter l'accès");
+        tryBtn.onclick = () => attemptAccess({ cve: t.cve, host: t.host, port: t.port }, tryBtn);
+        return h("li", {}, tryBtn,
+          h("button", { class: "ghost small", onclick: () => accessDialog(t) }, "Adapter l'exploit"),
+          h("code", {}, t.cve), h("span", { class: "muted small" }, ` ${t.target} · ${t.confidence}${t.kev ? " · KEV" : ""}`));
+      })));
   }).catch(() => box.remove());
   return box;
 }
@@ -4097,6 +4126,17 @@ function questsBlock() {
       catch (e) { toast(e.message, true); }
       finally { probeBtn.textContent = "🔍 Sonder le shell actif"; probeBtn.disabled = false; }
     } }, "🔍 Sonder le shell actif");
+    // Envoie direct la meilleure piste d'élévation repérée — même geste que son bouton « ▶ Shell »,
+    // mais toujours le même bouton, quelle que soit la piste trouvée (GTFOBins, sudo, cron…).
+    const attemptBtn = h("button", { class: "small",
+      title: "Envoie direct la meilleure piste d'élévation repérée dans le shell actif" }, "▶ Tenter l'élévation");
+    attemptBtn.onclick = () => {
+      if (!activeShell()) { toast("Aucun shell actif : ouvre d'abord un shell", true); return; }
+      const next = side.find((q) => q.status !== "done" && q.command && q.cat !== "ad" && !q.local
+        && (q.cat === "privesc" || q.cat === "root"));
+      if (!next) { toast("Aucune piste d'élévation prête : sonde le shell actif", true); return; }
+      sendCmd(next.command);
+    };
     const leads = side.length ? [h("h4", {}, `Pistes (${side.filter((q) => q.status !== "done").length})`), ...side.map(questItem)] : [];
     body.replaceChildren(
       h("div", { class: "quest-head" },
@@ -4106,7 +4146,7 @@ function questsBlock() {
       // Avant le shell, les pistes d'énumération sont ce qu'il y a à faire : en premier
       ...(side.some((q) => q.cat === "enum") ? [...leads, ...main.map(questItem)] : [...main.map(questItem), ...leads]),
       !d.probed && !side.length ? h("p", { class: "muted small" }, "Une fois ton shell reçu, clique sur « Sonder le shell actif » : ChocoScan liste les pistes d'élévation et la prochaine commande à tenter.") : null,
-      h("div", { class: "row left" }, probeBtn));
+      h("div", { class: "row left" }, probeBtn, attemptBtn));
   };
 
   QUEST.render = async () => {
