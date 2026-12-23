@@ -145,6 +145,59 @@ def test_a_new_password_brings_its_rights_without_a_new_collection(tmp_path):
     assert admin[0]["id"].startswith("ad:path:")
 
 
+def bh_zip_advanced(path):
+    """GPO liée à une OU qui contient un poste ; confiance de domaine ; session d'un admin du domaine."""
+    gpo, ou, comp, admin = f"{SID}-GPO1", f"{SID}-OU1", f"{SID}-2001", f"{SID}-2002"
+    users = [{"ObjectIdentifier": f"{SID}-1001", "Properties": {"samaccountname": "john"}},
+              {"ObjectIdentifier": admin, "Properties": {"samaccountname": "admin1"}}]
+    groups = [{"ObjectIdentifier": f"{SID}-512", "Properties": {"name": "DOMAIN ADMINS@CORP.LOCAL"},
+               "Members": [{"ObjectIdentifier": admin}]}]
+    computers = [{"ObjectIdentifier": comp, "Properties": {"name": "WS01.CORP.LOCAL"},
+                  "PrivilegedSessions": {"Results": [{"ComputerSID": comp, "UserSID": admin}]}}]
+    gpos = [{"ObjectIdentifier": gpo, "Properties": {"name": "PWNME@CORP.LOCAL"},
+             "Aces": [{"PrincipalSID": f"{SID}-1001", "RightName": "GenericAll"}]}]
+    ous = [{"ObjectIdentifier": ou, "Properties": {"name": "WORKSTATIONS@CORP.LOCAL"},
+            "ChildObjects": [{"ObjectIdentifier": comp, "ObjectType": "Computer"}],
+            "Links": [{"GUID": gpo, "IsEnforced": False}]}]
+    domains = [{"ObjectIdentifier": SID, "Properties": {"name": "CORP.LOCAL"},
+                "ChildObjects": [{"ObjectIdentifier": ou, "ObjectType": "OU"}],
+                "Trusts": [{"TargetDomainName": "CHILD.CORP.LOCAL", "TargetDomainSid": "S-1-5-21-9-9-9",
+                            "TrustDirection": "Bidirectional", "TrustType": "ParentChild",
+                            "IsTransitive": True, "SidFilteringEnabled": False}]}]
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in (("users", users), ("groups", groups), ("computers", computers),
+                          ("gpos", gpos), ("ous", ous), ("domains", domains)):
+            z.writestr(f"20261223_{name}.json", json.dumps({"data": data, "meta": {"type": name, "version": 6}}))
+
+
+def test_a_writable_gpo_points_to_its_computers(tmp_path):
+    bh_zip_advanced(tmp_path / "x.zip")
+    adpaths.merge(tmp_path, _parse("bloodhound", tmp_path, "Compressing output into x.zip").ad)
+    data = adpaths.load(tmp_path)
+
+    quests = adpaths.quests(_state(("john", "S3cret!", "mot de passe")), data)
+    gpo = next(q for q in quests if q["id"].startswith("ad:acl:john:GenericAll:"))
+    assert "1 machine(s)" in gpo["why"]
+    assert "pygpoabuse.py" in gpo["command"] and f"-gpo-id {SID}-GPO1".upper() in gpo["command"].upper()
+    assert "net localgroup administrators john /add" in gpo["command"]
+
+
+def test_domain_trust_and_admin_session_become_quests(tmp_path):
+    bh_zip_advanced(tmp_path / "x.zip")
+    adpaths.merge(tmp_path, _parse("bloodhound", tmp_path, "Compressing output into x.zip").ad)
+    data = adpaths.load(tmp_path)
+
+    quests = adpaths.quests(_state(), data)         # même sans identifiant, c'est du renseignement
+    trust = next(q for q in quests if q["id"].startswith("ad:trust:"))
+    assert "CHILD.CORP.LOCAL" in trust["title"] and "ParentChild" in trust["title"]
+    assert "filtrage SID est désactivé" in trust["why"]
+    assert "impacket-ticketer" in trust["command"] and "S-1-5-21-9-9-9-512" in trust["command"]
+
+    session = next(q for q in quests if q["id"].startswith("ad:session:"))
+    assert "admin1" in session["title"] and "WS01.CORP.LOCAL" in session["title"]
+    assert session["severity"] == "high" and session["tool"] == "secretsdump"
+
+
 def test_bloodhound_zip_name_cannot_leave_the_jobs_folder(tmp_path):
     jobs = tmp_path / "jobs"
     jobs.mkdir()
