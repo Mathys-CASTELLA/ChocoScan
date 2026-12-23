@@ -3,6 +3,7 @@
 import os
 import time
 
+import pytest
 import yaml
 from fastapi.testclient import TestClient
 
@@ -10,7 +11,7 @@ from chocoscan import autopilot
 from chocoscan.dashboard import ENUM_PORTS
 from chocoscan.report import autopilot_report
 from chocoscan.server import create_app
-from chocoscan.workspace import Cred, HostName, Service, State, Workspace
+from chocoscan.workspace import Cred, Finding, HostName, Service, State, Workspace
 
 H = {"X-Token": "t"}
 
@@ -33,8 +34,8 @@ def fake_playbooks(home):
         ]}))
 
 
-def wait_done(c, ws="box"):
-    for _ in range(150):
+def wait_done(c, ws="box", tries=150):
+    for _ in range(tries):
         runs = c.get(f"/api/workspaces/{ws}/playbooks", headers=H).json()
         if runs and runs[0]["status"] != "running" and runs[0].get("report"):
             return runs[0]
@@ -176,3 +177,86 @@ def test_after_crack_rejoue_les_playbooks_a_identifiants():
     """Les playbooks rejoués après cassage sont bien dans le plan (sinon KeyError au rejeu)."""
     plan_ids = {p[0] for p in autopilot.PLAN}
     assert set(autopilot.AFTER_CRACK) <= plan_ids
+
+
+# ── Accès initial et élévation automatiques (CTF uniquement) ─────────────────
+
+def fake_searchsploit(tmp_path, monkeypatch):
+    db = tmp_path / "exploitdb" / "exploits" / "unix" / "remote"
+    db.mkdir(parents=True)
+    (db / "49757.py").write_text("# vsftpd 2.3.4 - Backdoor\nprint('demo')\n")
+    (db / "49757.py").chmod(0o755)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    out = f"  Exploit: vsftpd 2.3.4 - Backdoor\\n     Path: {db / '49757.py'}\\n"
+    (bindir / "searchsploit").write_text(f'#!/bin/sh\nprintf "{out}"\n')
+    (bindir / "searchsploit").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="faux binaire écrit en script #! : Linux seulement")
+def test_autopilot_tente_laccess_avec_lexploit_edb(isolated_home, monkeypatch, tmp_path):
+    """Après la recherche de CVE, le pilote récupère et lance tout seul le meilleur exploit
+    Exploit-DB trouvé — jamais un module Metasploit seul (voir attempt_access)."""
+    fake_playbooks(isolated_home)
+    fake_searchsploit(tmp_path, monkeypatch)
+    monkeypatch.setattr(autopilot, "PLAN", [("p-recon", lambda st: True, "", False)])
+    monkeypatch.setattr(autopilot, "SHELL_WAIT", 0.1)   # pas besoin d'attendre 20s dans un test
+
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.10.3"})
+
+        def seed(st):
+            st.findings.append(Finding("cve", "faille sans module msf", cve="CVE-9999-0005",
+                                       host="10.10.10.3", port=21, confidence="confirmé", detail="EDB-49757"))
+        Workspace("box").update(seed)
+
+        r = c.post("/api/workspaces/box/autopilot", headers=H)
+        assert r.status_code == 200
+        run = wait_done(c)
+    assert any("EDB-49757" in line for line in run["log"])
+    assert (Workspace("box").dir / "exploits" / "49757.py").is_file()
+
+
+def test_autopilot_tente_lelevation_quand_un_shell_est_connecte(isolated_home, monkeypatch):
+    """Une fois le plan fini, si un shell est déjà connecté, le pilote le sonde et tente la
+    meilleure piste trouvée — sans attendre de clic, une seule fois."""
+    fake_playbooks(isolated_home)
+    monkeypatch.setattr(autopilot, "PLAN", [("p-recon", lambda st: True, "", False)])
+
+    calls = []
+
+    async def fake_exec_shell(self, job_id, cmd, *, timeout=15.0):
+        calls.append(cmd)
+        if len(calls) == 1:
+            return {"stdout": "uid=1000(www) gid=1000(www)\n==SUDO==\n(root) NOPASSWD: /usr/bin/find\n"
+                             "==SUID==\n/usr/bin/bash\n", "stderr": "", "truncated": False}
+        return {"stdout": "ok\n", "stderr": "", "truncated": False}
+    monkeypatch.setattr("chocoscan.jobs.JobManager.exec_shell", fake_exec_shell)
+
+    fake_job = {"id": "s1", "tool": "listener", "tool_name": "Listener netcat", "status": "running",
+               "started": 1.0, "argv": ["nc", "-lvnp", "4444"], "command": "nc -lvnp 4444",
+               "workspace": "box", "shell_connected": True}
+    monkeypatch.setattr("chocoscan.jobs.JobManager.list_jobs", lambda self, ws: [fake_job])
+
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.10.3"})
+        r = c.post("/api/workspaces/box/autopilot", headers=H)
+        assert r.status_code == 200
+        run = wait_done(c)
+    assert any("Tentative d'élévation" in line for line in run["log"])
+    assert len(calls) == 2 and "-exec /bin/sh" in calls[1]       # sonde, puis la piste tentée
+    assert Workspace("box").load().privesc.get("os") == "linux"
+
+
+def test_autopilot_elevation_sans_shell_ne_bloque_pas(isolated_home, monkeypatch):
+    """Sans exploit lancé ni shell connecté, le pilote passe l'élévation sans attendre
+    (pas de pause de SHELL_WAIT quand rien n'a été tenté)."""
+    fake_playbooks(isolated_home)
+    monkeypatch.setattr(autopilot, "PLAN", [("p-recon", lambda st: True, "", False)])
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.10.3"})
+        r = c.post("/api/workspaces/box/autopilot", headers=H)
+        assert r.status_code == 200
+        run = wait_done(c)         # wait_done laisse 15s : échoue si SHELL_WAIT (20s) était attendu
+    assert any("aucun shell connecté" in line for line in run["log"])

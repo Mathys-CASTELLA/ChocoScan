@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
 from chocoscan import __version__
-from chocoscan.jobs import JobManager, StopRefused, clean_log
+from chocoscan.jobs import JobManager, StopRefused, clean_log, job_env
 from chocoscan.parsers.nmap import service_url
 from chocoscan.playbooks import PlaybookRunner
 import json
@@ -454,6 +454,12 @@ class MsfLaunchBody(BaseModel):
     module: str
     rhost: str = ""
     rport: int | None = None
+
+
+class AccessAttemptBody(BaseModel):
+    cve: str = ""
+    host: str = ""
+    port: int = 0
 
 
 class FileHubServeBody(BaseModel):
@@ -1503,23 +1509,6 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(400, str(e))
         return job.to_dict()
 
-    def job_env(ws: Workspace, tool: Tool) -> dict[str, str]:
-        """Variables d'environnement additionnelles du workspace : ticket Kerberos actif (KRB5CCNAME),
-        et pour les outils AD, la correction d'horloge mesurée face au DC (libfaketime)."""
-        env: dict[str, str] = {}
-        cc = kerberos.active_path(ws)
-        if cc:
-            env["KRB5CCNAME"] = cc
-        if tool.phase == "ad" and tool.id != "clock-check":
-            env.update(kerberos_clock.faketime_env(ws))
-        if winsupport.WINDOWS and env:
-            prev = os.environ.get("WSLENV", "")
-            parts = [p for p in prev.split(":") if p]
-            existing = {p.split("/", 1)[0] for p in parts}
-            parts += [f"{k}/p" for k in env if k != "WSLENV" and k not in existing]
-            env["WSLENV"] = ":".join(parts)
-        return env
-
     # ── Wi-Fi ─────────────────────────────────────────────────────────────────
     @app.get("/api/workspaces/{name}/wifi", dependencies=[api])
     def wifi_view(name: str):
@@ -1997,11 +1986,9 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(404, "Fichier introuvable")
         return {"ok": True}
 
-    @app.post("/api/workspaces/{name}/exploits/{filename}/run", dependencies=[api])
-    async def run_exploit_script(name: str, filename: str, body: ScriptRunBody):
-        """Lance un script du workspace comme un job (sans shell, routé par le pivot si actif)."""
-        ws = ws_or_404(name)
-        st = ws.load()
+    async def _run_script_job(ws, st, filename: str, args: str, interpreter: str) -> dict:
+        """Lance un script du workspace comme un job (sans shell, routé par le pivot si actif) —
+        partagé par l'Atelier Scripts et « Tenter l'accès » (même geste, exploit EDB ou non)."""
         vars_map = {
             "target": st.target,
             "domain": st.domain,
@@ -2011,7 +1998,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             "ws_dir": str(ws.dir),
         }
         try:
-            argv = exploits.build_run_argv(ws, filename, body.args, body.interpreter, vars_map)
+            argv = exploits.build_run_argv(ws, filename, args, interpreter, vars_map)
         except FileNotFoundError:
             raise HTTPException(404, "Fichier introuvable")
         except ValueError as e:
@@ -2027,6 +2014,12 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         except RuntimeError as e:
             raise HTTPException(400, str(e))
         return job.to_dict()
+
+    @app.post("/api/workspaces/{name}/exploits/{filename}/run", dependencies=[api])
+    async def run_exploit_script(name: str, filename: str, body: ScriptRunBody):
+        """Lance un script du workspace comme un job (sans shell, routé par le pivot si actif)."""
+        ws = ws_or_404(name)
+        return await _run_script_job(ws, ws.load(), filename, body.args, body.interpreter)
 
     # ── Accès initial : choisir et adapter l'exploit ─────────────────────────
     def _access_lhost_lport(st) -> tuple[str, str]:
@@ -2054,33 +2047,83 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         ctx = access.MsfContext(rhost=f.host or "", rport=f.port, lhost=lhost, lport=lport)
         return access.advise(f, load_known().get(cve), ctx)
 
-    @app.post("/api/workspaces/{name}/access/msf/launch", dependencies=[api])
-    async def access_msf_launch(name: str, body: MsfLaunchBody):
+    async def _msf_launch_job(ws, st, module: str, rhost: str, rport: int | None) -> dict:
         """Ouvre msfconsole sur le module proposé, options déjà posées (job interactif, pty) :
         évite de retaper le bloc à la main. Rien n'est lancé tout seul — l'exploit (`run`) reste
-        à taper dans la console qui s'ouvre."""
-        ws = ws_or_404(name)
-        st = ws.load()
+        à taper dans la console qui s'ouvre. Partagé par le bouton dédié et « Tenter l'accès »."""
         if not shutil.which("msfconsole"):
             raise HTTPException(400, "msfconsole n'est pas installé (paquet metasploit-framework)")
-        rhost = body.rhost or st.target
+        rhost = rhost or st.target
         try:
             check_scope({"target": rhost}, st.scope, st.exclude)
         except (ValueError, PermissionError) as e:
             raise HTTPException(400, str(e))
         lhost, lport = _access_lhost_lport(st)
-        ctx = access.MsfContext(rhost=rhost, rport=body.rport, lhost=lhost, lport=lport)
+        ctx = access.MsfContext(rhost=rhost, rport=rport, lhost=lhost, lport=lport)
         try:
-            argv = access.msf_launch_argv(body.module, ctx)
+            argv = access.msf_launch_argv(module, ctx)
         except ValueError as e:
             raise HTTPException(400, str(e))
-        tool = Tool(id="msf-launch", name=f"Metasploit : {body.module}", phase="access", cmd=shlex.join(argv))
+        tool = Tool(id="msf-launch", name=f"Metasploit : {module}", phase="access", cmd=shlex.join(argv))
         out_base = jobs.new_out_base(ws, tool)
         try:
             job = await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws, tool), use_pty=True)
         except RuntimeError as e:
             raise HTTPException(400, str(e))
         return job.to_dict()
+
+    @app.post("/api/workspaces/{name}/access/msf/launch", dependencies=[api])
+    async def access_msf_launch(name: str, body: MsfLaunchBody):
+        ws = ws_or_404(name)
+        return await _msf_launch_job(ws, ws.load(), body.module, body.rhost, body.rport)
+
+    def _access_target(st, cve: str, host: str, port: int):
+        """La faille visée par CVE+host+port, ou, à défaut, la meilleure cible du plan."""
+        if cve:
+            f = next((f for f in st.findings if f.source == "cve" and f.cve == cve and f.host == host
+                      and f.port == port), None)
+            if f is None:
+                raise HTTPException(404, "Faille introuvable")
+            return f
+        lhost, lport = _access_lhost_lport(st)
+        targets = access.plan(st, load_known(), access.MsfContext(lhost=lhost, lport=lport))
+        if not targets:
+            raise HTTPException(400, "Aucune cible à tenter automatiquement : cherche à la main (onglet Vulnérabilités)")
+        top = targets[0]
+        f = next((f for f in st.findings if f.source == "cve" and f.cve == top["cve"] and f.host == top["host"]
+                  and f.port == top["port"]), None)
+        if f is None:
+            raise HTTPException(404, "Faille introuvable")
+        return f
+
+    @app.post("/api/workspaces/{name}/access/attempt", dependencies=[api])
+    async def access_attempt(name: str, body: AccessAttemptBody):
+        """Tente l'accès initial en un clic : prend le meilleur exploit candidat de la faille
+        donnée (ou, à défaut, la meilleure cible du plan) et le lance directement — module
+        Metasploit (msfconsole ouvert, « run » reste à taper) ou exploit Exploit-DB (récupéré
+        puis lancé comme un script, même geste que l'Atelier). Une faille sans exploit local
+        (seulement un lien externe) est refusée : à faire à la main (« Adapter l'exploit »)."""
+        ws = ws_or_404(name)
+        st = ws.load()
+        f = _access_target(st, body.cve, body.host, body.port)
+        cands = access.candidates(f, load_known().get(f.cve))
+        if not cands:
+            raise HTTPException(400, "Aucun exploit candidat repéré pour cette faille")
+        best = cands[0]
+        if best.kind == "metasploit":
+            job = await _msf_launch_job(ws, st, best.ref, f.host or st.target, f.port)
+            return {"kind": "metasploit", "module": best.ref, **job}
+        if best.kind == "edb":
+            try:
+                info = exploits.fetch(ws, best.ref)
+            except FileNotFoundError as e:
+                raise HTTPException(404, str(e))
+            except (ValueError, OSError, subprocess.SubprocessError) as e:
+                raise HTTPException(400, str(e))
+            job = await _run_script_job(ws, st, info["name"], f.host or st.target, "auto")
+            return {"kind": "edb", "edb": best.ref, "file": info["name"], **job}
+        raise HTTPException(400, "Cette faille n'a qu'un lien externe (pas un exploit local) : "
+                                  "ouvre-le à la main (bouton « Adapter l'exploit »)")
 
     @app.get("/api/workspaces/{name}/exploits/{filename}/adapt", dependencies=[api])
     def adapt_exploit(name: str, filename: str, host: str = "", port: int = 0, url: str = ""):

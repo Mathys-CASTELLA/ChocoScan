@@ -305,6 +305,55 @@ def test_lancer_un_exploit_edb_depuis_sa_fiche(page, target, api):
     expect(page.locator("#console-title")).to_contain_text("hello.py")
 
 
+def test_tenter_lacces_depuis_le_plan(page, target, api):
+    """« ▶ Tenter l'accès » prend le meilleur candidat de la cible et le lance direct."""
+    plan = {"targets": [{"cve": "CVE-2011-2523", "host": "127.0.0.1", "port": 21, "target": "127.0.0.1:21",
+                         "confidence": "probable", "kev": True}]}
+    page.route("**/access/plan", lambda route: route.fulfill(json=plan))
+    tab(page, "Exploits")
+    expect(page.locator("#extra")).to_contain_text("Par où commencer")
+
+    sent = []
+
+    def attempt(route):
+        sent.append(route.request.post_data_json)
+        route.fulfill(json={"id": "job-attempt", "kind": "metasploit", "module": "exploit/unix/ftp/vsftpd_234_backdoor",
+                            "status": "running", "command": "msfconsole -q -x use exploit/..."})
+    page.route("**/access/attempt", attempt)
+    page.route(re.compile(r"/api/workspaces/.*/jobs$"),
+              lambda route: route.fulfill(json=[{"id": "job-attempt", "status": "running",
+                                                 "command": "msfconsole -q -x use exploit/unix/ftp/vsftpd_234_backdoor"}]))
+    page.get_by_role("button", name="▶ Tenter l'accès").click()
+    expect(page.locator("#toast")).to_contain_text("msfconsole")
+    assert sent == [{"cve": "CVE-2011-2523", "host": "127.0.0.1", "port": 21}]
+    expect(page.locator("#console-title")).to_contain_text("vsftpd_234_backdoor")
+
+
+@needs_nc
+def test_tenter_lelevation_envoie_la_meilleure_piste(page, target, api, tmp_path):
+    """« ▶ Tenter l'élévation » envoie la meilleure piste de privesc dans le shell actif."""
+    tab(page, "Accès initial")
+    block = panel(page, "Reverse shells")
+    block.locator("input").first.fill("127.0.0.1")
+    port = api("GET", f"/api/workspaces/{target}/shells")["next_port"]
+    block.locator("input").nth(1).fill(str(port))
+    block.get_by_role("button", name="Tout préparer").click()
+    expect(block).to_contain_text("Payload servi")
+    cmd = block.locator(".shell pre").first.inner_text()
+    victim = subprocess.Popen(["bash", "-c", cmd], cwd=tmp_path, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        page.wait_for_function("SH.list.some((s) => s.connected)")
+        api("POST", f"/api/workspaces/{target}/quests/probe", {"os": "linux", "text":
+            "uid=1000(www) gid=1000(www) groups=1000(www)\n"
+            "==SUDO==\n(root) NOPASSWD: /usr/bin/find\n==SUID==\n/usr/bin/bash\n"})
+        tab(page, "Post-exploitation")
+        page.get_by_role("button", name="▶ Tenter l'élévation").click()
+        expect(page.locator("#console")).to_contain_text("-exec /bin/sh")
+    finally:
+        victim.kill()
+
+
 def test_par_ou_commencer(page, target):
     plan = {"targets": [{"cve": "CVE-2011-2523", "host": "127.0.0.1", "port": 21, "target": "127.0.0.1:21",
                          "confidence": "probable", "kev": True}]}

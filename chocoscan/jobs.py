@@ -926,3 +926,23 @@ class JobManager:
     @classmethod
     def read_log(cls, ws: Workspace, job_id: str) -> str:
         return cls.read_log_bytes(ws, job_id).decode("utf-8", errors="replace")   # garde les \r (barres de progression)
+
+
+def job_env(ws: Workspace, tool: Tool) -> dict[str, str]:
+    """Variables d'environnement additionnelles du workspace : ticket Kerberos actif (KRB5CCNAME),
+    et pour les outils AD, la correction d'horloge mesurée face au DC (libfaketime). Partagé par
+    tout ce qui lance un job (le serveur comme le pilote automatique)."""
+    from chocoscan import kerberos, kerberos_clock, winsupport
+    env: dict[str, str] = {}
+    cc = kerberos.active_path(ws)
+    if cc:
+        env["KRB5CCNAME"] = cc
+    if tool.phase == "ad" and tool.id != "clock-check":
+        env.update(kerberos_clock.faketime_env(ws))
+    if winsupport.WINDOWS and env:
+        prev = os.environ.get("WSLENV", "")
+        parts = [p for p in prev.split(":") if p]
+        existing = {p.split("/", 1)[0] for p in parts}
+        parts += [f"{k}/p" for k in env if k != "WSLENV" and k not in existing]
+        env["WSLENV"] = ":".join(parts)
+    return env

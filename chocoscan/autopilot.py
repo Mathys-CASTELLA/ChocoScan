@@ -1,11 +1,16 @@
 """
 Pilote automatique : la recon, puis les playbooks utiles selon ce qui est trouvé,
-et un petit rapport à la fin.
+une tentative d'accès initial et d'élévation, et un petit rapport à la fin.
 
 - Uniquement en mode CTF (en mode réel, on choisit soi-même ce qu'on lance).
 - Mêmes garde-fous qu'un clic : scope vérifié pour chaque outil, outils absents
   sautés, un seul run à la fois, bouton Arrêter.
 - Chaque playbook est décidé au dernier moment, sur l'état à jour de la cible.
+- L'accès initial automatique ne touche jamais à un module Metasploit : comme
+  partout ailleurs dans ChocoScan, msfconsole n'exécute jamais `run` tout seul.
+  Seul un exploit Exploit-DB (récupéré puis lancé comme un script, même geste
+  que l'Atelier) peut être tenté sans clic. Une seule tentative par run, pour
+  l'accès comme pour l'élévation : jamais de boucle qui s'acharne toute seule.
 """
 
 from __future__ import annotations
@@ -13,19 +18,29 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import re
+import shlex
+import shutil
 import time
 import uuid
 from pathlib import Path
 
-from chocoscan import hostsfile, journal, logins
+from chocoscan import access, adpaths, exploits, hostsfile, journal, logins, postexploit
+from chocoscan import pivot as pivot_mod
+from chocoscan import quests as quests_mod
+from chocoscan import shells as shells_mod
+from chocoscan.cves import load_known
 from chocoscan.dashboard import ENUM_PORTS
-from chocoscan.jobs import StopRefused
+from chocoscan.jobs import StopRefused, job_env
 from chocoscan.playbooks import Run
+from chocoscan.registry import Tool, load_registry
+from chocoscan.revshells import detect_lhost
 
 DC_PORTS = {88, 389, 3268}
 # API Docker, Kubernetes et etcd exposées sans authentification (voir enum-conteneurs)
 CONTAINER_PORTS = {2375, 6443, 2379}
 CVE_WAIT = 180          # secondes max pour laisser finir la recherche de CVE avant le rapport
+EXPLOIT_WAIT = 180      # secondes max pour laisser finir l'exploit tenté automatiquement
+SHELL_WAIT = 20         # secondes laissées à un exploit pour ouvrir un shell avant de sonder
 REPORT_RE = re.compile(r"^pilote-\d{8}-\d{6}\.md$")
 
 
@@ -183,6 +198,128 @@ async def crack_hashes(runner, ws, registry, run_: Run) -> int:
     return new
 
 
+def _lhost_lport(st) -> tuple[str, str]:
+    return (st.lhost or detect_lhost(), str(load_registry().defaults.get("lport", "4444")))
+
+
+async def attempt_access(runner, ws, run_: Run) -> bool:
+    """Tente l'accès initial sans clic : le meilleur exploit **Exploit-DB** de la meilleure
+    cible du plan, récupéré et lancé comme un script (même geste que « Tenter l'accès » ou
+    l'Atelier). Un module Metasploit repéré n'est jamais choisi ici : msfconsole n'exécute
+    `run` que si quelqu'un le tape, en pilote automatique comme partout ailleurs — il n'y a
+    personne pour le taper, donc rien à tenter avec un module msf seul. Renvoie True si un
+    exploit a été lancé (pour savoir s'il vaut la peine d'attendre un shell avant de sonder)."""
+    st = ws.load()
+    lhost, lport = _lhost_lport(st)
+    targets = access.plan(st, load_known(), access.MsfContext(lhost=lhost, lport=lport))
+    if not targets:
+        run_.log.append("⏭ Accès initial : aucune faille avec exploit candidat")
+        runner._emit(run_)
+        return False
+    top = targets[0]
+    f = next((f for f in st.findings if f.source == "cve" and f.cve == top["cve"] and f.host == top["host"]
+              and f.port == top["port"]), None)
+    if f is None:
+        return False
+    cands = access.candidates(f, load_known().get(f.cve))
+    edb = next((c for c in cands if c.kind == "edb"), None)
+    if edb is None:
+        has_msf = any(c.kind == "metasploit" for c in cands)
+        run_.log.append(f"⏭ Accès initial : {f.cve} n'a pas d'exploit Exploit-DB automatisable"
+                        + (" (un module Metasploit est repéré : à adapter et lancer toi-même)" if has_msf
+                           else " (rien qu'un lien externe)"))
+        runner._emit(run_)
+        return False
+    run_.log.append(f"━━ Accès initial : {f.cve} ({top['target']})")
+    runner._emit(run_)
+    try:
+        info = exploits.fetch(ws, edb.ref)
+    except (FileNotFoundError, ValueError, OSError) as e:
+        run_.log.append(f"✗ Récupération EDB-{edb.ref} : {e}")
+        runner._emit(run_)
+        return False
+    vars_map = {"target": st.target, "domain": st.domain,
+                "url": st.urls[0] if st.urls else f"http://{st.domain or st.target}",
+                "lhost": lhost, "lport": lport, "ws_dir": str(ws.dir)}
+    try:
+        argv = exploits.build_run_argv(ws, info["name"], f.host or st.target, "auto", vars_map)
+    except (FileNotFoundError, ValueError) as e:
+        run_.log.append(f"⏭ EDB-{edb.ref} : {e}")
+        runner._emit(run_)
+        return False
+    pv = pivot_mod.tunnels(ws, runner.jobs.list_jobs(ws))
+    if pv["route_tools"]:
+        argv, _notes = pivot_mod.through_tunnel(ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
+    tool = Tool(id=f"auto-edb-{edb.ref}", name=f"Exploit EDB-{edb.ref}", phase="exploits", cmd=shlex.join(argv))
+    out_base = runner.jobs.new_out_base(ws, tool)
+    try:
+        job = await runner.jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws, tool))
+    except RuntimeError as e:
+        run_.log.append(f"✗ EDB-{edb.ref} : {e}")
+        runner._emit(run_)
+        return False
+    run_.jobs.append(job.id)
+    run_.log.append(f"▶ EDB-{edb.ref} lancé : {info['name']}")
+    runner._emit(run_)
+    try:
+        await asyncio.wait_for(runner.jobs.wait(job.id), EXPLOIT_WAIT)
+    except asyncio.TimeoutError:
+        run_.log.append(f"⏭ EDB-{edb.ref} : {EXPLOIT_WAIT}s écoulées, encore en cours (regarde sa console)")
+    runner._emit(run_)
+    return True
+
+
+async def attempt_privesc(runner, ws, run_: Run) -> None:
+    """Tente l'élévation sans clic, si un shell est connecté : sonde-le, puis envoie la
+    meilleure piste trouvée (GTFOBins, sudo, cron…) — une seule tentative, jamais de boucle."""
+    sess = shells_mod.active_session(ws, runner.jobs.list_jobs(ws))
+    if sess is None or not sess.get("connected"):
+        run_.log.append("⏭ Élévation : aucun shell connecté")
+        runner._emit(run_)
+        return
+    run_.log.append(f"━━ Élévation des privilèges : sonde « {sess['name']} »")
+    runner._emit(run_)
+    os_name = "windows" if str(sess.get("os", "linux")).startswith("win") else "linux"
+    probe = postexploit.privesc_probe_command(os_name)
+    try:
+        res = await runner.jobs.exec_shell(sess["id"], probe, timeout=30)
+    except (KeyError, ValueError) as e:
+        run_.log.append(f"✗ Sonde : {e}")
+        runner._emit(run_)
+        return
+    shells_mod.record_command(ws, sess["id"], probe, res)
+    out = res.get("stdout", "")
+    if not out.strip():
+        run_.log.append("⏭ Élévation : sonde sans sortie")
+        runner._emit(run_)
+        return
+    analyzed = postexploit.analyze_windows_priv(out) if os_name == "windows" else postexploit.analyze_linux_priv(out)
+    findings = postexploit.windows_findings(analyzed) if os_name == "windows" else analyzed.get("findings", [])
+    ws.update(lambda st, _os=os_name, _out=out, _f=findings, _s=analyzed.get("summary", ""): setattr(
+        st, "privesc", {"ts": time.time(), "os": _os, "raw": _out[:60_000], "findings": _f, "summary": _s}))
+    st = ws.load()
+    d = quests_mod.build(st, shells_mod.sessions(ws, runner.jobs.list_jobs(ws))["sessions"], adpaths.load(ws.dir))
+    top = next((q for q in d["quests"] if q["line"] == "side" and q["status"] != "done" and q.get("command")
+               and q["cat"] in ("privesc", "root") and q["cat"] != "ad" and not q.get("local")), None)
+    if top is None:
+        run_.log.append("⏭ Élévation : sonde faite, aucune piste prête à envoyer")
+        runner._emit(run_)
+        return
+    cmd = top["command"].split("  #")[0].strip()
+    run_.log.append(f"▶ Tentative d'élévation : {top['title']}")
+    runner._emit(run_)
+    try:
+        res2 = await runner.jobs.exec_shell(sess["id"], cmd, timeout=30)
+    except (KeyError, ValueError) as e:
+        run_.log.append(f"✗ Tentative : {e}")
+        runner._emit(run_)
+        return
+    shells_mod.record_command(ws, sess["id"], cmd, res2)
+    out2 = (res2.get("stdout") or "").strip()
+    run_.log.append(f"ℹ Résultat : {out2[:300] or '(aucune sortie)'}")
+    runner._emit(run_)
+
+
 async def run(runner, ws, registry, run_: Run, wait_cves, build_report) -> None:
     """Corps du run « Pilote automatique » (lancé par PlaybookRunner.start_task)."""
     emit = lambda: runner._emit(run_)       # noqa: E731
@@ -210,9 +347,19 @@ async def run(runner, ws, registry, run_: Run, wait_cves, build_report) -> None:
                 await asyncio.wait_for(wait_cves(ws), CVE_WAIT)
             except asyncio.TimeoutError:
                 run_.log.append("⏭ recherche de CVE encore en cours : le rapport sera incomplet sur ce point")
-            if run_.status == "running":
-                run_.status = "done"
-                run_.log.append("✓ Pilote automatique terminé")
+        launched = False
+        if run_.status == "running":
+            launched = await attempt_access(runner, ws, run_)
+        if run_.status == "running":
+            # Un exploit lancé peut avoir mis un peu de temps à ouvrir un shell (reverse shell,
+            # payload à exécuter côté cible) : une courte attente avant de sonder — seulement si
+            # quelque chose a réellement été tenté (rien à attendre sinon).
+            if launched and shells_mod.active_session(ws, runner.jobs.list_jobs(ws)) is None:
+                await asyncio.sleep(SHELL_WAIT)
+            await attempt_privesc(runner, ws, run_)
+        if run_.status == "running":
+            run_.status = "done"
+            run_.log.append("✓ Pilote automatique terminé")
     except Exception as e:      # le serveur ne doit jamais tomber à cause du pilote
         run_.status = "failed"
         run_.log.append(f"✗ Erreur : {e}")
