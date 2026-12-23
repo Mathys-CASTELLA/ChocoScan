@@ -503,6 +503,19 @@ def _enum_quests(state: State, sig: dict) -> list[dict]:
         out.append(_enum("smb", "medium", "Regarder les partages SMB sans identifiant",
                          "Un partage lisible livre souvent le premier mot de passe.", tool="smb-grab",
                          values={"share": "", "user": "", "password": ""}))
+    for f in findings:
+        if f.source == "snmp" and f.severity == "high":
+            out.append(_enum(f"snmp:{_key(f.detail)}", "high", f.title,
+                             "Un mot de passe en argument se lit par SNMP : essaie-le sur SSH et les autres services.",
+                             goto="creds"))
+        elif f.source == "nfs":
+            share = f.target
+            q = _enum(f"nfs:{_key(share)}", "high" if f.severity == "high" else "medium", f"Monter le partage NFS {share}",
+                      "Cherche des clés SSH et des sauvegardes. Si un fichier refuse de se lire, crée un "
+                      "utilisateur local avec le même UID que son propriétaire.")
+            q.update({"local": True, "command": f"sudo mkdir -p /mnt/nfs && sudo mount -t nfs -o nolock "
+                                                f"{shlex.quote(f'{f.host}:{share}')} /mnt/nfs"})
+            out.append(q)
     if 21 in ports:
         out.append(_enum("ftp", "low", "Essayer la connexion FTP anonyme",
                          "Utilisateur « anonymous », n'importe quel mot de passe.", tool="ftp-client"))

@@ -41,12 +41,12 @@ class ParseResult:
 
 
 def get_parser(name: str):
-    from chocoscan.parsers import ad, badsecrets, webenum
+    from chocoscan.parsers import ad, badsecrets, netenum, webenum
     from chocoscan.parsers import (bounty, cloud, cvecheck, dns, ffuf, filecrack, gpp, hashcat, hashes, hydra,
                                    johncrack, nmap, osint, responder, searchsploit, secretsdump, users, webapps,
                                    wifi, wpscan)
     from chocoscan.parsers import defaultcreds
-    return {**ad.PARSERS, **bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, **osint.PARSERS, **webenum.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
+    return {**ad.PARSERS, **netenum.PARSERS, **bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, **osint.PARSERS, **webenum.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
             "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
             "hashcat": hashcat.parse, "users": users.parse, "whatweb": webapps.parse_whatweb,
             "webver": webapps.parse_webver, "badsecrets": badsecrets.parse,

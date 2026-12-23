@@ -206,6 +206,8 @@ playbooks:
         when_port: [2049]
       - tool: snmpwalk
         when_port: [161]
+      - tool: snmpwalk-ext
+        when_port: [161]
 
   - id: active-directory
     name: Active Directory
@@ -866,6 +868,7 @@ tools:
     phase: enum
     needs: showmount
     cmd: showmount {options} {target}
+    parser: showmount
     options:
       - {id: exports, label: "Partages exportés (-e)", args: "-e", group: what, default: true}
       - {id: all, label: "Clients et dossiers montés (-a)", args: "-a", group: what}
@@ -877,12 +880,24 @@ tools:
     phase: enum
     needs: snmpwalk
     cmd: snmpwalk {options} -c {community} {target}
-    help: Lit la MIB SNMP avec la communauté indiquée ("public" par défaut).
+    parser: snmp
+    help: Lit la MIB SNMP avec la communauté indiquée ("public" par défaut). Processus, ports et mots de passe en argument sont relevés.
     options:
       - {id: v2c, label: "SNMP v2c", args: "-v2c", group: version, default: true}
       - {id: v1, label: "SNMP v1", args: "-v1", group: version}
       - {id: fast, label: "Délai court, 1 seul essai (-t 2 -r 1)", args: "-t 2 -r 1"}
       - {id: values, label: "Valeurs seulement (-Oqv)", args: "-Oqv"}
+
+  - id: snmpwalk-ext
+    name: SNMP walk (comptes Windows, extensions)
+    phase: enum
+    needs: snmpwalk
+    cmd: snmpwalk {options} -c {community} {target} 1.3.6.1.4.1
+    parser: snmp
+    help: La branche des éditeurs, que le parcours normal ne montre pas - comptes Windows et commandes ajoutées à SNMP.
+    options:
+      - {id: v2c, label: "SNMP v2c", args: "-v2c", group: version, default: true}
+      - {id: v1, label: "SNMP v1", args: "-v1", group: version}
 
   # ── Conteneurs : API Docker / Kubernetes exposées (vues par nmap) ──────────
   - id: docker-api

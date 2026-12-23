@@ -460,6 +460,10 @@ ajouté à chaque envoi.
 
 <p align="center"><img src="docs/img/repeater.png" width="820" alt="Repeater HTTP : historique, requête modifiable et réponse avec recherche surlignée"><br><sub><i>Repeater HTTP : historique, requête modifiable et réponse avec recherche surlignée</i></sub></p>
 
+**SNMP et NFS.** La sortie de `snmpwalk` est résumée : système, comptes Windows, ports en écoute, autres réseaux, et
+surtout les mots de passe passés en argument d'un processus, rangés dans les identifiants. Chaque partage de
+`showmount` devient une quête avec la commande pour le monter.
+
 ### Active Directory
 
 Rangé dans l'ordre d'une attaque, avec un rappel en haut de l'onglet :

@@ -1320,8 +1320,8 @@ function render() {
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); S.phase = "exploits"; render(); } }, "Voir dans Recherche d'exploits")));
   if (S.phase === "recon") $("#extra").append(findingsBlock(["takeover", "httpx", "urls", "ffuf", "gobuster", "feroxbuster", "nikto", "nmap"]));
   if (S.phase === "enum" && S.state.mode === "bounty") $("#extra").append(abPanel());
-  if (S.phase === "enum" && S.state.findings.some((f) => ["ab", "verif", "js", "arjun"].includes(f.source)))
-    $("#extra").append(findingsBlock(["manuel", "ab", "verif", "js", "arjun"]));
+  if (S.phase === "enum" && S.state.findings.some((f) => ["ab", "verif", "js", "arjun", "snmp", "nfs"].includes(f.source)))
+    $("#extra").append(findingsBlock(["manuel", "ab", "verif", "js", "arjun", "snmp", "nfs"]));
   if (S.phase === "ad") {
     $("#phase-actions").prepend(h("p", { class: "hint" },
       "Dans l'ordre d'une attaque : d'abord sans compte (domaine, utilisateurs, AS-REP roasting, spraying), puis avec un compte "
@@ -3841,7 +3841,7 @@ function questsBlock() {
       q.command ? h("div", { class: "row left quest-cmd" },
         h("code", { class: "grow mono" }, q.command),
         // Les commandes AD partent de ta machine, pas du shell de la cible
-        q.cat === "ad" ? null : h("button", { class: "small", onclick: () => sendCmd(q.command), title: "Envoyer au shell actif (tu valides en cliquant)" }, "▶ Shell"),
+        q.cat === "ad" || q.local ? null : h("button", { class: "small", onclick: () => sendCmd(q.command), title: "Envoyer au shell actif (tu valides en cliquant)" }, "▶ Shell"),
         h("button", { class: "ghost small", onclick: () => copyText(q.command, "Commande copiée") }, "Copier"),
         ...extras) : (extras.length ? h("div", { class: "row left" }, ...extras) : null),
       enumActions(q),
