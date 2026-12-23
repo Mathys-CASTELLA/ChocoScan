@@ -145,25 +145,52 @@ async function openWorkspace(name) {
   for (const url of capCache.values()) URL.revokeObjectURL(url);
   capCache.clear();
   SH.list = []; SH.active = ""; SH.alive = 0; $("#shells").hidden = true;
-  await Promise.all([refreshState(), refreshJobs(), refreshRuns()]);
-  await refreshShells();
+  // Rien de l'ancienne cible ne reste à l'écran : un clic pendant le chargement l'écrirait dans la nouvelle
+  S.state = null; S.jobs = []; S.runs = []; DRAFT.pending = []; DRAFT.focus = null;
+  for (const id of ["#tabs", "#phase-actions", "#tool-grid", "#extra", "#mode-switch"]) $(id).replaceChildren();
+  $("#hosts-chip").hidden = true;
+  renderJobs(); renderRun();
+  setLoading(true);
+  $("#ws-info").textContent = "Chargement…";
+  try {
+    await Promise.all([refreshState(), refreshJobs(), refreshRuns()]);
+    await refreshShells();
+  } catch (e) {
+    if (S.ws !== name) return;                   // une autre cible a été choisie entre-temps
+    if (!S.state) $("#ws-info").textContent = "Chargement impossible : choisis une autre cible ou recharge la page";
+    toast(e.message, true);
+  }
+}
+
+// Les boutons qui lisent la fiche attendent qu'elle soit là
+function setLoading(on) {
+  for (const id of ["#app", "#sessions-btn", "#repeater-btn", "#quest-toggle", "#ai-toggle"]) $(id).inert = on;
 }
 
 async function refreshRuns() {
-  S.runs = await api(`/api/workspaces/${S.ws}/playbooks`);
+  const ws = S.ws;
+  const runs = await api(`/api/workspaces/${ws}/playbooks`);
+  if (S.ws !== ws) return;
+  S.runs = runs;
   renderRun();
 }
 
-async function refreshState() {
-  S.state = await api(`/api/workspaces/${S.ws}`);
+// keep : rafraîchissement venu du serveur (job fini, reconnexion), la saisie en cours est gardée
+let stateSeq = 0, stateShown = 0;
+async function refreshState({ keep = false } = {}) {
+  const ws = S.ws, seq = ++stateSeq;
+  const fresh = await api(`/api/workspaces/${ws}`);
+  if (S.ws !== ws) return;                       // réponse en retard : la cible a changé
+  if (seq > stateShown || !S.state) { S.state = fresh; stateShown = seq; }
   const st = S.state;
+  setLoading(false);
   renderModeSwitch(); renderAiToggle(); renderQuestToggle();
   $("#ws-info").textContent = `${st.target}${st.domain ? " · " + st.domain : ""} · ${st.services.length} services · ${st.findings.length} résultats`;
   const chip = $("#hosts-chip");
   chip.hidden = !(st.domain_hint && !st.domain) && !st.hosts_missing && !st.scope_missing;
   chip.textContent = st.domain_hint && !st.domain ? `Domaine détecté : ${st.domain_hint}`
     : st.hosts_missing ? `/etc/hosts : ${st.hosts_missing} nom(s) à ajouter` : `${st.scope_missing} nom(s) hors scope`;
-  render();
+  render({ keep });
 }
 
 // ── Personnalisation de l'interface (voir theme.js) ───────────────────────────
@@ -893,11 +920,13 @@ async function aiAsk(body) {
     const { image, media_type, ...meta } = body;
     const pre = await api(`/api/workspaces/${S.ws}/ai`, { method: "POST", body: { ...meta, send: false } });
     const send = async () => {
+      const ws = S.ws;
       $("#ai-title").textContent = `🤖 ${pre.title}`;
       $("#ai-body").replaceChildren(h("p", { class: "ai-wait" }, `${aiWho(cfg, pre.model)} réfléchit… (de quelques secondes à quelques minutes)`));
       if (!$("#dlg-ai").open) $("#dlg-ai").showModal();
       try {
-        const note = await api(`/api/workspaces/${S.ws}/ai`, { method: "POST", body: { ...body, send: true } });
+        const note = await api(`/api/workspaces/${ws}/ai`, { method: "POST", body: { ...body, send: true } });
+        if (S.ws !== ws || !S.state) return;
         S.state.ai_notes = [note, ...(S.state.ai_notes || [])].slice(0, 30);
         showAiNote(note);
         if (body.kind === "step") await refreshState();
@@ -1096,8 +1125,10 @@ async function applyHosts(box, password) {
 
 async function hostsDialog() {
   const dlg = $("#dlg-hosts"), body = $("#hosts-body");
+  const ws = S.ws;
   let r;
-  try { r = await api(`/api/workspaces/${S.ws}/hosts`); } catch (e) { toast(e.message, true); return; }
+  try { r = await api(`/api/workspaces/${ws}/hosts`); } catch (e) { toast(e.message, true); return; }
+  if (S.ws !== ws || !S.state) return;
   const st = S.state;
   const use = (name) => h("button", { class: "small", onclick: async () => {
     try { await setDomain(name); await hostsDialog(); } catch (e) { toast(e.message, true); } } }, "Utiliser ce domaine");
@@ -1170,7 +1201,12 @@ async function setMode(mode) {
 }
 
 async function refreshJobs() {
-  S.jobs = await api(`/api/workspaces/${S.ws}/jobs`);
+  const ws = S.ws;
+  const list = await api(`/api/workspaces/${ws}/jobs`);
+  if (S.ws !== ws) return;
+  // La fin d'un job a pu arriver en direct pendant la requête : elle ne revient pas en arrière
+  const ended = new Map(S.jobs.filter((j) => j.status !== "running").map((j) => [j.id, j]));
+  S.jobs = list.map((j) => (j.status === "running" && ended.get(j.id)) || j);
   renderJobs();
   if (S.jobs.some((j) => SHELL_TOOLS.has(j.tool))) await refreshShells();
 }
@@ -1261,8 +1297,67 @@ function noctaliGalleryDialog() {
   if (!$("#dlg-noctali").open) $("#dlg-noctali").showModal();
 }
 
+// ── Saisie en cours ───────────────────────────────────────────────────────────
+// Un onglet est redessiné en entier quand le serveur annonce du nouveau (job fini…). Les champs que
+// l'utilisateur a modifiés sans les enregistrer sont relevés avant, puis remis dans les nouveaux.
+// Un redessin demandé par l'utilisateur (enregistrer, ajouter, annuler) ne garde rien.
+const DRAFT = { pending: [], focus: null };
+const FIELDS = "textarea, select, input:not([type=checkbox], [type=radio], [type=file])";
+
+// De quoi retrouver un champ après le redessin : son panneau, sa ligne et son libellé, sans les compteurs
+function keyedFields() {
+  const seen = new Map();
+  return [...$("#extra").querySelectorAll(FIELDS)].map((el) => {
+    const text = (sel) => (el.closest(sel)?.textContent || "");
+    const title = (el.closest(".panel")?.querySelector("h3")?.textContent || "").replace(/\d+/g, "");
+    const base = [title, text("tr, li"), text("label"), el.tagName, el.type, el.placeholder || ""].join("|");
+    const n = seen.get(base) || 0;
+    seen.set(base, n + 1);
+    return { el, key: `${base}|${n}` };
+  });
+}
+
+function captureDrafts() {
+  const found = keyedFields();
+  // Un champ pas encore réaffiché (panneau en cours de chargement) reste en attente
+  const kept = DRAFT.pending.filter((d) => !found.some((f) => f.key === d.key));
+  DRAFT.pending = [...kept, ...found.filter(({ el }) => el._base !== undefined && el.value !== el._base && !("kept" in el.dataset))
+    .map(({ el, key }) => ({ key, value: el.value }))];
+  const cur = found.find(({ el }) => el === document.activeElement);
+  if (cur) DRAFT.focus = { key: cur.key, start: cur.el.selectionStart, end: cur.el.selectionEnd };
+}
+
+// Note la valeur d'origine des nouveaux champs, et leur rend la saisie en attente
+function settleFields() {
+  if (!DRAFT.pending.length && !DRAFT.focus && [...$("#extra").querySelectorAll(FIELDS)].every((el) => el._base !== undefined)) return;
+  const restore = (wanted) => {
+    for (const { el, key } of keyedFields()) {
+      if (el._base === undefined) el._base = el.value;
+      const i = DRAFT.pending.findIndex((d) => d.key === key);
+      if (i < 0 || (el.tagName === "SELECT") !== wanted) continue;
+      const [d] = DRAFT.pending.splice(i, 1);
+      if (el.value === d.value) continue;
+      el.value = d.value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
+  restore(true);                                 // les listes d'abord : leur choix peut changer un autre champ
+  restore(false);
+  const f = DRAFT.focus && keyedFields().find(({ key }) => key === DRAFT.focus.key);
+  if (!f) return;
+  if (document.activeElement === document.body) {
+    f.el.focus({ preventScroll: true });
+    if (DRAFT.focus.start != null) f.el.setSelectionRange(DRAFT.focus.start, DRAFT.focus.end);
+  }
+  DRAFT.focus = null;
+}
+// Plusieurs panneaux n'affichent leurs champs qu'après une requête
+new MutationObserver(settleFields).observe($("#extra"), { childList: true, subtree: true });
+
 // ── Rendu des phases ──────────────────────────────────────────────────────────
-function render() {
+function render({ keep = false } = {}) {
+  if (!S.state) return;                          // cible en cours de chargement
+  if (keep) captureDrafts(); else { DRAFT.pending = []; DRAFT.focus = null; }
   // Les onglets Active Directory et Wi-Fi n'ont pas de sens en bug bounty (applis web publiques)
   const shown = Object.fromEntries(Object.entries(S.reg.phases).filter(([id]) => !["ad", "wifi"].includes(id) || S.state.mode !== "bounty"));
   if (!(S.phase in shown) && S.phase in S.reg.phases) S.phase = "dashboard";
@@ -1366,6 +1461,7 @@ function render() {
   if (S.phase === "creds") $("#extra").append(credsBlock());
   if (S.phase === "notes") $("#extra").append(notesBlock());
   if (S.phase === "journal") $("#extra").append(journalBlock());
+  settleFields();
 }
 
 function toolCard(t) {
@@ -1388,7 +1484,7 @@ function toolCard(t) {
       t.custom ? h("button", { class: "ghost small", title: "Supprimer", onclick: () => deleteTool(t) }, "✕") : null));
 }
 
-async function reloadTools() { S.reg = await api("/api/tools"); render(); }
+async function reloadTools() { S.reg = await api("/api/tools"); render({ keep: true }); }
 
 // ── Installer les outils absents ──────────────────────────────────────────────
 const missingTools = () => S.reg.tools.filter((t) => !t.installed && (t.install_methods || []).length);
@@ -1442,7 +1538,7 @@ function installDialog(tools) {
 
 async function recheckTools() {
   const before = new Set(S.reg.tools.filter((t) => t.installed).map((t) => t.id));
-  S.reg = await api("/api/tools?fresh=1"); render();
+  S.reg = await api("/api/tools?fresh=1"); render({ keep: true });
   const now = S.reg.tools.filter((t) => t.installed && !before.has(t.id)).map((t) => t.needs);
   const left = missingTools();
   $("#inst-status").textContent = now.length ? `✓ Installé : ${[...new Set(now)].join(", ")}` : "Rien de nouveau : vérifie que le binaire est dans ton PATH.";
@@ -1521,7 +1617,7 @@ function wordlistField(v, input, onChange) {
         if (j.status === "done" && fresh && fresh.present) {
           items.splice(0, items.length, ...WL.data.items.filter((x) => x.kind === kind));
           input.value = fresh.path; log.hidden = true; toast(`${it.label} téléchargée`);
-          S.reg = await api("/api/tools"); render(); onChange();
+          S.reg = await api("/api/tools"); render({ keep: true }); onChange();
           draw();
         } else {
           draw();       // avant le message d'échec : sinon draw() l'efface aussitôt
@@ -1565,7 +1661,7 @@ async function wordlistDialog(focus = []) {
         S.reg = await api("/api/tools");
         await wordlistDialog();
         $("#inst-status").textContent = j.status === "done" ? "✓ Téléchargé" : `Échec (code ${j.returncode}) : regarde la sortie`;
-        render();
+        render({ keep: true });
       } };
       const log = $("#inst-log"); log.hidden = false; log.textContent = `$ ${job.command}\n`;
       $("#inst-status").textContent = "Téléchargement…";
@@ -1739,7 +1835,8 @@ const STATUS_CLASS = { "fait": "ok", "en cours": "run", "à faire": "todo", "rie
 
 function dashboardBlock() {
   const box = h("div", { class: "dash" }, h("p", { class: "muted" }, "Chargement…"));
-  api(`/api/workspaces/${S.ws}/dashboard`).then((d) => box.replaceChildren(...(aiOn() ? [aiPanel()] : []), ...renderDashboard(d)))
+  api(`/api/workspaces/${S.ws}/dashboard`)
+    .then((d) => { if (box.isConnected) box.replaceChildren(...(aiOn() ? [aiPanel()] : []), ...renderDashboard(d)); })
     .catch((e) => box.replaceChildren(h("p", { class: "error" }, e.message)));
   return box;
 }
@@ -1747,7 +1844,7 @@ function dashboardBlock() {
 let dashTimer;
 function scheduleDash() {
   if (S.phase !== "dashboard") return;
-  clearTimeout(dashTimer); dashTimer = setTimeout(render, 400);
+  clearTimeout(dashTimer); dashTimer = setTimeout(() => render({ keep: true }), 400);
 }
 
 function goTab(id) { S.phase = id; render(); }
@@ -2008,9 +2105,12 @@ function abPanel() {
   const body = () => ({ a_headers: aH.value, a_marker: aM.value, b_headers: bH.value, b_marker: bM.value,
     requests: reqs.value.split("\n").map((x) => x.trim()).filter(Boolean) });
   const save = async (quiet = false) => {
-    try { const r = await api(`/api/workspaces/${S.ws}/ab`, { method: "PUT", body: body() });
+    const ws = S.ws;
+    try { const r = await api(`/api/workspaces/${ws}/ab`, { method: "PUT", body: body() });
       if (!quiet) toast(`Comparateur enregistré (${r.requests} requête(s))`);
-      S.state = await api(`/api/workspaces/${S.ws}`); return true; }
+      const fresh = await api(`/api/workspaces/${ws}`);
+      if (S.ws !== ws) return false;
+      S.state = fresh; return true; }
     catch (e) { toast(e.message, true); return false; }
   };
   const suggest = async () => {
@@ -2337,7 +2437,7 @@ function cloudBlock() {
   (async () => {
     let c;
     try { c = await api(`/api/workspaces/${S.ws}/cloud`); } catch (e) { box.replaceChildren(h("p", { class: "muted" }, e.message)); return; }
-    if (S.phase !== "cloud") return;
+    if (!box.isConnected) return;                // onglet ou cible changés entre-temps
     const bounty = S.state.mode === "bounty";
     box.replaceChildren(...[cloudScopePanel(c), bounty ? null : cloudIdentityPanel(c), cloudTenantsPanel(c), cloudAssetsPanel(c),
       bounty ? null : cloudReportsPanel(c), findingsBlock(["prowler", "cloud"])].filter(Boolean));
@@ -2442,7 +2542,7 @@ function osintBlock() {
   (async () => {
     let o;
     try { o = await api(`/api/workspaces/${S.ws}/osint`); } catch (e) { box.replaceChildren(h("p", { class: "muted" }, e.message)); return; }
-    if (S.phase !== "osint") return;
+    if (!box.isConnected) return;                // onglet ou cible changés entre-temps
     S.osintDefaults = o.defaults || {};
     box.replaceChildren(osintScopePanel(o), osintEmailsPanel(o), osintUsersPanel(o), osintPasswordsPanel(o), osintInfraPanel(o), osintMetaPanel(o),
       osintMailPanel(o), osintDorksPanel(o), osintSitesPanel(o), findingsBlock(["osint"]));
@@ -2800,8 +2900,10 @@ function runDialog(tool, prefill = {}) {
   dlg.showModal();
   dlg.onclose = async () => {
     if (dlg.returnValue !== "ok") return;
+    const ws = S.ws;
     try {
-      const job = await api(`/api/workspaces/${S.ws}/jobs`, { method: "POST", body: body() });
+      const job = await api(`/api/workspaces/${ws}/jobs`, { method: "POST", body: body() });
+      if (S.ws !== ws) return;
       await refreshJobs(); selectJob(job.id);
     } catch (e) { toast(e.message, true); }
   };
@@ -3054,9 +3156,11 @@ function applyShells(view) {
 function onShells(el, fn) { (SH.hooks = SH.hooks || []).push({ el, fn }); }
 
 async function refreshShells() {
-  if (!S.ws) return;
-  try { applyShells(await api(`/api/workspaces/${S.ws}/shells`)); }
-  catch { applyShells({ sessions: [], active: "", alive: 0 }); }
+  const ws = S.ws;
+  if (!ws) return;
+  let view = { sessions: [], active: "", alive: 0 };
+  try { view = await api(`/api/workspaces/${ws}/shells`); } catch { /* aucun shell à montrer */ }
+  if (S.ws === ws) applyShells(view);
 }
 
 function sendStdin(data) {
@@ -3288,9 +3392,23 @@ function scrollConsole(force) {
   if (force || c.scrollHeight - c.scrollTop - c.clientHeight < 80) c.scrollTop = c.scrollHeight;
 }
 
-let sock;
+// Après une coupure : rien de ce qui s'est passé entre-temps n'a été reçu, tout est relu
+async function resync() {
+  if (!S.ws) return;
+  if (!S.state) return openWorkspace(S.ws);
+  const ws = S.ws, viewed = S.jobs.find((j) => j.id === S.job);
+  try {
+    await Promise.all([refreshState({ keep: true }), refreshJobs(), refreshRuns()]);
+    await refreshShells();
+    // La sortie manquée du job affiché est dans son log
+    if (viewed && viewed.status === "running" && S.ws === ws && S.job === viewed.id) await selectJob(viewed.id);
+  } catch { /* serveur pas encore prêt : la prochaine reconnexion réessaie */ }
+}
+
+let sock, lost = false;
 function connect() {
   sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?t=${TOKEN}`);
+  sock.onopen = () => { if (lost) { lost = false; resync(); } };
   sock.onmessage = async (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === "output" && msg.job === T.installJob) {
@@ -3320,7 +3438,7 @@ function connect() {
     } else if (msg.type === "playbook" && msg.run.workspace === S.ws) {
       const wasRunning = !!running();
       upsertRun(msg.run);
-      if (wasRunning !== !!running()) render();
+      if (wasRunning !== !!running()) render({ keep: true });
       else scheduleDash();
     } else if (msg.type === "shell_connected" && msg.workspace === S.ws) {
       toast(`Shell connecté : ${msg.info || msg.job}`);
@@ -3329,10 +3447,10 @@ function connect() {
       showFlagBanner(msg);
       toast(`🏁 Flag détecté (${msg.kind || "flag"}) dans le shell !`);
     } else if (msg.type === "state" && msg.workspace === S.ws) {
-      await refreshState();
+      await refreshState({ keep: true });
     }
   };
-  sock.onclose = (ev) => { if (ev.code !== 4401) setTimeout(connect, 1500); };
+  sock.onclose = (ev) => { lost = true; if (ev.code !== 4401) setTimeout(connect, 1500); };
 }
 
 // ── Blocs spécifiques aux phases ──────────────────────────────────────────────
@@ -4452,6 +4570,7 @@ function wifiBlock() {
     if (S.phase !== "wifi") return;
     let w;
     try { w = await api(`/api/workspaces/${S.ws}/wifi`); } catch (e) { box.replaceChildren(h("p", { class: "muted" }, e.message)); return; }
+    if (!box.isConnected) return;                // onglet ou cible changés entre-temps
     box.replaceChildren(wifiScopePanel(w), wifiNetworksPanel(w), wifiCapturesPanel(w), wifiNextPanel(), wifiHardwarePanel());
     const scanning = S.jobs.some((j) => j.status === "running" && String(j.tool).startsWith("airodump"));
     clearTimeout(wifiTimer);
@@ -4772,7 +4891,7 @@ function pivotBlock() {
     let v;
     try { v = await api(`/api/workspaces/${S.ws}/pivot`); }
     catch (e) { box.replaceChildren(h("p", { class: "error" }, e.message)); return; }
-    if (S.phase !== "pivot") return;
+    if (!box.isConnected) return;                // onglet ou cible changés entre-temps
     PV.map = v.map && Object.keys(v.map).length ? v.map : null;
     box.replaceChildren(tunnelsPanel(v, render), mapPanel(v, render));
   };
@@ -5078,10 +5197,11 @@ function workspaceBlock() {
   const ws = S.ws;
   const notes = h("textarea", { rows: 10, placeholder: "Notes libres : pistes, flags… (les identifiants ont leur onglet)" });
   notes.value = st.notes;
-  notes.oninput = () => { clearTimeout(notes._t); notes._t = setTimeout(() =>
-    api(`/api/workspaces/${ws}`, { method: "PATCH", body: { notes: notes.value } })
-      .then(() => { if (S.ws === ws && S.state) S.state.notes = notes.value; toast("Notes enregistrées"); })
-      .catch((e) => toast(e.message, true)), 800); };
+  notes.oninput = () => { clearTimeout(notes._t); notes._t = setTimeout(() => {
+    const text = notes.value;
+    api(`/api/workspaces/${ws}`, { method: "PATCH", body: { notes: text } })
+      .then(() => { if (S.ws === ws && S.state) S.state.notes = text; notes._base = text; toast("Notes enregistrées"); })
+      .catch((e) => toast(e.message, true)); }, 800); };
 
   const domain = h("input", { value: st.domain, placeholder: "box.htb" });
   const scope = h("input", { value: st.scope.join(", ") });
@@ -5091,7 +5211,7 @@ function workspaceBlock() {
   const list = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
   const save = async () => {
     try {
-      await api(`/api/workspaces/${S.ws}`, { method: "PATCH", body: {
+      await api(`/api/workspaces/${ws}`, { method: "PATCH", body: {
         domain: domain.value.trim(), scope: list(scope.value), exclude: list(exclude.value), header: header.value.trim(),
         rate_limit: Number(rate.value) || 0 } });
       toast("Workspace mis à jour"); await refreshState();
@@ -5223,11 +5343,12 @@ function credForm(c = {}) {
     source: h("input", { value: c.source || "", placeholder: "config.php, kerberoast…" }),
   };
   const secretWrap = h("label", { class: "grow" }, "Secret", f.secret);
-  kindSel.onchange = () => {
+  kindSel.oninput = () => {
     const wantKey = kindSel.value === "clé SSH";
     const isArea = f.secret.tagName === "TEXTAREA";
     if (wantKey !== isArea) {
       const next = makeSecret(wantKey, f.secret.value);
+      next._base = f.secret._base;               // un secret déjà tapé reste une saisie non enregistrée
       f.secret.replaceWith(next);
       f.secret = next;
     }
@@ -5438,9 +5559,9 @@ function journalBlock() {
     h("option", { value: "" }, J.kind === "foothold" ? "Phase : Accès initial" : J.kind === "privesc" ? "Phase : Post-exploitation" : "Phase : aucune"),
     Object.entries(phases).map(([id, label]) => h("option", { value: id, selected: id === J.phase }, label)));
   const [ph1, ph2] = J_PLACEHOLDER[J.kind];
-  const text = h("input", { class: "grow j-text", value: J.text, placeholder: ph1, maxlength: 500, autocomplete: "off",
+  const text = h("input", { class: "grow j-text", "data-kept": true, value: J.text, placeholder: ph1, maxlength: 500, autocomplete: "off",
     oninput: (e) => { J.text = e.target.value; }, onkeydown: (e) => { if (e.key === "Enter") addJournal(); } });
-  const detail = h("textarea", { rows: J.kind === "flag" ? 1 : 3, placeholder: ph2, spellcheck: "false",
+  const detail = h("textarea", { "data-kept": true, rows: J.kind === "flag" ? 1 : 3, placeholder: ph2, spellcheck: "false",
     oninput: (e) => { J.detail = e.target.value; } });
   detail.value = J.detail;
   const quick = (kind, label, txt) => h("button", { class: "chip", onclick: () => {
