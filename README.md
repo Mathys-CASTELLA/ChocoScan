@@ -559,7 +559,9 @@ Modifie un paramètre et renvoie : chaque envoi est gardé dans l'**historique**
   écraser un en-tête déjà tapé à la main dans les en-têtes).
 
 Le bouton **🧪 Décodeur** (en haut) traite Base64, PowerShell `-EncodedCommand`, URL, hexadécimal, JWT,
-ViewState, hashes et timestamps.
+ViewState, hashes et timestamps, ainsi que le **mot de passe d'une session Roundcube** : colle le champ
+chiffré (ou la ligne de session entière, utilisateur compris) et la `des_key` de `config.inc.php`
+(nécessite `openssl`, déjà requis ailleurs dans ChocoScan).
 
 Même garde-fou que les autres outils : l'URL **et** l'en-tête `Host` (vhost) doivent être dans le
 scope et hors des exclusions, sinon la requête est refusée (403) avant de partir. Les redirections ne
