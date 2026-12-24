@@ -77,9 +77,12 @@ function codecDialog(initial = "", reqCtx = null) {
       payload, h("button", { class: "small", onclick: run }, "Forger"), result);
   };
 
+  const rcKey = h("input", { class: "mono", spellcheck: "false", autocomplete: "off",
+    placeholder: "des_key de config.inc.php (24 caractères)" });
   const runOp = async (op) => {
     try {
-      const r = await api("/api/codec", { method: "POST", body: { op, text: input.value } });
+      const r = await api("/api/codec", { method: "POST",
+        body: { op, text: input.value, secret: op === "roundcube" ? rcKey.value : "" } });
       lastOutput = r.output || "";
       out.textContent = lastOutput || "(vide)";
       notesEl.replaceChildren(...(r.notes || []).map((n) => h("div", {}, `• ${n}`)));
@@ -103,11 +106,13 @@ function codecDialog(initial = "", reqCtx = null) {
     ["url_encode", "URL →"], ["url_decode", "← URL"],
     ["hex_encode", "Hex →"], ["hex_decode", "← Hex"],
     ["jwt", "JWT"], ["viewstate", "ViewState"], ["hash", "Hashcat ?"], ["timestamp", "Timestamp"],
+    ["roundcube", "Session Roundcube"],
   ];
 
   $("#codec-body").replaceChildren(
     h("label", {}, "Entrée", input),
     h("div", { class: "codec-ops" }, ops.map(([id, label]) => h("button", { type: "button", class: "ghost small", onclick: () => runOp(id) }, label))),
+    h("label", {}, "Clé (session Roundcube seulement)", rcKey),
     notesEl,
     h("label", {}, "Résultat", out),
     h("div", { class: "row left" },

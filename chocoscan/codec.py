@@ -16,6 +16,7 @@ import urllib.parse
 
 import hashlib
 import hmac
+import subprocess
 
 from chocoscan import hashes, wordlists
 
@@ -172,6 +173,62 @@ def inspect_viewstate(raw: str) -> dict:
     }
 
 
+_RC_USER_RE = re.compile(r'(?:^|;)username\|s:\d+:"([^"]*)"')
+_RC_PASS_RE = re.compile(r'(?:^|;)password\|s:\d+:"([^"]*)"')
+
+
+def roundcube_decrypt(text: str, des_key: str) -> dict:
+    """Mot de passe IMAP d'une session Roundcube déchiffré avec la `des_key` de config.inc.php
+    (DES-EDE3-CBC par défaut, IV de 8 octets en tête, chiffré avec `openssl_encrypt`/PKCS7).
+
+    Accepte soit le champ chiffré seul (base64), soit toute la ligne de session PHP
+    (`...;password|s:88:"<chiffré>";...`), dont on tire aussi l'utilisateur s'il est présent.
+    """
+    key = (des_key or "").strip().encode("utf-8")
+    if len(key) != 24:
+        raise ValueError("Donne la des_key de config.inc.php (24 caractères, DES-EDE3-CBC)")
+    value, user = (text or "").strip(), ""
+    session = _maybe_session(value)
+    if session is not None:
+        m = _RC_PASS_RE.search(session)
+        if not m:
+            raise ValueError("Pas de champ « password » dans cette session")
+        value = m.group(1)
+        mu = _RC_USER_RE.search(session)
+        user = mu.group(1) if mu else ""
+    data = _b64_decode_bytes(value)
+    if len(data) < 16 or len(data) % 8:
+        raise ValueError("Ce n'est pas un mot de passe de session Roundcube chiffré")
+    iv, cipher = data[:8], data[8:]
+    try:
+        proc = subprocess.run(
+            ["openssl", "enc", "-d", "-des-ede3-cbc", "-K", key.hex(), "-iv", iv.hex()],
+            input=cipher, capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise ValueError(f"openssl indisponible : {e}") from None
+    if proc.returncode != 0 or not proc.stdout:
+        raise ValueError("Déchiffrement impossible : mauvaise clé, ou valeur tronquée")
+    try:
+        plain = proc.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("Résultat illisible : mauvaise clé") from None
+    return {"output": plain, "notes": [f"Utilisateur : {user}"] if user else []}
+
+
+_RC_SESSION_SHAPE = re.compile(r'\w+\|[sib]:\d*:?"?[^;]*;')
+
+
+def _maybe_session(value: str) -> str | None:
+    """Session PHP décodée (texte, ou base64 d'un `_SESSION` entier collé), sinon None."""
+    if _RC_SESSION_SHAPE.search(value):
+        return value
+    try:
+        decoded = _b64_decode_bytes(value).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return decoded if _RC_SESSION_SHAPE.search(decoded) else None
+
+
 def transform(op: str, text: str, secret: str = "", payload: str = "", alg: str = "") -> dict:
     """Applique une opération d'encodage/décodage/inspection sur `text`."""
     raw = str(text or "")
@@ -214,6 +271,8 @@ def transform(op: str, text: str, secret: str = "", payload: str = "", alg: str 
     if op == "viewstate":
         res = inspect_viewstate(raw)
         return {"op": op, **res}
+    if op == "roundcube":
+        return {"op": op, **roundcube_decrypt(raw, secret)}
     if op == "hash":
         mode, label = hashes.detect(raw.strip())
         note = f"Mode hashcat : -m {mode}" if mode is not None else "Aucun mode hashcat identifié"
