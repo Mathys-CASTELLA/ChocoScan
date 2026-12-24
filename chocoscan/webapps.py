@@ -59,6 +59,9 @@ CATALOG: list[tuple[str, str, str, str]] = [
     (r"^nextcloud$", "Nextcloud", "nextcloud", "nextcloud_server"),
     (r"^roundcube", "Roundcube", "roundcube", "webmail"),
     (r"^phpmyadmin$", "phpMyAdmin", "phpmyadmin", "phpmyadmin"),
+    (r"^freepbx$", "FreePBX", "sangoma", "freepbx"),
+    (r"^openstamanager$", "OpenSTAManager", "devcode", "openstamanager"),
+    (r"^olivetin$", "OliveTin", "olivetin", "olivetin"),
     # Outils CTF reconnus par leur pied de page / leur route de version (pas de bannière nmap)
     (r"^maltrail$", "Maltrail", "stamparm", "maltrail"),
     (r"^request[ -]?baskets$", "Request Baskets", "request-baskets_project", "request-baskets"),
@@ -76,6 +79,27 @@ CATALOG: list[tuple[str, str, str, str]] = [
     (r"^jetty$", "Jetty", "eclipse", "jetty"),
     (r"^werkzeug$", "Werkzeug", "palletsprojects", "werkzeug"),
 ]
+
+
+# Serveurs et langages : tout système les affiche, les proposer depuis un texte collé noierait le reste
+_NOT_IN_TEXT = frozenset({"PHP", "nginx", "Apache httpd", "Apache Tomcat", "Microsoft IIS", "ASP.NET",
+                          "lighttpd", "Jetty", "Werkzeug"})
+
+
+def from_text(text: str) -> list[tuple[str, str, str, str]]:
+    """`(nom, version, éditeur, produit)` des applications nommées avec leur version dans un texte
+    collé : pied de page recopié (« Gitea Version: 1.21.0 »), sortie de `--version`…"""
+    out = []
+    for _, label, vendor, product in CATALOG:
+        if label in _NOT_IN_TEXT or label.split()[0].rstrip("!").lower() not in text.lower():
+            continue
+        name = re.escape(label.rstrip("!")).replace("\\ ", "[ -]?")
+        # séparateurs bornés : des espaces à n'en plus finir ne doivent pas bloquer l'analyse
+        m = re.search(rf"(?i)(?<![\w\-/.]){name}!?(?:[ \t]{{1,4}}(?:webmail|server|cms))?[ \t:]{{0,8}}"
+                      rf"(?:(?:versione?|release)[ \t:]{{0,8}})?v?(\d{{1,5}}(?:\.\d{{1,5}}){{1,4}})", text)
+        if m:
+            out.append((label, m.group(1), vendor, product))
+    return out
 
 
 def clean_version(raw: str) -> str:
@@ -232,6 +256,8 @@ GENERATOR_RE = re.compile(r"""<meta[^<>]+name=["']generator["'][^<>]+content=["'
 GITEA_RE = re.compile(r"Powered by (Gitea|Forgejo)[^<]{0,80}?Version:\s*v?(\d+(?:\.\d+)+)", re.I | re.S)
 # Roundcube écrit « "rcversion":10610 » (1.6.10) dans chaque page, connexion comprise
 RCVERSION_RE = re.compile(r'"rcversion"\s*:\s*(\d{5,6})\b')
+# FreePBX suffixe ses feuilles de style de « ?load_version=16.0.1.2 », connexion comprise
+FREEPBX_RE = re.compile(r"load_version=(\d+(?:\.\d+){1,3})")
 MALTRAIL_RE = re.compile(r'Powered by <b>(Maltrail)</b>[^<]*<span class="ver">v?(\d+(?:\.\d+)+)</span>', re.I | re.S)
 
 
@@ -293,6 +319,12 @@ def _request_baskets(j, home) -> tuple[str, str] | None:
     return None
 
 
+def _freepbx(body: bytes, home) -> tuple[str, str] | None:
+    text = body.decode("utf-8", errors="replace")
+    m = FREEPBX_RE.search(text)
+    return ("FreePBX", m.group(1)) if m and "freepbx" in text.lower() else None
+
+
 # (route, lecture de la réponse, n'interroger que si la page d'accueil contient…)
 PROBES = [
     ("/api/v1/version", _langflow, ""),            # Langflow (et Gitea)
@@ -302,6 +334,7 @@ PROBES = [
     ("/api/version", _request_baskets, ("request bask", "request-bask")),
     ("/api/health", _grafana, ("grafana",)),
     ("/version", _mlflow, ("mlflow",)),
+    ("/admin/config.php", _freepbx, ("freepbx", "url=admin", "url=/admin")),
 ]
 
 
@@ -346,6 +379,9 @@ def probe(fetch, url: str) -> list[dict]:
     if m:
         n = int(m.group(1))
         add("Roundcube", f"{n // 10000}.{n // 100 % 100}.{n % 100}", "rcversion dans la page")
+    res = _freepbx(body, home)
+    if res:
+        add(*res, "load_version dans la page")
     m = MALTRAIL_RE.search(text)
     if m:
         add(m.group(1), m.group(2), "pied de page")
@@ -359,7 +395,7 @@ def probe(fetch, url: str) -> list[dict]:
             continue
         if st != 200 or not b:
             continue
-        res = read(b if read is _mlflow else _json(b), home)
+        res = read(b if read in (_mlflow, _freepbx) else _json(b), home)
         if res:
             add(res[0], res[1], f"GET {path}")
     seen, out = set(), []

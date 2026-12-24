@@ -34,6 +34,8 @@ PATTERNS = [
     (re.compile(r"^\$1\$"), 500, "md5crypt"),
     (re.compile(r"^\$y\$"), None, "yescrypt (john seulement)"),
     (re.compile(r"^\$apr1\$"), 1600, "Apache apr1"),
+    (re.compile(r"^\$[PH]\$"), 400, "phpass (WordPress, phpBB)"),
+    (re.compile(r"^\$argon2(?:id|i|d)\$"), None, "argon2 (john)"),
     (re.compile(r"^[0-9a-fA-F]{40}$"), 100, "SHA1"),
     (re.compile(r"^[0-9a-fA-F]{64}$"), 1400, "SHA256"),
 ]

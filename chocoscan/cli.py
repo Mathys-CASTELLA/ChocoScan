@@ -378,6 +378,8 @@ def main(argv: list[str] | None = None) -> None:
     kerberos_clock.add_parsers(sub)        # chocoscan clock-check (écart d'horloge avec le DC, NTP UDP/123)
     from chocoscan import smbtools
     smbtools.add_parsers(sub)              # chocoscan smb-grab (rapatrie les fichiers d'un partage SMB)
+    from chocoscan import docsecrets
+    docsecrets.add_parsers(sub)            # chocoscan secrets (mots de passe dans un dossier : texte, Word, PDF…)
     from chocoscan import ssrf
     ssrf.add_parsers(sub)                  # chocoscan ssrf-listen (écoute SSRF / injections aveugles)
     from chocoscan import defaultcreds
