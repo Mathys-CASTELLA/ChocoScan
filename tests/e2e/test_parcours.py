@@ -1,4 +1,5 @@
 """Le parcours d'une box, clic par clic : cible, recon, reverse shell, flag, Repeater, writeup."""
+import getpass
 import re
 import subprocess
 import time
@@ -110,6 +111,9 @@ def test_reverse_shell_puis_flag_puis_writeup(page, target, api, tmp_path):
     try:
         page.wait_for_function("SH.list.some((s) => s.connected)")
         expect(page.locator("#path")).to_contain_text("shell ouvert")          # l'encart suit sans rien redessiner
+        page.locator("#stdin").fill("id")
+        page.locator("#stdin").press("Enter")
+        expect(page.locator("#path")).to_contain_text(f"shell ouvert ({getpass.getuser()})")   # et dit qui tu es
         page.locator("#stdin").fill("echo choco$((40+2))")
         page.locator("#stdin").press("Enter")
         expect(page.locator("#console")).to_contain_text("choco42")

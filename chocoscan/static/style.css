@@ -1262,6 +1262,7 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 .chain-edge.cred path { stroke: var(--warn); stroke-dasharray: 6 4; }
 .chain-edge.seen path { stroke-dasharray: 3 4; }
 .chain-node.seen rect { stroke-dasharray: 3 3; }
+.chain-edge.live path { stroke: var(--ok); stroke-width: 2.2; }
 .chain marker path { fill: var(--muted); }
 .chain-edge text { fill: var(--text); font-size: .7rem; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
 #chain-arrow path { fill: var(--muted); }

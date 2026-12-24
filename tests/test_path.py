@@ -1,7 +1,7 @@
 """Le chemin d'attaque : toi, la cible, puis son réseau."""
 from fastapi.testclient import TestClient
 
-from chocoscan import pivot
+from chocoscan import pivot, shells
 from chocoscan.server import create_app
 from chocoscan.workspace import Workspace
 
@@ -28,3 +28,20 @@ def test_avant_derriere_et_hotes_reperes(tmp_path, monkeypatch):
         c.post("/api/workspaces", headers=h, json={"name": "seule", "target": "10.10.11.9"})
         got = c.get("/api/workspaces/seule/path", headers=h).json()
         assert [n["name"] for n in got["nodes"]] == ["seule"] and got["edges"] == got["seen"] == []
+        # Un tunnel debout sur une machine se voit sur sa case
+        monkeypatch.setattr(pivot, "tunnels", lambda ws, jobs: {"up": int(ws.name == "web")})
+        got = c.get("/api/workspaces/web/path", headers=h).json()
+        assert [(n["name"], n["tunnel"], n["shell"]) for n in got["nodes"]] == [("web", True, None), ("db", False, None)]
+
+
+def test_compte_du_shell():
+    who = shells.current_account
+    assert who("www-data@box:/var/www$ ") == "www-data"
+    assert who("$ sudo su\nroot@box:/var/www# ") == "root"
+    # Une invite recopiée dans un fichier ne compte pas : seule celle du bout de la console parle
+    assert who("www-data@box:~$ cat note\nroot@kali:~# ./exploit\nwww-data@box:~$ ") == "www-data"
+    assert who("$ id\nuid=33(www-data) gid=33\n$ sudo -i\nid\nuid=0(root) gid=0\n") == "root"
+    assert who("C:\\>whoami\nnt authority\\system\n") == "nt authority\\system"
+    assert who("total 4\ndrwxr-xr-x\n") == ""
+    assert shells.is_root("root") and shells.is_root("nt authority\\system") and shells.is_root("corp\\Administrator")
+    assert not shells.is_root("www-data") and not shells.is_root("")

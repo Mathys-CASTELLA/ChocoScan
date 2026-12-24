@@ -26,6 +26,7 @@ function connect() {
   sock.onopen = () => { if (lost) { lost = false; resync(); } };
   sock.onmessage = async (ev) => {
     const msg = JSON.parse(ev.data);
+    touchPath();                                  // le chemin d'attaque suit chaque étape
     if (msg.type === "job" && !INSTALLS.has(msg.job.id)) alertJob(msg.job);
     if (msg.type === "output" && INSTALLS.has(msg.job)) {
       const { log } = INSTALLS.get(msg.job); log.append(msg.data.replace(ANSI, "")); log.scrollTop = log.scrollHeight;

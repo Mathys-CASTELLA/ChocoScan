@@ -39,7 +39,8 @@ function chainMap(m, opt = {}) {
   // Un seul trait par couple de machines, avec tous ses motifs
   const pairs = {};
   for (const e of m.edges) {
-    const p = pairs[`${e.from}>${e.to}`] = pairs[`${e.from}>${e.to}`] || { from: e.from, to: e.to, pivot: false, seen: false, creds: [] };
+    const p = pairs[`${e.from}>${e.to}`] = pairs[`${e.from}>${e.to}`] || { from: e.from, to: e.to, pivot: false, seen: false, live: false, creds: [] };
+    p.live = p.live || !!e.live;                  // un tunnel tourne : le trait passe au vert
     if (e.kind === "pivot") p.pivot = true; else if (e.kind === "seen") p.seen = true; else p.creds.push(e.label);
   }
   const line = (a, b, cls, label) => {
@@ -64,9 +65,9 @@ function chainMap(m, opt = {}) {
     svgEl("svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": `Chemin d'attaque de ${m.nodes.length} cibles` },
       svgEl("defs", {}, svgEl("marker", { id: arrow, viewBox: "0 0 8 8", refX: 6, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" },
         svgEl("path", { d: "M0,0 L8,4 L0,8 z" }))),
-      ...m.nodes.filter((n) => !n.parent).map((n) => line(me, pos[n.name], "direct", "")),
-      ...Object.values(pairs).map((p) => line(pos[p.from], pos[p.to], p.pivot ? "pivot" : p.seen ? "seen" : "cred",
-        [p.pivot ? "pivot" : null, p.seen ? "vu sur son réseau" : null, p.creds.length ? `🔑 ${p.creds.join(", ")}` : null]
+      ...m.nodes.filter((n) => !n.parent).map((n) => line(me, pos[n.name], `direct${n.shell ? " live" : ""}`, "")),
+      ...Object.values(pairs).map((p) => line(pos[p.from], pos[p.to], `${p.pivot ? "pivot" : p.seen ? "seen" : "cred"}${p.live ? " live" : ""}`,
+        [p.live ? "tunnel actif" : null, p.pivot ? "pivot" : null, p.seen ? "vu sur son réseau" : null, p.creds.length ? `🔑 ${p.creds.join(", ")}` : null]
           .filter(Boolean).join(" · "))),
       box(me, "me", "Toi", opt.me || "ta machine"),
       ...m.nodes.map((n) => box(pos[n.name],

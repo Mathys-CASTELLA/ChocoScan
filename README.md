@@ -355,7 +355,7 @@ d'une minute finit (notification du navigateur en plus sur `localhost`). Le bout
 
 **🔎 Ctrl+K.** Tape le nom d'un outil, d'un drapeau ou d'un onglet, puis Entrée. La fenêtre de lancement s'ouvre : rien ne part sans ton clic.
 
-**🗺 Chemin d'attaque.** En haut à droite, sur tous les onglets : le dessin du chemin de la Vue d'ensemble, en petit (toi, la machine avec 🐚 quand un shell est ouvert, puis les cibles atteintes en passant par elle et les hôtes trouvés par « Rechercher un pivot »). Un clic l'affiche, un autre le masque.
+**🗺 Chemin d'attaque.** En haut à droite, sur tous les onglets : le dessin du chemin de la Vue d'ensemble, en petit (toi, la machine avec 🐚 quand un shell est ouvert, puis les cibles atteintes en passant par elle et les hôtes trouvés par « Rechercher un pivot »). Il se met à jour tout seul : compte du shell (👑 quand tu passes root), tunnel actif en vert. Un clic l'affiche, un autre le masque.
 
 **⬆ Mise à jour.** `chocoscan update` fait le `git pull` dans ton clone et réinstalle. Il n'écrase jamais tes propres changements (`git pull --ff-only`) et ne demande jamais sudo.
 
