@@ -827,12 +827,17 @@ seule fois. Si rien ne prouve que c'en est un (un MD5 affiché par `cat`, par ex
 **Secrets de l'environnement** (onglet Accès) aide à ramasser les secrets du process compromis
 une fois le shell obtenu, sans tout taper à la main : des boutons Linux/Windows donnent les
 commandes de lecture (variables d'environnement, `/proc/*/environ`, fichiers de config `.env`,
-`config.php`, `settings.py`…, bases SQLite type `langflow.db`, historiques de shell) et, quand un
-shell tourne, « Lancer » les envoie directement dans la console. Colle ensuite la sortie dans
-« Analyser une sortie » : ChocoScan en extrait les secrets probables (clés d'API, jetons GitHub/JWT,
-clés AWS, URI avec identifiants, clés privées, affectations `NOM=valeur` parlantes), les affiche
-masqués et les enregistre d'un clic dans les Identifiants. Les commandes ne font que lire et rien
-n'est envoyé dehors.
+`config.php`, `settings.py`…, bases SQLite type `langflow.db`, profil Firefox (`logins.json`),
+historiques de shell) et, quand un shell tourne, « Lancer » les envoie directement dans la
+console. Colle ensuite la sortie dans « Analyser une sortie » : ChocoScan en extrait les secrets
+probables (clés d'API, jetons GitHub/JWT, clés AWS, URI avec identifiants, clés privées,
+affectations `NOM=valeur` parlantes — y compris une clé JSON entre guillemets, comme dans un
+`logins.json` ou un `config.json` collé entier), les affiche masqués et les enregistre d'un clic
+dans les Identifiants. Un champ `encrypted…` en base64 simple (profil Firefox sans clé maître,
+cas d'un conteneur sans protection) est décodé en texte lisible, jamais s'il redonne des octets
+non imprimables (vraie clé maître NSS). Un identifiant dont le nom finit par `password`/`pwd`
+est rangé comme **mot de passe** réutilisable (quête « rejouer sur les autres comptes »), pas
+seulement affiché. Les commandes ne font que lire et rien n'est envoyé dehors.
 
 **Rapatrier un fichier** (onglet Accès) fait revenir un fichier de la cible **par la console du
 shell**, sans ouvrir de port ni installer d'outil : indique son chemin (ex. `langflow.db`), le
