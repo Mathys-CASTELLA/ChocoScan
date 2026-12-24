@@ -16,6 +16,8 @@ from chocoscan import cli, wordlists
 from chocoscan.registry import load_registry
 from chocoscan.server import create_app
 
+from ui_source import JS
+
 H = {"X-Token": "t"}
 
 
@@ -244,7 +246,7 @@ def test_stopped_download_leaves_no_partial_file(tmp_path):
 
 def test_run_dialog_wordlist_download_ui():
     """Fenêtre Lancer : « Lancer » grisé pendant le téléchargement, et l'échec reste affiché."""
-    js = (Path(wordlists.__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
+    js = JS
     field = js[js.index("function wordlistField"):js.index("async function wordlistDialog")]
     assert 'field.classList.add("wl-busy")' in field and 'field.classList.remove("wl-busy")' in field
     assert '$("#dlg-run .wl-busy")' in js[js.index("function updateGo"):][:300]

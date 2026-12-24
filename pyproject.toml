@@ -28,10 +28,10 @@ e2e = ["playwright>=1.50"]
 chocoscan = "chocoscan.cli:main"
 
 [tool.setuptools]
-packages = ["chocoscan", "chocoscan.parsers"]
+packages = ["chocoscan", "chocoscan.parsers", "chocoscan.routes"]
 
 [tool.setuptools.package-data]
-chocoscan = ["*.yaml", "static/*", "static/noctali/*", "docs/*.md"]
+chocoscan = ["*.yaml", "static/*", "static/js/*", "static/noctali/*", "docs/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

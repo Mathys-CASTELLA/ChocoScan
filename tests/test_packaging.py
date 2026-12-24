@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from ui_source import SCRIPTS, STATIC
+
 tomllib = pytest.importorskip("tomllib")          # Python 3.11+
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,3 +30,10 @@ def test_every_data_file_is_packaged():
         elif not any(fnmatch.fnmatch(rel, p) for p in patterns):
             missing.append(rel)
     assert missing == [], f"absents du paquet : {missing}"
+
+
+def test_every_script_is_loaded_by_the_page():
+    """Un fichier oublié dans index.html ne se verrait qu'au clic, dans le navigateur."""
+    files = sorted(f"js/{p.name}" for p in (STATIC / "js").glob("*.js"))
+    assert sorted(SCRIPTS) == files
+    assert SCRIPTS[0] == "js/base.js" and SCRIPTS[-1] == "js/start.js"

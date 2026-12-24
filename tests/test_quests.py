@@ -1,6 +1,7 @@
 """Quêtes après l'accès : la sonde alimente des missions à valider, la ligne principale suit le parcours."""
 import asyncio
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from chocoscan import quests
+from chocoscan.jobs import JobManager
 from chocoscan.server import create_app
 from chocoscan.workspace import Cred, Entry, Finding, Service, State, Workspace
 
@@ -454,7 +456,6 @@ def test_searchsploit_devient_une_quete_poc():
 
 
 def test_poc_fetch_lit_et_detecte_l_interpreteur(client, monkeypatch):
-    import chocoscan.server as srv
 
     async def fake_exec(*argv, cwd=None, stdout=None, stderr=None):
         poc = Path(cwd) / "50000.py"
@@ -465,8 +466,8 @@ def test_poc_fetch_lit_et_detecte_l_interpreteur(client, monkeypatch):
                 return (f"  Exploit: nginx\n  Path: /x\n  Copied to: {poc}\n".encode(), b"")
         return P()
 
-    monkeypatch.setattr(srv.shutil, "which", lambda b, path=None: "/usr/bin/searchsploit")
-    monkeypatch.setattr(srv.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(shutil, "which", lambda b, path=None: "/usr/bin/searchsploit")
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     r = client.post(f"{API}/quests/poc", headers=H, json={"edb_id": "50000"})
     assert r.status_code == 200, r.text
     d = r.json()
@@ -479,14 +480,12 @@ def test_poc_fetch_refuse_un_id_invalide(client):
 
 
 def test_lancer_exploit_refuse_hors_du_workspace(client, monkeypatch):
-    import chocoscan.server as srv
-    monkeypatch.setattr(srv.shutil, "which", lambda b: "/usr/bin/python3")
+    monkeypatch.setattr(shutil, "which", lambda b: "/usr/bin/python3")
     r = client.post(f"{API}/quests/exploit", headers=H, json={"path": "/etc/passwd", "args": ""})
     assert r.status_code == 400
 
 
 def test_lancer_exploit_scope_et_lancement(client, monkeypatch):
-    import chocoscan.server as srv
     from chocoscan.jobs import Job
 
     ws = Workspace("box")
@@ -502,9 +501,8 @@ def test_lancer_exploit_scope_et_lancement(client, monkeypatch):
         return Job(id="x1", workspace=ws_.name, tool=tool.id, tool_name=tool.name, argv=argv,
                    started=time.time(), pty=True, status="running")
 
-    monkeypatch.setattr(srv.shutil, "which", lambda b: "/usr/bin/python3")
-    monkeypatch.setattr(srv.jobs_mod.JobManager if hasattr(srv, "jobs_mod") else __import__("chocoscan.jobs", fromlist=["JobManager"]).JobManager,
-                        "start", fake_start)
+    monkeypatch.setattr(shutil, "which", lambda b: "/usr/bin/python3")
+    monkeypatch.setattr(JobManager, "start", fake_start)
     # cible hors scope → refus
     bad = client.post(f"{API}/quests/exploit", headers=H, json={"path": str(poc), "args": "8.8.8.8"})
     assert bad.status_code == 400

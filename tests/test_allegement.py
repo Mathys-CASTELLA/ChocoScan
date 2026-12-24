@@ -75,7 +75,7 @@ def test_scope_still_matches_names_ips_and_networks():
 def test_browser_revalidates_static_files_after_an_update():
     with TestClient(create_app("t")) as c:
         assert c.get("/").headers["cache-control"] == "no-cache"
-        r = c.get("/static/app.js")
+        r = c.get("/static/js/base.js")
         assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
-        again = c.get("/static/app.js", headers={"If-None-Match": r.headers["etag"]})
+        again = c.get("/static/js/base.js", headers={"If-None-Match": r.headers["etag"]})
         assert again.status_code == 304 and not again.content

@@ -1244,7 +1244,8 @@ Environ 25 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune �
 ```
 chocoscan/
 ├── cli.py          chocoscan gui | tools | wordlists | session | shell, et les outils intégrés lancés comme des jobs
-├── server.py       API FastAPI + WebSocket + page unique
+├── server.py       serveur FastAPI : jeton, démarrage, page unique
+├── routes/         routes de l'API, un fichier par sujet (context.py : ce qu'ils partagent)
 ├── tools.yaml      registre des 148 outils : phases, options, modes, playbooks
 ├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
@@ -1298,7 +1299,7 @@ chocoscan/
 ├── fuzzext.py      extensions de fuzzing selon la techno
 ├── parsers/        nmap, ffuf, webenum (gobuster, feroxbuster, nikto), searchsploit, hashes, secretsdump, hashcat, users, bounty,
 │                   wifi, cloud, osint, filecrack, johncrack, responder, wpscan…
-└── static/         index.html, app.js, theme.js, style.css, poses de Noctali
+└── static/         index.html, style.css, theme.js, js/ (un fichier par sujet), poses de Noctali
 ```
 
 ---
