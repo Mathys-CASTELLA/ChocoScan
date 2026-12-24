@@ -6,7 +6,7 @@ from playwright.sync_api import expect
 
 from .conftest import wait_ready
 from .test_direct import JOB_NMAP, wait_job
-from .test_parcours import tab
+from .test_parcours import tab, unfold
 
 
 def test_masquer_des_jobs(page, api, target):
@@ -53,7 +53,8 @@ def test_fenetre_d_installation(page, target):
     page.reload()
     wait_ready(page)
     tab(page, "Énumération")
-    page.get_by_role("button", name="Installer nxc").first.click()
+    absent = unfold(page, "absent(s) de ta machine")
+    absent.locator(".card", has_text="NetExec SMB").get_by_role("button", name="Installer").click()
     dlg = page.locator("#dlg-install")
     expect(dlg).to_contain_text("n'existe pas dans les dépôts")
     expect(dlg).not_to_contain_text("apt install -y netexec")

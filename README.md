@@ -137,7 +137,8 @@ ChocoScan **pilote** les outils installés sur ta machine : il ne les contient p
   - **apt** : ChocoScan ne lance jamais `sudo` et ne voit jamais ton mot de passe. **Installer** ouvre la
     fenêtre d'autorisation de ton système (`pkexec`) ; sans bureau (SSH…), copie la commande dans un
     terminal, puis « J'ai installé, revérifier » ;
-- en haut de chaque phase, **Installer ce qui manque** regroupe tout en une commande.
+- sous les outils de chaque phase, la ligne **N outil(s) absent(s) de ta machine** les liste, et
+  **Installer ce qui manque** regroupe tout en une commande.
 
 **« Unable to locate package »** : beaucoup d'outils n'ont un paquet que sur Kali, et un seul nom inconnu
 fait échouer toute la commande. ChocoScan demande donc à `apt` ce que ta machine connaît, laisse les autres de
@@ -285,6 +286,10 @@ Trop de jobs ? **✕** en masque un (même en cours : il continue), **Masquer le
 d'un coup, et **Voir les masqués** les retrouve. Rien n'est supprimé.
 Chaque onglet a sa pose de Noctali shiny.
 
+Pour rester lisible, un onglet montre d'abord ce qui sert tout de suite. Le reste est replié et s'ouvre
+d'un clic : outils absents, étapes d'un playbook, aide « Dans quel ordre… », placard, atelier de scripts,
+secrets, hub de fichiers. ChocoScan retient les panneaux que tu laisses ouverts.
+
 | Onglet | Contenu |
 |---|---|
 | **Tableau de bord** | Carte de la cible (ports par type, CVE), avancement des phases, prochaines actions lançables |
@@ -304,9 +309,9 @@ Chaque onglet a sa pose de Noctali shiny.
 | **Workspace & rapport** | Domaine, scope, services, URLs, résultats et notes libres |
 
 Les onglets Active Directory et Wi-Fi sont masqués en bug bounty ; OSINT et Cloud n'apparaissent
-dans le tableau de bord qu'une fois utilisés. Chaque carte d'outil indique son nombre d'options,
-s'il est **bruyant**, son badge de matériel (📡 💻 🎮 ✅) ou d'accès (🌐 🔑), et s'il est absent de
-ta machine (la commande reste alors copiable).
+dans le tableau de bord qu'une fois utilisés. Chaque carte d'outil indique s'il est **bruyant**
+et son badge de matériel (📡 💻 🎮 ✅) ou d'accès (🌐 🔑). Sa description complète s'affiche au survol et
+dans la fenêtre de lancement.
 
 <p align="center"><img src="docs/img/lancer-outil.png" width="720" alt="Fenêtre de lancement : cible préremplie, options en cases à cocher, mode, et la commande exacte avant de lancer"><br><sub><i>Fenêtre de lancement : cible préremplie, options en cases à cocher, mode, et la commande exacte avant de lancer</i></sub></p>
 
@@ -576,6 +581,7 @@ chaque appli par les routes qu'elle expose (`/api/v1/version`, `/health/readines
   et qu'il existe un **exploit public** ou une **exploitation connue** (CISA KEV, badge 🔥).
 - Le reste passe en **à vérifier**, masqué par défaut : version partielle, paquet Ubuntu/Debian/RHEL
   (correctif souvent **rétroporté**), attaque locale, aucun exploit connu.
+- Chaque résultat garde ses deux actions les plus utiles sur la ligne ; les autres sont dans le menu **⋯**.
 - **Vérifier** lance une commande de preuve ([`checks.yaml`](chocoscan/checks.yaml)) : la CVE passe
   en *confirmé* ou *écarté*. **⬇ Vérification .sh** l'exporte en script autonome.
 - **ⓘ Détails** ouvre ce que renvoie le NVD : description complète, score et vecteur CVSS (lien vers
@@ -632,7 +638,9 @@ dans le Repeater, où la quête générée pré-remplit déjà la requête.
 
 Les **quêtes** commencent dès l'énumération : paramètres à tester, dépôt `.git` exposé, page de
 connexion, partage SMB, identifiant à essayer, avec à chaque fois pourquoi. Le bouton
-**🗺️ Quêtes** en haut les coupe, cible par cible, pour faire une box sans aide.
+**🗺️ Quêtes** en haut les coupe, cible par cible, pour faire une box sans aide. Les cinq meilleures pistes
+sont affichées, puis **Voir tout** ; les CVE d'un même service tiennent sur une seule piste. Le tableau de
+bord les montre toutes, les autres onglets seulement celles qui les concernent.
 
 ### Accès initial et shells
 

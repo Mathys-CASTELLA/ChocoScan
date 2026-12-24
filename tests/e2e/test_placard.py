@@ -4,7 +4,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 
-from .test_parcours import panel, tab
+from .test_parcours import panel, tab, unfold
 
 
 def test_ranger_puis_copier_un_poc(page, api, target):
@@ -31,7 +31,7 @@ def test_ranger_puis_copier_un_poc(page, api, target):
     page.route("**/api/placard", add)
 
     tab(page, "Recherche d'exploits")
-    box = panel(page, "Placard à CVE")
+    box = unfold(page, "Placard à CVE")
     expect(box).to_contain_text("Vide pour l'instant")
     box.get_by_label("Recherche GitHub").fill("CVE-2021-41773")
     box.get_by_role("button", name="Chercher sur GitHub").click()
