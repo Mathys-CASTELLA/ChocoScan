@@ -75,18 +75,18 @@ def register(app: FastAPI, ctx: Context) -> None:
     @app.get("/api/overview", dependencies=[api])
     def get_overview():
         """Toutes les cibles sur une carte : avancement, flags, résultats, rapports, jobs en cours."""
-        reg, items = load_registry(), []
+        reg, items, states = load_registry(), [], mission_mod.load_all()
         for name in Workspace.list_all():
             ws = Workspace(name)
             try:
-                st = ws.load()
+                st = states.get(name) or ws.load()          # illisible : ws.load() redonne l'erreur à afficher
                 wjobs = jobs.list_jobs(ws)
                 dash = dashboard.build(st, wjobs, ctx.runner.list(name), reg)
                 items.append(overview_mod.summary(name, st, wjobs, dash))
             except Exception as e:          # un workspace abîmé ne doit pas cacher les autres
                 items.append({"name": name, "error": f"Illisible : {type(e).__name__}"})
         return {"items": items, "totals": overview_mod.totals(items),
-                "missions": mission_mod.all_chains(mission_mod.load_all())}
+                "missions": mission_mod.all_chains(states)}
 
     @app.post("/api/workspaces", dependencies=[api], status_code=201)
     def create_ws(body: NewWorkspace):
