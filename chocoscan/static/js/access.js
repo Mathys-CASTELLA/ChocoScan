@@ -110,18 +110,31 @@ function secretsBlock() {
   // Analyse d'une sortie collée : extrait les secrets probables, masqués, enregistrables
   const input = h("textarea", { rows: 6, placeholder: "Colle ici la sortie de « env », un .env, un dump SQLite… ChocoScan en extrait les secrets." });
   const out = h("div");
+  const addHostSoftware = async (item, btn) => {
+    btn.disabled = true;
+    try {
+      await api(`/api/workspaces/${S.ws}/postexploit/host-software`, { method: "POST", body: item });
+      toast(`${item.name} ${item.version} ajouté comme cible CVE`);
+      await refreshState();
+    } catch (e) { toast(e.message, true); btn.disabled = false; }
+  };
   const scan = async () => {
     if (!input.value.trim()) { out.replaceChildren(h("p", { class: "muted" }, "Rien à analyser.")); return; }
     try {
-      const { findings, creds } = await api("/api/postexploit/scan", { method: "POST", body: { text: input.value } });
-      if (!findings.length) { out.replaceChildren(h("p", { class: "muted" }, "Aucun secret repéré dans ce texte.")); return; }
+      const { findings, creds, host_software } = await api("/api/postexploit/scan", { method: "POST", body: { text: input.value } });
+      if (!findings.length && !host_software.length) { out.replaceChildren(h("p", { class: "muted" }, "Rien repéré dans ce texte.")); return; }
       out.replaceChildren(
-        h("p", { class: "hint small" }, `${findings.length} secret(s) probable(s). Masqués ici ; vérifie avant d'enregistrer.`),
-        h("table", { class: "creds" }, h("tbody", {}, ...findings.map((f, i) => h("tr", {},
+        findings.length ? h("p", { class: "hint small" }, `${findings.length} secret(s) probable(s). Masqués ici ; vérifie avant d'enregistrer.`) : null,
+        findings.length ? h("table", { class: "creds" }, h("tbody", {}, ...findings.map((f, i) => h("tr", {},
           h("td", {}, h("span", { class: "badge" }, f.kind)),
           h("td", {}, f.name ? h("code", {}, f.name) : h("span", { class: "muted" }, "—")),
           h("td", { class: "secret" }, h("code", { title: "Copier le secret en clair", onclick: () => copy(f.value) }, f.masked)),
-          h("td", {}, h("button", { class: "ghost small", title: "Enregistrer dans les identifiants", onclick: () => saveCred(creds[i]).then(() => toast("Identifiant enregistré")) }, "Enregistrer")))))));
+          h("td", {}, h("button", { class: "ghost small", title: "Enregistrer dans les identifiants", onclick: () => saveCred(creds[i]).then(() => toast("Identifiant enregistré")) }, "Enregistrer")))))) : null,
+        host_software.length ? h("p", { class: "hint small" }, "Logiciel reconnu (pas de port réseau scanné, juste la version lue) : ajoute-le comme cible pour chercher ses CVE.") : null,
+        host_software.length ? h("table", { class: "creds" }, h("tbody", {}, ...host_software.map((sw) => h("tr", {},
+          h("td", {}, h("strong", {}, sw.name)),
+          h("td", {}, h("code", {}, sw.version)),
+          h("td", {}, h("button", { class: "ghost small", title: "Ajouter comme cible CVE", onclick: (e) => addHostSoftware(sw, e.currentTarget) }, "Ajouter comme cible CVE")))))) : null);
     } catch (e) { out.replaceChildren(h("p", { class: "error" }, e.message)); }
   };
 

@@ -232,7 +232,9 @@ class WebTarget(Service):
 def target_label(svc: Service) -> str:
     if isinstance(svc, WebTarget):
         return f"{svc.url} {svc.product} {svc.version}".strip()
-    return f"{svc.host}:{svc.port} {svc.product} {svc.version}".strip()
+    # port à 0 : logiciel lu dans un shell, pas un service réseau scanné (voir scan_host_software)
+    where = f"{svc.host}:{svc.port}" if svc.port else svc.host
+    return f"{where} {svc.product} {svc.version}".strip()
 
 
 def finding_for(svc: Service, cve: nvd.NvdCve, confidence: str, reason: str, known: Known | None) -> Finding:

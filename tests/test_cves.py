@@ -134,6 +134,14 @@ def test_match_criteria():
     assert match_criteria("1.0", {"version": "*", "update": "*"}) == (True, "*", False)
 
 
+def test_target_label_hides_port_when_falsy():
+    # port=0 : logiciel lu dans un shell (Docker/runc/containerd...), pas un service réseau scanné.
+    sans_port = Service("10.10.11.5", 0, protocol="local-docker-engine", product="Docker Engine", version="24.0.7")
+    assert cves.target_label(sans_port) == "10.10.11.5 Docker Engine 24.0.7"
+    avec_port = Service("10.10.11.5", 2375, product="Docker Engine", version="24.0.7")
+    assert cves.target_label(avec_port) == "10.10.11.5:2375 Docker Engine 24.0.7"
+
+
 def test_parse_nvd_item_and_aliases():
     c = nvd.parse_cve(NVD["apache:http_server"][0], "apache", "http_server")
     assert c.id == "CVE-2021-41773" and c.score == 7.5 and c.vector == "NETWORK" and c.kev == "2021-11-03"

@@ -106,6 +106,7 @@ def register(app: FastAPI, ctx: Context) -> None:
         return True
 
     jobs.after_scan = lambda ws: schedule_lookup(ws)
+    ctx.schedule_lookup = schedule_lookup   # pour une autre cible ajoutée hors scan (ex. postexploit.py)
 
     @app.post("/api/workspaces/{name}/cves/lookup", dependencies=[api])
     async def lookup_cves(name: str, force: bool = False):
