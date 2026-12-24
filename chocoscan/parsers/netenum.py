@@ -154,7 +154,7 @@ PARSERS = {"snmp": parse_snmp, "showmount": parse_showmount}
 
 # ── MongoDB sans authentification ───────────────────────────────────────────
 
-_MONGO_DB = re.compile(r"^\s*\{?\s*name:\s*'([^']+)',\s*sizeOnDisk:\s*([\d.]+)(?:,\s*empty:\s*(true|false))?",
+_MONGO_DB = re.compile(r"^[ \t]*(?:\{\s*)?name:\s*'([^']+)',\s*sizeOnDisk:\s*([\d.]+)(?:,\s*empty:\s*(true|false))?",
                        re.M)
 _MONGO_DENIED = re.compile(r"(?i)requires authentication|command listDatabases requires authentication"
                            r"|MongoServerError|connect ECONNREFUSED|getaddrinfo ENOTFOUND")

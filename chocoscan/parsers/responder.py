@@ -9,7 +9,8 @@ from chocoscan.hashes import new_cred
 from chocoscan.parsers import ParseResult
 
 # user::DOMAIN:challenge(16 hex):hmac(32 hex):blob(hex) -> format NetNTLMv2 (hashcat -m 5600)
-HASH_RE = re.compile(r"\b([^\s:]+::[^\s:]*:[0-9a-fA-F]{16}:[0-9a-fA-F]{32}:[0-9a-fA-F]+)\b")
+# Le compte n'est cherché qu'au début d'un mot : un nom long envoyé par un client ne fige pas la lecture
+HASH_RE = re.compile(r"(?<![^\s:])([^\s:]+::[^\s:]*:[0-9a-fA-F]{16}:[0-9a-fA-F]{32}:[0-9a-fA-F]+)\b")
 
 
 def parse(base: Path, console: str, state) -> ParseResult:

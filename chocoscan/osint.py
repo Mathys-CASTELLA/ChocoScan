@@ -504,7 +504,7 @@ def parse_exif(items: list) -> dict:
         for v in it.values():
             if isinstance(v, str):
                 paths.update(m for m in PATH_RE.findall(v)[:5])
-                emails.update(e.lower() for e in re.findall(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+", v)[:5])
+                emails.update(e.lower() for e in re.findall(r"(?<![\w.+'-])[\w.+'-]+@[\w-]+(?:\.[\w-]+)+", v)[:5])
         if "GPSLatitude" in it and "GPSLongitude" in it:
             lat, lon = _gps(it["GPSLatitude"]), _gps(it["GPSLongitude"])
             if lat is not None and lon is not None and (lat or lon):

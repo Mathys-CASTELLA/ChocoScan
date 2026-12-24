@@ -227,8 +227,8 @@ def from_httpx(url: str, tech: list, webserver: str = "") -> list[WebApp]:
 
 # ── chocoscan webver : demander sa version à l'application ───────────────────
 
-TITLE_RE = re.compile(r"<title[^>]*>([^<]{1,200})</title>", re.I)
-GENERATOR_RE = re.compile(r"""<meta[^>]+name=["']generator["'][^>]+content=["']([^"']{1,120})["']""", re.I)
+TITLE_RE = re.compile(r"<title[^<>]*>([^<]{1,200})</title>", re.I)
+GENERATOR_RE = re.compile(r"""<meta[^<>]+name=["']generator["'][^<>]+content=["']([^"']{1,120})["']""", re.I)
 GITEA_RE = re.compile(r"Powered by (Gitea|Forgejo)[^<]{0,80}?Version:\s*v?(\d+(?:\.\d+)+)", re.I | re.S)
 MALTRAIL_RE = re.compile(r'Powered by <b>(Maltrail)</b>[^<]*<span class="ver">v?(\d+(?:\.\d+)+)</span>', re.I | re.S)
 

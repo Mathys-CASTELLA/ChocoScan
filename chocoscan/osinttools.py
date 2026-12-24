@@ -240,13 +240,14 @@ def cmd_meta(args, run=subprocess.run) -> None:
 
 # ── names-scrape : noms affichés sur une page web du client (pas de LinkedIn) ─
 
-_SCRIPT_STYLE_RE = re.compile(r"(?is)<(script|style|noscript)\b[^>]*>.*?</\1>")
+# Une balise jamais refermée va jusqu'au bout de la page, comme dans un navigateur (et sans revenir en arrière)
+_SCRIPT_STYLE_RE = re.compile(r"(?is)<(script|style|noscript)\b[^<>]*>.*?(?:</\1>|\Z)")
 # Un nom est presque toujours seul dans sa balise (h1-h6, p, li, td, strong…), séparé du
 # poste par une autre balise : couper une ligne par élément de bloc avant de dépouiller les
 # balises évite qu'un nom et le texte voisin (« Fergus Smith » + « Systems Administrator »)
 # ne soient recollés en un seul candidat.
-_BLOCK_RE = re.compile(r"(?i)</?(h[1-6]|p|div|li|td|tr|section|article|figure|header|footer|nav|ul|ol|table)\b[^>]*>|<br\s*/?>")
-_TAG_RE = re.compile(r"(?s)<[^>]+>")
+_BLOCK_RE = re.compile(r"(?i)</?(h[1-6]|p|div|li|td|tr|section|article|figure|header|footer|nav|ul|ol|table)\b[^<>]*>|<br\s*/?>")
+_TAG_RE = re.compile(r"(?s)<[^<>]+>")
 _NAME_CANDIDATE_RE = re.compile(r"^([A-ZÀ-Ý][a-zà-ÿ'-]{1,20}(?:\s+[A-ZÀ-Ý][a-zà-ÿ'-]{1,20}){1,2})$")
 # Boilerplate de site qui ressemble à un nom (deux ou trois mots capitalisés) mais n'en est pas un.
 _SCRAPE_STOP = ("read more", "learn more", "contact us", "about us", "privacy policy",

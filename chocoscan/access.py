@@ -244,7 +244,7 @@ _ASSIGN_RE = re.compile(
 )
 # Indices d'un exploit qui prend ses arguments sur la ligne de commande.
 _ARGV_RE = re.compile(r"sys\.argv|argparse|ArgumentParser|add_argument|@ARGV|\$ARGV|\bARGV\b|getopt|process\.argv")
-_USAGE_RE = re.compile(r"""(?im)^\s*(?:#|//|\*|print\(|puts\s|echo\s)?\s*["']?\s*(usage\s*:.*)$""")
+_USAGE_RE = re.compile(r"""(?im)^[ \t]*(?:(?:#|//|\*|print\(|puts[ \t]|echo[ \t])[ \t]*)?(?:["'][ \t]*)?(usage\s*:.*)$""")
 
 
 def _role_for(name: str) -> str:
