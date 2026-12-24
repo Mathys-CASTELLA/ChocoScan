@@ -217,6 +217,11 @@ class State:
             names = _field_names(kind)
             return kind(**(x if x.keys() <= names else {k: v for k, v in x.items() if k in names}))
         d = {k: v for k, v in d.items() if k in _field_names(cls)}
+        # Une URL qu'urlsplit() refuse (crochet IPv6 non fermé…) venue d'un state.json restauré
+        # ou d'une autre version casserait tout ce qui relit les URLs (save, rapport, captures) :
+        # on la jette ici, à la frontière, pour qu'elle n'entre jamais dans l'état.
+        if "urls" in d:
+            d["urls"] = [u for u in d["urls"] if _url_lisible(u)]
         d["services"] = [build(Service, s) for s in d.get("services", [])]
         d["findings"] = [build(Finding, f) for f in d.get("findings", [])]
         d["creds"] = [build(Cred, c) for c in d.get("creds", [])]
@@ -342,9 +347,27 @@ def _start_host(start: str) -> str | None:
 
 
 def url_host(url: str) -> str | None:
-    """urlsplit(url).hostname, sans redécouper les milliers d'URLs d'un même site."""
-    m = _URL_START.match(url)
-    return _start_host(m.group()) if m else urlsplit(url).hostname
+    """urlsplit(url).hostname, sans redécouper les milliers d'URLs d'un même site.
+    None si l'URL est trop mal formée pour urlsplit (crochet IPv6 non fermé…) : un state.json
+    restauré ou écrit par une autre version peut en contenir, et il ne doit rien faire planter."""
+    try:
+        m = _URL_START.match(url)
+        return _start_host(m.group()) if m else urlsplit(url).hostname
+    except ValueError:
+        return None
+
+
+def _url_lisible(url) -> bool:
+    """urlsplit() accepte-t-il cette entrée ? Une URL sans nom d'hôte est lisible."""
+    if not isinstance(url, str):
+        return False
+    if _URL_START.match(url):          # début sans ambiguïté : rien à découper
+        return True
+    try:
+        urlsplit(url)
+    except ValueError:
+        return False
+    return True
 
 
 def _out_of_scope(value: str, host: str, scope, exclude) -> None:
@@ -540,7 +563,7 @@ class Workspace:
         hosts = ([] if _is_ip(state.target) else [state.target]) + state.subdomains
         hosts = [h for h in dict.fromkeys(hosts) if host_in_scope(h, state.scope, state.exclude)]
         self.subdomains_file.write_text("\n".join(hosts) + ("\n" if hosts else ""), encoding="utf-8")
-        urls = [u for u in state.urls if host_in_scope(urlsplit(u).hostname or "", state.scope, state.exclude)]
+        urls = [u for u in state.urls if host_in_scope(url_host(u) or "", state.scope, state.exclude)]
         self.urls_file.write_text("\n".join(urls) + ("\n" if urls else ""), encoding="utf-8")
 
     def update(self, fn) -> State:
