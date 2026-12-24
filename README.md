@@ -856,6 +856,8 @@ au format hashcat (`-m 10900`) : « Enregistrer » puis « Casser » dans les Id
 Autres aides : la version de Roundcube est lue dans sa page de connexion, Accès liste aussi les CVE sans
 exploit repéré (recherche de PoC sur GitHub), la sonde signale les processus root lancés hors des dossiers
 système, et un mot de passe enregistré s'ouvre en Basic Auth dans le Repeater.
+La sonde signale aussi les tâches cron de root à risque (joker `*`, commande sans chemin complet, script
+relatif), les variables que `sudo` laisse passer (`env_keep`, `SETENV`) et les partages NFS `no_root_squash`.
 
 **Rapatrier un fichier** (onglet Accès) fait revenir un fichier de la cible **par la console du
 shell**, sans ouvrir de port ni installer d'outil : indique son chemin (ex. `langflow.db`), le
