@@ -11,6 +11,9 @@ const TOKEN = sessionStorage.getItem("chocotoken") || "";
 const $ = (s) => document.querySelector(s);
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\r(?!\n)/g;
 
+// Les liens viennent parfois de la cible ou du web : jamais de « javascript: », « data: »…
+const BAD_LINK = /^(javascript|data|vbscript):/i;
+
 // Petit créateur d'éléments. Tout texte passe par textContent : une sortie
 // d'outil contenant du HTML ne sera jamais interprétée.
 function h(tag, attrs = {}, ...children) {
@@ -18,6 +21,7 @@ function h(tag, attrs = {}, ...children) {
   for (const [k, v] of Object.entries(attrs)) {
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "class") el.className = v;
+    else if (k === "href" && BAD_LINK.test(String(v).replace(/[\x00-\x20]/g, ""))) continue;
     else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
   }
   for (const c of children.flat()) if (c != null) el.append(c instanceof Node ? c : String(c));
