@@ -36,7 +36,7 @@ function pathRows(d) {
     h("button", { class: "ghost small", title: `${t.why} : en faire une cible ChocoScan`,
       onclick: () => newWorkspaceDialog({ name: `interne-${t.ip.replace(/\./g, "-")}`, target: t.ip, scope: t.ip,
         mission: S.state.mission || "", via: S.ws }) }, "+ Cible") }));
-  const seenLink = seen.length ? pathLink("vus sur son réseau, pas encore attaqués", false) : null;
+  const seenLink = seen.length ? pathLink("aussi sur son réseau", false) : null;
   if (behind.length || seen.length) rows.push(h("div", { class: "path-behind" }, ...behind, seenLink, ...seen,
     d.seen.length > PATH_SEEN ? h("button", { class: "ghost small", onclick: () => goTab("pivot") },
       `+ ${d.seen.length - PATH_SEEN} autre(s) dans l'onglet Pivot`) : null));

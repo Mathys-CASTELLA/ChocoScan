@@ -1325,4 +1325,4 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 .path-link { margin-left: 1rem; padding: .15rem 0 .15rem .7rem; border-left: 2px solid var(--ok); font-size: .76rem; color: var(--muted); }
 .path-link.todo { border-left: 2px dashed var(--line); }
 .path-behind { margin: .25rem 0 0 1rem; display: flex; flex-direction: column; gap: .25rem; }
-.path-behind > div > .path-link { margin-left: .5rem; }
+.path-behind .path-link { margin-left: .5rem; }
