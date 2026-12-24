@@ -225,7 +225,7 @@ def test_analysis_does_not_freeze_the_event_loop(monkeypatch):
             t = time.perf_counter()
             await asyncio.sleep(0.01)
             lag = max(lag, time.perf_counter() - t)
-            busy_after_exit |= job.status == "done" and jm.busy("box")
+            busy_after_exit |= bool(job.ended) and jm.busy("box")      # le processus est fini, pas l'analyse
         return lag, busy_after_exit, jm.busy("box"), len(ws.load().services)
     lag, busy_after_exit, busy, services = asyncio.run(go())
     assert lag < 0.4 and busy_after_exit and not busy and services == 1

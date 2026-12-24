@@ -451,12 +451,14 @@ class JobManager:
         self._stop_live(job.id)            # l'analyse finale relit tout le log
         job.returncode = proc.returncode if proc.returncode is not None else await proc.wait()
         job.ended = time.time()
-        if job.status != "cancelled":
-            job.status = "done" if job.returncode == 0 else "failed"
+        final = job.status if job.status == "cancelled" else "done" if job.returncode == 0 else "failed"
         self._procs.pop(job.id, None)
 
         # Dans un thread : sur une grosse fiche, l'analyse figerait l'interface et les autres consoles
-        found, counts = await asyncio.to_thread(self._analyse, ws, tool, job, log_path, out_base)
+        try:
+            found, counts = await asyncio.to_thread(self._analyse, ws, tool, job, log_path, out_base)
+        finally:
+            job.status = final      # « terminé » ne s'annonce qu'une fois les résultats rangés
         # Recherche des CVE du NVD : après nmap, ou quand une appli web (Langflow, Grafana…) a une version
         if self.after_scan is not None and (tool.parser == "nmap" or counts.get("webapps")):
             try:
@@ -706,7 +708,7 @@ class JobManager:
                                   + (f", {counts['hosts']} nom(s) d'hôte" if counts["hosts"] else ""))
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
                 job.parsed = f"échec du parseur : {exc}"
-        if job.status == "failed":
+        if job.returncode != 0 and job.status != "cancelled":
             try:
                 raw_console = log_path.read_text(encoding="utf-8", errors="replace")
                 hint, excerpt = extract_failure_hint(raw_console)
