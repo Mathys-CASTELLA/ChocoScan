@@ -551,7 +551,12 @@ Modifie un paramètre et renvoie : chaque envoi est gardé dans l'**historique**
   comme preuve (voir [Preuves liées](#preuves-liées)) ;
 - **🔁 Repeater** sur chaque résultat qui a une URL (ffuf, URLs, nuclei…) pour partir de là ;
 - **Envoi brut** : le chemin part octet pour octet, pour les exploits path-based (IIS/ASP.NET) ;
-- **§FUZZ§ (Intruder)** : une série de 200 variations au plus, avec les écarts de taille surlignés.
+- **§FUZZ§ (Intruder)** : une série de 200 variations au plus, avec les écarts de taille surlignés ;
+- **Fichier (multipart/form-data)** : choisis un fichier, son champ de formulaire, le nom et le
+  Content-Type envoyés (indépendants du fichier réel, pour tester un contournement de filtre
+  d'upload, ex. `shell.php.jpg` en `image/jpeg`) — les octets partent sans réencodage ;
+- **Basic Auth** : utilisateur/mot de passe ajoutent l'en-tête `Authorization` tout seuls (sans
+  écraser un en-tête déjà tapé à la main dans les en-têtes).
 
 Le bouton **🧪 Décodeur** (en haut) traite Base64, PowerShell `-EncodedCommand`, URL, hexadécimal, JWT,
 ViewState, hashes et timestamps.
@@ -814,8 +819,9 @@ l'affiche pour que tu le lises ; **▶ Lancer** l'exécute avec la cible pré-re
 que tu aies vu le code, en restant dans le scope de la mission et sans passer par un shell.
 
 **Triage PrivEsc** : **🔍 Sonder le shell actif** lance des commandes de lecture dans le shell et en
-tire les pistes (sudo, SUID, capabilities, groupes, docker.sock, cron root, ports internes et
-conteneur sous Linux ; privilèges sous Windows). Tu peux aussi coller une sortie à la main.
+tire les pistes (sudo, SUID, capabilities, groupes, docker.sock, cron root, ports internes,
+fichiers et dossiers inscriptibles hors de ton compte, et conteneur sous Linux ; privilèges sous
+Windows). Tu peux aussi coller une sortie à la main.
 
 **📦 Hub de transfert de fichiers** : dépose tes outils, sers-les en HTTP ou en SMB, puis copie la
 commande de téléchargement adaptée à la cible ou envoie-la dans le shell actif.
