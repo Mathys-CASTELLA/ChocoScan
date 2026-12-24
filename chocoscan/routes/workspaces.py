@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, SecretStr
 
 from chocoscan import (cloud, dashboard, hostsfile, journal as journal_mod, mission as mission_mod, osint, overview as
-                       overview_mod, proofs as proofs_mod, sessions, wifi)
+                       overview_mod, pivot as pivot_mod, proofs as proofs_mod, sessions, wifi)
 from chocoscan.registry import load_registry, MODES
 from chocoscan.report import to_markdown
 from chocoscan.routes.context import Context
@@ -102,6 +102,15 @@ def register(app: FastAPI, ctx: Context) -> None:
             raise HTTPException(400, str(e))
 
     # ── Mission : coffre d'identifiants commun et chemin d'attaque ────────────
+    @app.get("/api/workspaces/{name}/path", dependencies=[api])
+    def get_path(name: str):
+        """Toi, la cible, puis son réseau : de quoi dessiner le petit encart de la colonne de droite."""
+        ws = ws_or_404(name)
+        states = mission_mod.load_all()
+        if name not in states:
+            raise HTTPException(404, "Workspace illisible")
+        return mission_mod.attack_path(states, name, pivot_mod.load_map(ws))
+
     @app.get("/api/workspaces/{name}/mission", dependencies=[api])
     def get_mission(name: str):
         ws_or_404(name)

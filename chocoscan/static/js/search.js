@@ -98,7 +98,7 @@ const pivotButton = () => shellSearch("🔍 Rechercher un pivot",
     const map = await api(`/api/workspaces/${S.ws}/pivot/search`, { method: "POST" });
     const n = (map.pivot_subnets || []).length;
     toast(n ? `🌐 ${n} réseau(x) à atteindre par pivot` : "Aucun réseau caché repéré");
-    render({ keep: true });
+    render({ keep: true }); drawPath();
   });
 
 const privescSearch = () => shellSearch("🔍 Rechercher une élévation de privilèges",

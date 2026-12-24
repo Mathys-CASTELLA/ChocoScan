@@ -104,10 +104,12 @@ def test_reverse_shell_puis_flag_puis_writeup(page, target, api, tmp_path):
 
     # La « cible » exécute exactement la commande affichée
     cmd = block.locator(".shell pre").first.inner_text()
+    page.locator("#path summary").click()
     victim = subprocess.Popen(["bash", "-c", cmd], cwd=tmp_path, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         page.wait_for_function("SH.list.some((s) => s.connected)")
+        expect(page.locator("#path")).to_contain_text("shell ouvert")          # l'encart suit sans rien redessiner
         page.locator("#stdin").fill("echo choco$((40+2))")
         page.locator("#stdin").press("Enter")
         expect(page.locator("#console")).to_contain_text("choco42")

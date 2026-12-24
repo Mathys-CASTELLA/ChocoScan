@@ -355,6 +355,8 @@ d'une minute finit (notification du navigateur en plus sur `localhost`). Le bout
 
 **🔎 Ctrl+K.** Tape le nom d'un outil, d'un drapeau ou d'un onglet, puis Entrée. La fenêtre de lancement s'ouvre : rien ne part sans ton clic.
 
+**🗺 Chemin d'attaque.** En haut à droite, sur tous les onglets : toi, la machine (accès, shell ouvert), puis ce qu'il y a derrière (cibles atteintes en passant par elle, hôtes trouvés par « Rechercher un pivot »). Un clic l'affiche, un autre le masque.
+
 **⬆ Mise à jour.** `chocoscan update` fait le `git pull` dans ton clone et réinstalle. Il n'écrase jamais tes propres changements (`git pull --ff-only`) et ne demande jamais sudo.
 
 **🗺 Vue d'ensemble.** Toutes les cibles de la session : totaux (jobs en cours, user / root,

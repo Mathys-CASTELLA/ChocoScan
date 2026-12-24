@@ -1314,3 +1314,15 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 #find-list { max-height: 50vh; overflow: auto; margin-top: 8px; }
 #find-list .find-item { display: flex; gap: 10px; width: 100%; text-align: left; background: transparent; color: inherit; border: 0; box-shadow: none; }
 #find-list .find-item.active, #find-list .find-item:hover { background: rgb(127 160 255 / .18); }
+
+/* « Chemin d'attaque » : petit encart en haut de la colonne de droite */
+.path-body { max-height: 34vh; overflow-y: auto; margin-top: .5rem; }
+.path-node { display: flex; align-items: center; gap: .5rem; font-size: .85rem; padding: .25rem .5rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.path-node.current { border-color: var(--accent-border); background: var(--accent-soft); }
+.path-node button.path-name { border: 0; background: transparent; padding: 0; color: inherit; font-weight: 600; }
+.path-node button.path-name:hover { text-decoration: underline; }
+.path-name { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.path-link { margin-left: 1rem; padding: .15rem 0 .15rem .7rem; border-left: 2px solid var(--ok); font-size: .76rem; color: var(--muted); }
+.path-link.todo { border-left: 2px dashed var(--line); }
+.path-behind { margin: .25rem 0 0 1rem; display: flex; flex-direction: column; gap: .25rem; }
+.path-behind > div > .path-link { margin-left: .5rem; }

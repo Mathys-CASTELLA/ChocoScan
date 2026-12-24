@@ -19,6 +19,7 @@ async function init() {
   setupIp();
   setupAlerts();
   setupFind();
+  setupPath();
   $("#prefs-btn").onclick = prefsDialog;
   $("#remote-btn").onclick = remoteDialog;
   if ($("#brand-mascot")) $("#brand-mascot").onclick = noctaliGalleryDialog;

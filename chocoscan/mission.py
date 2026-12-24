@@ -167,6 +167,31 @@ def chain(states: dict[str, State]) -> dict:
     return {"nodes": nodes, "edges": edges}
 
 
+def attack_path(states: dict[str, State], name: str, net_map: dict | None = None) -> dict:
+    """Le chemin jusqu'à une cible et ce qu'il y a derrière : cibles liées, puis hôtes vus sur son réseau."""
+    st = states[name]
+    group = members(states, st.mission) if st.mission else {name: st}
+    data = chain(group)
+    nodes = {n["name"]: n for n in data["nodes"]}
+    why: dict[tuple[str, str], list[str]] = {}
+    for e in data["edges"]:
+        why.setdefault((e["from"], e["to"]), []).append("pivot" if e["kind"] == "pivot" else f"🔑 {e['label']}")
+
+    before, cur = [], nodes[name]["parent"]
+    while cur:
+        before.insert(0, nodes[cur])
+        cur = nodes[cur]["parent"]
+    behind = [{**n, "why": ", ".join(why.get((name, n["name"]), []))} for n in data["nodes"] if n["parent"] == name]
+
+    # Hôtes repérés par « Rechercher un pivot » : ceux que ta machine ne voit pas et qui ne sont pas déjà des cibles
+    net_map = net_map or {}
+    known = {s.target for s in group.values()}
+    known |= {ip for i in net_map.get("interfaces", []) for ip in i.get("ips", [])}
+    seen = [{"ip": t["ip"], "why": t.get("why", "")} for t in net_map.get("targets", [])
+            if not t.get("reachable") and t["ip"] not in known]
+    return {"name": name, "before": before, "machine": nodes[name], "behind": behind, "seen": seen}
+
+
 def all_chains(states: dict[str, State]) -> list[dict]:
     """Une carte par mission d'au moins deux cibles, pour la vue d'ensemble."""
     names = sorted({st.mission for st in states.values() if st.mission})
