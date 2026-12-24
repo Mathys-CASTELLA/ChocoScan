@@ -188,6 +188,89 @@ def is_root(account: str) -> bool:
     return name in _ROOT_NAMES or name.rpartition("\\")[2] in ("administrator", "administrateur")
 
 
+# ── Comment ce shell est passé root (pour le carnet) ──────────────────────────
+
+# « www-data@box:/tmp$ sudo vim », « [bob@box ~]$ id », « (venv) bob@box:~$ … »
+_TYPED_RE = re.compile(r"^(?:\([^)\n]{1,40}\) ?)?\[?([A-Za-z_][\w.-]*)@[A-Za-z0-9][\w.-]*[: ][^\n$#]{0,200}[$#] ?(.*)$")
+_BARE_RE = re.compile(r"^([$#]) (.*)$")                     # invite d'un `sh` sans TTY
+_ROOT_ID_RE = re.compile(r"\buid=0\(root\)")
+# Regarder autour de soi ne fait pas passer root : la commande d'avant compte
+_LOOKING_RE = re.compile(r"^(?:id|whoami|ls|ll|la|cd|pwd|clear|reset|cat|less|more|head|tail|file|stat|which|echo|hostname|"
+                         r"uname|env|exit|export|stty|ps|ss|netstat|ip|ifconfig|history|sudo -l|sudo -ll)\b")
+_ROOT_LOOK_RE = re.compile(r"id|whoami|cat /root/\S+|ls(?: -\w+)? /root/?")
+_ESCAPE_RE = re.compile(r"\x1b\[([0-9;?]*)([ -/]*[@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>]")
+
+
+def _as_shown(raw: str) -> str:
+    """La ligne telle qu'on la lit à l'écran, une fois appliqués les retours arrière et les flèches."""
+    buf: list[str] = []
+    pos = i = 0
+    while i < len(raw):
+        m = _ESCAPE_RE.match(raw, i)
+        if m:
+            i = m.end()
+            n = int(m.group(1)) if (m.group(1) or "").isdigit() else 1
+            op = m.group(2)
+            if op == "K":
+                if m.group(1) in ("", "0"):
+                    del buf[pos:]
+                elif m.group(1) == "2":
+                    buf[:] = [" "] * pos
+            elif op == "C":
+                pos = min(pos + n, len(buf))
+            elif op == "D":
+                pos = max(0, pos - n)
+            elif op == "P":
+                del buf[pos:pos + n]
+            elif op == "@":
+                buf[pos:pos] = [" "] * min(n, 500)
+            continue
+        c = raw[i]
+        i += 1
+        if c == "\b":
+            pos = max(0, pos - 1)
+        elif c == "\r":
+            pos = 0
+        elif c >= " ":
+            buf[pos:pos + 1] = [c]
+            pos += 1
+    return "".join(buf)
+
+
+def escalation(log: str, clean) -> str:
+    """La dernière commande tapée sans être root juste avant que ce shell réponde en root. Vide s'il n'est
+    jamais passé root, ou s'il l'était dès le départ. `clean` retire les codes couleur."""
+    last, user_seen, named = "", False, False
+    for raw in log.split("\n"):
+        raw = raw.rstrip("\r")
+        if not ("$" in raw or "#" in raw or "uid=0" in raw):
+            continue
+        line = clean(raw).replace("\r", "").replace("\b", "")
+        m = _TYPED_RE.match(line)
+        bare = None if m or named else _BARE_RE.match(line)
+        if m or bare:
+            if "\b" in raw or "\x1b[" in raw or "\r" in raw:             # ligne corrigée au clavier
+                shown = _as_shown(raw)
+                m = m and _TYPED_RE.match(shown) or m
+                bare = bare and _BARE_RE.match(shown) or bare
+            typed = (m.group(2) if m else bare.group(2)).strip()
+            if m:
+                named = True
+                root = is_root(m.group(1))
+            else:                       # « # » ouvre aussi un commentaire : il faut un indice de plus
+                root = bare.group(1) == "#" and _ROOT_LOOK_RE.fullmatch(typed) is not None
+                if bare.group(1) == "#" and not root:
+                    continue
+            if root:
+                return last if user_seen else ""
+            user_seen = True
+            if typed and not _LOOKING_RE.match(typed):
+                last = typed[:500]
+        elif user_seen and last and _ROOT_ID_RE.search(line):
+            return last
+    return ""
+
+
 def live_shell(ws, jobs: list[dict], clean) -> dict | None:
     """`{user, root}` du shell actif s'il répond, sinon None. `clean` retire les codes couleur."""
     view = sessions(ws, jobs)

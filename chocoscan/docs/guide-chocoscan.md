@@ -28,6 +28,7 @@ Le point de départ de chaque box : carte des ports par catégorie (web, SMB/AD,
 
 - [ ] Lancer la Recon complète >> Nmap, puis WhatWeb et ffuf sur chaque URL, vhosts si un domaine est défini, puis searchsploit sur les versions. Un clic sur « Go » dans les prochaines actions, ou le playbook dans l'onglet Recon. {auto: nmap-quick}
 - [ ] Suivre les prochaines actions >> Elles changent avec ce qui est trouvé : fuzzer le web, énumérer SMB/AD, vérifier les CVE, tester un identifiant, mot de passe repéré dans une description AD…
+- [ ] Regarder « 📓 Déjà vu » >> Le panneau apparaît quand la cible ressemble à une box que tu as déjà faite : ce qui y avait marché, avec les commandes à l'adresse de ta nouvelle cible. Tout le carnet : Ctrl+K, puis « carnet ».
 - [ ] Scanner tous les ports >> Nmap rapide ne voit que le top 1000 : lance « Nmap tous les ports » en parallèle. {auto: nmap-full}
 
 ## 4. Lancer un outil
@@ -98,6 +99,7 @@ L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réut
 ## 11. Finir la box
 
 - [ ] Exporter le rapport >> Onglet Workspace & rapport : services, résultats, CVE vérifiées, identifiants et notes en Markdown, prêt pour un writeup ou un rapport.
+- [ ] Écrire ce que tu en retiens >> Une phrase, demandée sur le tableau de bord une fois la box rootée (ou dans Journal & writeup). Le carnet te la ressortira sur une box qui ressemble à celle-ci.
 - [ ] Sauvegarder le workspace >> Bouton « 💾 Sessions » : un point de reprise daté (résultats, identifiants, notes, jobs), à restaurer plus tard, copier en nouvelle cible ou exporter en .zip pour un autre PC. Facultatif : la cible s'enregistre déjà toute seule. :: chocoscan session sauver NOM -m "fin de la box"
 
 ## En cas de problème

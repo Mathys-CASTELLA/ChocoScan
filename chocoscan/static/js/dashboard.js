@@ -139,6 +139,7 @@ function renderDashboard(d) {
     h("div", { class: "dash-row" },
       h("div", { class: "panel grow" }, h("h3", {}, "Avancement"), steps),
       h("div", { class: "panel next" }, h("h3", {}, "Prochaines actions"), actions)),
+    carnetBlock(),
     questsOn() && (footIn || (S.state.services || []).length || (S.state.findings || []).length) ? questsBlock() : null,
     b ? newsPanel(d) : null,
     b && !d.hosts.length ? bountyMap(d) : h("div", { class: "panel" }, h("h3", {}, "Carte de la cible"), ...hosts),

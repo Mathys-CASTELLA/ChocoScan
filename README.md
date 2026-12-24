@@ -58,6 +58,7 @@ les labs, le bug bounty et les missions autorisées.*
 | 🤖 **Mode IA** | Claude, Gemini, DeepSeek ou un modèle local : prochaines actions, analyse d'un résultat, tri d'un linpeas, et un **pas à pas guidé** pour apprendre. Rien ne part sans ton clic. |
 | 🛡️ **Des garde-fous partout** | Un scope par cible, et un scope Wi-Fi, cloud et OSINT. Aucune commande ne passe par un shell. |
 | 📝 **Journal et writeup** | Chaque commande horodatée ; export d'un **writeup HTB** ou d'une **trame de rapport de pentest** en Markdown. |
+| 📓 **Carnet entre les boxes** | Une techno déjà croisée sur une ancienne box : ChocoScan te ressort ce qui y avait marché, commande adaptée à ta nouvelle cible. |
 | 🪟 **Linux et Windows** | Sur Kali comme sous Windows : les outils qui existent pour Windows tournent en natif, les autres sont lancés dans **Kali (WSL2)**, sans rien changer dans l'interface. |
 | 🧩 **Extensible** | Ajoute un outil depuis l'interface, un fichier YAML ou un simple lien GitHub. |
 
@@ -1088,6 +1089,24 @@ chemins raccourcis et **flags masqués** par défaut.
 
 <p align="center"><img src="docs/img/writeup.png" width="620" alt="Export du writeup HTB"><br><sub><i>Export du writeup HTB</i></sub></p>
 
+**Carnet entre les boxes.** Chaque box CTF où quelque chose a marché a sa page, remplie toute seule à partir
+du journal et des shells : l'accès, le passage root (la commande tapée juste avant de devenir root), les CVE
+confirmées, les mots de passe cassés. Quand la cible en cours partage une techno, une CVE ou une piste
+d'élévation avec une ancienne box, le panneau **📓 Déjà vu** apparaît sur le tableau de bord (et dans
+Post-exploitation pour une piste d'élévation) :
+
+- les commandes sont déjà réécrites avec l'adresse et le domaine de ta cible, et ton `LHOST` ; survole-en une
+  pour voir l'originale. Rien ne part tout seul : **Copier**, puis à toi de jouer ;
+- si la version n'est pas la même ici, c'est écrit à côté, car ce qui marchait là-bas ne marchera peut-être pas ;
+- plus une techno est rare dans tes boxes, plus elle compte. Un SSH et un Apache en commun ne font rien ressortir.
+
+Une fois la box rootée, ChocoScan te demande en une phrase ce que tu en retiens. Elle ressort avec le reste,
+s'ajoute au writeup HTB et se modifie dans **Journal & writeup**. Tout le carnet se parcourt et se cherche depuis
+**Tout le carnet** ou **Ctrl+K**. Il reste sur ton PC, sans les flags, et rien n'y vient d'une cible en mode réel
+ou bug bounty.
+
+<p align="center"><img src="docs/img/carnet.png" width="720" alt="Déjà vu : une ancienne box qui ressemble à la cible, avec ce qui y a marché et les commandes adaptées"><br><sub><i>Déjà vu : une ancienne box qui ressemble à la cible, avec ce qui y a marché et les commandes adaptées</i></sub></p>
+
 **Workspace & rapport.** Domaine, scope, exclusions, services, URLs et tous les résultats de la cible au même endroit, avec leurs exports et le bouton **💾 Sauvegarder la session**.
 
 <p align="center"><img src="docs/img/workspace-rapport.png" width="820" alt="Workspace & rapport : fiche complète de la cible"><br><sub><i>Workspace & rapport : fiche complète de la cible</i></sub></p>
@@ -1313,6 +1332,7 @@ chocoscan/
 ├── remote.py       « Suivre ailleurs » (accès local temporaire, QR code)
 ├── clienterrors.py erreurs JS de l'interface : terminal du serveur et logs/interface.log
 ├── journal.py, report.py   journal de bord, exports Markdown
+├── carnet.py       carnet entre les boxes : ce qui a marché avant, rapproché de la cible en cours
 ├── sessions.py     sauvegardes de session : historique, restauration, copie, export / import .zip
 ├── docs.py, docs/  pense-bêtes et progression par cible
 ├── installer.py, toolinstall.py   installation depuis GitHub et bouton « Installer »
@@ -1340,7 +1360,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # environ 660 tests (aussi lancés sous Windows par GitHub Actions)
+pytest                    # environ 1 250 tests (aussi lancés sous Windows par GitHub Actions)
 ```
 
 **Un bug d'interface ne passe plus inaperçu.** Une erreur JavaScript non rattrapée (bouton qui
@@ -1356,7 +1376,7 @@ Rien ne sort de la machine. Sans Playwright, ces tests sont ignorés.
 
 ```bash
 pip install -e '.[dev,e2e]' && playwright install chromium
-pytest tests/e2e          # environ 30 secondes, sous Linux
+pytest tests/e2e          # environ une minute, sous Linux
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil, les garde-fous (scopes, bug

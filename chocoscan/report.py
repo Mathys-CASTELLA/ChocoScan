@@ -246,6 +246,8 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
             lines += ["## Notes", "", state.notes.strip(), ""]
         lines += phase_sections("##")
         lines += ["## Flags", ""] + flag_lines()
+        if state.lesson.strip():
+            lines += ["## À retenir", "", state.lesson.strip(), ""]
         lines += ["## Chronologie", ""] + timeline()
         return "\n".join(lines) + "\n"
 

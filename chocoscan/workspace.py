@@ -201,6 +201,7 @@ class State:
     quest_done: list[str] = field(default_factory=list)           # quêtes secondaires cochées à la main
     quest_hidden: list[str] = field(default_factory=list)         # quêtes secondaires masquées
     quests_on: bool = True                                        # mode quête affiché (bouton en haut)
+    lesson: str = ""                                              # « À retenir », pour le carnet (carnet.py)
 
     def to_dict(self) -> dict:
         """Comme dataclasses.asdict, sans recopier chaque valeur (long avec des milliers de résultats) :
@@ -562,7 +563,7 @@ class Workspace:
 # ── La box a une nouvelle adresse ─────────────────────────────────────────────
 
 # Ce qui raconte le passé garde l'ancienne adresse
-_PAST_FIELDS = {"journal", "notes", "ai_notes", "ai_steps", "privesc", "proofs"}
+_PAST_FIELDS = {"journal", "notes", "ai_notes", "ai_steps", "privesc", "proofs", "lesson"}
 
 
 def address_swapper(old: str, new: str):

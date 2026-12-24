@@ -10,6 +10,7 @@ function findEntries() {
   const hidden = (t) => bounty && ((t.access && t.access.id !== "anon") || t.nobounty);   // comme dans les onglets
   return [
     ...Object.entries(phases).map(([id, label]) => ({ kind: "Onglet", name: label, where: "", extra: id, open: () => goTab(id) })),
+    { kind: "Fenêtre", name: "Carnet", where: "", extra: "déjà vu anciennes boxes à retenir", open: carnetDialog },
     ...S.reg.tools.filter((t) => t.phase in phases && !hidden(t)).map((t) => ({
       kind: "Outil", name: t.name, where: phases[t.phase], extra: `${t.id} ${t.cmd || ""} ${t.help || ""}`, off: !t.installed,
       // Rien ne part d'ici : la fenêtre « Lancer » (ou d'installation) s'ouvre, le clic reste le tien

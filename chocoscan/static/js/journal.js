@@ -178,7 +178,7 @@ function journalBlock() {
     h("span", { class: "chip" }, `🏁 ${entries.filter((e) => e.kind === "flag").length} flag(s)`),
     h("span", { class: "muted" }, `${entries.filter((e) => e.kind === "job").length} commande(s) · ${span >= 60 ? `${Math.floor(span / 60)} h ${String(span % 60).padStart(2, "0")}` : `${span} min`} depuis le début · ${st.target}`));
 
-  return h("div", {}, addPanel, exportPanel,
+  return h("div", {}, addPanel, st.mode === "ctf" ? lessonPanel() : null, exportPanel,
     h("div", { class: "panel" }, h("h3", {}, "Journal de bord"), summary, filters,
       shown.length ? h("ul", { class: "journal" }, shown.slice(0, 400).map(item))
         : h("p", { class: "muted" }, "Rien ici pour l'instant : lance un outil, épingle une ligne de console ou ajoute une note.")));

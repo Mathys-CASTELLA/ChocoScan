@@ -1299,6 +1299,18 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 .poc-box:not(:empty) { margin-top: .4rem; }
 .poc-code { background: var(--panel2); padding: .5rem; border-radius: var(--radius-sm); max-height: 20rem; overflow: auto; font-size: .74rem; white-space: pre; }
 
+/* ── Carnet : ce qui a marché sur les anciennes boxes ── */
+.carnet-card { border-top: 1px solid var(--line); padding: .5rem 0; }
+.carnet-card p { margin: .2rem 0; }
+.carnet-card .fold { margin-top: .35rem; }
+.carnet-card .fold > summary { color: var(--muted); font-size: .82rem; }
+.carnet-card > summary .small { margin-left: .5rem; }
+.carnet-lesson { background: var(--accent-soft); border-radius: var(--radius-sm); padding: .35rem .5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.carnet-step { margin: .4rem 0; padding-left: .5rem; border-left: 2px solid var(--line); }
+.carnet-step.here { border-left-color: var(--accent); }
+.carnet-step .j-detail { max-height: 12rem; overflow: auto; }
+.carnet-step .quest-cmd { margin-block: .2rem 0; }
+
 /* « Rechercher » : la barre d'onglet et ce qu'elle a trouvé */
 .search-bar { margin: 6px 0 10px; }
 .found ul { margin: 6px 0 0; padding-left: 4px; list-style: none; max-height: 220px; overflow: auto; }
