@@ -604,6 +604,27 @@ def merge_users(state: State, users: list[DomUser]) -> int:
     return added
 
 
+# Ce que nmap écrit d'un service quand il reconnaît le système : « Ubuntu Linux », « for_Windows »…
+LINUX_RE = re.compile(r"linux|ubuntu|debian|raspbian|centos|red ?hat|fedora|alpine|\bsamba\b", re.I)
+WINDOWS_RE = re.compile(r"windows|microsoft", re.I)
+# Kerberos, catalogue global, RPC Windows, WinRM : un Windows, ou un domaine (même servi par Samba)
+WINDOWS_PORTS = {88, 135, 464, 593, 3268, 3269, 5985, 5986}
+
+
+def linux_only(state: State) -> bool:
+    """
+    Vrai si la cible est reconnue comme Linux : l'Active Directory n'a alors rien à faire dans sa
+    progression. Au moindre signe de Windows ou de domaine, ou si une des machines d'une cible
+    réseau n'est pas identifiée, la réponse est non.
+    """
+    marks: dict[str, str] = {}
+    for s in state.services:
+        if s.port in WINDOWS_PORTS:
+            return False
+        marks[s.host] = " ".join([marks.get(s.host, ""), s.product, s.version, s.extrainfo, *s.cpe])
+    return bool(marks) and all(LINUX_RE.search(m) and not WINDOWS_RE.search(m) for m in marks.values())
+
+
 def serves_domain(state: State, ip: str, domain: str = "") -> bool:
     """
     Vrai si le domaine désigne cette machine : ses URLs passent alors sur le nom. Sur une cible

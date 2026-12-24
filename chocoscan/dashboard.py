@@ -10,7 +10,7 @@ import time
 from chocoscan import hostsfile
 from chocoscan.cves import CONFIRMED, PROBABLE, VERIFY
 from chocoscan.parsers.nmap import is_http, service_url
-from chocoscan.workspace import FUZZ_SOURCES, SUSPICIOUS_DESC, serves_domain
+from chocoscan.workspace import FUZZ_SOURCES, SUSPICIOUS_DESC, linux_only, serves_domain
 
 CATEGORIES = [
     # (id, libellé, noms de service, ports)
@@ -71,11 +71,14 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
         })
 
     # ── Avancement des phases ─────────────────────────────────────────────────
+    linux = linux_only(state)
     phases = []
     for pid, label in registry.phases.items():
         pj = [j for j in jobs if job_phase(j, registry) == pid]
         if pid == "ad" and state.mode == "bounty" and not pj:
             continue                       # pas d'Active Directory en bug bounty
+        if pid == "ad" and linux:
+            continue                       # ni sur une cible Linux, même si l'énumération SMB a tourné
         if pid == "wifi" and not pj and (state.mode == "bounty" or not state.wifi_scope):
             continue                       # le Wi-Fi n'apparaît qu'une fois utilisé
         if pid == "cloud" and not pj and not state.cloud_scope:
@@ -134,9 +137,10 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
             actions.append({"label": "Chercher des vhosts", "why": f"domaine {state.domain} défini",
                             "kind": "tool", "target": "ffuf-vhosts"})
         if ports & ENUM_PORTS and not any(p["id"] == "enum" and p["status"] != "à faire" for p in phases):
-            actions.append({"label": "Lancer l'énumération SMB / AD", "why": "ports SMB, LDAP, NFS ou SNMP ouverts",
+            actions.append({"label": "Lancer l'énumération SMB" + ("" if linux else " / AD"),
+                            "why": "ports SMB, LDAP, NFS ou SNMP ouverts",
                             "kind": "playbook", "target": "enum-smb-ad"})
-        if ports & {88, 389, 3268} and not ran & {"kerbrute-users", "bloodhound", "asrep-roast"}:
+        if ports & {88, 389, 3268} and not linux and not ran & {"kerbrute-users", "bloodhound", "asrep-roast"}:
             why = "Kerberos/LDAP ouverts : contrôleur de domaine"
             if not state.domain:
                 why += " (définis d'abord le domaine)"
@@ -176,13 +180,13 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
     untested = [c for c in state.creds if c.valid is None]
     if untested:
         actions.append({"label": f"Tester {len(untested)} identifiant(s)",
-                        "why": "réutilisation sur SMB, WinRM, LDAP, MSSQL, RDP, SSH…",
+                        "why": "réutilisation sur " + ("SSH, FTP, SMB…" if linux else "SMB, WinRM, LDAP, MSSQL, RDP, SSH…"),
                         "kind": "playbook" if state.services else "tab",
                         "target": "reuse-creds" if state.services else "creds"})
 
     nuclei = [f for f in state.findings if f.source == "nuclei"]
     return {
-        "target": state.target, "domain": state.domain, "mode": state.mode,
+        "target": state.target, "domain": state.domain, "mode": state.mode, "linux": linux,
         "bounty": {
             "subdomains": len(state.subdomains),
             "live": len(state.urls),
@@ -215,7 +219,7 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
             "users": n_users,
             "creds_valid": len([c for c in state.creds if c.valid]),
         },
-        "categories": [{"id": c[0], "label": c[1]} for c in CATEGORIES] + [{"id": "other", "label": "Autres"}],
+        "categories": [{"id": c[0], "label": "SMB" if linux and c[0] == "ad" else c[1]} for c in CATEGORIES] + [{"id": "other", "label": "Autres"}],
         "hosts": list(hosts.values()),
         "phases": phases,
         "actions": actions[:6],

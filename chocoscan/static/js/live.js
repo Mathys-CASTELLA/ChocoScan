@@ -60,7 +60,7 @@ function connect() {
       refreshShells();
     } else if (msg.type === "flag_detected" && msg.workspace === S.ws) {
       showFlagBanner(msg);
-      toast(`🏁 Flag détecté (${msg.kind || "flag"}) dans le shell !`);
+      toast(msg.noted ? `🏁 ${msg.label} noté dans le journal` : "🏁 Un flag, peut-être : à confirmer au-dessus de la console");
     } else if (msg.type === "jobs" && msg.workspace === S.ws) {
       await refreshJobs();
     } else if (msg.type === "state" && msg.workspace === S.ws) {

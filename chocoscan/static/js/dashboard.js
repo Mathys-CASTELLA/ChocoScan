@@ -46,7 +46,7 @@ function autopilotBar(d) {
     h("div", { class: "grow" }, h("strong", {}, "🚀 Pilote automatique"),
       h("div", { class: "muted small" }, reel
         ? "Disponible en mode CTF seulement : en mode réel ou bug bounty, tu choisis ce que tu lances."
-        : "Recon complète, puis énumération SMB/AD, Active Directory et réutilisation des identifiants selon ce qui est trouvé, puis tous les ports. Un rapport résume tout à la fin.")),
+        : `Recon complète, puis énumération${d.linux ? "" : " SMB/AD, Active Directory"} et réutilisation des identifiants selon ce qui est trouvé, puis tous les ports. Un rapport résume tout à la fin.`)),
     h("span", { class: "ap-reports" }),
     h("button", { onclick: startAutopilot, disabled: reel || d.busy,
       title: d.busy ? "Un playbook tourne déjà" : "" }, "Tout lancer"));
@@ -171,5 +171,5 @@ function flagsPanel() {
       ? h("div", { class: "row left" }, flags.map((f) => h("span", { class: "badge", title: f.detail || f.text },
           `${f.text}${f.detail ? " · " + f.detail.slice(0, 18) + (f.detail.length > 18 ? "…" : "") : ""}`,
           f.detail ? h("button", { class: "ghost small", onclick: () => copy(f.detail), title: "Copier le flag" }, "⧉") : null)))
-      : h("p", { class: "muted small" }, "Aucun flag enregistré. Les flags lus dans un shell (user.txt, root.txt, HTB{…}) sont détectés automatiquement dans la console."));
+      : h("p", { class: "muted small" }, "Aucun flag enregistré. Les flags lus dans un shell (user.txt, root.txt, HTB{…}) se notent tout seuls."));
 }

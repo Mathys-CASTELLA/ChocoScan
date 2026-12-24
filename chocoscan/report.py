@@ -165,6 +165,8 @@ def writeup(state: State, jobs: list[dict], phases: dict[str, str] | None = None
             out += [f"**{when(e.ts)} · {label}** : {e.text}", ""]
             if e.detail and e.kind != "port":          # les ports sont déjà dans le tableau
                 out += _fence(e.detail, "bash" if e.kind in ("foothold", "privesc") else "text") + [""]
+            elif e.kind == "foothold" and e.command:   # shell noté tout seul : la commande qui l'a ouvert
+                out += _fence(_clean_command(e.command, e.job, job_tool.get(e.job, ""), jobs_dir), "bash") + [""]
         return out
 
     def phase_sections(level: str) -> list[str]:

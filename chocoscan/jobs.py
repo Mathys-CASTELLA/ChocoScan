@@ -130,7 +130,8 @@ class Job:
 
 SHELL_CONNECT_RE = re.compile(
     r"(?i)(?:connect(?:ion)?\s+(?:received|from)|connect to \[|Microsoft Windows \[Version|"
-    r"Windows PowerShell|PS [A-Za-z]:\\|uid=\d+\(|^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+:[^$#]*[$#])",
+    r"Windows PowerShell|PS [A-Za-z]:\\|uid=\d+\(|^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+:[^$#]*[$#]|"
+    r"^\[[\w.-]+@[\w.-]+ [^\]\n]*\][$#]|^Last login: |Launching semi-interactive shell)",
     re.M,
 )
 DIAG_ERR_RE = re.compile(
@@ -395,8 +396,9 @@ class JobManager:
         from chocoscan import postexploit
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         is_shell = shells.is_shell_job({"tool": tool.id})
-        seen_flags: set[str] = set()
-        recent_plain = ""
+        watch = shells.AccessWatch(job.to_dict()) if is_shell else None
+        flags: dict[str, bool] = {}        # flag -> noté dans le journal (faux : attend un clic)
+        noted, recent_plain = "", ""
         fresh = asyncio.Event()
         if tool.parser in LIVE_PARSERS:
             self._live[job.id] = asyncio.create_task(self._live_results(ws, tool, job, log_path, out_base, fresh))
@@ -423,11 +425,26 @@ class JobManager:
                                           "info": line[:160]})
                             self.publish({"type": "job", "job": job.to_dict()})
                     if is_shell:
+                        before = watch.text
+                        if access := watch.feed(plain, job.shell_connected):
+                            noted = await self._note(ws, "", lambda st, old=noted, was=before: journal.note_access(
+                                st, job, access, old, was))
                         recent_plain = (recent_plain + plain)[-4000:]
                         for fl in postexploit.detect_flags(recent_plain):
-                            if fl["flag"] not in seen_flags:
-                                seen_flags.add(fl["flag"])
+                            if flags.get(fl["flag"]):
+                                continue
+                            source = postexploit.flag_source(recent_plain, fl["flag"])
+                            if source is None and fl["flag"] in flags:
+                                continue                    # déjà signalé, toujours à confirmer
+                            flags[fl["flag"]] = source is not None
+                            if source is None:
                                 self.publish({"type": "flag_detected", "job": job.id, "workspace": ws.name, **fl})
+                                continue
+                            label, root = source
+                            if await self._note(ws, False, lambda st: journal.note_flag(st, job, label, fl["flag"], root)):
+                                self.publish({"type": "flag_detected", "job": job.id, "workspace": ws.name,
+                                              "flag": fl["flag"], "label": label, "noted": True,
+                                              "kind": "root" if root else "user" if label.startswith("user") else "flag"})
             tail = decoder.decode(b"", final=True)
             if tail:
                 self.publish({"type": "output", "job": job.id, "data": tail, "pos": log.tell()})
@@ -454,6 +471,16 @@ class JobManager:
         self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
         # (l'événement « fini » est levé par _pump, après le parseur : l'étape suivante voit les résultats)
+
+    async def _note(self, ws, default, write):
+        """Écrit dans le journal pendant que le shell tourne. Un souci de journal ne coupe jamais la console."""
+        out = [default]
+        try:
+            await asyncio.to_thread(ws.update, lambda st: out.__setitem__(0, write(st)))
+        except Exception:
+            return default
+        self.publish({"type": "state", "workspace": ws.name})
+        return out[0]
 
     def _stop_live(self, job_id: str) -> None:
         task = self._live.pop(job_id, None)

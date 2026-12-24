@@ -146,7 +146,7 @@ function journalBlock() {
       const vis = J.showFlag.has(e.id);
       detail = h("code", { class: "j-flag", title: "Afficher / masquer", onclick: () => { vis ? J.showFlag.delete(e.id) : J.showFlag.add(e.id); render(); } },
         vis ? e.detail : "•".repeat(12));
-    } else if (e.kind === "job") {
+    } else if (e.kind === "job" || (e.kind === "foothold" && e.command && !e.detail)) {
       detail = h("div", {}, e.detail ? h("div", { class: "muted small" }, e.detail) : null,
         e.command ? h("div", { class: "n-body" }, h("code", {}, e.command), h("button", { class: "ghost small", onclick: () => copy(e.command) }, "Copier")) : null);
     } else if (e.detail) {
