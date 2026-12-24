@@ -8,7 +8,18 @@ const REP = { ws: null, cur: null, items: [], sel: null };
 function repDefault() {
   const st = S.state;
   const host = st.domain || st.target;
-  return { method: "GET", url: `http://${host}/`, headers: "", body: "", follow: false, insecure: true, raw: false };
+  return { method: "GET", url: `http://${host}/`, headers: "", body: "", follow: false, insecure: true, raw: false,
+           basicAuthUser: "", basicAuthPassword: "", fileField: "file", fileName: "", fileContentType: "", file: null };
+}
+
+// Fichier choisi -> base64 (le navigateur l'encode lui-même, pas de découpage manuel à faire).
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1] || "");
+    r.onerror = () => reject(new Error("Fichier illisible"));
+    r.readAsDataURL(file);
+  });
 }
 
 // Chemin brut d'une URL (tel quel, sans normaliser) : après l'authority.
@@ -25,10 +36,19 @@ function repCurl(q) {
   if (q.insecure) parts.push("-k");
   if (q.raw) parts.push("--path-as-is");   // mode brut : ne pas normaliser le chemin
   if (q.follow && !q.raw) parts.push("-L");
-  if (q.method !== "GET") parts.push("-X", q.method);
+  if (q.basicAuthUser) parts.push("-u", sq(`${q.basicAuthUser}:${q.basicAuthPassword || ""}`));
+  if (q.method !== "GET" && !(q.file && q.method === "POST")) parts.push("-X", q.method);
   for (const l of q.headers.split("\n").map((x) => x.trim()).filter(Boolean)) parts.push("-H", sq(l));
   if (S.state.header) parts.push("-H", sq(S.state.header));
-  if (q.body) parts.push("--data-binary", sq(q.body));
+  if (q.file) {
+    // -F @fichier lit sur TON disque : lance curl depuis le dossier qui contient ce fichier (même nom).
+    for (const l of q.body.split("\n").map((x) => x.trim()).filter(Boolean)) {
+      const [name, ...rest] = l.split("=");
+      if (name) parts.push("-F", sq(`${name}=${rest.join("=")}`));
+    }
+    const ctype = q.fileContentType ? `;type=${q.fileContentType}` : "";
+    parts.push("-F", sq(`${q.fileField || "file"}=@${q.file.name};filename=${q.fileName || q.file.name}${ctype}`));
+  } else if (q.body) parts.push("--data-binary", sq(q.body));
   parts.push(sq(q.url));
   return parts.join(" ");
 }
@@ -54,19 +74,43 @@ async function repeaterDialog(prefill = null) {
   const resp = h("div", { class: "rep-pane" });
   const hist = h("div", { class: "rep-hist" });
 
+  const baUser = h("input", { class: "mono", value: q.basicAuthUser || "", placeholder: "utilisateur", spellcheck: "false" });
+  const baPass = h("input", { type: "password", class: "mono", value: q.basicAuthPassword || "", placeholder: "mot de passe" });
+  const fileFieldIn = h("input", { class: "mono", value: q.fileField || "file", placeholder: "file", spellcheck: "false" });
+  const fileNameIn = h("input", { class: "mono", value: q.fileName || "", placeholder: "nom envoyé (ex. shell.php.jpg)", spellcheck: "false" });
+  const fileTypeIn = h("input", { class: "mono", value: q.fileContentType || "", placeholder: "Content-Type (ex. image/jpeg)", spellcheck: "false" });
+  let pickedFile = q.file || null;
+  const fileLabel = h("span", { class: "muted small" }, pickedFile ? pickedFile.name : "aucun fichier choisi");
+  const fileIn = h("input", { type: "file", title: "Envoyé en multipart/form-data, octets inchangés" });
+  fileIn.onchange = (e) => {
+    pickedFile = e.target.files[0] || null;
+    fileLabel.textContent = pickedFile ? pickedFile.name : "aucun fichier choisi";
+    if (pickedFile && !fileNameIn.value) fileNameIn.value = pickedFile.name;
+    read();
+  };
+  const clearFile = h("button", { class: "ghost small", title: "Retirer le fichier", onclick: () => {
+    pickedFile = null; fileIn.value = ""; fileLabel.textContent = "aucun fichier choisi"; read();
+  } }, "✕");
+
   const read = () => (REP.cur = { method: method.value.trim().toUpperCase() || "GET", url: url.value.trim(),
-    headers: headers.value, body: body.value, follow: follow.checked, insecure: insecure.checked, raw: rawck.checked });
-  [method, url, headers, body].forEach((el) => el.addEventListener("input", read));
+    headers: headers.value, body: body.value, follow: follow.checked, insecure: insecure.checked, raw: rawck.checked,
+    basicAuthUser: baUser.value.trim(), basicAuthPassword: baPass.value, fileField: fileFieldIn.value.trim() || "file",
+    fileName: fileNameIn.value.trim(), fileContentType: fileTypeIn.value.trim(), file: pickedFile });
+  [method, url, headers, body, baUser, baPass, fileFieldIn, fileNameIn, fileTypeIn].forEach((el) => el.addEventListener("input", read));
   [follow, insecure, rawck].forEach((el) => el.addEventListener("change", read));
   // En mode brut, les redirections ne sont jamais suivies : on grise la case.
   const syncRaw = () => { follow.disabled = rawck.checked; };
   rawck.addEventListener("change", syncRaw);
   syncRaw();
   const fill = (r) => {
-    method.value = r.method; url.value = r.url; headers.value = r.headers || ""; body.value = r.body || "";
+    method.value = r.method; url.value = r.url; headers.value = r.headers || ""; body.value = r.binary ? "" : (r.body || "");
     if (r.follow != null) follow.checked = r.follow;
     if (r.insecure != null) insecure.checked = r.insecure;
     if (r.raw != null || "follow" in r) rawck.checked = Boolean(r.raw);
+    baUser.value = r.basicAuthUser || ""; baPass.value = r.basicAuthPassword || "";
+    fileFieldIn.value = r.fileField || "file"; fileNameIn.value = r.fileName || ""; fileTypeIn.value = r.fileContentType || "";
+    pickedFile = r.file || null; fileIn.value = ""; fileLabel.textContent = pickedFile ? pickedFile.name : "aucun fichier choisi";
+    if (r.binary) toast("Corps binaire précédemment envoyé : non réaffiché, réattache le fichier pour le renvoyer");
     syncRaw(); read();
   };
 
@@ -162,7 +206,15 @@ async function repeaterDialog(prefill = null) {
     read();
     sendBtn.disabled = true; sendBtn.textContent = "Envoi…";
     try {
-      const e = await api(`/api/workspaces/${S.ws}/repeater/send`, { method: "POST", body: REP.cur });
+      const { file, basicAuthUser, basicAuthPassword, fileField, fileName, fileContentType, ...rest } = REP.cur;
+      const payload = { ...rest, basic_auth_user: basicAuthUser, basic_auth_password: basicAuthPassword };
+      if (file) {
+        payload.file_b64 = await readFileAsBase64(file);
+        payload.file_field = fileField || "file";
+        payload.file_name = fileName || file.name;
+        payload.file_content_type = fileContentType || file.type || "application/octet-stream";
+      }
+      const e = await api(`/api/workspaces/${S.ws}/repeater/send`, { method: "POST", body: payload });
       REP.sel = e.id; showResponse(e); await loadHistory();
     } catch (err) { toast(err.message, true); }
     finally { sendBtn.disabled = false; sendBtn.textContent = "Envoyer ▶"; }
@@ -205,6 +257,11 @@ async function repeaterDialog(prefill = null) {
     h("div", { class: "rep-line" }, method, methods, url),
     h("label", {}, "En-têtes (un par ligne : « Nom: valeur »)", headers),
     h("label", {}, "Corps", body),
+    h("div", { class: "rep-line" },
+      h("label", {}, "Basic Auth, utilisateur (optionnel)", baUser),
+      h("label", {}, "Basic Auth, mot de passe", baPass)),
+    h("div", { class: "rep-line" }, h("label", { class: "grow" }, "Fichier (multipart/form-data)", fileIn), fileLabel, clearFile,
+      h("label", {}, "Champ", fileFieldIn), h("label", {}, "Nom envoyé", fileNameIn), h("label", {}, "Content-Type", fileTypeIn)),
     h("div", { class: "rep-line" },
       h("label", { class: "chk" }, follow, " Suivre les redirections (dans le scope)"),
       h("label", { class: "chk" }, insecure, " Ignorer le certificat"),

@@ -22,6 +22,7 @@ NT = "aad3b435b51404eeaad3b435b51404ee:58a478135a93ac3bf058a5ea0e8fdb71"
     (NT, "hash NTLM", 1000), ("58a478135a93ac3bf058a5ea0e8fdb71", "hash NTLM", 1000),
     ("5f4dcc3b5aa765d61d8327deb882cf99", "hash", 0),
     ("admin::CORP:1122334455667788:0123456789abcdef0123456789abcdef:0101000000", "hash NetNTLMv2", 5600),
+    ("sha256:50000:g4Pzi6q2hN4+0qkXK3M9bQ==:S4xilj5qY8jq1vQ3p2H9c1b5eQKz3f+2oM9v7bN0y3E=", "hash", 10900),
     ("$6$salt$abc", "hash", 1800), ("$2y$10$abcdefghijklmnopqrstuv", "hash", 3200),
     ("$y$j9T$abc$def", "hash", None), ("pas un hash", "hash", None),
 ])

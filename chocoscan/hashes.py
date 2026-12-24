@@ -25,6 +25,9 @@ PATTERNS = [
     (re.compile(r"^\$krb5tgs\$18\$"), 19700, "Kerberos TGS (AES256)"),
     (re.compile(r"^\$krb5tgs\$17\$"), 19600, "Kerberos TGS (AES128)"),
     (re.compile(r"^[^:]+::[^:]*:[0-9a-fA-F]{16}:[0-9a-fA-F]{32}:[0-9a-fA-F]+$"), 5600, "NetNTLMv2"),
+    # Gitea/Forgejo (algo par défaut) : "sha256:<itérations>:<sel b64>:<hash b64>", format que
+    # produit l'outil gitea2hashcat à partir des colonnes passwd/salt/passwd_hash_algo en base.
+    (re.compile(r"^sha256:\d+:[A-Za-z0-9+/]+=*:[A-Za-z0-9+/]+=*$"), 10900, "PBKDF2-HMAC-SHA256 (Gitea/Forgejo)"),
     (re.compile(r"^\$2[abxy]\$\d\d\$"), 3200, "bcrypt"),
     (re.compile(r"^\$6\$"), 1800, "sha512crypt (Linux)"),
     (re.compile(r"^\$5\$"), 7400, "sha256crypt (Linux)"),

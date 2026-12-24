@@ -551,7 +551,12 @@ Modifie un paramètre et renvoie : chaque envoi est gardé dans l'**historique**
   comme preuve (voir [Preuves liées](#preuves-liées)) ;
 - **🔁 Repeater** sur chaque résultat qui a une URL (ffuf, URLs, nuclei…) pour partir de là ;
 - **Envoi brut** : le chemin part octet pour octet, pour les exploits path-based (IIS/ASP.NET) ;
-- **§FUZZ§ (Intruder)** : une série de 200 variations au plus, avec les écarts de taille surlignés.
+- **§FUZZ§ (Intruder)** : une série de 200 variations au plus, avec les écarts de taille surlignés ;
+- **Fichier (multipart/form-data)** : choisis un fichier, son champ de formulaire, le nom et le
+  Content-Type envoyés (indépendants du fichier réel, pour tester un contournement de filtre
+  d'upload, ex. `shell.php.jpg` en `image/jpeg`) — les octets partent sans réencodage ;
+- **Basic Auth** : utilisateur/mot de passe ajoutent l'en-tête `Authorization` tout seuls (sans
+  écraser un en-tête déjà tapé à la main dans les en-têtes).
 
 Le bouton **🧪 Décodeur** (en haut) traite Base64, PowerShell `-EncodedCommand`, URL, hexadécimal, JWT,
 ViewState, hashes et timestamps.
@@ -814,8 +819,9 @@ l'affiche pour que tu le lises ; **▶ Lancer** l'exécute avec la cible pré-re
 que tu aies vu le code, en restant dans le scope de la mission et sans passer par un shell.
 
 **Triage PrivEsc** : **🔍 Sonder le shell actif** lance des commandes de lecture dans le shell et en
-tire les pistes (sudo, SUID, capabilities, groupes, docker.sock, cron root, ports internes et
-conteneur sous Linux ; privilèges sous Windows). Tu peux aussi coller une sortie à la main.
+tire les pistes (sudo, SUID, capabilities, groupes, docker.sock, cron root, ports internes,
+fichiers et dossiers inscriptibles hors de ton compte, et conteneur sous Linux ; privilèges sous
+Windows). Tu peux aussi coller une sortie à la main.
 
 **📦 Hub de transfert de fichiers** : dépose tes outils, sers-les en HTTP ou en SMB, puis copie la
 commande de téléchargement adaptée à la cible ou envoie-la dans le shell actif.
@@ -827,12 +833,17 @@ seule fois. Si rien ne prouve que c'en est un (un MD5 affiché par `cat`, par ex
 **Secrets de l'environnement** (onglet Accès) aide à ramasser les secrets du process compromis
 une fois le shell obtenu, sans tout taper à la main : des boutons Linux/Windows donnent les
 commandes de lecture (variables d'environnement, `/proc/*/environ`, fichiers de config `.env`,
-`config.php`, `settings.py`…, bases SQLite type `langflow.db`, historiques de shell) et, quand un
-shell tourne, « Lancer » les envoie directement dans la console. Colle ensuite la sortie dans
-« Analyser une sortie » : ChocoScan en extrait les secrets probables (clés d'API, jetons GitHub/JWT,
-clés AWS, URI avec identifiants, clés privées, affectations `NOM=valeur` parlantes), les affiche
-masqués et les enregistre d'un clic dans les Identifiants. Les commandes ne font que lire et rien
-n'est envoyé dehors.
+`config.php`, `settings.py`…, bases SQLite type `langflow.db`, profil Firefox (`logins.json`),
+historiques de shell) et, quand un shell tourne, « Lancer » les envoie directement dans la
+console. Colle ensuite la sortie dans « Analyser une sortie » : ChocoScan en extrait les secrets
+probables (clés d'API, jetons GitHub/JWT, clés AWS, URI avec identifiants, clés privées,
+affectations `NOM=valeur` parlantes — y compris une clé JSON entre guillemets, comme dans un
+`logins.json` ou un `config.json` collé entier), les affiche masqués et les enregistre d'un clic
+dans les Identifiants. Un champ `encrypted…` en base64 simple (profil Firefox sans clé maître,
+cas d'un conteneur sans protection) est décodé en texte lisible, jamais s'il redonne des octets
+non imprimables (vraie clé maître NSS). Un identifiant dont le nom finit par `password`/`pwd`
+est rangé comme **mot de passe** réutilisable (quête « rejouer sur les autres comptes »), pas
+seulement affiché. Les commandes ne font que lire et rien n'est envoyé dehors.
 
 **Rapatrier un fichier** (onglet Accès) fait revenir un fichier de la cible **par la console du
 shell**, sans ouvrir de port ni installer d'outil : indique son chemin (ex. `langflow.db`), le
