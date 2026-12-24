@@ -750,7 +750,7 @@ GodPotato/PrintSpoofer pour `SeImpersonatePrivilege`, `msiexec` pour `AlwaysInst
 `reg save` pour `SeBackupPrivilege` sous Windows — que **▶ Shell** envoie dans le shell actif — tu
 valides toujours en cliquant. Les mots de passe
 trouvés deviennent des quêtes « rejouer sur les autres comptes », et la sonde repère aussi les
-services internes, les tâches cron root et le fait d'être dans un conteneur. Tu coches ou masques
+services internes, les tâches cron root et, dans un conteneur, **par où en sortir** (socket Docker monté, conteneur privilégié, disque de l'hôte visible) — chaque issue devient une quête avec sa commande, sinon une piste d'orientation (variables d'environnement, passerelle de l'hôte). Tu coches ou masques
 les pistes secondaires à la main ; la progression est rappelée sur le tableau de bord. Deux boutons
 automatisent les actions répétitives : **🔑 Tester** rejoue un mot de passe trouvé sur les comptes
 de la machine (via `su`, dans le shell actif) et marque les identifiants qui marchent comme valides ;
