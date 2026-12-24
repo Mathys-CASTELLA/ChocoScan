@@ -331,6 +331,13 @@ les couleurs ANSI restent lisibles.
 **📱 Suivre ailleurs.** Ouvre un accès temporaire sur le réseau local (URL et **QR code** pour un
 téléphone ou une tablette), avec un mode **lecture seule**. **Couper l'accès distant** ferme le
 port et révoque le jeton. Seulement sur un réseau de confiance (Wi-Fi maison, Tailscale).
+Une session déjà suivie sur un PC donne à son tour un **QR code** pour le téléphone, qui ouvre la même
+cible avec les mêmes droits.
+
+*VM en NAT.* Seul le PC qui héberge la VM peut la joindre, pas ton téléphone. Suis la session sur ce PC, clique sur
+**📱 QR code**, puis colle dans PowerShell la commande proposée : Windows relaie alors le port (`netsh portproxy`), ouvre
+ce port dans son pare-feu pour le réseau local seulement, et rouvre la session à une adresse que le téléphone peut
+scanner. Une deuxième commande retire le relais et la règle de pare-feu.
 
 **🗺 Vue d'ensemble.** Toutes les cibles de la session : totaux (jobs en cours, user / root,
 résultats critiques, primes), avancement, cibles rangées par mode puis **par réseau** (un même

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import urllib.request
+from urllib.parse import quote
 
+import pytest
 from fastapi.testclient import TestClient
 
+from chocoscan import remote
 from chocoscan.remote import _bch_format, _bch_version, _rs_encode, detect_lan_ips, qr_matrix, qr_svg
 from chocoscan.server import create_app
 
@@ -98,3 +101,63 @@ def test_already_exposed_when_started_with_all_interfaces():
         assert st["active"] is True
         assert st["already_exposed"] is True
         assert st["port"] == 8765
+
+
+# ── QR code depuis une session suivie, et VM en NAT ──────────────────────────
+
+def share(c, token, origin, ws=""):
+    return c.get(f"/api/remote/share?origin={quote(origin, safe='')}&ws={ws}", headers={"X-Token": token})
+
+
+def test_une_session_suivie_donne_son_qr_code_sans_jamais_le_jeton_local(tmp_path, monkeypatch):
+    monkeypatch.setenv("CHOCOSCAN_HOME", str(tmp_path))
+    local = "local-secret"
+    with TestClient(create_app(local, host="127.0.0.1", port=18830)) as c:
+        c.post("/api/workspaces", headers={"X-Token": local}, json={"name": "box", "target": "10.10.11.5"})
+        assert share(c, local, "http://192.168.1.20:8001").status_code == 409        # rien n'est partagé
+        c.post("/api/remote/start", headers={"X-Token": local}, json={"read_only": True})
+        token = c.app.state.remote.token
+        for who in (token, local):                                   # même en lecture seule, et depuis la VM
+            out = share(c, who, "http://192.168.1.20:8001", "box").json()
+            assert out["url"] == f"http://192.168.1.20:8001/#t={token}&ws=box"
+            assert out["qr_svg"].startswith("<svg ") and local not in str(out)
+        urls = c.get("/api/remote?ws=box", headers={"X-Token": local}).json()["urls"]
+        assert all(u["url"].endswith("&ws=box") for u in urls)
+        assert share(c, "faux", "http://192.168.1.20:8001").status_code == 401
+        assert share(c, token, "http://192.168.1.20:8001", "inconnue").status_code == 404
+        for bad in ("javascript:alert(1)", "http://a b", "http://x:99999", 'http://x"; calc', "http://x$(calc)", "http://x/chemin", ""):
+            assert share(c, token, bad).status_code == 400, bad
+
+
+def test_relais_windows_vise_la_vm_et_reste_sur_le_reseau_local():
+    out = remote.share("http://192.168.91.128:8001", "AbC-_9", "box")
+    relay, undo = out["relay"], out["unrelay"]
+    assert "listenaddress=$ip listenport=8001 connectaddress=192.168.91.128 connectport=8001" in relay
+    assert "-LocalPort 8001 -RemoteAddress LocalSubnet" in relay and "-Verb RunAs" in relay
+    assert 'Start-Process "http://${ip}:8001/#t=AbC-_9&ws=box&qr"' in relay
+    assert "portproxy delete v4tov4 listenaddress=$ip listenport=8001" in undo and "Remove-NetFirewallRule" in undo
+    assert "AbC-_9" not in undo and "\n" not in relay + undo
+
+
+@pytest.mark.parametrize("gateway, arp, vendor, expected", [
+    ("025BA8C0", "192.168.91.2 0x1 0x2 00:50:56:e1:22:33 * eth0", "", "VMware"),
+    ("025BA8C0", "192.168.91.2 0x1 0x0 00:00:00:00:00:00 * eth0", "VMware, Inc.", "VMware"),    # pas encore vue
+    ("0101A8C0", "192.168.1.1 0x1 0x2 a4:3e:51:00:11:22 * eth0", "VMware, Inc.", ""),             # mode pont
+    ("0202000A", "", "innotek GmbH", "VirtualBox"),
+    ("01B01BAC", "172.27.176.1 0x1 0x2 00:15:5d:aa:bb:cc * eth0", "", "Hyper-V ou WSL"),
+    ("00000000", "", "VMware, Inc.", ""),                                                         # pas de passerelle
+])
+def test_reconnaitre_une_vm_en_nat(tmp_path, monkeypatch, gateway, arp, vendor, expected):
+    (tmp_path / "route").write_text("Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+                                    "tun0 00000A0A 010E0A0A 0003 0 0 0 0000FFFF 0 0 0\n"
+                                    f"eth0 00000000 {gateway} 0003 0 0 100 00000000 0 0 0\n")
+    (tmp_path / "arp").write_text(f"IP address HW type Flags HW address Mask Device\n{arp}\n")
+    (tmp_path / "vendor").write_text(vendor)
+    monkeypatch.setattr(remote, "_PROC", tmp_path)
+    monkeypatch.setattr(remote, "_VENDOR", tmp_path / "vendor")
+    assert remote.nat_hypervisor() == expected
+
+
+def test_sans_proc_pas_de_nat_devine(tmp_path, monkeypatch):
+    monkeypatch.setattr(remote, "_PROC", tmp_path / "absent")
+    assert remote.nat_hypervisor() == ""

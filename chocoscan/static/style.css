@@ -1034,6 +1034,9 @@ button.ghost.remote-on { border-color: var(--ok); color: var(--ok); background: 
 .remote-ifaces { display: flex; flex-wrap: wrap; gap: .35rem; }
 .remote-cmd { display: flex; align-items: center; gap: .5rem; padding: .45rem .65rem; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .remote-cmd code { flex: 1; overflow-x: auto; white-space: nowrap; color: var(--accent-text); background: transparent; padding: 0; }
+#remote-body .fold > summary { font-size: .88rem; }
+.remote-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: .35rem; }
+.remote-main + .remote-main, .fold > .remote-wrap { margin-top: .6rem; }
 .remote-actions { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
 @media (max-width: 600px) {
   .remote-qr-box { margin: 0 auto; }
