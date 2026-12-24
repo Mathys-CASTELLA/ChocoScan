@@ -433,6 +433,7 @@ def test_cve_devient_une_quete_d_entree_avant_le_shell():
     q = next(q for q in quests_ if q["cat"] == "exploit" and q.get("cve") == "CVE-2021-23017")
     assert q["severity"] == "high" and q["command"] == "searchsploit nginx 1.18.0"
     assert "exploit-db" in q["ref"]
+    assert q["local"]      # commande de ta machine : pas de bouton « ▶ Shell »
 
 
 def test_pas_de_quete_d_entree_une_fois_le_shell_obtenu():
@@ -449,6 +450,7 @@ def test_searchsploit_devient_une_quete_poc():
                           poc_path="linux/remote/50000.py", url="https://www.exploit-db.com/exploits/50000")]
     q = next(q for q in quests.build(s, [])["quests"] if q.get("edb_id") == "50000")
     assert q["command"] == "searchsploit -m 50000" and q["poc_path"] == "linux/remote/50000.py"
+    assert q["local"]
 
 
 def test_poc_fetch_lit_et_detecte_l_interpreteur(client, monkeypatch):
