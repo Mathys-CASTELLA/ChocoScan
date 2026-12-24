@@ -218,6 +218,14 @@ def plan(state, known_by_id=None, msf_ctx: MsfContext | None = None) -> list[dic
     return rows
 
 
+def unlisted(state, known_by_id=None) -> list[dict]:
+    """Les CVE que `plan` ne montre pas faute d'exploit repéré : à chercher sur GitHub."""
+    known_by_id = known_by_id or {}
+    return [{"cve": f.cve, "title": f.title, "host": f.host, "port": f.port, "target": f.target,
+             "confidence": f.confidence, "score": f.score}
+            for f in rank(state.findings) if not candidates(f, known_by_id.get(f.cve))]
+
+
 # ── Adaptation d'un exploit copié ─────────────────────────────────────────────
 
 @dataclass

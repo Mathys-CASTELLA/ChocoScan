@@ -160,6 +160,8 @@ function credsBlock() {
           c.kind === "mot de passe" && c.valid !== false && c.user ? h("button", { class: "ghost small", title: "Ouvrir une session SSH interactive", onclick: () => openCredTool("ssh-client", { user: c.user }) }, "SSH") : null,
           c.kind === "mot de passe" && c.valid !== false && c.user ? h("button", { class: "ghost small", title: "Ouvrir une session Evil-WinRM", onclick: () => openCredTool("evil-winrm", { user: c.user, password: c.secret }) }, "WinRM") : null,
           (c.kind === "mot de passe" || c.kind === "hash NTLM") && c.user && c.valid !== false ? h("button", { class: "ghost small", title: "Tester cet identifiant sur chaque service ouvert (SMB, WinRM, LDAP, MSSQL, RDP, SSH, FTP)", onclick: () => testEverywhere(c) }, "Tester partout") : null,
+          c.kind === "mot de passe" && c.user ? h("button", { class: "ghost small", title: "Ouvrir le Repeater avec cet identifiant en Basic Auth",
+            onclick: () => repeaterDialog({ ...(REP.ws === S.ws ? REP.cur : null), basicAuthUser: c.user, basicAuthPassword: c.secret }) }, "Basic Auth") : null,
           c.kind.includes("hash") ? h("button", { class: "small crack", title: "Casser avec hashcat (mode détecté)", onclick: () => crackCred(c) }, "Casser") : null,
           h("button", { class: "ghost small", title: "Copier utilisateur:secret", onclick: () => copy(`${c.user}:${c.secret}`) }, "u:s"),
           h("button", { class: "ghost small", title: "Modifier", onclick: () => { CR.edit = c.id; render(); } }, "✎"),
