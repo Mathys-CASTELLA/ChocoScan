@@ -78,6 +78,7 @@ def test_install_methods_on_windows(windows, monkeypatch):
     monkeypatch.setattr(winsupport, "distro_installed", lambda: False)
     smb = toolinstall.methods_for(tool("smbclient"), specs)[0]
     assert not smb["available"] and "wsl --install -d kali-linux" in smb["missing"]
+    assert smb["reason"] == "Kali n'est pas installé dans WSL2 (dans PowerShell : wsl --install -d kali-linux)"
 
 
 def test_winget_ignored_on_linux(monkeypatch):

@@ -207,11 +207,11 @@ def apt_method(package: str) -> dict:
     if winsupport.WINDOWS:
         if not winsupport.distro_installed():
             missing = f"Kali (WSL2) : {winsupport.INSTALL_CMD}"
+            reason = f"Kali n'est pas installé dans WSL2 (dans PowerShell : {winsupport.INSTALL_CMD})"
     elif shutil.which("apt-get") is None:
         missing = "apt-get"
-    if missing:
-        reason = f"{missing} n'est pas installé"
-    elif apt_known([package])[package] is False:
+        reason = "apt-get n'est pas installé"
+    if not missing and apt_known([package])[package] is False:
         reason = f"« {package} » n'existe pas dans les dépôts de ta distribution (souvent un paquet propre à Kali)"
     argv = [] if reason else apt_argv([package])
     return {"kind": "apt", "label": "Kali Linux dans WSL2 (apt)" if winsupport.WINDOWS else LABELS["apt"],

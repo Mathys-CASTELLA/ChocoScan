@@ -177,7 +177,10 @@ def test_installer_un_depot_git(tmp_path, isolated_home):
 
 
 def test_install_endpoint(isolated_home, monkeypatch):
-    monkeypatch.setattr(toolinstall, "apt_argv", lambda packages: [])      # ni root ni bureau : à coller dans un terminal
+    # apt présent, mais ni root ni bureau : à coller dans un terminal (même cas sur toutes les machines de test)
+    monkeypatch.setattr(toolinstall, "apt_method", lambda package: {
+        "kind": "apt", "argv": [], "command": f"sudo apt install -y {package}", "sudo": True,
+        "available": True, "run": False, "missing": "", "reason": ""})
     d = isolated_home / "tools.d"
     d.mkdir(parents=True)
     (d / "fake.yaml").write_text(yaml.safe_dump({
@@ -188,7 +191,7 @@ def test_install_endpoint(isolated_home, monkeypatch):
         fake = tools["fake-tool"]
         assert not fake["installed"] and [m["kind"] for m in fake["install_methods"]] == ["pipx", "apt"]
         r = c.post("/api/tools/fake-tool/install", headers=H, json={"kind": "apt"})
-        assert r.status_code == 400 and "sudo" in r.text                 # jamais sudo depuis l'interface
+        assert r.status_code == 400 and "sudo" in r.json()["detail"]      # jamais sudo depuis l'interface
         assert c.post("/api/tools/fake-tool/install", headers=H, json={"kind": "go"}).status_code == 400
         assert c.post("/api/tools/nope/install", headers=H, json={"kind": "pipx"}).status_code == 404
         # La commande est recalculée côté serveur : on simule une méthode sans sudo qui réussit
