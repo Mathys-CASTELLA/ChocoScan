@@ -561,7 +561,7 @@ tools:
     phase: recon
     cmd: chocoscan webver --dir {ws_dir} {options} {mode} {header} -o {out}.json
     parser: webver
-    help: "Demande leur version aux applis web du workspace (Langflow, LiteLLM, Ollama, Open WebUI, Grafana, Gitea, Jenkins, MLflow…), par les routes qu'elles exposent (/api/v1/version, /health/readiness, /openapi.json…). Quelques GET par site, sans charge offensive. Les versions trouvées passent à la recherche de CVE du NVD."
+    help: "Demande leur version aux applis web du workspace (Langflow, LiteLLM, Ollama, Open WebUI, Grafana, Gitea, Jenkins, MLflow…), par les routes qu'elles exposent (/api/v1/version, /health/readiness, /openapi.json…) ; pour Next.js, dans les scripts de la page d'accueil. Quelques GET par site, sans charge offensive. Les versions trouvées passent à la recherche de CVE du NVD."
     options:
       - {id: insecure, label: "Ignorer les certificats invalides (-k)", args: "-k", default: true}
     modes:

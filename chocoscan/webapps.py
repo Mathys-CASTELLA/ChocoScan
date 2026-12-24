@@ -62,6 +62,8 @@ CATALOG: list[tuple[str, str, str, str]] = [
     (r"^freepbx$", "FreePBX", "sangoma", "freepbx"),
     (r"^openstamanager$", "OpenSTAManager", "devcode", "openstamanager"),
     (r"^olivetin$", "OliveTin", "olivetin", "olivetin"),
+    (r"^camaleon([ -]?cms)?$", "Camaleon CMS", "tuzitio", "camaleon_cms"),
+    (r"^next\.?js$", "Next.js", "vercel", "next.js"),
     # Outils CTF reconnus par leur pied de page / leur route de version (pas de bannière nmap)
     (r"^maltrail$", "Maltrail", "stamparm", "maltrail"),
     (r"^request[ -]?baskets$", "Request Baskets", "request-baskets_project", "request-baskets"),
@@ -261,6 +263,39 @@ FREEPBX_RE = re.compile(r"load_version=(\d+(?:\.\d+){1,3})")
 MALTRAIL_RE = re.compile(r'Powered by <b>(Maltrail)</b>[^<]*<span class="ver">v?(\d+(?:\.\d+)+)</span>', re.I | re.S)
 
 
+# Next.js n'écrit pas sa version dans ses en-têtes mais dans ses scripts :
+# window.next={version:"15.0.3",…}, ou version:u avec u="15.0.3" plus haut dans le même fichier
+NEXT_SCRIPT_RE = re.compile(r"""(?:src|href)=["'](/[^"'\s?#<>]{0,200}_next/static/[^"'\s?#<>]{1,200}\.js)""")
+NEXT_VERSION_RE = re.compile(
+    r"""window\.next=\{version:(?:["'](\d{1,3}\.\d{1,3}\.\d{1,3})|([A-Za-z_$][\w$]{0,9})(?=[,}]))""")
+MAX_NEXT_SCRIPTS = 10
+
+
+def _nextjs(fetch, root: str, page: str) -> str:
+    """Version de Next.js lue dans les scripts que la page d'accueil charge (du même site)."""
+    scripts = list(dict.fromkeys(NEXT_SCRIPT_RE.findall(page)))
+    scripts.sort(key=lambda s: "main" not in s.rsplit("/", 1)[-1])       # la version est dans « main… »
+    for path in scripts[:MAX_NEXT_SCRIPTS]:
+        if path.startswith("//"):
+            continue
+        try:
+            status, _, body = fetch(root + path)
+        except ConnectionError:
+            continue
+        if status != 200 or not body:
+            continue
+        js = body.decode("utf-8", errors="replace")
+        m = NEXT_VERSION_RE.search(js)
+        if not m:
+            continue
+        if m.group(1):
+            return m.group(1)
+        named = re.search(rf"""(?<![\w$]){re.escape(m.group(2))}=["'](\d{{1,3}}\.\d{{1,3}}\.\d{{1,3}})""", js)
+        if named:
+            return named.group(1)
+    return ""
+
+
 def _json(body: bytes):
     try:
         return json.loads(body.decode("utf-8", errors="replace"))
@@ -385,6 +420,10 @@ def probe(fetch, url: str) -> list[dict]:
     m = MALTRAIL_RE.search(text)
     if m:
         add(m.group(1), m.group(2), "pied de page")
+    if "_next/static/" in text:
+        version = _nextjs(fetch, root, text)
+        if version:
+            add("Next.js", version, "scripts /_next/static")
 
     for path, read, needs in PROBES:
         if needs and not any(n in home for n in needs):

@@ -639,7 +639,8 @@ nmap) et compare lui-même la **version exacte** aux plages vulnérables.
 Les **applis web derrière un reverse proxy** (Langflow, LiteLLM, Ollama, Grafana, Gitea, Jenkins,
 WordPress…) sont cherchées aussi : leur version vient de WhatWeb, de httpx (`-td`) ou de l'outil
 **Versions des applis web** (`chocoscan webver`, dans la Recon complète), qui demande sa version à
-chaque appli par les routes qu'elle expose (`/api/v1/version`, `/health/readiness`, `/openapi.json`…).
+chaque appli par les routes qu'elle expose (`/api/v1/version`, `/health/readiness`, `/openapi.json`…) et lit
+celle de Next.js dans les scripts de la page d'accueil.
 
 - **Pas de version précise, pas de CVE.**
 - Une CVE n'est **probable** que si la version est dans la plage, que l'attaque se fait **à distance**
@@ -858,11 +859,13 @@ Sont aussi lus, avec leur login quand il est là : les mots de passe d'un fichie
 `whoami /all` signale les groupes sensibles (Backup Operators, Server Operators, DnsAdmins, AD Recycle Bin…).
 Les **hashes** d'un dump de table (bcrypt, phpass, argon2…), de `/etc/shadow` ou d'un `htpasswd` sont enregistrés
 avec leur utilisateur, prêts à casser ; la commande « Comptes d'une base MySQL/MariaDB » affiche les tables à coller.
+Un MD5, SHA-1 ou SHA-256 sans préfixe est reconnu aussi, dans une ligne de table ou un `INSERT` qui nomme le compte.
 Une application nommée avec sa version (« Gitea Version: 1.21.0 » recopié d'un pied de page) peut aussi
 devenir une cible CVE.
 La même analyse reconnaît la version de **Docker, runc et containerd** (`docker --version`,
-`runc --version`, `containerd --version`) : « Ajouter comme cible CVE » lance la recherche NVD
-dessus, alors qu'aucun scan de ports ne les voit.
+`runc --version`, `containerd --version`) et des outils souvent derrière sudo ou un SUID (**sudo, pkexec,
+screen, needrestart, snapd**) : « Ajouter comme cible CVE » lance la recherche NVD dessus, alors qu'aucun
+scan de ports ne les voit.
 Les lignes de la table `user` de **Gitea/Forgejo** (commande « Comptes Gitea/Forgejo ») sont converties
 au format hashcat (`-m 10900`) : « Enregistrer » puis « Casser » dans les Identifiants.
 Autres aides : la version de Roundcube est lue dans sa page de connexion, Accès liste aussi les CVE sans
@@ -870,8 +873,10 @@ exploit repéré (recherche de PoC sur GitHub), la sonde signale les processus r
 système (avec la commande pour lire leur script ou leur version), et un mot de passe enregistré s'ouvre
 en Basic Auth dans le Repeater.
 La sonde signale aussi les tâches cron de root à risque (joker `*`, commande sans chemin complet, script
-relatif), les règles `incron` de root, les variables que `sudo` laisse passer (`env_keep`, `SETENV`) et les
-partages NFS `no_root_squash`.
+relatif), les règles `incron` de root, les variables que `sudo` laisse passer (`env_keep`, `SETENV`), les
+partages NFS `no_root_squash` et les programmes de root lancés avec un débogueur ouvert (Node `--inspect`,
+Java JDWP, debugpy, port de débogage de Chrome). Pour un programme système autorisé par sudo, la commande
+proposée affiche sa version et son aide.
 
 Les fichiers rapatriés d'un partage SMB sont fouillés automatiquement (texte, Word, Excel, PDF) : les mots de
 passe trouvés arrivent dans les Identifiants, et les noms d'hôte mentionnés dans la fenêtre **Noms d'hôte
