@@ -349,6 +349,8 @@ nouvelle adresse ; journal, identifiants et notes restent, et une sauvegarde est
 **🔔 Alertes.** Un son et le titre de l'onglet quand un shell arrive, qu'un flag est lu ou qu'un job de plus
 d'une minute finit (notification du navigateur en plus sur `localhost`). Le bouton 🔔 les coupe.
 
+**🔍 Rechercher.** Chaque onglet a son bouton : il lance la recherche de l'onglet, et ce qu'elle apporte de nouveau s'affiche en haut. Sur **Pivot**, il faut un shell : ChocoScan y lit les réseaux, voisins et ports vus par la machine (lecture seule), puis conseille un tunnel. Sur **Post-exploitation**, il sonde le shell et liste les pistes d'élévation.
+
 **🗺 Vue d'ensemble.** Toutes les cibles de la session : totaux (jobs en cours, user / root,
 résultats critiques, primes), avancement, cibles rangées par mode puis **par réseau** (un même
 /24 HTB, les machines internes atteintes par pivot, les programmes par domaine). Chaque carte

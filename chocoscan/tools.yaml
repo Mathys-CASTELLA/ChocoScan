@@ -256,6 +256,24 @@ playbooks:
         when: [domain, user]
         when_port: [389]
 
+  - id: osint-domaine
+    name: Recherche en sources ouvertes
+    phase: osint
+    help: Whois, enregistrements DNS, adresses publiques (theHarvester) et protection e-mail du domaine. Seulement des sources publiques et des requêtes DNS.
+    steps:
+      - tool: osint-whois
+      - tool: osint-dnsrecon
+      - tool: osint-harvester
+      - tool: osint-mail
+
+  - id: cloud-anonyme
+    name: Recherche cloud sans compte
+    phase: cloud
+    help: Tenant Microsoft 365 et stockages publics portant le mot-clé. Déclare d'abord le scope cloud.
+    steps:
+      - tool: cloud-recon
+      - tool: cloud-enum
+
   - id: reuse-creds
     name: Réutiliser les identifiants
     phase: access
