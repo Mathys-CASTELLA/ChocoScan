@@ -53,6 +53,10 @@ def stage(st, flags: dict) -> str:
     return "nouvelle"
 
 
+def stage_of(st) -> str:
+    return stage(st, _flags(st))
+
+
 def last_activity(st, jobs: list[dict]) -> float:
     ts = [e.ts for e in st.journal] + [j.get("ended") or j.get("started") or 0 for j in jobs]
     return max(ts, default=0.0)

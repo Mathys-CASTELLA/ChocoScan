@@ -218,7 +218,7 @@ function render({ keep = false } = {}) {
     foldPanel("secrets", "Secrets de l'environnement", "Variables, fichiers de config et bases SQLite, après un shell", secretsBlock),
     foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock));
   if (S.phase === "post") $("#phase-actions").append(privescSearch());
-  if (S.phase === "post") $("#extra").append(...(questsOn() ? [questsBlock()] : []),
+  if (S.phase === "post") $("#extra").append(...(questsOn() ? [questsBlock()] : []), carnetBlock({ privesc: true }),
     foldPanel("privesc", "🪜 Triage PrivEsc (Linux & Windows)", "Classer la sortie de sudo -l, linpeas, winPEAS…", privescTriageBlock, true),
     foldPanel("filehub", "📦 Hub de transfert de fichiers", "Servir tes outils à la cible en HTTP ou SMB", fileHubBlock),
     foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock));

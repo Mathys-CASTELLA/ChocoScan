@@ -5,9 +5,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from chocoscan import dashboard, docs as docs_mod, journal as journal_mod, webtools
+from chocoscan import carnet, dashboard, docs as docs_mod, journal as journal_mod, webtools
 from chocoscan.registry import load_registry
 from chocoscan.report import writeup
+from chocoscan.revshells import detect_lhost
 from chocoscan.routes.context import Context
 
 
@@ -23,6 +24,10 @@ class EntryPatch(BaseModel):
     text: str | None = None
     detail: str | None = None
     phase: str | None = None
+
+
+class LessonBody(BaseModel):
+    text: str
 
 
 class CheckBody(BaseModel):
@@ -110,6 +115,29 @@ def register(app: FastAPI, ctx: Context) -> None:
         reg = load_registry()
         return writeup(ws.load(), jobs.list_jobs(ws), reg.phases, style=style, show_flags=flags,
                        jobs_dir=ws.jobs_dir)
+
+    # ── Carnet : ce qui a marché sur les anciennes boxes ─────────────────────
+    @app.get("/api/workspaces/{name}/carnet", dependencies=[api])
+    def get_carnet(name: str):
+        """Les anciennes boxes qui ressemblent à celle-ci, avec les commandes adaptées à cette cible."""
+        st = ws_or_404(name).load()
+        known = carnet.pages(jobs.list_jobs, skip=name)
+        return carnet.view(name, st, known, (st.lhost or detect_lhost()) if known else "")
+
+    @app.get("/api/carnet", dependencies=[api])
+    def all_carnet():
+        """Toutes les pages, la plus récente d'abord."""
+        found = [{k: v for k, v in p.items() if k not in ("techs", "lhost", "moved")}
+                 | {"techs": [t["label"] for t in p["techs"].values() if t["label"]]} for p in carnet.pages(jobs.list_jobs)]
+        return {"pages": sorted(found, key=lambda p: p["ts"], reverse=True)}
+
+    @app.put("/api/workspaces/{name}/lesson", dependencies=[api])
+    def set_lesson(name: str, body: LessonBody):
+        if len(body.text) > carnet.MAX_LESSON:
+            raise HTTPException(400, f"{carnet.MAX_LESSON} caractères au plus")
+        ws = ws_or_404(name)
+        ws.update(lambda st: setattr(st, "lesson", body.text.strip()))
+        return {"lesson": body.text.strip()}
 
     # ── Pense-bêtes ──────────────────────────────────────────────────────────
     @app.get("/api/docs", dependencies=[api])
