@@ -45,6 +45,7 @@ class Context:
     # cves.py
     lookups: dict[str, asyncio.Task]            # recherches de CVE en cours, par cible
     settle_lookup: Callable
+    schedule_lookup: Callable
     # pivot.py
     pivot_view: Callable
 

@@ -844,6 +844,9 @@ cas d'un conteneur sans protection) est décodé en texte lisible, jamais s'il r
 non imprimables (vraie clé maître NSS). Un identifiant dont le nom finit par `password`/`pwd`
 est rangé comme **mot de passe** réutilisable (quête « rejouer sur les autres comptes »), pas
 seulement affiché. Les commandes ne font que lire et rien n'est envoyé dehors.
+La même analyse reconnaît la version de **Docker, runc et containerd** (`docker --version`,
+`runc --version`, `containerd --version`) : « Ajouter comme cible CVE » lance la recherche NVD
+dessus, alors qu'aucun scan de ports ne les voit.
 
 **Rapatrier un fichier** (onglet Accès) fait revenir un fichier de la cible **par la console du
 shell**, sans ouvrir de port ni installer d'outil : indique son chemin (ex. `langflow.db`), le
