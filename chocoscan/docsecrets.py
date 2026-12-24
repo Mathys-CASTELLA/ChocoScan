@@ -24,12 +24,26 @@ MAX_FILES = 500
 MAX_HITS = 100
 OFFICE = {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".odt", ".ods", ".odp"}
 TAG = "[SECRET] "
+HOST_TAG = "[HOTE] "
+_LABEL = r"[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?"
+_HOST = re.compile(rf"(?i)(?<![a-z0-9._\-])({_LABEL}(?:\.{_LABEL}){{1,8}})(?![a-z0-9_\-])")
+_LAB_TLD = frozenset({"htb", "thm", "vl", "lab"})
 
 _WORD_PARTS = re.compile(r"^(?:word/(?:document|header\d*|footer\d*)|ppt/slides/slide\d+|content)\.xml$")
 _SHEET = re.compile(r"^xl/worksheets/sheet\d+\.xml$")
 _USER_HEAD = re.compile(r"(?i)^(?:user ?name|user|login|account|utilisateur|identifiant)s?$")
 _PASS_HEAD = re.compile(r"(?i)^(?:(?:default|temporary|initial) )?(?:password|passwd|pass|pwd|mot de passe)s?$")
 _SENTENCE = re.compile(r"(?i)\bpass(?:word|code)\b[ \t]+(?:is|set to)[ \t]*:?[ \t]*[\"']?([^\s\"'<>]{6,64})")
+
+
+def hostnames(text: str, domain: str = "") -> set[str]:
+    """Noms d'hôte d'un texte, candidats pour `/etc/hosts`. Seuls sont gardés les noms d'un TLD de
+    lab (.htb, .thm…) et ceux du domaine de la cible : un lien vers un site public ou un fichier
+    « config.local.php » n'ont rien à faire dans le fichier hosts."""
+    domain = domain.lower().rstrip(".")
+    found = (m.group(1).lower() for m in _HOST.finditer(text))
+    return {h for h in found if h.rsplit(".", 1)[-1] in _LAB_TLD
+            or (domain and (h == domain or h.endswith(f".{domain}")))}
 
 
 def pdftotext() -> str | None:
@@ -172,33 +186,44 @@ def _files(root: Path):
                 yield path
 
 
-def scan_path(root: Path, files: list[Path] | None = None) -> list[dict]:
-    """Mots de passe et hashes des fichiers d'un dossier : `{file, user, secret, kind}`."""
+def scan_path(root: Path, files: list[Path] | None = None, hosts: set[str] | None = None,
+              domain: str = "") -> list[dict]:
+    """Mots de passe et hashes des fichiers d'un dossier : `{file, user, secret, kind}`.
+    `hosts`, si fourni, est complété avec les noms d'hôte mentionnés dans ces mêmes fichiers."""
     root = Path(root)
     hits: list[dict] = []
     for count, path in enumerate(files if files is not None else _files(root)):
-        if count >= MAX_FILES or len(hits) >= MAX_HITS:
+        if count >= MAX_FILES or (len(hits) >= MAX_HITS and hosts is None):
             break
+        text = _text(path)
         rel = path.relative_to(root).as_posix() if path != root else path.name
-        for user, secret, kind in scan_text(_text(path)):
-            hits.append({"file": rel, "user": user, "secret": secret, "kind": kind})
+        if len(hits) < MAX_HITS:
+            for user, secret, kind in scan_text(text):
+                hits.append({"file": rel, "user": user, "secret": secret, "kind": kind})
+        if hosts is not None:
+            hosts |= hostnames(text, domain)
     return hits[:MAX_HITS]
 
 
-def report(hits: list[dict]) -> None:
-    """Une ligne JSON par identifiant : relue par ChocoScan pour les ajouter à « Identifiants »."""
+def report(hits: list[dict], hosts: set[str] | frozenset[str] = frozenset()) -> None:
+    """Une ligne JSON par identifiant et par nom d'hôte : relues par ChocoScan (Identifiants, /etc/hosts)."""
     for hit in hits:
         print(TAG + json.dumps(hit, ensure_ascii=False), flush=True)
+    for host in sorted(hosts):
+        print(HOST_TAG + host, flush=True)
 
 
 def cmd_secrets(args) -> None:
     root = Path(args.folder)
     if not root.exists():
         raise SystemExit(f"Dossier introuvable : {root}")
-    hits = scan_path(root)
-    report(hits)
+    hosts: set[str] = set()
+    hits = scan_path(root, hosts=hosts)
+    report(hits, hosts)
     print(f"[+] {len(hits)} mot(s) de passe ou hash(es) trouvé(s) dans {root}" if hits
           else f"Aucun mot de passe reconnu dans {root}", flush=True)
+    if hosts:
+        print(f"[+] {len(hosts)} nom(s) d'hôte mentionné(s) : " + ", ".join(sorted(hosts)[:15]), flush=True)
     if not pdftotext():
         print("PDF non lus : installe poppler-utils (pdftotext).", flush=True)
 

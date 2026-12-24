@@ -561,7 +561,7 @@ tools:
     phase: recon
     cmd: chocoscan webver --dir {ws_dir} {options} {mode} {header} -o {out}.json
     parser: webver
-    help: "Demande leur version aux applis web du workspace (Langflow, LiteLLM, Ollama, Open WebUI, Grafana, Gitea, Jenkins, MLflow…), par les routes qu'elles exposent (/api/v1/version, /health/readiness, /openapi.json…). Quelques GET par site, sans charge offensive. Les versions trouvées passent à la recherche de CVE du NVD."
+    help: "Demande leur version aux applis web du workspace (Langflow, LiteLLM, Ollama, Open WebUI, Grafana, Gitea, Jenkins, MLflow…), par les routes qu'elles exposent (/api/v1/version, /health/readiness, /openapi.json…) ; pour Next.js, dans les scripts de la page d'accueil. Quelques GET par site, sans charge offensive. Les versions trouvées passent à la recherche de CVE du NVD."
     options:
       - {id: insecure, label: "Ignorer les certificats invalides (-k)", args: "-k", default: true}
     modes:
@@ -915,7 +915,7 @@ tools:
     needs: smbclient
     cmd: chocoscan smb-grab --target {target} --dir {ws_dir} --share {share} --user {user} --password {password} {options}
     parser: gpp
-    help: "Télécharge les fichiers lisibles d'un partage dans loot/smb/ (plafond de taille, descend dans les sous-dossiers). Laisse « share » vide pour tous les partages lisibles, et user/password vides pour une session nulle. C'est souvent là qu'on trouve le premier identifiant (web.config, script de sauvegarde, .kdbx…). Les Groups.xml/ScheduledTasks.xml de SYSVOL (cpassword GPP) sont déchiffrés automatiquement, et les mots de passe écrits dans les fichiers (texte, Word, Excel, PDF) sont ajoutés aux Identifiants."
+    help: "Télécharge les fichiers lisibles d'un partage dans loot/smb/ (plafond de taille, descend dans les sous-dossiers). Laisse « share » vide pour tous les partages lisibles, et user/password vides pour une session nulle. C'est souvent là qu'on trouve le premier identifiant (web.config, script de sauvegarde, .kdbx…). Les Groups.xml/ScheduledTasks.xml de SYSVOL (cpassword GPP) sont déchiffrés automatiquement, et les mots de passe écrits dans les fichiers (texte, Word, Excel, PDF) sont ajoutés aux Identifiants. Les noms d'hôte qu'ils mentionnent (.htb, .thm, domaine de la cible…) rejoignent la liste des noms trouvés."
     options:
       - {id: guest, label: "Session invité (guest)", args: "--guest"}
       - {id: norecurse, label: "Ne pas descendre dans les sous-dossiers", args: "--no-recurse"}

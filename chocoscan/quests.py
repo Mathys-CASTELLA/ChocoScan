@@ -144,6 +144,23 @@ def _finding_command(f: dict) -> str:
     if kind == "incron" and len(words_ev) > 2:
         script = shlex.quote(words_ev[2])
         return f"ls -ld {path} {script}; cat {script}"
+    if kind == "writable-trigger" and path:
+        return (f"ls -l {path}; grep -rn -- {path} /etc/crontab /etc/cron.d /etc/systemd/system "
+                "/lib/systemd/system /etc/init.d /etc/incron.d 2>/dev/null")
+    if kind == "root-debug":
+        port = re.search(r", port (\d+)$", title)
+        if not port:
+            return "ss -ltnp 2>/dev/null"
+        listing = f"ss -ltnp 2>/dev/null | grep -w {port[1]}"
+        if re.search(r" : node(?:js)?,", title):                 # Node dit lui-même ce qu'il expose
+            listing += f"; curl -s http://127.0.0.1:{port[1]}/json/list"
+        return listing
+    if kind == "root-process":
+        program = f.get("title", "").split(" : ", 1)[-1]
+        prog = shlex.quote(program)
+        if program.endswith((".sh", ".py", ".pl", ".rb", ".js", ".php", ".lua")):
+            return f"ls -l {prog}; cat {prog}"
+        return f"ls -l {prog}; timeout 3 {prog} --version 2>&1 | head -n 5"
     if kind == "suid-perso" and path:
         return f"ls -l {path}; file {path}; strings {path} | head -n 60"
     if kind == "group" and "docker" in title:
@@ -188,7 +205,11 @@ def _finding_command(f: dict) -> str:
             if path and name not in GTFOBINS_REF:                 # script ou programme maison
                 # binaire maison (ni script nommé, ni dossier système) : sa version dit plus que son contenu
                 plain = path.strip("'")
-                if "." not in name and not plain.startswith(("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/")):
+                if "." not in name and plain.startswith(("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/")):
+                    # programme de la distribution : sa version (CVE) et son aide (option qui charge ton fichier)
+                    return (f"ls -l {path}; {path} --version 2>&1 | head -n 5; "
+                            f"{path} --help 2>&1 | head -n 40")
+                if "." not in name:
                     return f"ls -l {path}; file -b {path} | grep -q text && cat {path} || {path} --version 2>&1 | head -n 5"
                 return f"ls -l {path}; cat {path}"
             return "sudo -l   # puis exploiter l'entrée (voir GTFOBins)"
