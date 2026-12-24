@@ -19,7 +19,7 @@ function toolCard(t) {
         : h("button", { class: "small install", title: `Installer ${t.needs}`,
           onclick: () => installDialog(missingTools().filter((x) => x.needs === t.needs)) }, "Installer")),
     badges.length ? h("div", { class: "badges" }, badges) : null,
-    h("p", { class: "muted small clamp", title: t.help }, t.help));    // en entier au survol et dans la fenêtre de lancement
+    h("p", { class: "muted small clamp", title: fillIp(t.help) }, fillIp(t.help)));    // en entier au survol et dans la fenêtre de lancement
 }
 
 /** Outils de la phase absents de la machine : repliés, sauf si aucun outil n'est installé. */

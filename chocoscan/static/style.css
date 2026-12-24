@@ -815,6 +815,11 @@ button.install { background: var(--warn); color: var(--on-status); }
 
 /* Noms d'hôte et /etc/hosts */
 button.ghost.chip-warn { border: 1px solid var(--warn); color: var(--warn); }
+.ip-banner { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .45rem .9rem; font-size: .85rem;
+  background: color-mix(in srgb, var(--warn) 14%, var(--panel2)); border-bottom: 1px solid var(--warn); }
+.ip-banner[hidden] { display: none; }
+#ip-body form { display: flex; flex-direction: column; gap: .6rem; min-width: min(26rem, 80vw); }
+#ip-body input[hidden] { display: none; }
 .hosts-best { display: flex; align-items: center; gap: .8rem; padding: .6rem .8rem; margin: .4rem 0 .8rem;
   border: 1px solid var(--accent-border); background: var(--accent-soft); border-radius: var(--radius); }
 .hosts-table { width: 100%; border-collapse: collapse; margin: .4rem 0; }
@@ -1289,3 +1294,9 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 .quest-cmd code { background: var(--panel2); padding: .25rem .4rem; border-radius: var(--radius-sm); overflow-wrap: anywhere; white-space: pre-wrap; font-size: .78rem; }
 .poc-box:not(:empty) { margin-top: .4rem; }
 .poc-code { background: var(--panel2); padding: .5rem; border-radius: var(--radius-sm); max-height: 20rem; overflow: auto; font-size: .74rem; white-space: pre; }
+
+/* « Rechercher » : la barre d'onglet et ce qu'elle a trouvé */
+.search-bar { margin: 6px 0 10px; }
+.found ul { margin: 6px 0 0; padding-left: 4px; list-style: none; max-height: 220px; overflow: auto; }
+.found li { font-size: .9rem; padding: 2px 0; overflow-wrap: anywhere; }
+.advice { margin: 6px 0 10px; }

@@ -25,7 +25,7 @@ function playbookCard(pb) {
       () => h("div", { class: "steps" }, pb.steps.map((st) =>
         h("span", { class: "step" + (st.installed ? "" : " off"), title: st.installed ? "" : "non installé : étape sautée" }, stepLabel(st)))),
       { session: true }),
-    h("button", { onclick: () => startPlaybook(pb), disabled: busy }, busy ? "Un playbook tourne déjà" : "Lancer le playbook"));
+    h("button", { onclick: () => startPlaybook(pb), disabled: busy }, busy ? "Un playbook tourne déjà" : "🔍 Rechercher"));
 }
 
 async function startPlaybook(pb) {
@@ -34,8 +34,10 @@ async function startPlaybook(pb) {
   const msg = `Lancer « ${pb.name} » sur ${st.target}${st.domain ? " / " + st.domain : ""} ?\n\n` +
     pb.steps.map((x, i) => `${i + 1}. ${stepLabel(x)}${x.installed ? "" : "  (sauté : non installé)"}`).join("\n");
   if (!confirm(msg)) return;
+  const before = [...knownThings(S.state).keys()];
   try {
     const run = await api(`/api/workspaces/${S.ws}/playbooks/${pb.id}`, { method: "POST" });
+    markSearch(pb.phase, run, before);
     upsertRun(run); render();
     if (skipped.length) toast(`Sautés (non installés) : ${skipped.join(", ")}`);
   } catch (e) { toast(e.message, true); }

@@ -8,10 +8,7 @@ function fillVars(text) {
   if (!N.fill) return text;
   const st = S.state;
   const vars = { IP: st.target, DC: st.target, DOMAIN: st.domain || (st.mode === "bounty" ? st.target : ""), URL: st.urls[0] || "", WL: "/usr/share/seclists" };
-  let out = text.replace(/\$\{?(IP|DC|DOMAIN|URL|WL)\}?\b/g, (m, k) => vars[k] || m);
-  const lh = st.lhost || S.lhost;
-  if (lh) out = out.replace(/\bATTACKER_IP\b/g, lh);
-  return out;
+  return fillIp(text.replace(/\$\{?(IP|DC|DOMAIN|URL|WL)\}?\b/g, (m, k) => vars[k] || m));
 }
 
 async function checkItem(it, checked) {

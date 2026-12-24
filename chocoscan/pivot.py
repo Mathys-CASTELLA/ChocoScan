@@ -371,6 +371,13 @@ def network_commands(os_name: str = "linux") -> list[dict]:
     ]
 
 
+def search_commands(os_name: str = "linux") -> list[str]:
+    """Les lectures de « Rechercher un pivot », une par ligne : cmd.exe et PowerShell les acceptent."""
+    if str(os_name).lower().startswith("win"):
+        return ["ipconfig /all", "route print", "arp -a", "netstat -ano"]
+    return [c["cmd"] for c in network_commands("linux")]
+
+
 _IP = r"(?:\d{1,3}\.){3}\d{1,3}"
 _RE_BRIEF = re.compile(rf"^(\S+)\s+\S+\s+((?:{_IP}/\d{{1,2}}\s*)+)", re.M)          # ip -br a
 _RE_INET = re.compile(rf"\binet\s+({_IP})(?:/(\d{{1,2}})|\s+netmask\s+({_IP}))", re.I)
@@ -399,7 +406,8 @@ _HOST_STOP = frozenset({
     "tcp", "udp", "listen", "listening", "established", "mask", "address", "interface", "type",
 })
 _DEAD_NEIGH = re.compile(r"\b(FAILED|INCOMPLETE)\b", re.I)
-_CONTAINER = re.compile(r"\.dockerenv|\[!\]\s*conteneur|kubepods|containerd|docker", re.I)
+# De vraies sorties, pas le mot « docker » : un hôte qui a Docker (docker0) ou l'écho de la commande ne comptent pas
+_CONTAINER = re.compile(r"^\[!\]\s*conteneur|^-\S{9}.*\s/\.dockerenv\s*$|^\d+:[^:\n]*:/(?:docker|kubepods)\b", re.M)
 
 
 def _valid_ip(ip: str) -> str:

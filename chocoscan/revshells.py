@@ -11,20 +11,27 @@ import subprocess
 import zipfile
 
 
-def detect_lhost() -> str:
-    """IP de tun0 (VPN HTB/THM) en priorité, sinon la première IP non locale."""
+_IP_LINE = re.compile(r"(?m)^\d+:\s+(\S+)\s+inet\s+([\d.]+)(?:\s+peer\s+[\d.]+)?(?:/(\d+))?")
+_TUNNEL = ("tun", "tap", "wg", "ppp")                                        # interfaces d'un VPN
+_VPN_NETS = (ipaddress.ip_network("10.10.0.0/16"), ipaddress.ip_network("10.129.0.0/16"))     # HTB, THM
+
+
+def interfaces() -> list[dict]:
+    """Les adresses IPv4 de cette machine (hors boucle locale). Vide sans la commande `ip`."""
     try:
         out = subprocess.run(["ip", "-o", "-4", "addr", "show"], capture_output=True,
                              text=True, timeout=2, encoding="utf-8", errors="replace").stdout
     except (OSError, subprocess.TimeoutExpired):
-        out = ""
-    addrs = re.findall(r"^\d+:\s+(\S+)\s+inet\s+([\d.]+)", out, re.M)
-    for iface, ip in addrs:
-        if iface.startswith("tun"):
-            return ip
-    for iface, ip in addrs:
-        if not ipaddress.ip_address(ip).is_loopback:
-            return ip
+        return []
+    return [{"iface": name.partition("@")[0], "ip": ip, "prefix": int(prefix or 32)}
+            for name, ip, prefix in _IP_LINE.findall(out) if not ip.startswith("127.")]
+
+
+def detect_lhost() -> str:
+    """IP de tun0 (VPN HTB/THM) en priorité, sinon la première IP non locale."""
+    addrs = interfaces()
+    for a in sorted(addrs, key=lambda a: not a["iface"].startswith("tun")):
+        return a["ip"]
     # Repli sans la commande `ip` : IP source de la route par défaut (aucun paquet envoyé)
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -33,6 +40,34 @@ def detect_lhost() -> str:
     except OSError:
         return ""
 
+
+def lhost_warning(saved: str, target: str, addrs: list[dict]) -> dict | None:
+    """Pourquoi un reverse shell risque de ne jamais arriver : VPN coupé, ou LHOST qui n'est plus le bon."""
+    if not addrs:
+        return None                      # adresses illisibles : on n'invente pas de panne
+    try:
+        ip = ipaddress.ip_address(target)
+    except ValueError:
+        ip = None
+    tunnel = next((a for a in addrs if a["iface"].startswith(_TUNNEL)), None)
+    in_lan = ip is not None and any(
+        ip in ipaddress.ip_network(f"{a['ip']}/{a['prefix']}", strict=False)
+        for a in addrs if not a["iface"].startswith(_TUNNEL))
+    on_vpn = ip is not None and not in_lan and any(ip in n for n in _VPN_NETS)
+    if on_vpn and tunnel is None:
+        return {"kind": "vpn", "text": f"VPN coupé ? La cible {target} est sur le réseau HTB/THM et aucune "
+                                       "interface tun0 n'est active."}
+    try:
+        if ipaddress.ip_address(saved).is_loopback:
+            return None                  # lab sur la machine elle-même
+    except ValueError:
+        return None                      # rien d'enregistré, ou un nom choisi exprès
+    if saved not in {a["ip"] for a in addrs}:
+        return {"kind": "perime", "text": f"Ton LHOST enregistré ({saved}) n'est plus une adresse de cette machine."}
+    if on_vpn and saved != tunnel["ip"]:
+        return {"kind": "pas-vpn", "text": f"Ton LHOST est {saved}, mais la cible passe par {tunnel['iface']} "
+                                           f"({tunnel['ip']})."}
+    return None
 
 def _check(lhost: str, lport: int) -> int:
     ipaddress.ip_address(lhost)           # refuse tout ce qui n'est pas une IP

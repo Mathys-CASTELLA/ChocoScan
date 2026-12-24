@@ -6,7 +6,7 @@ import shutil
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from chocoscan import pivot as pivot_mod, remote as remote_mod
+from chocoscan import pivot as pivot_mod, remote as remote_mod, shells as shells_mod
 from chocoscan.routes.context import Context
 
 
@@ -81,11 +81,33 @@ def register(app: FastAPI, ctx: Context) -> None:
     @app.post("/api/workspaces/{name}/pivot/map", dependencies=[api])
     def pivot_map(name: str, body: PivotMap):
         """Relit la sortie des commandes réseau et en tire la carte vue du point compromis."""
-        ws = ws_or_404(name)
+        return build_map(ws_or_404(name), body.text)
+
+    def build_map(ws, text: str) -> dict:
         reachable = [f"{item['ip']}/24" for item in remote_mod.detect_lan_ips()]
-        data = pivot_mod.parse_network(body.text, reachable)
+        data = pivot_mod.parse_network(text, reachable)
         pivot_mod.save_map(ws, data)
         return data
+
+    @app.post("/api/workspaces/{name}/pivot/search", dependencies=[api])
+    async def pivot_search(name: str):
+        """« Rechercher un pivot » : les lectures réseau dans le shell actif, puis la carte."""
+        ws = ws_or_404(name)
+        view = shells_mod.sessions(ws, jobs.list_jobs(ws))
+        shell = next((s for s in view["sessions"] if s["id"] == view["active"] and s["alive"]), None)
+        if shell is None or (shell["tool"] == "listener" and not shell["connected"]):
+            raise HTTPException(409, "Aucun shell connecté : il faut d'abord un accès à la machine")
+        outputs = []
+        for cmd in pivot_mod.search_commands(shell["os"]):
+            try:
+                res = await jobs.exec_shell(shell["id"], cmd, timeout=25)
+            except KeyError as e:
+                raise HTTPException(409, str(e))
+            shells_mod.record_command(ws, shell["id"], cmd, res)
+            outputs.append(res.get("stdout") or "")
+            if res.get("timed_out") and not outputs[-1].strip():
+                raise HTTPException(504, f"Le shell « {shell['name']} » ne répond pas : vérifie la console")
+        return {**build_map(ws, "\n".join(outputs)), "shell": shell["name"]}
 
     # Utilisé par d'autres fichiers de routes
     ctx.pivot_view = pivot_view

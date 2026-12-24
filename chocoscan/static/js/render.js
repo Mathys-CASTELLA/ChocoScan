@@ -217,14 +217,17 @@ function render({ keep = false } = {}) {
     foldPanel("revshell", "Reverse shells", "Payload, listener et commande à coller", revshellBlock, true),
     foldPanel("secrets", "Secrets de l'environnement", "Variables, fichiers de config et bases SQLite, après un shell", secretsBlock),
     foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock));
+  if (S.phase === "post") $("#phase-actions").append(privescSearch());
   if (S.phase === "post") $("#extra").append(...(questsOn() ? [questsBlock()] : []),
     foldPanel("privesc", "🪜 Triage PrivEsc (Linux & Windows)", "Classer la sortie de sudo -l, linpeas, winPEAS…", privescTriageBlock, true),
-    foldPanel("filehub", "📦 Hub de transfert de fichiers", "Servir tes outils à la cible en HTTP ou SMB", fileHubBlock));
+    foldPanel("filehub", "📦 Hub de transfert de fichiers", "Servir tes outils à la cible en HTTP ou SMB", fileHubBlock),
+    foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock));
   if (S.phase === "enum" && questsOn()) $("#extra").append(questsBlock());
   if (S.phase === "pivot") {
+    $("#phase-actions").append(pivotSearch());
     $("#phase-actions").prepend(foldHint("pivot", "💡 Dans quel ordre monter un pivot",
-      "Dans l'ordre : obtiens un shell sur la machine qui voit le réseau interne, cartographie ce qu'elle voit "
-      + "(« Réseau interne vu depuis la cible »), monte un tunnel avec un des outils ci-dessous, choisis-le dans « Tunnel », "
+      "Dans l'ordre : obtiens un shell sur la machine qui voit le réseau interne, clique sur « Rechercher un pivot », "
+      + "monte un tunnel avec un des outils ci-dessous, choisis-le dans « Tunnel », "
       + "puis coche le routage : scan, Repeater et vérification des CVE sortiront par le pivot."));
     $("#extra").append(pivotBlock());
   }
@@ -233,5 +236,7 @@ function render({ keep = false } = {}) {
   if (S.phase === "creds") $("#extra").append(credsBlock());
   if (S.phase === "notes") $("#extra").append(notesBlock());
   if (S.phase === "journal") $("#extra").append(journalBlock());
+  const found = foundPanel();
+  if (found) $("#phase-actions").prepend(found);
   settleFields();
 }

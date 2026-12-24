@@ -37,6 +37,8 @@
 #   {cloud_tenant}  tenant Entra ID (GUID ou contoso.onmicrosoft.com)   {bucket} nom d'un bucket S3
 #   {docker_port} {k8s_port} {k8s_token}  API Docker / Kubernetes exposées (onglet Énumération)
 #   {osint_domain} domaine de l'organisation   {github_org} organisation GitHub   {email} adresse pro (OSINT)
+#   {pseudo} pseudo à chercher   {jwt} jeton à casser   {sam_file} {system_file} {shadow_file} {systeminfo_file}
+#   fichiers rapatriés (pré-remplis s'ils sont dans loot/)
 #   {osint_hosts} IP et noms du client à géolocaliser   {docs_dir} dossier des documents publiés
 #   {company} nom de l'entreprise sur LinkedIn   {xl_format} format des comptes de CrossLinked
 #   {out_dir} {out_name}  dossier et nom de base du job (outils qui les veulent séparés, ex : Prowler)
@@ -72,6 +74,11 @@ defaults:
   mongo_port: "27017"
   rsync_port: "873"
   ssrf_port: "8082"
+  relay_port: "9001"
+  fwd_port: "8888"
+  fwd_to: "127.0.0.1:80"
+  remote_port: "9002"
+  back_to: "127.0.0.1:9001"
   wordlist_dirs: /usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt
   wordlist_vhosts: /usr/share/seclists/Discovery/DNS/subdomains-top1million-5000.txt
   wordlist_users: /usr/share/seclists/Usernames/xato-net-10-million-usernames.txt
@@ -249,6 +256,24 @@ playbooks:
         when: [domain, user]
         when_port: [389]
 
+  - id: osint-domaine
+    name: Recherche en sources ouvertes
+    phase: osint
+    help: Whois, enregistrements DNS, adresses publiques (theHarvester) et protection e-mail du domaine. Seulement des sources publiques et des requêtes DNS.
+    steps:
+      - tool: osint-whois
+      - tool: osint-dnsrecon
+      - tool: osint-harvester
+      - tool: osint-mail
+
+  - id: cloud-anonyme
+    name: Recherche cloud sans compte
+    phase: cloud
+    help: Tenant Microsoft 365 et stockages publics portant le mot-clé. Déclare d'abord le scope cloud.
+    steps:
+      - tool: cloud-recon
+      - tool: cloud-enum
+
   - id: reuse-creds
     name: Réutiliser les identifiants
     phase: access
@@ -389,6 +414,40 @@ tools:
     help: "Sur quels services (Microsoft, Adobe, Dropbox…) une adresse PROFESSIONNELLE du scope a un compte : surface de phishing et de réutilisation de mot de passe. Adresses du domaine du client seulement, pas en bug bounty."
     options:
       - {id: np, label: "Sans récupération de mot de passe (-NP, plus discret)", args: "-NP", default: true}
+    highlight:
+      - '^\[\+\]'
+
+  - id: osint-whois
+    name: Whois du domaine
+    phase: osint
+    needs: whois
+    cmd: whois {osint_domain}
+    help: "Registrar, dates, serveurs DNS et parfois des contacts du domaine. Source publique : rien n'est envoyé au serveur du client."
+    highlight:
+      - '(?i)^\s*(registrar|name server|e-?mail|creation date|org(anization)?):'
+
+  - id: osint-dnsrecon
+    name: Enregistrements DNS (dnsrecon)
+    phase: osint
+    needs: dnsrecon
+    cmd: dnsrecon -d {osint_domain} -t std {options}
+    help: "SOA, NS, MX, A, TXT et SRV du domaine : serveurs de messagerie, services annoncés, fournisseurs utilisés."
+    options:
+      - {id: axfr, label: "Tenter aussi le transfert de zone (-a)", args: "-a"}
+      - {id: crt, label: "Sous-noms vus dans les certificats publics, crt.sh (-k)", args: "-k"}
+    highlight:
+      - '\b(MX|TXT|SRV)\b'
+      - 'Zone Transfer was successful'
+
+  - id: osint-sherlock
+    name: Comptes d'un pseudo (Sherlock)
+    phase: osint
+    needs: sherlock
+    cmd: sherlock {pseudo} {options}
+    nobounty: true
+    help: "Cherche un pseudo sur des centaines de sites (challenges OSINT, compte d'une organisation du scope)."
+    options:
+      - {id: found, label: "N'afficher que les comptes trouvés (--print-found)", args: "--print-found", default: true}
     highlight:
       - '^\[\+\]'
 
@@ -1651,6 +1710,41 @@ tools:
       - 'Known Secret Found|Secret:|CRITICAL|HIGH'
       - 'Cryptographic Product Identified'
 
+  - id: commix
+    name: Commix (injection de commandes)
+    phase: exploits
+    needs: commix
+    cmd: commix --url={url} --batch {options} {header}
+    noisy: true
+    help: "Cherche une injection de commandes dans les paramètres d'une URL (ex : ?ip=127.0.0.1)."
+    options:
+      - {id: level2, label: "Tester aussi les cookies et en-têtes (--level=3)", args: "--level=3"}
+    highlight:
+      - '(?i)is vulnerable|injectable'
+
+  - id: dalfox
+    name: Dalfox (XSS)
+    phase: exploits
+    needs: dalfox
+    cmd: dalfox scan {url} {header}
+    noisy: true
+    help: "Cherche les XSS dans les paramètres d'une URL."
+    highlight:
+      - '(?i)\[(V|R|POC)\]|vuln'
+
+  - id: jwt-crack
+    name: Casser le secret d'un JWT (hashcat)
+    phase: exploits
+    needs: hashcat
+    cmd: hashcat -m 16500 {jwt} {wordlist_passwords} {options} --potfile-disable
+    rate: free
+    hardware: [gpu]
+    help: "Colle un jeton eyJ… signé HS256/384/512 : hashcat essaie la wordlist comme secret. Trouvé, tu peux signer tes propres jetons."
+    options:
+      - {id: force, label: "Forcer, VM sans GPU (--force)", args: "--force"}
+    highlight:
+      - 'Status\.+: Cracked'
+
   - id: sqlmap
     name: SQLMap (test injection SQL)
     phase: exploits
@@ -2036,6 +2130,29 @@ tools:
       Proxy SOCKS dynamique via un accès SSH à la cible : un SOCKS écoute sur 127.0.0.1:{socks_port},
       à mettre dans proxychains (socks5 127.0.0.1 {socks_port}). Le mot de passe se tape dans la console du job.
 
+  - id: socat-relay
+    name: Relais de port (socat)
+    phase: pivot
+    needs: socat
+    cmd: socat TCP-LISTEN:{relay_port},fork,reuseaddr TCP:{relay_to}
+    help: "Écoute sur ta machine et renvoie tout vers hôte:port. Sert à faire arriver ailleurs ce que la cible envoie vers toi, ou à exposer un tunnel local."
+
+  - id: ssh-local
+    name: Tunnel SSH local (-L)
+    phase: pivot
+    needs: ssh
+    pty: true
+    cmd: ssh -L {fwd_port}:{fwd_to} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=none {user}@{target}
+    help: "Un service que seule la cible voit (ex : 127.0.0.1:80 chez elle) devient accessible sur ton port local. Le mot de passe se tape dans la console du job."
+
+  - id: ssh-remote
+    name: Tunnel SSH distant (-R)
+    phase: pivot
+    needs: ssh
+    pty: true
+    cmd: ssh -R {remote_port}:{back_to} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=none {user}@{target}
+    help: "Ouvre un port sur la cible qui revient vers toi : pour une machine interne qui ne peut pas te joindre directement (reverse shell, téléchargement)."
+
   # ── Post-exploitation ──────────────────────────────────────────────────────
   - id: serve-peas
     name: Servir linpeas/winpeas
@@ -2050,6 +2167,46 @@ tools:
     needs: chocoprivesc
     cmd: chocoprivesc -f {peas_file} --verbose
     help: Corrèle une sortie linpeas/winpeas avec GTFOBins et LOLBAS.
+
+
+  - id: secretsdump-local
+    name: Lire SAM et SYSTEM (secretsdump)
+    phase: post
+    needs: impacket-secretsdump
+    cmd: impacket-secretsdump -sam {sam_file} -system {system_file} LOCAL
+    parser: secretsdump
+    help: "Sur la cible : « reg save HKLM\\SAM sam.save » puis « reg save HKLM\\SYSTEM system.save », rapatrie les deux fichiers, et les hashes NTLM s'ajoutent dans Identifiants. Pré-remplis s'ils sont dans loot/."
+    highlight:
+      - ':::$'
+
+  - id: shadow-crack
+    name: Casser un /etc/shadow (John)
+    phase: post
+    needs: john
+    cmd: john --wordlist={wordlist_passwords} {options} {shadow_file}
+    help: "Rapatrie /etc/shadow de la cible : John essaie la wordlist sur chaque compte. Pré-rempli s'il est dans loot/."
+    options:
+      - {id: crypt, label: "Hashes récents en $y$ (--format=crypt)", args: "--format=crypt", default: true}
+    highlight:
+      - '^\S+\s+\(.+\)\s*$'
+
+  - id: wes
+    name: Failles Windows d'après systeminfo (WES-NG)
+    phase: post
+    needs: wes
+    cmd: wes {systeminfo_file} {options}
+    help: "Colle la sortie de « systeminfo » dans un fichier : WES-NG liste les correctifs manquants et leurs CVE. Met d'abord sa base à jour avec l'outil d'à côté."
+    options:
+      - {id: exploits, label: "Seulement les failles avec un exploit public (-e)", args: "-e", default: true}
+    highlight:
+      - 'CVE-\d{4}-\d+'
+
+  - id: wes-update
+    name: WES-NG, mettre à jour la base
+    phase: post
+    needs: wes
+    cmd: wes --update
+    help: "Télécharge la dernière liste des correctifs Windows. Une fois avant la première analyse."
 
 
   # ── Wi-Fi : reconnaissance ─────────────────────────────────────────────────

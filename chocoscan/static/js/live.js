@@ -26,6 +26,7 @@ function connect() {
   sock.onopen = () => { if (lost) { lost = false; resync(); } };
   sock.onmessage = async (ev) => {
     const msg = JSON.parse(ev.data);
+    if (msg.type === "job" && !INSTALLS.has(msg.job.id)) alertJob(msg.job);
     if (msg.type === "output" && INSTALLS.has(msg.job)) {
       const { log } = INSTALLS.get(msg.job); log.append(msg.data.replace(ANSI, "")); log.scrollTop = log.scrollHeight;
     } else if (msg.type === "job" && INSTALLS.has(msg.job.id) && msg.job.status !== "running") {
@@ -55,10 +56,13 @@ function connect() {
       upsertRun(msg.run);
       if (wasRunning !== !!running()) render({ keep: true });
       else scheduleDash();
-    } else if (msg.type === "shell_connected" && msg.workspace === S.ws) {
+    } else if (msg.type === "shell_connected") {
+      alertUser(`🐚 Shell reçu (${msg.workspace})`);
+      if (msg.workspace !== S.ws) return toast(`Shell connecté sur ${msg.workspace}`);
       toast(`Shell connecté : ${msg.info || msg.job}`);
       refreshShells();
     } else if (msg.type === "flag_detected" && msg.workspace === S.ws) {
+      alertUser("🏁 Flag");
       showFlagBanner(msg);
       toast(msg.noted ? `🏁 ${msg.label} noté dans le journal` : "🏁 Un flag, peut-être : à confirmer au-dessus de la console");
     } else if (msg.type === "jobs" && msg.workspace === S.ws) {

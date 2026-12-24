@@ -293,14 +293,14 @@ secrets, hub de fichiers. ChocoScan retient les panneaux que tu laisses ouverts.
 | Onglet | Contenu |
 |---|---|
 | **Tableau de bord** | Carte de la cible (ports par type, CVE), avancement des phases, prochaines actions lançables |
-| **OSINT** | theHarvester, SPF/DMARC, trufflehog, géolocalisation de l'infrastructure, métadonnées, CrossLinked, SpiderFoot, holehe, dorks et sites OSINT |
+| **OSINT** | theHarvester, SPF/DMARC, trufflehog, géolocalisation de l'infrastructure, métadonnées, CrossLinked, SpiderFoot, holehe, whois, dnsrecon, Sherlock, dorks et sites OSINT |
 | **Recon** | nmap (rapide, tous les ports, UDP), WhatWeb, ffuf, gobuster, feroxbuster, nikto, subfinder, httpx, gau, katana, dnsx, captures d'écran |
 | **Énumération** | SMB (partages, et téléchargement de leur contenu dans loot/), NetExec, enum4linux-ng, NFS, SNMP, Docker, kubelet, Kubernetes, etcd, nmap Windows, transfert de zone DNS, FTP, MySQL, PostgreSQL, MSSQL, Redis, git-dumper ; en bug bounty : arjun, analyse JavaScript, Burp, comparateur A/B, pistes |
 | **Active Directory** | LDAP, rpcclient, kerbrute, AS-REP roasting, spraying, BloodHound CE, Kerberoasting, Certipy, délégations, bloodyAD, adidnsdump, ldapdomaindump, secretsdump, tickets Kerberos (getTGT), psexec / wmiexec / smbexec |
-| **Recherche d'exploits** | CVE du NVD, searchsploit, nmap `--script vuln`, nuclei, sqlmap, badsecrets, placard à CVE (PoC GitHub), exploits copiés |
+| **Recherche d'exploits** | CVE du NVD, searchsploit, nmap `--script vuln`, nuclei, sqlmap, commix, dalfox, secret de JWT (hashcat), badsecrets, placard à CVE (PoC GitHub), exploits copiés |
 | **Accès initial** | Conseiller d'exploit (module Metasploit prêt à coller, Exploit-DB en un clic), adaptation guidée des PoC (RHOST/LHOST/port suggérés), reverse shells (⚡ Tout préparer), listener nc, client SSH (mot de passe ou clé), hydra SSH, NetExec, hashcat, Evil-WinRM |
-| **Pivot** | chisel, ligolo-ng, sshuttle, proxy SOCKS SSH |
-| **Post-exploitation** | Journal de quêtes (missions à valider après l'accès), triage PrivEsc, hub de transfert de fichiers, serveur pour linpeas/winPEAS/deepce/CDK, ChocoPrivesc |
+| **Pivot** | chisel, ligolo-ng, sshuttle, proxy SOCKS SSH, tunnels SSH `-L` et `-R`, relais socat |
+| **Post-exploitation** | Journal de quêtes (missions à valider après l'accès), triage PrivEsc, hub de transfert et rapatriement de fichiers, serveur pour linpeas/winPEAS/deepce/CDK, ChocoPrivesc, lecture de SAM/SYSTEM, cassage de `/etc/shadow`, WES-NG |
 | **Wi-Fi** | airmon-ng, airodump-ng, wash, aireplay-ng, hcxdumptool, hcxpcapngtool, aircrack-ng, reaver, bully, nmcli |
 | **Cloud** | cloud-recon, cloud_enum, aws s3, Qui suis-je, Prowler, Pacu, AzureHound, ROADrecon |
 | **Identifiants** | Identifiants et hashes, utilisateurs récoltés, commandes de réutilisation |
@@ -338,6 +338,18 @@ cible avec les mêmes droits.
 **📱 QR code**, puis colle dans PowerShell la commande proposée : Windows relaie alors le port (`netsh portproxy`), ouvre
 ce port dans son pare-feu pour le réseau local seulement, et rouvre la session à une adresse que le téléphone peut
 scanner. Une deuxième commande retire le relais et la règle de pare-feu.
+
+**📡 Ton IP.** Le bouton 📡 de la barre du haut montre le LHOST utilisé. Choisis-le une fois (ou laisse
+« Automatique », qui suit tun0) : reverse shells, transferts, outils et pense-bête le reprennent, sans rien à
+remplacer. Un bandeau prévient si le VPN est coupé ou si l'IP enregistrée n'est plus la tienne.
+
+**✎ La box a redémarré avec une autre IP ?** « ✎ IP cible » passe services, résultats, URLs et scope à la
+nouvelle adresse ; journal, identifiants et notes restent, et une sauvegarde est faite avant.
+
+**🔔 Alertes.** Un son et le titre de l'onglet quand un shell arrive, qu'un flag est lu ou qu'un job de plus
+d'une minute finit (notification du navigateur en plus sur `localhost`). Le bouton 🔔 les coupe.
+
+**🔍 Rechercher.** Chaque onglet a son bouton : il lance la recherche de l'onglet, et ce qu'elle apporte de nouveau s'affiche en haut. Sur **Pivot**, il faut un shell : ChocoScan y lit les réseaux, voisins et ports vus par la machine (lecture seule), puis conseille un tunnel. Sur **Post-exploitation**, il sonde le shell et liste les pistes d'élévation.
 
 **🗺 Vue d'ensemble.** Toutes les cibles de la session : totaux (jobs en cours, user / root,
 résultats critiques, primes), avancement, cibles rangées par mode puis **par réseau** (un même

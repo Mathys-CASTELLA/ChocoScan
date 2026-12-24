@@ -15,6 +15,9 @@ async function init() {
   $("#ws-select").onchange = (e) => openWorkspace(e.target.value);
   $("#ws-new").onclick = $("#ws-new-2").onclick = newWorkspaceDialog;
   $("#hosts-chip").onclick = hostsDialog;
+  $("#target-edit").onclick = retargetDialog;
+  setupIp();
+  setupAlerts();
   $("#prefs-btn").onclick = prefsDialog;
   $("#remote-btn").onclick = remoteDialog;
   if ($("#brand-mascot")) $("#brand-mascot").onclick = noctaliGalleryDialog;

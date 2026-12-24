@@ -4,6 +4,10 @@
 // ── Lancement d'un outil ──────────────────────────────────────────────────────
 const LABELS = { hash_mode: "Mode hashcat (-m)", hashfile: "Fichier de hashes", wordlist_passwords: "Wordlist",
   wordlist_users: "Liste d'utilisateurs", wordlist_dirs: "Wordlist", wordlist_vhosts: "Wordlist", target: "Cible", url: "URL", domain: "Domaine", query: "Recherche", user: "Utilisateur",
+  pseudo: "Pseudo à chercher", jwt: "Jeton JWT (eyJ…)", relay_port: "Port d'écoute chez toi", relay_to: "Vers (hôte:port)",
+  fwd_port: "Port local", fwd_to: "Service visé depuis la cible (hôte:port)", remote_port: "Port ouvert sur la cible",
+  back_to: "Renvoyé chez toi vers (hôte:port)", sam_file: "Fichier SAM", system_file: "Fichier SYSTEM",
+  shadow_file: "Fichier shadow", systeminfo_file: "Sortie de systeminfo (fichier)",
   password: "Mot de passe", share: "Partage (vide = tous les partages lisibles)", community: "Communauté SNMP", lhost: "LHOST", lport: "LPORT", http_port: "Port HTTP",
   chisel_port: "Port chisel", ligolo_port: "Port d'écoute ligolo", socks_port: "Port SOCKS local", pivot_subnet: "Sous-réseau interne",
   wifi_iface: "Carte Wi-Fi", mon_iface: "Interface moniteur", bssid: "BSSID", channel: "Canal", essid: "ESSID",
@@ -48,7 +52,7 @@ const RUN_PREVIEW = { seq: 0 };     // aperçus de la fenêtre Lancer : numéro 
 function runDialog(tool, prefill = {}) {
   const dlg = $("#dlg-run");
   $("#run-title").textContent = tool.name;
-  $("#run-help").textContent = tool.help;
+  $("#run-help").textContent = fillIp(tool.help);
   $("#run-error").textContent = "";
   $("#run-preview").textContent = ""; $("#run-go").disabled = true;   // pas la commande de l'outil précédent
   const fields = tool.variables.map((v) => {

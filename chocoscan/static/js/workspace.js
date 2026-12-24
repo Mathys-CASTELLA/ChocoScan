@@ -33,12 +33,15 @@ async function openWorkspace(name) {
   S.state = null; S.jobs = []; S.runs = []; DRAFT.pending = []; DRAFT.focus = null;
   for (const id of ["#tabs", "#phase-actions", "#tool-grid", "#tool-more", "#extra", "#mode-switch"]) $(id).replaceChildren();
   $("#hosts-chip").hidden = true;
+  NET.info = null; drawIp(); $("#target-edit").hidden = true;
   renderJobs(); renderRun();
   setLoading(true);
   $("#ws-info").textContent = "Chargement…";
   try {
     await Promise.all([refreshState(), refreshJobs(), refreshRuns()]);
     await refreshShells();
+    await refreshIp();
+    if (S.ws === name && S.state) $("#target-edit").hidden = false;
   } catch (e) {
     if (S.ws !== name) return;                   // une autre cible a été choisie entre-temps
     if (!S.state) $("#ws-info").textContent = "Chargement impossible : choisis une autre cible ou recharge la page";

@@ -186,6 +186,9 @@ def check_values(tool, values: dict, state, mode: str = "") -> None:
         f = str(values.get("xl_format", "") or "").strip()
         if not re.fullmatch(r"(?:\{(?:first|last|f|l)\}|[A-Za-z0-9._@\\-]){3,60}", f) or "{" not in f:
             raise ValueError("Format CrossLinked invalide (ex : {first}.{last} ou {f}{last}@contoso.com)")
+    if "pseudo" in tool_vars:
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,38}", str(values.get("pseudo", "") or "").strip()):
+            raise ValueError("Pseudo invalide (lettres, chiffres, . _ - ; 39 caractères au plus)")
     if "email" in tool_vars:
         e = val("email")
         if not EMAIL_RE.match(e):

@@ -459,6 +459,13 @@ class Workspace:
         """Nombre d'URLs collectées, recompté seulement si endpoints.txt a changé."""
         return filecache.cached(("endpoint_count", str(self.dir)), [self.endpoints_file], lambda: len(self.endpoints()))
 
+    def retarget_endpoints(self, old: str, new: str) -> None:
+        with self._lock:
+            known = self.endpoints()
+            if known:
+                swap = address_swapper(old, new)
+                self.endpoints_file.write_text("\n".join(dict.fromkeys(map(swap, known))) + "\n", encoding="utf-8")
+
     def add_endpoints(self, urls) -> int:
         """Ajoute les URLs nouvelles à endpoints.txt ; renvoie combien sont nouvelles."""
         with self._lock:
@@ -550,6 +557,42 @@ class Workspace:
             return []
         # « .restauration-… » / « .ancien-… » : dossiers de passage d'une restauration de session
         return sorted(p.name for p in base.iterdir() if not p.name.startswith(".") and (p / "state.json").exists())
+
+
+# ── La box a une nouvelle adresse ─────────────────────────────────────────────
+
+# Ce qui raconte le passé garde l'ancienne adresse
+_PAST_FIELDS = {"journal", "notes", "ai_notes", "ai_steps", "privesc", "proofs"}
+
+
+def address_swapper(old: str, new: str):
+    """Remplace l'adresse entière seulement : 10.10.10.5 ne touche ni 10.10.10.50 ni admin.box.htb."""
+    pattern = re.compile(rf"(?<![\w.-]){re.escape(old)}(?![\w-]|\.[\w-])", re.I)
+    return lambda text: pattern.sub(lambda _m: new, text)
+
+
+def retarget(state: State, new: str) -> None:
+    """Passe tout ce qui vise la cible (services, résultats, URLs, scope, quêtes cochées) à `new`."""
+    swap_text = address_swapper(state.target, new)
+
+    def swap(value):
+        if isinstance(value, str):
+            return swap_text(value)
+        if isinstance(value, list):
+            return [swap(x) for x in value]
+        if isinstance(value, dict):
+            return {swap(k): v if k in _PAST_FIELDS else swap(v) for k, v in value.items()}
+        if is_dataclass(value):
+            for name in _field_names(type(value)) - _PAST_FIELDS:
+                setattr(value, name, swap(getattr(value, name)))
+        return value
+
+    for name in _field_names(State) - _PAST_FIELDS - {"name", "mission", "via"}:
+        setattr(state, name, swap(getattr(state, name)))
+    state.target = new
+    if not host_in_scope(new, state.scope):
+        state.scope.append(new)
+    state.scope = list(dict.fromkeys(state.scope))
 
 
 # ── Envoi à l'interface ───────────────────────────────────────────────────────

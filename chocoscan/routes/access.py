@@ -9,7 +9,8 @@ from pydantic import BaseModel
 
 from chocoscan import loot as loot_mod, shells as shells_mod
 from chocoscan.registry import load_registry
-from chocoscan.revshells import build_shells, build_war, detect_lhost, staging as revshell_staging
+from chocoscan.revshells import (build_shells, build_war, detect_lhost, interfaces, lhost_warning,
+                                 staging as revshell_staging)
 from chocoscan.routes.context import Context
 
 
@@ -33,6 +34,14 @@ def register(app: FastAPI, ctx: Context) -> None:
             return build_shells(lhost, lport)
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+    @app.get("/api/workspaces/{name}/lhost", dependencies=[api])
+    def lhost_info(name: str):
+        """Ton IP pour les commandes : celle que tu as choisie, sinon tun0, et ce qui cloche."""
+        st = ws_or_404(name).load()
+        addrs, auto = interfaces(), detect_lhost()
+        return {"lhost": st.lhost or auto, "saved": st.lhost, "auto": auto, "addresses": addrs,
+                "warning": lhost_warning(st.lhost, st.target, addrs)}
 
     @app.get("/api/revshells/war", dependencies=[api])
     def revshell_war(lhost: str, lport: int = 4444, jsp_name: str = "shell"):
