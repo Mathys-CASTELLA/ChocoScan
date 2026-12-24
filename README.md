@@ -843,7 +843,9 @@ dans les Identifiants. Un champ `encrypted…` en base64 simple (profil Firefox 
 cas d'un conteneur sans protection) est décodé en texte lisible, jamais s'il redonne des octets
 non imprimables (vraie clé maître NSS). Un identifiant dont le nom finit par `password`/`pwd`
 est rangé comme **mot de passe** réutilisable (quête « rejouer sur les autres comptes »), pas
-seulement affiché. Les commandes ne font que lire et rien n'est envoyé dehors.
+seulement affiché. S'il existe un `…_USER` (ou `_USERNAME`, `_LOGIN`) unique du même préfixe, c'est lui
+qui est enregistré comme utilisateur, pas le nom de la variable. Les commandes ne font que lire et
+rien n'est envoyé dehors.
 La même analyse reconnaît la version de **Docker, runc et containerd** (`docker --version`,
 `runc --version`, `containerd --version`) : « Ajouter comme cible CVE » lance la recherche NVD
 dessus, alors qu'aucun scan de ports ne les voit.
