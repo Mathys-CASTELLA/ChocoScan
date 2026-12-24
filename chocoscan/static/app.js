@@ -22,6 +22,56 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+// ── Repli et menu « ⋯ » ───────────────────────────────────────────────────────
+// Un onglet est redessiné en entier : l'état ouvert/fermé est gardé ici, et retenu d'une visite à l'autre
+// pour les panneaux (pas pour une piste ou un résultat, propres à une cible).
+const FOLDS = { saved: JSON.parse(localStorage.getItem("chocofolds") || "{}"), session: {} };
+
+/** Bloc replié. `build` n'est appelé qu'à l'ouverture : fermé, il ne coûte ni requête ni rendu. */
+function fold(key, summary, build, { open = false, cls = "", session = false } = {}) {
+  const store = session ? FOLDS.session : FOLDS.saved;
+  const head = h("summary", {}, summary);
+  const box = h("details", { class: `fold ${cls}`.trim(), open: store[key] ?? open }, head);
+  const fill = () => { if (box.open && box.lastChild === head) box.append(...[build()].flat().filter(Boolean)); };
+  head.addEventListener("click", () => {
+    store[key] = !box.open;                       // le clic précède le changement d'état
+    if (!session) localStorage.setItem("chocofolds", JSON.stringify(FOLDS.saved));
+  });
+  box.addEventListener("toggle", fill);
+  fill();
+  return box;
+}
+
+/** Panneau secondaire replié : son titre et ce qu'on y fait restent visibles. */
+const foldPanel = (key, title, about, build, open = false) =>
+  fold(key, [h("strong", {}, title), h("span", { class: "muted small" }, about)], build, { open, cls: "panel" });
+
+/** Aide longue, repliée derrière son titre. */
+const foldHint = (key, title, text) => fold(`aide-${key}`, title, () => h("p", {}, text), { cls: "hint" });
+
+/** Menu flottant ouvert par `btn` ; `items` : boutons déjà prêts. Échap ou un clic ailleurs le ferme. */
+function openMenu(btn, items) {
+  const menu = h("div", { class: "menu", popover: "auto", role: "menu" }, items);
+  items.forEach((x) => x.setAttribute("role", "menuitem"));
+  menu.addEventListener("click", () => menu.hidePopover());
+  menu.addEventListener("toggle", (e) => {
+    btn.setAttribute("aria-expanded", String(e.newState === "open"));
+    if (e.newState === "closed") menu.remove();
+  });
+  menu.addEventListener("keydown", (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+  });
+  document.body.append(menu);
+  menu.showPopover();
+  const at = btn.getBoundingClientRect(), size = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(at.left, innerWidth - size.width - 8))}px`;
+  menu.style.top = `${at.bottom + size.height + 8 > innerHeight ? Math.max(8, at.top - size.height - 4) : at.bottom + 4}px`;
+  items[0].focus();
+}
+
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     ...opts,
@@ -147,7 +197,7 @@ async function openWorkspace(name) {
   SH.list = []; SH.active = ""; SH.alive = 0; $("#shells").hidden = true;
   // Rien de l'ancienne cible ne reste à l'écran : un clic pendant le chargement l'écrirait dans la nouvelle
   S.state = null; S.jobs = []; S.runs = []; DRAFT.pending = []; DRAFT.focus = null;
-  for (const id of ["#tabs", "#phase-actions", "#tool-grid", "#extra", "#mode-switch"]) $(id).replaceChildren();
+  for (const id of ["#tabs", "#phase-actions", "#tool-grid", "#tool-more", "#extra", "#mode-switch"]) $(id).replaceChildren();
   $("#hosts-chip").hidden = true;
   renderJobs(); renderRun();
   setLoading(true);
@@ -1392,9 +1442,9 @@ function render({ keep = false } = {}) {
   // Bug bounty : dans l'onglet Cloud, seulement les outils sans identifiants (🌐)
   const tools = S.reg.tools.filter((t) => t.phase === S.phase
     && !(S.state.mode === "bounty" && ((t.access && t.access.id !== "anon") || t.nobounty)));
-  $("#tool-grid").replaceChildren(...tools.map(toolCard));
-  if (!SPECIAL.has(S.phase))
-    $("#tool-grid").append(h("div", { class: "card add", onclick: () => toolDialog({ phase: S.phase }) }, "+ Ajouter un outil"));
+  $("#tool-grid").replaceChildren(...tools.filter((t) => t.installed).map(toolCard));
+  $("#tool-more").replaceChildren(...(SPECIAL.has(S.phase) ? [] : [absentTools(tools),
+    h("button", { class: "ghost small add-tool", onclick: () => toolDialog({ phase: S.phase }) }, "+ Ajouter un outil")].filter(Boolean)));
   $("#phase-actions").replaceChildren();
   $("#extra").replaceChildren();
 
@@ -1402,11 +1452,6 @@ function render({ keep = false } = {}) {
     $("#phase-actions").append(h("p", { class: "hint" }, "Bug bounty : commence par « Recon bug bounty » (subfinder, httpx, gau, katana). Elle ne scanne pas les ports et ne lance aucun test de vulnérabilité."));
   else if (S.phase === "recon" && S.state.mode !== "bounty" && !S.state.services.length)
     $("#phase-actions").append(h("p", { class: "hint" }, "Commence par « Recon complète » : nmap, puis ffuf et WhatWeb sur chaque URL trouvée, puis searchsploit. Ou lance les outils un par un en dessous."));
-  const absent = missingTools().filter((t) => t.phase === S.phase);
-  if (!SPECIAL.has(S.phase) && absent.length)
-    $("#phase-actions").append(h("p", { class: "hint inst-hint" },
-      `${absent.length} outil(s) de cette phase absent(s) de ta machine (${[...new Set(absent.map((t) => t.needs))].join(", ")}). `,
-      h("button", { class: "small", onclick: () => installDialog(missingTools()) }, "Installer ce qui manque")));
   const wlMissing = !SPECIAL.has(S.phase) ? phaseMissingWordlists(S.phase) : [];
   if (wlMissing.length)
     $("#phase-actions").append(h("p", { class: "hint inst-hint" },
@@ -1417,7 +1462,9 @@ function render({ keep = false } = {}) {
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
   if (pbs.length && QUIET.has(S.state.mode))
     $("#phase-actions").append(h("p", { class: "muted small" }, `${MODE_BTN[S.state.mode]} : les playbooks tournent lentement et sautent les outils bruyants (nmap vuln, nikto, hydra…).`));
-  if (S.phase === "exploits") $("#extra").append(findingsBlock(["manuel", "nuclei", "cve", "searchsploit", "nmap"]), accessPlanPanel(), placardPanel(), exploitsPanel(), scriptsBlock());
+  if (S.phase === "exploits") $("#extra").append(findingsBlock(["manuel", "nuclei", "cve", "searchsploit", "nmap"]), accessPlanPanel(), exploitsPanel(),
+    foldPanel("placard", "🗄️ Placard à CVE", "Chercher un PoC sur GitHub, ou ranger le tien", placardPanel),
+    foldPanel("scripts", "🧪 Atelier Scripts / PoC", "Écrire, modifier et lancer un script", scriptsBlock));
   const nCve = S.state.findings.filter((f) => f.source === "cve" && (f.confidence === "probable" || f.confidence === "confirmé")).length;
   if (S.phase === "recon" && nCve)
     $("#phase-actions").append(h("p", { class: "hint" }, `${nCve} CVE probable(s) ou confirmée(s) sur les versions détectées. `,
@@ -1427,39 +1474,45 @@ function render({ keep = false } = {}) {
   if (S.phase === "enum" && S.state.findings.some((f) => ["ab", "verif", "upload", "graphql", "js", "arjun", "snmp", "nfs", "mongo", "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd"].includes(f.source)))
     $("#extra").append(findingsBlock(["manuel", "ab", "verif", "upload", "graphql", "js", "arjun", "snmp", "nfs", "mongo", "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd"]));
   if (S.phase === "ad") {
-    $("#phase-actions").prepend(h("p", { class: "hint" },
+    $("#phase-actions").prepend(foldHint("ad", "💡 Dans quel ordre attaquer un domaine",
       "Dans l'ordre d'une attaque : d'abord sans compte (domaine, utilisateurs, AS-REP roasting, spraying), puis avec un compte "
       + "(onglet Identifiants : NetExec LDAP, BloodHound, Kerberoasting, ADCS, délégations, ACL), enfin secretsdump une fois admin du domaine."
       + (S.state.domain ? "" : " Renseigne d'abord le domaine (ex : corp.local) : « LDAP contextes » le trouve sans compte.")));
-    $("#extra").append(...[questsOn() ? questsBlock() : null, clockBlock(), kerberosBlock(), adAlsoBlock(),
+    $("#extra").append(...[questsOn() ? questsBlock() : null, clockBlock(), kerberosBlock(),
+      foldPanel("ad-aussi", "Aussi utiles pour l'AD", "SMB, NetExec, Evil-WinRM et Hashcat, sans changer d'onglet", adAlsoBlock),
       findingsBlock(["adcs", "ad"])].filter(Boolean));
   }
   if (S.phase === "wifi") {
-    $("#phase-actions").prepend(h("p", { class: "hint" },
+    $("#phase-actions").prepend(foldHint("wifi", "💡 Dans quel ordre s'y prendre en Wi-Fi",
       "Dans l'ordre : libère la carte et passe-la en mode moniteur, liste les réseaux, ajoute au scope ceux que tu as le droit "
       + "de tester, vise-en un, capture (handshake ou PMKID) ou teste le WPS, casse la clé, connecte-toi, puis crée une cible pour le réseau. "
       + "Les outils refusent tout réseau hors scope et toute désauthentification en broadcast."));
     $("#extra").append(wifiBlock());
   }
   if (S.phase === "osint") {
-    $("#phase-actions").prepend(h("p", { class: "hint" },
+    $("#phase-actions").prepend(foldHint("osint", "💡 Dans quel ordre faire l'OSINT",
       "Avant la recon : l'organisation en sources ouvertes, sans rien envoyer au client. Déclare ses domaines et son organisation GitHub, "
       + "récolte les adresses (theHarvester), déduis le format des identifiants et remplis la liste d'utilisateurs (kerbrute, spraying), "
       + "vérifie si son domaine peut être usurpé par e-mail, puis cherche des secrets dans ses dépôts publics."));
     $("#extra").append(osintBlock());
   }
   if (S.phase === "cloud") {
-    $("#phase-actions").prepend(h("p", { class: "hint" }, S.state.mode === "bounty"
+    $("#phase-actions").prepend(foldHint("cloud", "💡 Dans quel ordre s'y prendre dans le cloud", S.state.mode === "bounty"
       ? "Bug bounty : seulement la recon sans identifiants (tenant Microsoft 365, buckets publics). Ajoute au scope cloud le domaine ou le mot-clé du programme, et vérifie que le programme accepte les buckets."
       : "Dans l'ordre : déclare le scope cloud, fais la recon sans compte (tenant, buckets publics), puis avec les identifiants fournis "
         + "ou trouvés : « Qui suis-je » d'abord (il vérifie que le compte est bien dans le scope), puis Prowler, Pacu, AzureHound et ROADrecon."));
     $("#extra").append(cloudBlock());
   }
-  if (S.phase === "access") $("#extra").append(revshellBlock(), secretsBlock(), lootBlock());
-  if (S.phase === "post") $("#extra").append(...(questsOn() ? [questsBlock()] : []), privescTriageBlock(), fileHubBlock());
+  if (S.phase === "access") $("#extra").append(
+    foldPanel("revshell", "Reverse shells", "Payload, listener et commande à coller", revshellBlock, true),
+    foldPanel("secrets", "Secrets de l'environnement", "Variables, fichiers de config et bases SQLite, après un shell", secretsBlock),
+    foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock));
+  if (S.phase === "post") $("#extra").append(...(questsOn() ? [questsBlock()] : []),
+    foldPanel("privesc", "🪜 Triage PrivEsc (Linux & Windows)", "Classer la sortie de sudo -l, linpeas, winPEAS…", privescTriageBlock, true),
+    foldPanel("filehub", "📦 Hub de transfert de fichiers", "Servir tes outils à la cible en HTTP ou SMB", fileHubBlock));
   if (S.phase === "enum" && questsOn()) $("#extra").append(questsBlock());
   if (S.phase === "pivot") {
-    $("#phase-actions").prepend(h("p", { class: "hint" },
+    $("#phase-actions").prepend(foldHint("pivot", "💡 Dans quel ordre monter un pivot",
       "Dans l'ordre : obtiens un shell sur la machine qui voit le réseau interne, cartographie ce qu'elle voit "
       + "(« Réseau interne vu depuis la cible »), monte un tunnel avec un des outils ci-dessous, choisis-le dans « Tunnel », "
       + "puis coche le routage : scan, Repeater et vérification des CVE sortiront par le pivot."));
@@ -1474,23 +1527,36 @@ function render({ keep = false } = {}) {
 }
 
 function toolCard(t) {
-  return h("div", { class: "card" + (t.installed ? "" : " missing") },
+  const badges = [
+    t.custom ? h("span", { class: "badge mine" }, "perso") : null,
+    t.root ? h("span", { class: "badge warn" }, "root") : null,
+    t.noisy ? h("span", { class: "badge noisy", title: "Bruyant : confirmation en mode réel et bug bounty" }, "bruyant") : null,
+    ...(t.hardware || []).map((hw) => h("span", { class: `badge hw hw-${hw.id}`, title: HW_HELP[hw.id] || "" }, hw.label)),
+    t.access ? h("span", { class: `badge access access-${t.access.id}`, title: ACCESS_HELP[t.access.id] || "" }, t.access.label) : null,
+    t.installed || (t.install_methods || []).length ? null : h("span", { class: "badge" }, `${t.needs} absent`),
+    t.via_wsl ? h("span", { class: "badge", title: "Pas de version Windows : ChocoScan le lance dans Kali (WSL2)" }, "via Kali") : null].filter(Boolean);
+  return h("div", { class: "card tool" + (t.installed ? "" : " missing") },
     h("div", { class: "card-head" }, h("strong", {}, t.name),
-      t.custom ? h("span", { class: "badge mine" }, "perso") : null,
-      t.root ? h("span", { class: "badge warn" }, "root") : null,
-      t.noisy ? h("span", { class: "badge noisy", title: "Bruyant : confirmation en mode réel et bug bounty" }, "bruyant") : null,
-      ...(t.hardware || []).map((hw) => h("span", { class: `badge hw hw-${hw.id}`, title: HW_HELP[hw.id] || "" }, hw.label)),
-      t.access ? h("span", { class: `badge access access-${t.access.id}`, title: ACCESS_HELP[t.access.id] || "" }, t.access.label) : null,
-      t.options.length ? h("span", { class: "badge", title: t.options.map((o) => o.label).join("\n") }, `${t.options.length} options`) : null,
-      t.installed ? null : h("span", { class: "badge" }, `${t.needs} absent`),
-      t.via_wsl ? h("span", { class: "badge", title: "Pas de version Windows : ChocoScan le lance dans Kali (WSL2)" }, "via Kali") : null),
-    h("p", { class: "muted small" }, t.help),
-    h("div", { class: "row left" },
-      t.installed || !(t.install_methods || []).length
-        ? h("button", { class: "grow", onclick: () => runDialog(t), disabled: !t.installed }, "Lancer")
-        : h("button", { class: "grow install", onclick: () => installDialog(missingTools().filter((x) => x.needs === t.needs)) }, `Installer ${t.needs}`),
       t.custom ? h("button", { class: "ghost small", title: "Modifier", onclick: () => toolDialog(t) }, "✎") : null,
-      t.custom ? h("button", { class: "ghost small", title: "Supprimer", onclick: () => deleteTool(t) }, "✕") : null));
+      t.custom ? h("button", { class: "ghost small", title: "Supprimer", onclick: () => deleteTool(t) }, "✕") : null,
+      t.installed || !(t.install_methods || []).length
+        ? h("button", { class: "small", onclick: () => runDialog(t), disabled: !t.installed }, "Lancer")
+        : h("button", { class: "small install", title: `Installer ${t.needs}`,
+          onclick: () => installDialog(missingTools().filter((x) => x.needs === t.needs)) }, "Installer")),
+    badges.length ? h("div", { class: "badges" }, badges) : null,
+    h("p", { class: "muted small clamp", title: t.help }, t.help));    // en entier au survol et dans la fenêtre de lancement
+}
+
+/** Outils de la phase absents de la machine : repliés, sauf si aucun outil n'est installé. */
+function absentTools(tools) {
+  const absent = tools.filter((t) => !t.installed);
+  if (!absent.length) return null;
+  const names = [...new Set(absent.map((t) => t.needs))];
+  const all = missingTools();
+  return fold(`absents-${S.phase}`, [h("strong", {}, `${absent.length} outil(s) absent(s) de ta machine`),
+    h("span", { class: "muted small" }, names.slice(0, 6).join(", ") + (names.length > 6 ? "…" : ""))],
+  () => [all.length ? h("button", { class: "small", onclick: () => installDialog(all) }, "Installer ce qui manque") : null,
+    h("div", { class: "grid" }, absent.map(toolCard))], { open: absent.length === tools.length, cls: "absent" });
 }
 
 async function reloadTools() { S.reg = await api("/api/tools"); render({ keep: true }); }
@@ -2398,13 +2464,15 @@ function stepLabel(st) {
 }
 
 function playbookCard(pb) {
-  const busy = !!running();
+  const busy = !!running(), off = pb.steps.filter((st) => !st.installed).length;
   return h("div", { class: "card pb" },
     h("div", { class: "card-head" }, h("strong", {}, pb.name),
       pb.custom ? h("span", { class: "badge mine" }, "perso") : null),
     h("p", { class: "muted small" }, pb.help),
-    h("div", { class: "steps" }, pb.steps.map((st) =>
-      h("span", { class: "step" + (st.installed ? "" : " off"), title: st.installed ? "" : "non installé : étape sautée" }, stepLabel(st)))),
+    fold(`etapes-${pb.id}`, `${pb.steps.length} étape(s)${off ? `, dont ${off} sautée(s) : outil absent` : ""}`,
+      () => h("div", { class: "steps" }, pb.steps.map((st) =>
+        h("span", { class: "step" + (st.installed ? "" : " off"), title: st.installed ? "" : "non installé : étape sautée" }, stepLabel(st)))),
+      { session: true }),
     h("button", { onclick: () => startPlaybook(pb), disabled: busy }, busy ? "Un playbook tourne déjà" : "Lancer le playbook"));
 }
 
@@ -3548,7 +3616,9 @@ function connect() {
 }
 
 // ── Blocs spécifiques aux phases ──────────────────────────────────────────────
-const R = { sort: { key: "confidence", dir: 1 }, q: "", source: "", status: new Set(), showAll: false };
+const R = { sort: { key: "confidence", dir: 1 }, q: "", source: "", status: new Set(), showAll: false, where: "", limit: 0, top: 0 };
+const R_PAGE = 200;                              // lignes affichées d'un coup : au-delà, la page se fige
+const byText = new Intl.Collator("fr", { numeric: true });
 const CONF_ORDER = { "confirmé": 0, "probable": 1, "à vérifier": 2, "écarté": 3 };
 const CONF_CLASS = { "confirmé": "c-ok", "probable": "c-prob", "à vérifier": "c-verify", "écarté": "c-off" };
 
@@ -3743,30 +3813,35 @@ async function bountyReport(f) {
   } catch (e) { toast(e.message, true); }
 }
 
-function scriptButtons(f) {
-  const ids = f.source === "cve" || f.source === "searchsploit" ? edbIds(f).slice(0, 3) : [];
-  const check = f.source === "cve" && f.checkable;
+/** Actions d'un résultat, la plus utile d'abord : deux boutons sur la ligne, le reste dans « ⋯ ». */
+function findingActions(f) {
+  const cve = f.source === "cve";
+  const ids = cve || f.source === "searchsploit" ? edbIds(f).slice(0, 3) : [];
   const report = BOUNTY_SOURCES.has(f.source) || (S.state.mode === "bounty" && f.source !== "searchsploit");
-  const rep = /^https?:\/\//i.test(f.url || "");
   const proofs = (f.proofs || []).length;
-  return h("span", { class: "script-btns" },
-    h("button", { class: `ghost small${proofs ? " has-proof" : ""}`, title: proofs ? "Voir les preuves liées : requête et réponse, ou commande et sortie" : "Aucune preuve liée pour l'instant",
-      onclick: () => proofsDialog(f) }, `🔗 Preuve${proofs > 1 ? "s" : ""}${proofs ? ` (${proofs})` : ""}`),
-    rep ? h("button", { class: "ghost small", title: "Ouvrir cette URL dans le Repeater HTTP pour la modifier et la renvoyer",
-      onclick: () => repeaterDialog(f.request && f.request.url ? { ...f.request } : { method: "GET", url: f.url, headers: "", body: "" }) }, "🔁 Repeater") : null,
-    aiOn() ? h("button", { class: "ghost small", title: "Mode IA : faux positif ? comment le vérifier à la main ? impact ?",
-      onclick: () => aiAsk({ kind: "finding", ...findingRef(f) }) }, "🤖 Analyser") : null,
-    report ? h("button", { class: "ghost small", title: "Brouillon de rapport (HackerOne, YesWeHack, Intigriti)",
-      onclick: () => bountyReport(f) }, "📝 Rapport") : null,
-    check ? h("button", { class: "ghost small", title: "Script bash qui lance la vérification (ne fait que tester)",
-      onclick: () => download(`/api/workspaces/${S.ws}/cves/check.sh?cve=${encodeURIComponent(f.cve)}&host=${encodeURIComponent(f.host)}&port=${f.port}`,
-        `verif-${f.cve}-${f.host}-${f.port}.sh`) }, "⬇ Vérification .sh") : null,
-    f.source === "cve" ? h("button", { class: "ghost small", title: "Choisir et adapter l'exploit : modules Metasploit prêts à coller, exploits publics à copier",
-      onclick: () => accessDialog(f) }, "🎯 Adapter l'exploit") : null,
-    f.source === "cve" && f.cve ? h("button", { class: "ghost small", title: "PoC de cette CVE : ton placard, et la recherche sur GitHub",
-      onclick: () => placardDialog(f) }, "🗄️ PoC GitHub") : null,
-    ids.map((id) => h("button", { class: "ghost small", title: "Copier l'exploit depuis Exploit-DB (copie locale de searchsploit) dans le workspace",
-      onclick: () => fetchExploit(id) }, `⬇ Exploit EDB-${id}`)));
+  const btn = (label, title, onclick, cls = "") => h("button", { class: `ghost small ${cls}`.trim(), title, onclick }, label);
+  const proof = btn(`🔗 Preuve${proofs > 1 ? "s" : ""}${proofs ? ` (${proofs})` : ""}`,
+    proofs ? "Voir les preuves liées : requête et réponse, ou commande et sortie" : "Aucune preuve liée pour l'instant",
+    () => proofsDialog(f), proofs ? "has-proof" : "");
+  const all = [
+    proofs ? proof : null,
+    f.checkable && f.confidence !== "confirmé" ? btn("✔ Vérifier", "Lancer la commande de vérification", () => verifyCve(f)) : null,
+    cve ? btn("🎯 Adapter l'exploit", "Choisir et adapter l'exploit : modules Metasploit prêts à coller, exploits publics à copier", () => accessDialog(f)) : null,
+    cve && f.cve ? btn("🗄️ PoC GitHub", "PoC de cette CVE : ton placard, et la recherche sur GitHub", () => placardDialog(f)) : null,
+    ...ids.map((id) => btn(`⬇ Exploit EDB-${id}`, "Copier l'exploit depuis Exploit-DB (copie locale de searchsploit) dans le workspace", () => fetchExploit(id))),
+    report ? btn("📝 Rapport", "Brouillon de rapport (HackerOne, YesWeHack, Intigriti)", () => bountyReport(f)) : null,
+    /^https?:\/\//i.test(f.url || "") ? btn("🔁 Repeater", "Ouvrir cette URL dans le Repeater HTTP pour la modifier et la renvoyer",
+      () => repeaterDialog(f.request && f.request.url ? { ...f.request } : { method: "GET", url: f.url, headers: "", body: "" })) : null,
+    cve ? btn("ⓘ Détails", "Description complète, vecteur CVSS, CWE et liens du NVD (avis, correctifs, exploits)", () => cveDetails(f)) : null,
+    proofs ? null : proof,
+    aiOn() ? btn("🤖 Analyser", "Mode IA : faux positif ? comment le vérifier à la main ? impact ?", () => aiAsk({ kind: "finding", ...findingRef(f) })) : null,
+    cve && f.checkable ? btn("⬇ Vérification .sh", "Script bash qui lance la vérification (ne fait que tester)",
+      () => download(`/api/workspaces/${S.ws}/cves/check.sh?cve=${encodeURIComponent(f.cve)}&host=${encodeURIComponent(f.host)}&port=${f.port}`,
+        `verif-${f.cve}-${f.host}-${f.port}.sh`)) : null].filter(Boolean);
+  if (all.length <= 3) return h("span", { class: "script-btns" }, all);
+  const more = h("button", { class: "ghost small", title: "Autres actions", "aria-label": "Autres actions", "aria-haspopup": "menu", "aria-expanded": "false" }, "⋯");
+  more.onclick = () => openMenu(more, all.slice(2));
+  return h("span", { class: "script-btns" }, all.slice(0, 2), more);
 }
 
 // Plan d'accès d'une faille : exploits candidats + blocs Metasploit prêts à coller.
@@ -4181,7 +4256,7 @@ function scriptsBlock() {
 }
 
 // ── Triage PrivEsc (Linux & Windows) ──────────────────────────────────────────
-const QUEST = { render: null };
+const QUEST = { render: null, all: false };
 
 // Sonde lecture seule dans le shell actif, puis mémorisée pour alimenter les quêtes.
 async function probeActiveShell(os) {
@@ -4198,6 +4273,26 @@ async function probeActiveShell(os) {
 }
 
 const QUEST_CAT = { enum: "🔎", foothold: "🚪", stabilize: "⌨️", user: "🚩", privesc: "🪜", root: "👑", loot: "💰", pivot: "🌐", creds: "🔑", exploit: "💥", ad: "🏰" };
+
+// Pistes montrées d'office ; les autres sont derrière « Voir tout »
+const QUEST_TOP = 5;
+// Hors tableau de bord, un onglet ne montre que les pistes qui le concernent
+const QUEST_TAB = {
+  enum: ["enum"], ad: ["ad"],
+  post: ["foothold", "stabilize", "user", "privesc", "root", "loot", "pivot", "creds"],
+};
+
+/** Regroupe ce qui se joue au même endroit : les CVE d'un même service, et les PoC de searchsploit. */
+function questGroups(side) {
+  const groups = new Map();
+  for (const q of side) {
+    const same = q.cat !== "exploit" ? q.id : q.cve ? `cve ${q.host}:${q.port}` : "poc";
+    const key = `${q.status} ${same}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(q);
+  }
+  return [...groups.values()];
+}
 
 // Journal de quêtes : chaque piste devient une mission à valider, façon RPG.
 function questsBlock() {
@@ -4301,6 +4396,24 @@ function questsBlock() {
     return row;
   };
 
+  // L'étape en cours est détaillée ; les autres tiennent sur une ligne, à déplier au besoin
+  const mainItem = (q) => {
+    if (q.current) return questItem(q);
+    const done = q.status === "done";
+    return fold(`${S.ws} ${q.id}`, [h("span", { class: "quest-icon" }, done ? "✓" : (QUEST_CAT[q.cat] || "•")), h("strong", {}, q.title)],
+      () => questItem(q).querySelectorAll(":scope > p, :scope > .quest-cmd"), { session: true, cls: `quest mini${done ? " done" : ""}` });
+  };
+
+  const questGroup = (list) => {
+    const [first, ...rest] = list;
+    const item = questItem(first);
+    if (rest.length) item.append(fold(`${S.ws} ${first.id}`,
+      first.cve ? `+ ${rest.length} autre(s) CVE sur ${first.host}:${first.port}` : `+ ${rest.length} autre(s) PoC`,
+      // La même recherche searchsploit vaut pour tout le service : inutile de la répéter
+      () => rest.map((q) => questItem(q.command === first.command ? { ...q, command: "" } : q)), { session: true }));
+    return item;
+  };
+
   const toggleQuest = async (q, done) => {
     try { draw(await api(`/api/workspaces/${S.ws}/quests/${encodeURIComponent(q.id)}`, { method: "POST", body: { done } })); }
     catch (e) { toast(e.message, true); }
@@ -4331,16 +4444,29 @@ function questsBlock() {
       if (!next) { toast("Aucune piste d'élévation prête : sonde le shell actif", true); return; }
       sendCmd(next.command);
     };
-    const leads = side.length ? [h("h4", {}, `Pistes (${side.filter((q) => q.status !== "done").length})`), ...side.map(questItem)] : [];
+    const cats = QUEST_TAB[S.phase];
+    const here = cats ? side.filter((q) => cats.includes(q.cat)) : side;
+    const todo = (list) => list.filter((q) => q.status !== "done").length;
+    const elsewhere = todo(side) - todo(here);
+    const groups = questGroups(here);
+    const shown = QUEST.all || groups.length <= QUEST_TOP ? groups : groups.slice(0, QUEST_TOP);
+    const more = groups.length > QUEST_TOP ? h("button", { class: "ghost small", onclick: () => { QUEST.all = !QUEST.all; draw(d); } },
+      QUEST.all ? "Réduire" : `Voir tout (${here.length} pistes)`) : null;
+    const leads = [
+      here.length ? h("h4", {}, `Pistes (${todo(here)})`) : null,
+      ...shown.map(questGroup), more,
+      elsewhere ? h("p", { class: "muted small" }, `${elsewhere} autre(s) piste(s) hors de cet onglet. `,
+        h("a", { href: "#", onclick: (e) => { e.preventDefault(); goTab("dashboard"); } }, "Voir dans le Tableau de bord")) : null].filter(Boolean);
+    const mainLine = main.map(mainItem);
     body.replaceChildren(
       h("div", { class: "quest-head" },
         h("div", { class: "grow" }, h("strong", {}, `Objectif : ${d.current}`),
           h("div", { class: "quest-bar" }, h("span", { style: `width:${pct}%` }))),
         h("span", { class: "muted small" }, `${d.main_done}/${d.main_total}`)),
       // Avant le shell, les pistes d'énumération sont ce qu'il y a à faire : en premier
-      ...(side.some((q) => q.cat === "enum") ? [...leads, ...main.map(questItem)] : [...main.map(questItem), ...leads]),
-      !d.probed && !side.length ? h("p", { class: "muted small" }, "Une fois ton shell reçu, clique sur « Sonder le shell actif » : ChocoScan liste les pistes d'élévation et la prochaine commande à tenter.") : null,
-      h("div", { class: "row left" }, probeBtn, attemptBtn));
+      ...(side.some((q) => q.cat === "enum") ? [...leads, ...mainLine] : [...mainLine, ...leads]),
+      ...(!d.probed && !side.length ? [h("p", { class: "muted small" }, "Une fois ton shell reçu, clique sur « Sonder le shell actif » : ChocoScan liste les pistes d'élévation et la prochaine commande à tenter.")] : []),
+      ...(S.phase === "enum" || S.phase === "ad" ? [] : [h("div", { class: "row left" }, probeBtn, attemptBtn)]));
   };
 
   QUEST.render = async () => {
@@ -4772,6 +4898,13 @@ function codecDialog(initial = "", reqCtx = null) {
   input.focus();
 }
 
+/** Détail d'un résultat : trois lignes, puis tout le texte au clic. */
+function detailText(f) {
+  const text = f.detail || "";
+  if (text.length < 140 && text.split("\n").length <= 3) return linkify(text);
+  return h("details", { class: "long" }, h("summary", { title: "Tout afficher ou réduire" }, linkify(text)));
+}
+
 function findingsBlock(sources) {
   const bar = sources.includes("cve") ? cveStatusBar() : null;
   const everything = S.state.findings.filter((f) => sources.includes(f.source));
@@ -4790,7 +4923,12 @@ function findingsBlock(sources) {
   if (R.source && !srcs.includes(R.source)) R.source = "";
   for (const s of [...R.status]) if (!statuses.includes(s)) R.status.delete(s);
 
-  const draw = () => {
+  // Nombre de lignes et défilement gardés quand le même tableau est redessiné
+  const where = `${S.ws} ${S.phase}`;
+  if (R.where !== where) Object.assign(R, { where, limit: R_PAGE, top: 0 });
+
+  const draw = (limit = R_PAGE) => {
+    R.limit = limit;
     const q = R.q.toLowerCase();
     let rows = all.filter((f) =>
       (!R.source || f.source === R.source) &&
@@ -4804,17 +4942,15 @@ function findingsBlock(sources) {
       if (x == null && y == null) return 0;
       if (x == null) return 1;
       if (y == null) return -1;
-      return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "fr", { numeric: true })) * dir;
+      return (typeof x === "number" && typeof y === "number" ? x - y : byText.compare(String(x), String(y))) * dir;
     });
     const head = h("tr", {}, shownCols.map(([k, label]) => h("th", { onclick: () => {
       R.sort = { key: k, dir: R.sort.key === k ? -R.sort.dir : 1 }; draw(); } },
       label + (R.sort.key === k ? (R.sort.dir > 0 ? " ▲" : " ▼") : ""))));
-    const body = rows.map((f) => h("tr", {}, shownCols.map(([k]) => {
+    const body = rows.slice(0, limit).map((f) => h("tr", {}, shownCols.map(([k]) => {
       if (k === "source") return h("td", {}, h("span", { class: `badge src-${f.source}` }, f.source));
       if (k === "status") return h("td", { class: f.status ? `st-${String(f.status)[0]}` : "" }, f.status ?? "");
-      if (k === "confidence") return h("td", {}, f.confidence ? h("span", { class: `conf ${CONF_CLASS[f.confidence]}` }, f.confidence) : "",
-        f.checkable && f.confidence !== "confirmé" ? h("button", { class: "ghost small verify", title: "Lancer la commande de vérification",
-          onclick: () => verifyCve(f) }, "Vérifier") : null);
+      if (k === "confidence") return h("td", {}, f.confidence ? h("span", { class: `conf ${CONF_CLASS[f.confidence]}` }, f.confidence) : "");
       if (k === "score") return h("td", {}, f.score != null ? h("span", { class: `cvss ${f.score >= 9 ? "crit" : f.score >= 7 ? "high" : f.score >= 4 ? "med" : "low"}` }, f.score.toFixed(1)) : "");
       // Lien seulement vers une vraie URL web (pas un ARN, ni javascript:)
       if (k === "title") return h("td", {}, /^https?:\/\//i.test(f.url || "") ? h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, f.title) : h("strong", {}, linkify(f.title)),
@@ -4823,18 +4959,21 @@ function findingsBlock(sources) {
         f.kev ? h("span", { class: "badge kev", title: "Catalogue CISA des vulnérabilités exploitées (KEV)" }, "🔥 exploitée") : null,
         f.kev_recent ? h("span", { class: "badge kev-recent", title: `Ajoutée au KEV le ${f.kev_recent} : techno détectée, mais la version visible ne dit pas si le correctif est appliqué` }, "KEV récente · vérifier le build") : null,
         f.exploit ? h("a", { class: "badge xpl", href: f.exploit, target: "_blank", rel: "noreferrer", title: f.exploit }, "exploit public") : null,
-        f.source === "cve" ? h("button", { class: "ghost small", title: "Description complète, vecteur CVSS, CWE et liens du NVD (avis, correctifs, exploits)",
-          onclick: () => cveDetails(f) }, "ⓘ Détails") : null,
-        (f.cwes || []).length ? h("span", { class: "muted small" }, ` ${f.cwes.join(", ")}`) : null,
-        scriptButtons(f));
-      if (k === "detail") return h("td", { class: "detail" }, linkify(f.detail));
+        findingActions(f));
+      if (k === "detail") return h("td", { class: "detail" }, detailText(f));
       return h("td", {}, f[k] ?? "");
     })));
     table.replaceChildren(head, ...body);
+    const left = rows.length - limit;
+    more.replaceChildren(...(left > 0 ? [h("span", { class: "muted small" }, `${limit} lignes affichées sur ${rows.length}. Le filtre et le tri portent sur toutes.`),
+      h("button", { class: "ghost small", onclick: () => draw(limit + R_PAGE) }, `Afficher ${Math.min(left, R_PAGE)} de plus`)] : []));
     count.textContent = rows.length === all.length ? `${all.length}` : `${rows.length} / ${all.length}`;
   };
 
   const table = h("table", { class: "sortable" });
+  const more = h("div", { class: "row left res-more" });
+  const scroll = h("div", { class: "res-wrap" }, table, more);
+  scroll.onscroll = () => { if (scroll.isConnected) R.top = scroll.scrollTop; };
   const count = h("span");
   const search = h("input", { placeholder: "Filtrer les résultats…", value: R.q });
   search.oninput = () => { R.q = search.value; draw(); };
@@ -4853,8 +4992,9 @@ function findingsBlock(sources) {
     `Vérifier les CVE (${checkable.length})`) : null;
   wrap.append(...[h("h3", {}, "Résultats (", count, ")"), bar,
     h("div", { class: "res-tools" }, search, srcSel, chips.length ? h("span", { class: "muted small" }, "Statut :") : null, chips, toggle, verifyAll),
-    h("div", { class: "res-wrap" }, table)].filter(Boolean));
-  draw();
+    scroll].filter(Boolean));
+  draw(R.limit);
+  queueMicrotask(() => { scroll.scrollTop = R.top; });   // une fois le panneau dans la page
   return wrap;
 }
 
@@ -4862,7 +5002,6 @@ function findingsBlock(sources) {
 const AD_ALSO = ["smb-null", "nxc-smb", "enum4linux", "nxc-auth", "evil-winrm", "hashcat"];
 function adAlsoBlock() {
   const tools = AD_ALSO.map((id) => S.reg.tools.find((t) => t.id === id)).filter(Boolean);
-  if (!tools.length) return null;
   return h("div", { class: "panel" }, h("h3", {}, "Aussi utiles pour l'AD"),
     h("p", { class: "muted small" }, "Ces outils restent dans leur onglet (SMB, accès, cassage de hashes), on les retrouve ici pour ne pas changer d'onglet."),
     h("div", { class: "grid" }, tools.map(toolCard)));
@@ -5056,8 +5195,7 @@ function revshellBlock() {
     live.length ? h("p", { class: "hint small" },
       `Listeners en écoute : ${live.map((x) => `${x.name} (port ${x.port})`).join(", ")}. `
       + "Chaque shell reçu devient une session à part dans la console.") : null,
-    h("p", { class: "small" }, h("strong", {}, "Ou un payload à copier, sans serveur ni listener lancés :")),
-    list);
+    fold("payloads", "Ou un payload à copier, sans serveur ni listener lancés", () => list));
 }
 
 // ── Mission : coffre d'identifiants commun et chemin d'attaque ────────────────

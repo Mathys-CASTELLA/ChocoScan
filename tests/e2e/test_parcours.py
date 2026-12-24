@@ -18,6 +18,14 @@ def panel(page, title):
     return page.locator(".panel", has=page.locator("h3", has_text=title)).first
 
 
+def unfold(page, title):
+    """Ouvre un panneau replié et le renvoie."""
+    box = page.locator("details.fold", has=page.locator("summary strong", has_text=title)).first
+    if box.get_attribute("open") is None:
+        box.locator("summary").first.click()
+    return box
+
+
 def test_creer_une_cible_depuis_la_fenetre(page):
     page.locator("#ws-new, #ws-new-2").locator("visible=true").first.click()
     form = page.locator("#form-ws")
