@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from chocoscan import (cloud, defaultcreds, fuzzext, osint, pivot as pivot_mod, ratelimit, shells as shells_mod, wifi,
+from chocoscan import (cloud, defaultcreds, explain, fuzzext, osint, pivot as pivot_mod, ratelimit, shells as shells_mod, wifi,
                        wordlists)
 from chocoscan.jobs import clean_log, job_env, StopRefused
 from chocoscan.registry import AUTO_VARS, build_argv, load_registry, mode_args, quiet, selected_options, Tool
@@ -224,7 +224,10 @@ def register(app: FastAPI, ctx: Context) -> None:
                 argv, pivot_notes = pivot_mod.through_tunnel(
                     ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
         if req.preview:
-            return {"command": shlex.join(argv), "installed": tool.installed,
+            parts = explain.explain(tool, values, options, mode, st.header, rate)
+            if argv and "proxychains" in argv[0]:
+                parts.insert(0, {"part": argv[0], "text": "fait passer l'outil par ton pivot"})
+            return {"command": shlex.join(argv), "installed": tool.installed, "explain": parts,
                     # outil lancé dans Kali (WSL) : ses listes sont dans Kali, on ne peut pas les vérifier d'ici
                     "warnings": ([] if tool.via_wsl else wordlists.check_values(
                         {k: values.get(k, "") for k in tool.variables}) + peas_warnings(tool, values))

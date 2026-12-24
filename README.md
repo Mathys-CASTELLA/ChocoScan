@@ -87,7 +87,7 @@ Sur Kali / Linux :
 
 ```bash
 unzip ChocoScan-main.zip && cd ChocoScan-main
-pipx install .            # la première fois (ou après une mise à jour : pipx install --force .)
+pipx install .            # la première fois ; ensuite, « chocoscan update » suffit
 pipx ensurepath           # la première fois : ajoute ~/.local/bin au PATH
 exec $SHELL               # recharge le terminal
 chocoscan                 # ensuite, cette seule commande suffit, depuis n'importe quel dossier
@@ -350,6 +350,12 @@ nouvelle adresse ; journal, identifiants et notes restent, et une sauvegarde est
 d'une minute finit (notification du navigateur en plus sur `localhost`). Le bouton 🔔 les coupe.
 
 **🔍 Rechercher.** Chaque onglet a son bouton : il lance la recherche de l'onglet, et ce qu'elle apporte de nouveau s'affiche en haut. Sur **Pivot**, il faut un shell : ChocoScan y lit les réseaux, voisins et ports vus par la machine (lecture seule), puis conseille un tunnel. Sur **Post-exploitation**, il sonde le shell et liste les pistes d'élévation.
+
+**📖 Que fait cette commande ?** Dans la fenêtre « Lancer », déplie ce bloc sous la commande : chaque drapeau et chaque valeur est expliqué (`-sV`, `-oX`, `-H "Host: FUZZ.box.htb"`…).
+
+**🔎 Ctrl+K.** Tape le nom d'un outil, d'un drapeau ou d'un onglet, puis Entrée. La fenêtre de lancement s'ouvre : rien ne part sans ton clic.
+
+**⬆ Mise à jour.** `chocoscan update` fait le `git pull` dans ton clone et réinstalle. Il n'écrase jamais tes propres changements (`git pull --ff-only`) et ne demande jamais sudo.
 
 **🗺 Vue d'ensemble.** Toutes les cibles de la session : totaux (jobs en cours, user / root,
 résultats critiques, primes), avancement, cibles rangées par mode puis **par réseau** (un même

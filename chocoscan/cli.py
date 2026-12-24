@@ -297,6 +297,8 @@ def main(argv: list[str] | None = None) -> None:
     sh.add_argument("--timeout", type=float, default=15.0, help="délai max par commande en secondes (défaut : 15)")
     sh.set_defaults(func=cmd_shell)
 
+    from chocoscan import update
+    update.add_parsers(sub)                # chocoscan update (git pull puis réinstallation)
     from chocoscan import webtools
     webtools.add_parsers(sub)              # chocoscan js / chocoscan burp (lancés comme des jobs)
     from chocoscan import webapps
