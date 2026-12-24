@@ -71,7 +71,8 @@ def test_install_methods_on_windows(windows, monkeypatch):
     assert [m["kind"] for m in nmap] == ["winget", "apt"]
     assert nmap[0]["argv"][:5] == ["winget", "install", "-e", "--id", "Insecure.Nmap"]
     kali = nmap[1]
-    assert kali["sudo"] and kali["available"] and kali["argv"] == []      # à coller, jamais lancé par ChocoScan
+    assert kali["sudo"] and kali["available"] and kali["run"]
+    assert kali["argv"][:6] == ["wsl.exe", "-d", "kali-linux", "-u", "root", "--exec"]      # root de Kali : sans mot de passe
     assert kali["command"] == 'wsl -d kali-linux -u root -- sh -c "apt update && apt install -y nmap"'
     assert "pipx" not in [m["kind"] for m in toolinstall.methods_for(tool("sshuttle"), specs)]
     monkeypatch.setattr(winsupport, "distro_installed", lambda: False)

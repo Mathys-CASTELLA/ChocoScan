@@ -1498,7 +1498,10 @@ async function reloadTools() { S.reg = await api("/api/tools"); render({ keep: t
 // ── Installer les outils absents ──────────────────────────────────────────────
 const missingTools = () => S.reg.tools.filter((t) => !t.installed && (t.install_methods || []).length);
 
-function installDialog(tools) {
+const INST = { ids: new Set() };          // outils affichés dans la fenêtre d'installation
+
+function installDialog(tools, keep = false) {
+  INST.ids = new Set(tools.map((t) => t.id));
   const dlg = $("#dlg-install");
   // Un binaire peut servir à plusieurs outils (nmap -> 4 boutons) : on regroupe
   const bins = new Map();
@@ -1507,37 +1510,46 @@ function installDialog(tools) {
     bins.get(t.needs).users.push(t.name);
   }
   const all = [...bins.values()];
-  const aptPkgs = [...new Set(all.map((b) => (b.tool.install_methods.find((m) => m.kind === "apt") || {}).package).filter(Boolean))];
   const win = S.reg.platform?.os === "windows", wsl = S.reg.platform?.wsl || {};
-  const aptCmd = !aptPkgs.length ? ""
-    : win ? `wsl -d ${wsl.distro} -u root -- sh -c "apt update && apt install -y ${aptPkgs.join(" ")}"`
-    : `sudo apt install -y ${aptPkgs.join(" ")}`;
-  $("#inst-log").hidden = true; $("#inst-log").textContent = ""; $("#inst-status").textContent = "";
+  const batch = S.reg.apt_batch;            // calculé par le serveur : sans les paquets que apt ne connaît pas ici
+  const needsApt = all.some((b) => b.tool.install_methods.some((m) => m.kind === "apt"));
+  const aptBlock = (title, b, what) => h("div", { class: "panel inst-apt" }, h("strong", {}, title),
+    h("div", { class: "n-body" }, h("code", {}, b.command),
+      h("button", { class: "ghost small", onclick: () => copy(b.command) }, "Copier"),
+      b.run ? h("button", { class: "small", onclick: () => runAptInstall(what) }, "Installer") : null),
+    (b.skipped || []).length ? h("p", { class: "muted small" }, `Laissés de côté, car absents des dépôts de ta distribution : ${b.skipped.join(", ")}. Une autre méthode est proposée plus bas quand elle existe.`) : null);
+  const prereq = Object.entries(S.reg.prereq || {}).filter(([kind, p]) => all.some((b) => b.tool.install_methods.some((m) => m.missing === kind))
+    && !(all.length > 1 && batch && p.packages.every((x) => batch.packages.includes(x))));       // déjà dans la commande groupée
+  if (!keep) { $("#inst-log").hidden = true; $("#inst-log").textContent = ""; $("#inst-status").textContent = ""; }
 
   const methodRow = (b, m) => h("div", { class: "method" + (m.available ? "" : " off") },
     h("div", { class: "grow" }, h("strong", {}, m.label),
-      m.sudo ? h("span", { class: "muted small" }, win ? "  · à coller dans PowerShell" : "  · à coller dans ton terminal (sudo)") : null,
-      !m.available ? h("span", { class: "muted small" }, `  · ${m.missing} n'est pas installé`) : null,
-      h("pre", { class: "preview" }, m.command)),
-    m.sudo ? h("button", { class: "ghost small", onclick: () => copy(m.command) }, "Copier")
-      : h("button", { class: "small", disabled: !m.available, onclick: () => runToolInstall(b.tool, m) }, "Installer"));
+      m.sudo && m.available ? h("span", { class: "muted small" }, win ? "  · ou à coller dans PowerShell" : m.run ? "  · ton système demandera l'autorisation" : "  · à coller dans ton terminal (sudo)") : null,
+      m.reason ? h("span", { class: "muted small" }, `  · ${m.reason}`) : null,
+      m.command && (m.available || m.kind !== "apt") ? h("pre", { class: "preview" }, m.command) : null),
+    m.kind === "web" ? h("a", { href: m.package, target: "_blank", rel: "noreferrer" }, "Ouvrir ↗") : null,
+    m.sudo && m.available ? h("button", { class: "ghost small", onclick: () => copy(m.command) }, "Copier") : null,
+    m.run || (!m.sudo && m.kind !== "web") ? h("button", { class: "small", disabled: !m.run, onclick: () => runToolInstall(b.tool, m) }, "Installer") : null);
 
   const blocks = all.map((b) => h("div", { class: "inst-bin" },
     h("div", { class: "card-head" }, h("strong", {}, b.needs), h("span", { class: "muted small" }, `pour ${b.users.join(", ")}`)),
-    ...b.tool.install_methods.filter((m) => all.length === 1 || !m.sudo).map((m) => methodRow(b, m))));
+    // Liste complète : la ligne apt seulement si c'est le seul moyen (le reste est dans « Tout en une commande »)
+    ...b.tool.install_methods.filter((m) => all.length === 1 || !m.sudo || (m.available && !b.tool.install_methods.some((x) => !x.sudo && x.run)))
+      .map((m) => methodRow(b, m)),
+    b.tool.install_methods.some((m) => m.available || (S.reg.prereq || {})[m.missing]) ? null : h("p", { class: "muted small" }, "Rien d'installable directement sur cette distribution : installe-le à la main, puis « J'ai installé, revérifier ».")));
 
   $("#inst-body").replaceChildren(...[
     h("h3", {}, all.length === 1 ? `Installer ${all[0].needs}` : `Installer les ${all.length} outils absents`),
     win ? h("p", { class: "muted small" }, "winget, pipx, go et les releases GitHub s'installent ici sous Windows. ",
       "Les outils sans version Windows s'installent dans Kali (WSL2) : ChocoScan les y lance ensuite tout seul.")
-      : h("p", { class: "muted small" }, "pipx, go et les releases GitHub s'installent ici, sans sudo, dans ton dossier personnel. ",
-      "Les paquets apt demandent sudo : ChocoScan ne le lance jamais, copie la commande dans ton terminal."),
-    win && !wsl.installed && aptPkgs.length ? h("div", { class: "panel inst-apt" },
+      : h("p", { class: "muted small" }, "pipx, go, gem et les dépôts GitHub s'installent ici, sans sudo, dans ton dossier personnel. ",
+      "Un paquet apt demande les droits admin : ton système ouvre sa propre fenêtre de mot de passe, ou tu copies la commande dans ton terminal. ChocoScan ne lance jamais sudo."),
+    win && !wsl.installed && needsApt ? h("div", { class: "panel inst-apt" },
       h("strong", {}, "D'abord, installer Kali dans WSL2 (une seule fois)"),
       h("p", { class: "muted small" }, "Dans PowerShell en administrateur, puis redémarre Windows et ouvre Kali une fois pour créer ton utilisateur :"),
       h("div", { class: "n-body" }, h("code", {}, wsl.install_cmd), h("button", { class: "ghost small", onclick: () => copy(wsl.install_cmd) }, "Copier"))) : null,
-    all.length > 1 && aptCmd ? h("div", { class: "panel inst-apt" }, h("strong", {}, `Tout en une commande (${win ? "Kali dans WSL2, PowerShell" : S.reg.apt ? "Kali / Debian" : "nom des paquets Debian"})`),
-      h("div", { class: "n-body" }, h("code", {}, aptCmd), h("button", { class: "ghost small", onclick: () => copy(aptCmd) }, "Copier"))) : null,
+    all.length > 1 && batch ? aptBlock(`Tout en une commande (${win ? "Kali dans WSL2, PowerShell" : S.reg.apt ? "Kali / Debian" : "nom des paquets Debian"})`, batch, "all") : null,
+    ...prereq.map(([kind, b]) => aptBlock(`D'abord ${kind}, qui installe les autres`, b, kind)),
     ...(all.length > 1 ? [h("p", { class: "muted small" }, "Ou un par un, sans sudo quand c'est possible :")] : []),
     ...blocks,
     h("div", { class: "row left" }, h("button", { class: "ghost", onclick: recheckTools }, "J'ai installé, revérifier")),
@@ -1551,7 +1563,10 @@ async function recheckTools() {
   const now = S.reg.tools.filter((t) => t.installed && !before.has(t.id)).map((t) => t.needs);
   const left = missingTools();
   $("#inst-status").textContent = now.length ? `✓ Installé : ${[...new Set(now)].join(", ")}` : "Rien de nouveau : vérifie que le binaire est dans ton PATH.";
-  if (!left.length) { toast("Tous les outils sont installés"); $("#dlg-install").close(); }
+  if (!left.length) { toast("Tous les outils sont installés"); return $("#dlg-install").close(); }
+  // pipx vient d'arriver : les boutons qui l'attendaient doivent s'activer, sans perdre la sortie affichée
+  const mine = left.filter((t) => INST.ids.has(t.id));
+  if (mine.length && $("#dlg-install").open && $("#inst-body .inst-bin")) installDialog(mine, true);
 }
 
 // ── Wordlists : choix dans la fenêtre de lancement, téléchargement ────────────
@@ -1733,10 +1748,23 @@ async function runToolInstall(tool, m) {
       await recheckTools();
       $("#inst-status").textContent = j.status === "done"
         ? (S.reg.tools.find((t) => t.id === tool.id)?.installed ? `✓ ${tool.needs} est installé` : `Terminé, mais ${tool.needs} reste introuvable dans le PATH`)
-        : `Échec (${exitText(j)}) : regarde la sortie ci-dessus`;
+        : m.kind === "apt" ? `Échec (${exitText(j)}). ${APT_HELP}` : `Échec (${exitText(j)}) : regarde la sortie ci-dessus`;
     });
   } catch (e) { toast(e.message, true); }
 }
+
+async function runAptInstall(what) {
+  try {
+    const job = await api("/api/install/apt", { method: "POST", body: { what } });
+    $("#inst-status").textContent = "Installation des paquets… (autorise-la dans la fenêtre de ton système si elle s'ouvre)";
+    await trackInstall(job, $("#inst-log"), async (j) => {
+      await recheckTools();
+      if (j.status !== "done") $("#inst-status").textContent = `Échec (${exitText(j)}). ${APT_HELP}`;
+      else if (what !== "all" && !S.reg.prereq[what]) $("#inst-status").textContent = `✓ ${what} est installé : tu peux lancer les installations qui en ont besoin`;
+    });
+  } catch (e) { toast(e.message, true); }
+}
+const APT_HELP = "Si aucune fenêtre d'autorisation ne s'est ouverte, copie la commande dans ton terminal.";
 
 async function deleteTool(t) {
   if (!confirm(`Supprimer l'outil perso « ${t.name} » ?`)) return;
@@ -2949,13 +2977,37 @@ function runDialog(tool, prefill = {}) {
 }
 
 // ── Jobs et console ───────────────────────────────────────────────────────────
+const JOBS = { showHidden: false };
+
+async function hideJobs(ids, hidden = true) {
+  const ws = S.ws;
+  try {
+    await api(`/api/workspaces/${ws}/jobs/hidden`, { method: "POST", body: { ids, hidden } });
+    if (S.ws === ws) await refreshJobs();
+  } catch (e) { toast(e.message, true); }
+}
+
 function renderJobs() {
   const fmt = (ts) => new Date(ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-  $("#jobs").replaceChildren(...S.jobs.map((j) =>
-    h("li", { class: `job ${j.status}${j.id === S.job ? " active" : ""}`, onclick: () => selectJob(j.id) },
+  const masked = S.jobs.filter((j) => j.hidden), live = masked.filter((j) => j.status === "running").length;
+  const ended = S.jobs.filter((j) => !j.hidden && j.status !== "running");
+  if (!masked.length) JOBS.showHidden = false;
+  const shown = JOBS.showHidden ? S.jobs : S.jobs.filter((j) => !j.hidden);
+  $("#jobs-tools").replaceChildren(...[
+    ended.length ? h("button", { class: "ghost small", title: "Retire de la liste tous les jobs finis. Leur sortie et leurs résultats sont gardés.",
+      onclick: () => hideJobs(ended.map((j) => j.id)) }, `Masquer les terminés (${ended.length})`) : null,
+    masked.length ? h("button", { class: "ghost small", onclick: () => { JOBS.showHidden = !JOBS.showHidden; renderJobs(); } },
+      JOBS.showHidden ? "Cacher les masqués" : `Voir les masqués (${masked.length}${live ? `, dont ${live} en cours` : ""})`) : null,
+    JOBS.showHidden ? h("button", { class: "ghost small", onclick: () => hideJobs(masked.map((j) => j.id), false) }, "Tout réafficher") : null,
+  ].filter(Boolean));
+  $("#jobs").replaceChildren(...shown.map((j) =>
+    h("li", { class: `job ${j.status}${j.id === S.job ? " active" : ""}${j.hidden ? " off" : ""}`, onclick: () => selectJob(j.id) },
       h("span", { class: "dot" }), h("span", {}, j.tool_name), h("span", { class: "muted small" }, fmt(j.started)),
+      h("button", { class: "ghost small job-hide", "aria-label": `${j.hidden ? "Réafficher" : "Masquer"} ${j.tool_name}`,
+        title: j.hidden ? "Remettre dans la liste" : j.status === "running" ? "Masquer de la liste (le job continue)" : "Masquer de la liste (sortie et résultats gardés)",
+        onclick: (e) => { e.stopPropagation(); hideJobs([j.id], !j.hidden); } }, j.hidden ? "↩" : "✕"),
       j.parsed ? h("span", { class: "muted small parsed", title: j.diagnostic || "" }, j.parsed) : null)));
-  if (!S.jobs.length) $("#jobs").append(h("li", { class: "muted small" }, "Aucun job lancé"));
+  if (!shown.length) $("#jobs").append(h("li", { class: "muted small" }, S.jobs.length ? "Tous les jobs sont masqués" : "Aucun job lancé"));
 }
 
 // ── Couleurs ANSI ─────────────────────────────────────────────────────────────
@@ -3486,6 +3538,8 @@ function connect() {
     } else if (msg.type === "flag_detected" && msg.workspace === S.ws) {
       showFlagBanner(msg);
       toast(`🏁 Flag détecté (${msg.kind || "flag"}) dans le shell !`);
+    } else if (msg.type === "jobs" && msg.workspace === S.ws) {
+      await refreshJobs();
     } else if (msg.type === "state" && msg.workspace === S.ws) {
       await refreshState({ keep: true });
     }

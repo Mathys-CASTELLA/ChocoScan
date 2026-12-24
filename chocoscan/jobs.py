@@ -117,6 +117,7 @@ class Job:
     shell_connected: bool = False
     diagnostic: str = ""
     pty: bool = False
+    hidden: bool = False         # masqué dans la liste de l'interface ; ni arrêté, ni supprimé
 
     @property
     def command(self) -> str:
@@ -415,6 +416,7 @@ class JobManager:
                         m = SHELL_CONNECT_RE.search(plain)
                         if m:
                             job.shell_connected = True
+                            job.hidden = False              # un listener masqué qui reçoit un shell doit se voir
                             line = next((l.strip() for l in plain.splitlines() if m.group(0) in l), m.group(0))
                             self._save_meta(ws, job)
                             self.publish({"type": "shell_connected", "job": job.id, "workspace": ws.name,
@@ -904,7 +906,7 @@ class JobManager:
             # .job.json incomplet (autre version, sauvegarde importée) : le tableau de bord lit ces clés
             for key, default in (("tool", ""), ("tool_name", ""), ("argv", []), ("command", ""),
                                  ("status", "interrupted"), ("started", 0.0), ("workspace", ws.name),
-                                 ("parsed", ""), ("shell_connected", False), ("diagnostic", ""), ("pty", False)):
+                                 ("parsed", ""), ("shell_connected", False), ("diagnostic", ""), ("pty", False), ("hidden", False)):
                 d.setdefault(key, default)
             if d.get("status") == "running":   # serveur redémarré pendant le job
                 d["status"] = "interrupted"
@@ -912,6 +914,32 @@ class JobManager:
             self._disk_cache[str(meta)] = (mtime, d)
             out.append(dict(d))
         return out
+
+    def set_hidden(self, ws: Workspace, ids: list[str], hidden: bool) -> int:
+        """Masque des jobs dans la liste, ou les y remet. Leur sortie, leurs résultats et leur exécution ne changent pas."""
+        count = 0
+        for job_id in dict.fromkeys(ids):
+            path = ws.jobs_dir / f"{job_id}.job.json"
+            if not JOB_ID_RE.match(job_id) or not path.is_file():
+                continue
+            live = self.jobs.get(job_id)
+            if live is not None and live.workspace == ws.name:
+                live.hidden = hidden
+                self._save_meta(ws, live)
+            else:                                  # job d'avant le redémarrage : on ne touche qu'à ce champ
+                try:
+                    d = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+                except (OSError, ValueError):
+                    continue
+                if not isinstance(d, dict):
+                    continue
+                d["hidden"] = hidden
+                tmp = path.with_name(path.name + ".tmp")
+                tmp.write_text(json.dumps(d, indent=2), encoding="utf-8")
+                tmp.replace(path)
+                self._disk_cache.pop(str(path), None)
+            count += 1
+        return count
 
     @staticmethod
     def read_log_bytes(ws: Workspace, job_id: str) -> bytes:

@@ -1,10 +1,15 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # Comment installer chaque binaire dont les outils fournis ont besoin (« needs »).
 #
-#   apt     paquet Debian / Kali / Ubuntu  -> commande « sudo apt install » à copier
+#   apt     paquet Debian / Kali / Ubuntu  -> commande à copier, ou fenêtre d'autorisation du système.
+#           Beaucoup n'existent que sur Kali : ChocoScan demande à apt ce que la machine connaît
+#           (toolinstall.apt_known) et n'en propose pas d'autres. Donne quand même une autre méthode.
 #   pipx    paquet Python                  -> installé depuis l'interface, sans sudo
 #   go      module Go (avec @version)      -> installé depuis l'interface, sans sudo
 #   github  dépôt avec un binaire Linux dans ses releases -> ~/.chocoscan/bin
+#   gem     paquet Ruby                    -> installé depuis l'interface, sans sudo (Linux)
+#   git     dépôt à cloner, dont le script du même nom est lancé tel quel (Linux)
+#   web     page d'installation officielle, quand rien d'autre ne marche partout
 #   winget  paquet Windows (ignoré sous Linux)
 #
 # Sous Windows : pipx, go et github marchent pareil (github prend le .exe de la release),
@@ -20,39 +25,39 @@ curl: {apt: curl, winget: cURL.cURL}
 nmap: {apt: nmap, winget: Insecure.Nmap}
 whatweb: {apt: whatweb}
 ffuf: {apt: ffuf, go: "github.com/ffuf/ffuf/v2@latest", github: "https://github.com/ffuf/ffuf"}
-gobuster: {apt: gobuster, go: "github.com/OJ/gobuster/v3@latest"}
+gobuster: {apt: gobuster, go: "github.com/OJ/gobuster/v3@latest", github: "https://github.com/OJ/gobuster"}
 feroxbuster: {apt: feroxbuster, github: "https://github.com/epi052/feroxbuster"}
 nikto: {apt: nikto}
-# wpscan est un paquet Ruby (gem) : installé par apt sur Kali ; ailleurs, `gem install wpscan`.
-wpscan: {apt: wpscan}
+wpscan: {apt: wpscan, gem: wpscan}
 smbclient: {apt: smbclient}
 rpcclient: {apt: smbclient}
 nxc: {apt: netexec, pipx: "git+https://github.com/Pennyw0rth/NetExec"}
-enum4linux-ng: {apt: enum4linux-ng}
+enum4linux-ng: {apt: enum4linux-ng, pipx: "git+https://github.com/cddmp/enum4linux-ng"}
 ldapsearch: {apt: ldap-utils}
 showmount: {apt: nfs-common}
-mongosh: {apt: mongodb-mongosh}
+mongosh: {github: "https://github.com/mongodb-js/mongosh"}      # aucun paquet Debian ni Kali
 rsync: {apt: rsync}
 snmpwalk: {apt: snmp}
-kerbrute: {apt: kerbrute, github: "https://github.com/ropnop/kerbrute"}
-impacket-GetNPUsers: {apt: impacket-scripts}
-impacket-GetUserSPNs: {apt: impacket-scripts}
-impacket-secretsdump: {apt: impacket-scripts}
+kerbrute: {github: "https://github.com/ropnop/kerbrute"}
+# pipx installe impacket sous les noms GetNPUsers.py, secretsdump.py… (registry.BINARY_ALIASES)
+impacket-GetNPUsers: {apt: impacket-scripts, pipx: impacket}
+impacket-GetUserSPNs: {apt: impacket-scripts, pipx: impacket}
+impacket-secretsdump: {apt: impacket-scripts, pipx: impacket}
 bloodhound-ce-python: {apt: bloodhound-ce-python, pipx: bloodhound-ce}
-certipy-ad: {apt: certipy-ad}
+certipy-ad: {apt: certipy-ad, pipx: certipy-ad}
 ldapdomaindump: {apt: python3-ldapdomaindump, pipx: ldapdomaindump}
-impacket-findDelegation: {apt: impacket-scripts}
-impacket-ntlmrelayx: {apt: impacket-scripts}
+impacket-findDelegation: {apt: impacket-scripts, pipx: impacket}
+impacket-ntlmrelayx: {apt: impacket-scripts, pipx: impacket}
 responder: {apt: responder, pipx: "git+https://github.com/lgandx/Responder"}
 bloodyAD: {apt: bloodyad, pipx: bloodyAD}
 adidnsdump: {pipx: "git+https://github.com/dirkjanm/adidnsdump"}
-searchsploit: {apt: exploitdb}
+searchsploit: {apt: exploitdb, git: "https://gitlab.com/exploit-database/exploitdb"}
 hydra: {apt: hydra}
 hashcat: {apt: hashcat}
 # ssh2john / zip2john / keepass2john viennent avec john : paquet « jumbo » sur Kali (dans le PATH
 # directement) ; ailleurs, les scripts manquants sont à récupérer depuis openwall/john (GitHub).
 john: {apt: john}
-evil-winrm: {apt: evil-winrm}
+evil-winrm: {apt: evil-winrm, gem: evil-winrm}
 xfreerdp3: {apt: freerdp3-x11}
 nc: {apt: netcat-openbsd, winget: Insecure.Nmap}     # Windows : ncat, fourni avec nmap
 python3: {apt: python3}
@@ -64,10 +69,9 @@ gau: {apt: getallurls, go: "github.com/lc/gau/v2/cmd/gau@latest", github: "https
 arjun: {apt: arjun, pipx: arjun}
 badsecrets: {pipx: badsecrets}
 dnsx: {go: "github.com/projectdiscovery/dnsx/cmd/dnsx@latest", github: "https://github.com/projectdiscovery/dnsx"}
-# Pivot. Pour ligolo-ng, seul apt fournit le binaire du proxy sous le nom « ligolo-proxy » :
-# les releases GitHub et « go install » produisent un binaire nommé « proxy » (depuis cmd/proxy).
+# Pivot. La release de ligolo-ng contient un binaire nommé « proxy » : l'installateur le renomme.
 chisel: {go: "github.com/jpillora/chisel@latest", github: "https://github.com/jpillora/chisel"}
-ligolo-proxy: {apt: ligolo-ng}
+ligolo-proxy: {apt: ligolo-ng, github: "https://github.com/nicocha30/ligolo-ng"}
 sshuttle: {apt: sshuttle, pipx: sshuttle}
 ssh: {apt: openssh-client}
 # Wi-Fi
@@ -84,27 +88,28 @@ nmcli: {apt: network-manager}
 
 # Cloud
 aws: {apt: awscli, pipx: awscli, winget: Amazon.AWSCLI}
-az: {apt: azure-cli, winget: Microsoft.AzureCLI}
-cloud_enum: {apt: cloud-enum}
+az: {apt: azure-cli, pipx: azure-cli, winget: Microsoft.AzureCLI}
+cloud_enum: {apt: cloud-enum, pipx: "git+https://github.com/initstring/cloud_enum"}
 prowler: {pipx: prowler}
 pacu: {apt: pacu, pipx: pacu}
-azurehound: {apt: azurehound}
+azurehound: {apt: azurehound, github: "https://github.com/SpecterOps/AzureHound"}
 roadrecon: {pipx: roadrecon}
 
 # Conteneurs (API exposées)
 docker: {apt: docker.io, winget: Docker.DockerDesktop}
-kubectl: {apt: kubernetes-client, winget: Kubernetes.kubectl}
+kubectl: {apt: kubernetes-client, winget: Kubernetes.kubectl, web: "https://kubernetes.io/docs/tasks/tools/"}
 kubeletctl: {github: "https://github.com/cyberark/kubeletctl"}
-etcdctl: {apt: etcd-client}
+etcdctl: {apt: etcd-client, github: "https://github.com/etcd-io/etcd"}
 
 # OSINT
-theHarvester: {apt: theharvester}
+# Version fixée : les suivantes demandent Python 3.14, absent de Kali, Debian et Ubuntu LTS 24.04
+theHarvester: {apt: theharvester, pipx: "git+https://github.com/laramies/theHarvester@4.10.0"}
 dig: {apt: bind9-dnsutils}
 trufflehog: {apt: trufflehog, github: "https://github.com/trufflesecurity/trufflehog"}
 holehe: {pipx: holehe}
 exiftool: {apt: libimage-exiftool-perl, winget: OliverBetz.ExifTool}
 crosslinked: {pipx: crosslinked}
-spiderfoot: {apt: spiderfoot}
+spiderfoot: {apt: spiderfoot, web: "https://github.com/smicallef/spiderfoot#installing--running"}
 
 # Protocoles / Services courants & AD avancés
 ftp: {apt: ftp}
@@ -113,10 +118,10 @@ psql: {apt: postgresql-client}
 redis-cli: {apt: redis-tools}
 git-dumper: {pipx: git-dumper}
 sqlmap: {apt: sqlmap, pipx: sqlmap}
-impacket-mssqlclient: {apt: impacket-scripts}
-impacket-getTGT: {apt: impacket-scripts}
-impacket-psexec: {apt: impacket-scripts}
-impacket-wmiexec: {apt: impacket-scripts}
-impacket-smbexec: {apt: impacket-scripts}
-impacket-smbserver: {apt: impacket-scripts}
+impacket-mssqlclient: {apt: impacket-scripts, pipx: impacket}
+impacket-getTGT: {apt: impacket-scripts, pipx: impacket}
+impacket-psexec: {apt: impacket-scripts, pipx: impacket}
+impacket-wmiexec: {apt: impacket-scripts, pipx: impacket}
+impacket-smbexec: {apt: impacket-scripts, pipx: impacket}
+impacket-smbserver: {apt: impacket-scripts, pipx: impacket}
 

@@ -99,7 +99,8 @@ def cmd_tools(args) -> None:
                 pick = next((m for m in methods if m["available"]), methods[0])
                 console.print(f"  {name} : {pick['command']}", soft_wrap=True, highlight=False)
         missing = {n: t for n, t in missing.items() if not native[n]}
-    apt = sorted({toolinstall.spec_for(t, specs).get("apt") for t in missing.values()} - {None})
+    batch = toolinstall.missing_batch(missing.values(), specs)
+    apt = batch["packages"] if batch else []
     if apt and winsupport.WINDOWS:
         console.print("\n[bold]Outils sans version Windows[/] : dans Kali (WSL2), depuis PowerShell :")
         if not winsupport.distro_installed():
@@ -107,10 +108,15 @@ def cmd_tools(args) -> None:
         console.print(f"  {winsupport.apt_command(apt)}", soft_wrap=True, highlight=False)
     elif apt:
         console.print("\n[bold]Installer ce qui manque[/] (Kali / Debian) :")
-        console.print(f"  sudo apt install -y {' '.join(apt)}", soft_wrap=True, highlight=False)
-    other = [(n, toolinstall.methods_for(t, specs)) for n, t in missing.items() if not toolinstall.spec_for(t, specs).get("apt")]
-    for name, methods in other:
-        console.print(f"  {name} : " + (methods[0]["command"] if methods else "pas de méthode connue"), highlight=False)
+        console.print(f"  {batch['command']}", soft_wrap=True, highlight=False)
+    # Le reste : sans paquet apt, ou absent des dépôts de cette distribution
+    for name, t in missing.items():
+        if toolinstall.spec_for(t, specs).get("apt") in apt:
+            continue
+        methods = [m for m in toolinstall.methods_for(t, specs) if m["kind"] != "apt"]
+        pick = next((m for m in methods if m["available"]), methods[0] if methods else None)
+        console.print(f"  {name} : " + ((pick["command"] or pick["package"]) if pick else "pas de méthode connue ici"),
+                      soft_wrap=True, highlight=False)
     if anything:
         console.print("[dim]Ou depuis l'interface : bouton « Installer » sur la carte de l'outil.[/]")
 

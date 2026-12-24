@@ -19,6 +19,7 @@ import platform
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -90,8 +91,9 @@ def _arch_words() -> tuple[str, ...]:
     return ("amd64", "x86_64", "x64", "64bit", "linux64", "win64")
 
 
-def pick_asset(assets: list[dict]) -> dict | None:
-    """Choisit l'archive du système (Linux ou Windows) qui correspond au processeur."""
+def pick_asset(assets: list[dict], prefer: str = "") -> dict | None:
+    """Choisit l'archive du système (Linux ou Windows) qui correspond au processeur. `prefer` départage
+    une release qui en a plusieurs (ligolo-ng : « agent » et « proxy »)."""
     arch = _arch_words()
     best = None
     for a in assets:
@@ -105,6 +107,8 @@ def pick_asset(assets: list[dict]) -> dict | None:
         score = 2 if name.endswith((".tar.gz", ".tgz", ".zip")) else 1
         if "musl" in name:
             score += 0.5          # binaires statiques, plus portables
+        if prefer and prefer in name:
+            score += 4
         if best is None or score > best[0]:
             best = (score, a)
     return best[1] if best else None
@@ -201,7 +205,9 @@ def _is_executable_candidate(member_name: str, data_head: bytes) -> bool:
     return data_head.startswith(b"\x7fELF") or data_head.startswith(b"#!")
 
 
-def install_release(asset_url: str, name: str) -> list[Path]:
+def install_release(asset_url: str, name: str, *, exact: bool = False) -> list[Path]:
+    """Installe les exécutables d'une archive. `exact` : un binaire seul prend le nom `name`, celui que
+    ChocoScan cherche, quel que soit son nom d'origine."""
     if not asset_url.startswith(ASSET_HOSTS):
         raise SystemExit("URL d'archive refusée (seul github.com est accepté)")
     print(f"Téléchargement de {asset_url}", flush=True)
@@ -241,7 +247,7 @@ def install_release(asset_url: str, name: str) -> list[Path]:
         # Nom sûr : pas de chemin, pas de fichier caché
         safe = re.sub(r"[^A-Za-z0-9_.+-]", "_", fname).lstrip(".") or name
         # Archive à un seul binaire nommé "outil_linux_amd64" -> on l'appelle "outil"
-        if len(found) == 1 and re.search(r"linux|windows|amd64|x86_64|arm64|\d+\.\d+", safe.lower()):
+        if len(found) == 1 and (exact or re.search(r"linux|windows|amd64|x86_64|arm64|\d+\.\d+", safe.lower())):
             safe = name
         if winsupport.WINDOWS and not safe.lower().endswith(".exe"):
             safe += ".exe"                       # Windows ne lance que ce qu'il reconnaît
@@ -264,11 +270,36 @@ def install_latest(repo_url: str, name: str) -> list[Path]:
         rel = _get(f"{API}/repos/{owner}/{repo}/releases/latest")
     except ValueError as e:
         raise SystemExit(str(e))
-    asset = pick_asset(rel.get("assets", []))
+    asset = pick_asset(rel.get("assets", []), prefer=name.rpartition("-")[2].lower() if "-" in name else "")
     if asset is None:
         raise SystemExit(f"Pas de binaire {SYSTEM} ({platform.machine()}) dans la release {rel.get('tag_name', '')}")
     print(f"Release {rel.get('tag_name', '')} : {asset['name']}", flush=True)
-    return install_release(asset["browser_download_url"], name)
+    return install_release(asset["browser_download_url"], name, exact=True)
+
+
+def install_git(url: str, name: str) -> Path:
+    """Clone un dépôt dans ~/.chocoscan/opt et rend son script `name` accessible depuis ~/.chocoscan/bin."""
+    dest = home_dir() / "opt" / url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+    if (dest / ".git").is_dir():
+        argv = ["git", "-C", str(dest), "pull", "--ff-only"]
+    else:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        argv = ["git", "clone", "--depth", "1", url, str(dest)]
+    print(f"Récupération de {url} (ça peut prendre quelques minutes)", flush=True)
+    if subprocess.run(argv).returncode:
+        raise SystemExit("git a échoué : regarde le message ci-dessus")
+    script = dest / name
+    if not script.is_file():
+        raise SystemExit(f"{name} est introuvable dans le dépôt")
+    if name == "searchsploit":           # sa configuration cherche la base dans /opt/exploitdb
+        rc = dest / ".searchsploit_rc"
+        rc.write_text(rc.read_text(encoding="utf-8").replace('"/opt/exploitdb"', f'"{dest}"'), encoding="utf-8")
+    bin_dir().mkdir(parents=True, exist_ok=True)
+    link = bin_dir() / name
+    link.unlink(missing_ok=True)
+    link.symlink_to(script)
+    print(f"Installé : {link}", flush=True)
+    return link
 
 
 def _main(argv: list[str]) -> None:
@@ -276,8 +307,10 @@ def _main(argv: list[str]) -> None:
         install_release(argv[1], argv[2])
     elif len(argv) == 3 and argv[0] == "latest":
         install_latest(argv[1], argv[2])
+    elif len(argv) == 3 and argv[0] == "git":
+        install_git(argv[1], argv[2])
     else:
-        raise SystemExit("usage : python -m chocoscan.installer release <url> <nom> | latest <dépôt> <nom>")
+        raise SystemExit("usage : python -m chocoscan.installer release <url> <nom> | latest <dépôt> <nom> | git <dépôt> <nom>")
 
 
 if __name__ == "__main__":

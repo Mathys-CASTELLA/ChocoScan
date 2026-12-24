@@ -130,19 +130,25 @@ Variables d'environnement utiles (toutes facultatives) :
 
 ChocoScan **pilote** les outils installés sur ta machine : il ne les contient pas. S'il en manque :
 
-- `chocoscan tools` liste ce qui est installé et donne la commande `sudo apt install -y …` pour le reste ;
+- `chocoscan tools` liste ce qui est installé et donne la commande `sudo apt update && sudo apt install -y …` pour le reste ;
 - la carte d'un outil absent a un bouton **Installer** :
-  - **pipx**, **go** ou **binaire d'une release GitHub** : l'installation se lance depuis l'interface,
-    sans sudo, dans ton dossier personnel (`~/.chocoscan/bin`, `~/.local/bin`, `~/go/bin`) ;
-  - **apt** : ChocoScan ne lance jamais `sudo`, il te donne la commande à coller, puis
-    « J'ai installé, revérifier » ;
+  - **pipx**, **go**, **gem**, **dépôt git** ou **binaire d'une release GitHub** : l'installation se lance
+    depuis l'interface, sans sudo, dans ton dossier personnel (`~/.chocoscan/bin`, `~/.local/bin`, `~/go/bin`) ;
+  - **apt** : ChocoScan ne lance jamais `sudo` et ne voit jamais ton mot de passe. **Installer** ouvre la
+    fenêtre d'autorisation de ton système (`pkexec`) ; sans bureau (SSH…), copie la commande dans un
+    terminal, puis « J'ai installé, revérifier » ;
 - en haut de chaque phase, **Installer ce qui manque** regroupe tout en une commande.
+
+**« Unable to locate package »** : beaucoup d'outils n'ont un paquet que sur Kali, et un seul nom inconnu
+fait échouer toute la commande. ChocoScan demande donc à `apt` ce que ta machine connaît, laisse les autres de
+côté et propose une autre méthode : sous Ubuntu ou Debian, impacket, Certipy ou NetExec passent par pipx,
+evil-winrm et wpscan par gem, searchsploit par son dépôt git.
 
 <p align="center"><img src="docs/img/installer-outils.png" width="640" alt="Outil absent : ChocoScan donne la commande d'installation, puis « J'ai installé, revérifier »"><br><sub><i>Outil absent : ChocoScan donne la commande d'installation, puis « J'ai installé, revérifier »</i></sub></p>
 
 Les méthodes connues sont dans [`install.yaml`](chocoscan/install.yaml). Les outils Windows/AD
 utilisent les noms des paquets Kali (`impacket-GetNPUsers`, `bloodhound-ce-python`,
-`certipy-ad`…) ; sur une autre distribution, voir [Personnaliser ChocoScan](#personnaliser-chocoscan).
+`certipy-ad`…) ; les noms de pipx (`GetNPUsers.py`, `certipy`) sont reconnus aussi.
 Sur Kali, `/usr/bin/httpx` est le client HTTP de Python : ChocoScan utilise `httpx-toolkit` ou le
 httpx installé avec Go. De même, gau s'appelle `getallurls` dans le paquet Kali.
 
@@ -275,6 +281,8 @@ page du programme dans **📥 Importer le scope**, puis lance « Recon bug bount
 ## L'interface
 
 À gauche, les **onglets** ; à droite, la liste des **jobs** et la **console** du job sélectionné.
+Trop de jobs ? **✕** en masque un (même en cours : il continue), **Masquer les terminés** vide la liste
+d'un coup, et **Voir les masqués** les retrouve. Rien n'est supprimé.
 Chaque onglet a sa pose de Noctali shiny.
 
 | Onglet | Contenu |
@@ -1095,10 +1103,9 @@ modes:
 - Chaque `{variable}` devient un champ, prérempli quand ChocoScan la connaît : `{target}`, `{url}`,
   `{domain}`, `{lhost}`, `{user}`, `{password}`, `{wordlist_users}`… `{options}` et `{mode}` sont
   remplacés par les arguments fixes du YAML ; `{header}` reçoit l'en-tête du programme.
-- Champs facultatifs : `install:` (`apt`, `pipx`, `go`, `github`), `hardware: [monitor, laptop]`,
+- Champs facultatifs : `install:` (`apt`, `pipx`, `go`, `github`, `gem`, `git`, `web`), `hardware: [monitor, laptop]`,
   `access: aws`, `nobounty: true`.
-- Un outil du même `id` qu'un outil fourni le remplace : utile si tes binaires s'appellent
-  `GetUserSPNs.py` ou `certipy` au lieu des noms Kali.
+- Un outil du même `id` qu'un outil fourni le remplace : utile si l'un de tes binaires porte un autre nom.
 - Un `chocoscan.yaml` à la racine d'un dépôt GitHub est détecté et proposé à l'import.
 
 ### Ajouter un playbook
@@ -1214,7 +1221,8 @@ ChocoScan lance des commandes sur ta machine, donc :
 - un exploit copié n'est pas rendu exécutable et attend ton clic, **sauf avec 🚀 Tout lancer** (mode CTF),
   qui lance tout seul un exploit Exploit-DB et une tentative d'élévation ;
 - installer un outil depuis GitHub exécute le code de son auteur : seuls les liens `github.com`
-  sont acceptés, la commande est affichée avant confirmation, et rien n'est lancé avec `sudo`.
+  sont acceptés, la commande est affichée avant confirmation, et rien n'est lancé avec `sudo` ;
+- un paquet apt s'installe depuis l'interface seulement si ton système te le fait autoriser lui-même (`pkexec`).
 
 > ⚠️ N'utilise ChocoScan que sur des cibles que tu as le droit de tester : plateformes de CTF,
 > labs personnels, programmes de bug bounty dans leur scope, ou missions avec autorisation écrite.
