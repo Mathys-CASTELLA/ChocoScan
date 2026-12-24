@@ -166,6 +166,47 @@ class AccessWatch:
         return f"Reverse shell reçu : {who}"
 
 
+# ── Sous quel compte répond le shell en ce moment (pour le chemin d'attaque) ──
+
+# Une invite tout au bout de la console : un fichier affiché qui contient « root@kali:~# » ne trompe pas
+_LAST_PROMPT_RE = re.compile(r"(?:^|\n)(?:\([^)\n]{1,40}\) ?)?\[?([A-Za-z_][\w.-]*)@[A-Za-z0-9][\w.-]*[: ]"
+                             r"[^\n$#]{0,200}[$#] ?\Z")
+_ROOT_NAMES = {"root", "system", "nt authority\\system", "administrator", "administrateur"}
+
+
+def current_account(text: str) -> str:
+    """Le compte d'après la fin de la console : l'invite, sinon le dernier `id` ou `whoami`. Vide si on ne sait pas."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if m := _LAST_PROMPT_RE.search(text):
+        return m.group(1)
+    found = [*_UID_RE.finditer(text), *_WHOAMI_RE.finditer(text)]
+    return max(found, key=lambda m: m.start()).group(1).strip() if found else ""
+
+
+def is_root(account: str) -> bool:
+    name = account.lower()
+    return name in _ROOT_NAMES or name.rpartition("\\")[2] in ("administrator", "administrateur")
+
+
+def live_shell(ws, jobs: list[dict], clean) -> dict | None:
+    """`{user, root}` du shell actif s'il répond, sinon None. `clean` retire les codes couleur."""
+    view = sessions(ws, jobs)
+    shell = next((s for s in view["sessions"] if s["id"] == view["active"] and s["alive"]), None)
+    if shell is None or (shell["tool"] == "listener" and not shell["connected"]):
+        return None
+    try:
+        with (ws.jobs_dir / f"{shell['id']}.log").open("rb") as f:
+            f.seek(max(0, f.seek(0, 2) - 6000))
+            tail = clean(f.read().decode("utf-8", errors="replace"))
+    except OSError:
+        tail = ""
+    user = current_account(tail)
+    if not user and shell["tool"] != "listener":              # SSH, WinRM… : le compte est dans la commande
+        job = next(j for j in jobs if str(j.get("id")) == shell["id"])
+        user = job_account(job).rpartition("@")[0]
+    return {"user": user, "root": is_root(user)}
+
+
 # ── Noms et session active, retenus dans le workspace ─────────────────────────
 
 def _path(ws):

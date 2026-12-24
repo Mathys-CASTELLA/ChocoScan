@@ -34,6 +34,7 @@ async function openWorkspace(name) {
   for (const id of ["#tabs", "#phase-actions", "#tool-grid", "#tool-more", "#extra", "#mode-switch"]) $(id).replaceChildren();
   $("#hosts-chip").hidden = true;
   NET.info = null; drawIp(); $("#target-edit").hidden = true;
+  PATH.data = null; $("#path").replaceChildren();
   renderJobs(); renderRun();
   setLoading(true);
   $("#ws-info").textContent = "Chargement…";
@@ -41,6 +42,7 @@ async function openWorkspace(name) {
     await Promise.all([refreshState(), refreshJobs(), refreshRuns()]);
     await refreshShells();
     await refreshIp();
+    drawPath();                                  // les shells et ton IP sont connus maintenant
     if (S.ws === name && S.state) $("#target-edit").hidden = false;
   } catch (e) {
     if (S.ws !== name) return;                   // une autre cible a été choisie entre-temps
@@ -87,6 +89,7 @@ async function refreshState({ keep = false } = {}) {
   chip.textContent = st.domain_hint && !st.domain ? `Domaine détecté : ${st.domain_hint}`
     : st.hosts_missing ? `/etc/hosts : ${st.hosts_missing} nom(s) à ajouter` : `${st.scope_missing} nom(s) hors scope`;
   render({ keep });
+  drawPath();
 }
 
 const MODE_LABEL = { ctf: "CTF", reel: "Réel", bounty: "Bug bounty" };

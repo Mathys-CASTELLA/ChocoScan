@@ -167,6 +167,20 @@ def chain(states: dict[str, State]) -> dict:
     return {"nodes": nodes, "edges": edges}
 
 
+def attack_path(states: dict[str, State], name: str, net_map: dict | None = None) -> dict:
+    """Le chemin de la mission d'une cible, plus les hôtes vus sur son réseau qui ne sont pas encore des cibles."""
+    st = states[name]
+    group = members(states, st.mission) if st.mission else {name: st}
+
+    # Hôtes repérés par « Rechercher un pivot » : ceux que ta machine ne voit pas et qui ne sont pas déjà des cibles
+    net_map = net_map or {}
+    known = {s.target for s in group.values()}
+    known |= {ip for i in net_map.get("interfaces", []) for ip in i.get("ips", [])}
+    seen = [{"ip": t["ip"], "why": t.get("why", "")} for t in net_map.get("targets", [])
+            if not t.get("reachable") and t["ip"] not in known]
+    return {"name": name, **chain(group), "seen": seen}
+
+
 def all_chains(states: dict[str, State]) -> list[dict]:
     """Une carte par mission d'au moins deux cibles, pour la vue d'ensemble."""
     names = sorted({st.mission for st in states.values() if st.mission})

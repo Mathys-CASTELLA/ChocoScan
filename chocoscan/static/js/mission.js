@@ -13,8 +13,10 @@ function svgEl(tag, attrs = {}, ...children) {
   return el;
 }
 
-function chainMap(m) {
-  const W = 160, H = 48, COL = 290, ROW = 74, PAD = 14;
+// opt.mini : la version réduite de l'encart de droite (les libellés des traits passent en info-bulle)
+function chainMap(m, opt = {}) {
+  const mini = !!opt.mini, arrow = mini ? "path-arrow" : "chain-arrow";
+  const [W, H, COL, ROW, PAD, TEXT, CUT] = mini ? [118, 36, 158, 46, 6, 8, 15] : [160, 48, 290, 74, 14, 12, 18];
   const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
   const kids = {};
   m.nodes.forEach((n) => (kids[n.parent] = kids[n.parent] || []).push(n));
@@ -32,13 +34,14 @@ function chainMap(m) {
   const depthOf = Object.fromEntries(m.nodes.map((n) => [n.name, n.depth]));
   const sideways = m.edges.some((e) => depthOf[e.from] === depthOf[e.to]);
   const deepest = Math.max(...m.nodes.map((n) => n.depth));
-  const width = 2 * PAD + (deepest + 1) * COL + W + (sideways ? 170 : 0), height = 2 * PAD + (row - 1) * ROW + H + 26;
+  const width = 2 * PAD + (deepest + 1) * COL + W + (sideways ? 170 : 0), height = 2 * PAD + (row - 1) * ROW + H + (mini ? 0 : 26);
 
   // Un seul trait par couple de machines, avec tous ses motifs
   const pairs = {};
   for (const e of m.edges) {
-    const p = pairs[`${e.from}>${e.to}`] = pairs[`${e.from}>${e.to}`] || { from: e.from, to: e.to, pivot: false, creds: [] };
-    if (e.kind === "pivot") p.pivot = true; else p.creds.push(e.label);
+    const p = pairs[`${e.from}>${e.to}`] = pairs[`${e.from}>${e.to}`] || { from: e.from, to: e.to, pivot: false, seen: false, live: false, creds: [] };
+    p.live = p.live || !!e.live;                  // un tunnel tourne : le trait passe au vert
+    if (e.kind === "pivot") p.pivot = true; else if (e.kind === "seen") p.seen = true; else p.creds.push(e.label);
   }
   const line = (a, b, cls, label) => {
     const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2;
@@ -47,25 +50,29 @@ function chainMap(m) {
     const d = side ? `M${x1},${y1} C${x1 + 60},${y1} ${x1 + 60},${y2} ${x1 + 6},${y2}` : ahead ? `M${x1},${y1} C${x1 + 50},${y1} ${x2 - 50},${y2} ${x2 - 6},${y2}`
       : `M${a.x + W / 2},${a.y + H} C${a.x + W / 2},${low} ${b.x + W / 2},${low} ${b.x + W / 2},${b.y + H + 6}`;
     const at = side ? [x1 + 50, (y1 + y2) / 2 + 4] : ahead ? [(x1 + x2) / 2, (y1 + y2) / 2 - 6] : [(a.x + b.x + W) / 2, low - 2];
-    return svgEl("g", { class: `chain-edge ${cls}` }, svgEl("path", { d, "marker-end": "url(#chain-arrow)" }),
-      label ? svgEl("text", { x: at[0], y: at[1], "text-anchor": side ? "start" : "middle" }, svgEl("title", {}, label), cut(label, 19)) : null);
+    return svgEl("g", { class: `chain-edge ${cls}` }, svgEl("path", { d, "marker-end": `url(#${arrow})` }),
+      label && mini ? svgEl("title", {}, label) : label ? svgEl("text", { x: at[0], y: at[1], "text-anchor": side ? "start" : "middle" }, svgEl("title", {}, label), cut(label, 19)) : null);
   };
-  const box = (p, cls, title, sub, open) => svgEl("g", { class: `chain-node ${cls}`, transform: `translate(${p.x},${p.y})`,
+  const box = (p, cls, title, sub, open, tip = sub) => svgEl("g", { class: `chain-node ${cls}`, transform: `translate(${p.x},${p.y})`,
     ...(open ? { role: "button", tabindex: 0, onclick: open, onkeydown: (e) => { if (e.key === "Enter") open(); } } : {}) },
-    svgEl("title", {}, `${title}\n${sub}`), svgEl("rect", { width: W, height: H, rx: 8 }),
-    svgEl("text", { x: 12, y: 20, class: "name" }, cut(title, 18)), svgEl("text", { x: 12, y: 37, class: "sub" }, cut(sub, 24)));
+    svgEl("title", {}, `${title}\n${tip}`), svgEl("rect", { width: W, height: H, rx: 8 }),
+    svgEl("text", { x: TEXT, y: mini ? 15 : 20, class: "name" }, cut(title, CUT)),
+    svgEl("text", { x: TEXT, y: mini ? 29 : 37, class: "sub" }, cut(sub, mini ? 19 : 24)));
+  const about = (n) => `${n.target} · ${(STAGE[n.stage] || [n.stage])[0]}`;
+  const openCard = async (n) => { $("#dlg-overview").close(); S.phase = "dashboard"; await loadWorkspaces(n.name); };
 
-  return h("div", { class: "chain" },
+  return h("div", { class: `chain${mini ? " mini" : ""}` },
     svgEl("svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": `Chemin d'attaque de ${m.nodes.length} cibles` },
-      svgEl("defs", {}, svgEl("marker", { id: "chain-arrow", viewBox: "0 0 8 8", refX: 6, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" },
+      svgEl("defs", {}, svgEl("marker", { id: arrow, viewBox: "0 0 8 8", refX: 6, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" },
         svgEl("path", { d: "M0,0 L8,4 L0,8 z" }))),
-      ...m.nodes.filter((n) => !n.parent).map((n) => line(me, pos[n.name], "direct", "")),
-      ...Object.values(pairs).map((p) => line(pos[p.from], pos[p.to], p.pivot ? "pivot" : "cred",
-        [p.pivot ? "pivot" : null, p.creds.length ? `🔑 ${p.creds.join(", ")}` : null].filter(Boolean).join(" · "))),
-      box(me, "me", "Toi", "ta machine"),
-      ...m.nodes.map((n) => box(pos[n.name], `${(STAGE[n.stage] || ["", "st-new"])[1]}${n.name === S.ws ? " current" : ""}`,
-        n.name, `${n.target} · ${(STAGE[n.stage] || [n.stage])[0]}`,
-        async () => { $("#dlg-overview").close(); S.phase = "dashboard"; await loadWorkspaces(n.name); }))));
+      ...m.nodes.filter((n) => !n.parent).map((n) => line(me, pos[n.name], `direct${n.shell ? " live" : ""}`, "")),
+      ...Object.values(pairs).map((p) => line(pos[p.from], pos[p.to], `${p.pivot ? "pivot" : p.seen ? "seen" : "cred"}${p.live ? " live" : ""}`,
+        [p.live ? "tunnel actif" : null, p.pivot ? "pivot" : null, p.seen ? "vu sur son réseau" : null, p.creds.length ? `🔑 ${p.creds.join(", ")}` : null]
+          .filter(Boolean).join(" · "))),
+      box(me, "me", "Toi", opt.me || "ta machine"),
+      ...m.nodes.map((n) => box(pos[n.name],
+        `${(STAGE[n.stage] || ["", "st-new"])[1]}${n.stage === "vu" ? " seen" : ""}${n.name === S.ws ? " current" : ""}`,
+        n.title || n.name, opt.sub ? opt.sub(n) : about(n), () => (opt.open || openCard)(n), opt.tip ? opt.tip(n) : about(n)))));
 }
 
 function missionPanel() {

@@ -1260,6 +1260,10 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 .chain-edge path { fill: none; stroke: var(--muted); stroke-width: 1.6; }
 .chain-edge.pivot path { stroke: var(--accent); stroke-width: 2.2; }
 .chain-edge.cred path { stroke: var(--warn); stroke-dasharray: 6 4; }
+.chain-edge.seen path { stroke-dasharray: 3 4; }
+.chain-node.seen rect { stroke-dasharray: 3 3; }
+.chain-edge.live path { stroke: var(--ok); stroke-width: 2.2; }
+.chain marker path { fill: var(--muted); }
 .chain-edge text { fill: var(--text); font-size: .7rem; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
 #chain-arrow path { fill: var(--muted); }
 .ov-chain { margin-top: .8rem; }
@@ -1314,3 +1318,9 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 #find-list { max-height: 50vh; overflow: auto; margin-top: 8px; }
 #find-list .find-item { display: flex; gap: 10px; width: 100%; text-align: left; background: transparent; color: inherit; border: 0; box-shadow: none; }
 #find-list .find-item.active, #find-list .find-item:hover { background: rgb(127 160 255 / .18); }
+
+/* « Chemin d'attaque » : petit encart en haut de la colonne de droite, même dessin que la Vue d'ensemble */
+.path-body { max-height: 34vh; overflow: auto; margin-top: .5rem; }
+.chain.mini svg { max-width: 100%; height: auto; }
+.chain.mini .name { font-size: .72rem; }
+.chain.mini .sub { font-size: .6rem; }

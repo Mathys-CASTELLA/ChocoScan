@@ -108,7 +108,7 @@ function mapPanel(v, reload) {
     if (!text.trim()) { toast("Colle d'abord une sortie réseau", true); return; }
     try {
       PV.map = await api(`/api/workspaces/${S.ws}/pivot/map`, { method: "POST", body: { text } });
-      drawMap(PV.map);
+      drawMap(PV.map); drawPath();
     } catch (e) { out.replaceChildren(h("p", { class: "error" }, e.message)); }
   };
   drawMap(PV.map);
