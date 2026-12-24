@@ -62,6 +62,49 @@ def parse_headers(text: str) -> list[tuple[str, str]]:
     return out
 
 
+FIELD_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$")
+
+
+def parse_fields(text: str) -> list[tuple[str, str]]:
+    """« nom=valeur » par ligne : les champs texte d'un multipart/form-data (à côté du fichier)."""
+    out: list[tuple[str, str]] = []
+    for line in (text or "").splitlines():
+        if not line.strip():
+            continue
+        name, sep, value = line.partition("=")
+        name = name.strip()
+        if not sep or not FIELD_NAME_RE.match(name):
+            raise ValueError(f"Champ invalide : {line[:80]!r} (attendu « nom=valeur »)")
+        out.append((name, value))
+    return out
+
+
+def basic_auth_header(user: str, password: str) -> tuple[str, str]:
+    """(nom, valeur) de l'en-tête Authorization: Basic, prêt à ajouter aux en-têtes."""
+    token = base64.b64encode(f"{user}:{password}".encode()).decode()
+    return "Authorization", f"Basic {token}"
+
+
+def build_multipart(fields: list[tuple[str, str]], file_field: str, filename: str,
+                     content: bytes, content_type: str) -> tuple[bytes, str]:
+    """Corps multipart/form-data : les champs texte puis un fichier (octets bruts, sans
+    réencodage). Renvoie (corps, en-tête Content-Type avec sa frontière)."""
+    boundary = "ChocoScanBoundary" + uuid.uuid4().hex
+    parts = []
+    for name, value in fields:
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+    if file_field:
+        if not FIELD_NAME_RE.match(file_field):
+            raise ValueError(f"Nom de champ fichier invalide : {file_field[:80]!r}")
+        fname = (filename or "file").replace('"', "'").replace("\r", "").replace("\n", "")[:255]
+        ctype = (content_type or "application/octet-stream").replace("\r", "").replace("\n", "")[:120]
+        head = (f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; '
+                f'filename="{fname}"\r\nContent-Type: {ctype}\r\n\r\n').encode()
+        parts.append(head + content + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
 def parse_raw(raw: str, scheme: str = "") -> dict:
     """Requête HTTP brute (« Copy request » de Burp, onglet Réseau du navigateur) vers ses champs."""
     raw = (raw or "").replace("\r\n", "\n").lstrip("\n")
@@ -173,20 +216,39 @@ def body_view(raw: bytes) -> dict:
 
 def send(state, method: str, url: str, headers_text: str = "", body: str = "",
          follow: bool = False, insecure: bool = True, timeout: float = 20,
-         socks: dict | None = None) -> dict:
+         socks: dict | None = None, file_field: str = "", file_name: str = "",
+         file_b64: str = "", file_content_type: str = "",
+         basic_auth_user: str = "", basic_auth_password: str = "") -> dict:
     """Envoie la requête et renvoie l'entrée d'historique (requête + réponse), sans lever sur une erreur réseau.
 
     `socks` : `{host, port}` d'un tunnel de pivot. La requête sort alors par le tunnel,
     ce qui permet de viser une application interne (172.17.0.1, 10.0.0.x…) que ta machine
     ne joint pas directement.
+
+    `file_b64` : octets bruts d'un fichier (base64), envoyé comme un multipart/form-data
+    sous `file_field` (défaut « file ») avec `file_name`/`file_content_type` ; `body` devient
+    alors les autres champs du formulaire (« nom=valeur » par ligne). `basic_auth_user` ajoute
+    l'en-tête Authorization: Basic (si aucune n'est déjà posée à la main dans `headers_text`).
     """
     method, headers = validate(state, method, url, headers_text, body)
+    if basic_auth_user and not any(k.lower() == "authorization" for k, _ in headers):
+        headers = headers + [basic_auth_header(basic_auth_user, basic_auth_password)]
+    if file_b64:
+        try:
+            content = base64.b64decode(file_b64, validate=True)
+        except ValueError:
+            raise ValueError("Fichier : base64 invalide")
+        data, ctype = build_multipart(parse_fields(body), file_field or "file", file_name, content, file_content_type)
+        if len(data) > MAX_REQ_BODY:
+            raise ValueError("Corps trop gros (1 Mo max)")
+        headers = [(k, v) for k, v in headers if k.lower() != "content-type"] + [("Content-Type", ctype)]
+    else:
+        data = body.encode() if body else None
     names = {k.lower() for k, _ in headers}
     send_headers = [(k, v) for k, v in headers if k.lower() not in DROPPED]
     if "accept-encoding" in names:       # brotli / zstd illisibles sans dépendance : on ne les propose pas
         send_headers = [(k, ", ".join(x for x in (s.strip() for s in v.split(",")) if x and x.split(";")[0] in ("gzip", "deflate", "identity")) or "identity")
                         if k.lower() == "accept-encoding" else (k, v) for k, v in send_headers]
-    data = body.encode() if body else None
     req = urllib.request.Request(url, data=data, method=method)
     for k, v in send_headers:
         req.add_header(k.capitalize() if k.lower() == "host" else k, v)
@@ -227,9 +289,10 @@ def send(state, method: str, url: str, headers_text: str = "", body: str = "",
     resp.update(body_view(raw))
     if socks:
         resp["via"] = f"tunnel SOCKS {socks.get('host', '127.0.0.1')}:{socks.get('port')}"
+    req_body = body_view(data) if file_b64 else {"body": body or "", "binary": False}
     return {"id": uuid.uuid4().hex[:10], "ts": time.time(),
             "request": {"method": method, "url": url, "headers": "\n".join(f"{k}: {v}" for k, v in headers),
-                        "body": body or "", "follow": bool(follow), "insecure": bool(insecure),
+                        **req_body, "follow": bool(follow), "insecure": bool(insecure),
                         "via_tunnel": bool(socks), "raw": False},
             "response": resp}
 
@@ -351,18 +414,19 @@ def _sni_hostname(host: str, headers: list[tuple[str, str]]) -> str:
 
 
 def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "",
-             insecure: bool = True, timeout: float = 20, socks: dict | None = None) -> dict:
+             insecure: bool = True, timeout: float = 20, socks: dict | None = None,
+             file_field: str = "", file_name: str = "", file_b64: str = "",
+             file_content_type: str = "", basic_auth_user: str = "", basic_auth_password: str = "") -> dict:
     """Comme `send`, mais parle la socket directement : le chemin part octet pour octet.
 
     Les redirections ne sont jamais suivies (on montre la réponse brute). Le scope est
     appliqué comme ailleurs (URL + en-tête Host). `socks` fait sortir par un tunnel de pivot.
+    `file_b64`/`basic_auth_user` : voir `send()`.
     """
     method = (method or "GET").strip().upper()
     if not METHOD_RE.match(method):
         raise ValueError("Méthode invalide (ex : GET, POST, PUT, PATCH, DELETE, OPTIONS)")
     host, port, scheme, target, authority = split_target(url)
-    if len((body or "").encode("utf-8", "surrogatepass")) > MAX_REQ_BODY:
-        raise ValueError("Corps trop gros (1 Mo max)")
     headers = parse_headers(headers_text)
     try:
         check_scope({"url": f"{scheme}://{authority}/"}, state.scope, state.exclude)
@@ -371,6 +435,19 @@ def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "
     for k, v in headers:                 # vhost : le Host envoyé doit aussi être dans le scope
         if k.lower() == "host":
             _validate_host_header(v, state.scope, state.exclude)
+    if basic_auth_user and not any(k.lower() == "authorization" for k, _ in headers):
+        headers = headers + [basic_auth_header(basic_auth_user, basic_auth_password)]
+    if file_b64:
+        try:
+            content = base64.b64decode(file_b64, validate=True)
+        except ValueError:
+            raise ValueError("Fichier : base64 invalide")
+        data, ctype = build_multipart(parse_fields(body), file_field or "file", file_name, content, file_content_type)
+        headers = [(k, v) for k, v in headers if k.lower() != "content-type"] + [("Content-Type", ctype)]
+    else:
+        data = body.encode("utf-8", "surrogatepass") if body else b""
+    if len(data) > MAX_REQ_BODY:
+        raise ValueError("Corps trop gros (1 Mo max)")
 
     names = {k.lower() for k, _ in headers}
     out_headers = [(k, v) for k, v in headers if k.lower() not in DROPPED]
@@ -385,7 +462,6 @@ def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "
                 out_headers.append((nm.strip(), val.strip()))
         except ValueError:
             pass
-    data = body.encode("utf-8", "surrogatepass") if body else b""
     if data:
         out_headers.append(("Content-Length", str(len(data))))
     out_headers.append(("Connection", "close"))
@@ -451,10 +527,11 @@ def send_raw(state, method: str, url: str, headers_text: str = "", body: str = "
             resp["error"] = "réponse HTTP illisible (pas de ligne de statut)"
     if socks:
         resp["via"] = f"tunnel SOCKS {socks.get('host', '127.0.0.1')}:{socks.get('port')}"
+    req_body = body_view(data) if file_b64 else {"body": body or "", "binary": False}
     return {"id": uuid.uuid4().hex[:10], "ts": time.time(),
             "request": {"method": method, "url": url,
                         "headers": "\n".join(f"{k}: {v}" for k, v in headers),
-                        "body": body or "", "follow": False, "insecure": bool(insecure),
+                        **req_body, "follow": False, "insecure": bool(insecure),
                         "via_tunnel": bool(socks), "raw": True},
             "response": resp}
 
@@ -514,11 +591,13 @@ def _save(ws, items: list[dict]) -> None:
 
 
 def add_history(ws, entry: dict) -> None:
-    """Garde l'entrée (corps de réponse raccourci) ; les plus récentes d'abord, 200 au plus."""
+    """Garde l'entrée (corps raccourcis) ; les plus récentes d'abord, 200 au plus."""
     stored = json.loads(json.dumps(entry))
-    r = stored["response"]
+    q, r = stored["request"], stored["response"]
     if len(r["body"]) > KEEP_BODY:
         r["body"], r["truncated"] = r["body"][:KEEP_BODY], True
+    if len(q["body"]) > KEEP_BODY:                   # fichier envoyé (base64) : même limite que la réponse
+        q["body"], q["truncated"] = q["body"][:KEEP_BODY], True
     with ws._lock:
         items = [stored] + load_history(ws)
         _save(ws, items[:MAX_HISTORY])
@@ -571,7 +650,14 @@ def as_parts(entry: dict, limit: int = 4000) -> tuple[str, str]:
         p = urlsplit(q["url"])
         path = (p.path or "/") + (f"?{p.query}" if p.query else "")
         lines = [f"{q['method']} {path} HTTP/1.1"] + ([] if has_host or not p.netloc else [f"Host: {p.netloc}"]) + hdr_lines
-    req = "\n".join(lines) + ("\n\n" + q["body"] if q["body"] else "")
+    if q.get("binary"):
+        try:
+            req_body = f"(binaire, {len(base64.b64decode(q['body']))} octets)"
+        except ValueError:                           # tronqué dans l'historique : plus un base64 valide
+            req_body = "(binaire, tronqué)"
+    else:
+        req_body = q["body"]
+    req = "\n".join(lines) + ("\n\n" + req_body if q["body"] else "")
     if r.get("error"):
         resp = f"(pas de réponse : {r['error']})"
     else:

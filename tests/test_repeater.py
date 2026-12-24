@@ -21,8 +21,10 @@ class Echo(http.server.BaseHTTPRequestHandler):
 
     def handle_any(self):
         n = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(n).decode() if n else ""
-        Echo.log.append({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body})
+        raw_body = self.rfile.read(n) if n else b""
+        body = raw_body.decode("utf-8", "replace")
+        Echo.log.append({"method": self.command, "path": self.path, "headers": dict(self.headers),
+                         "body": body, "raw_body": raw_body})
         if self.path == "/redir":
             self.send_response(302)
             self.send_header("Location", "/landing")
@@ -141,6 +143,59 @@ def test_gzip_decoded_and_binary_as_base64(client, echo):
 def test_network_error_is_reported(client):
     resp = send(client, url="http://127.0.0.1:1/").json()["response"]
     assert resp["status"] == 0 and resp["error"]
+
+
+# ── Upload de fichier (multipart/form-data) et Basic Auth ─────────────────────
+
+PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"   # octets non-UTF8 : force le binaire
+
+
+@pytest.mark.parametrize("raw", [False, True])
+def test_file_upload_builds_multipart_with_field_and_file(client, echo, raw):
+    import base64 as b64
+    r = send(client, method="post", url=f"{echo}/upload", body="description=preuve de concept",
+             file_field="avatar", file_name='x".jpg"', file_content_type="image/jpeg",
+             file_b64=b64.b64encode(PNG).decode(), raw=raw)
+    assert r.status_code == 200, r.text
+    got = Echo.log[-1]
+    ctype = got["headers"]["Content-Type"]
+    assert ctype.startswith("multipart/form-data; boundary=ChocoScanBoundary")
+    boundary = ctype.split("boundary=")[1].encode()
+    raw_body = got["raw_body"]
+    assert b'name="description"' in raw_body and b"preuve de concept" in raw_body
+    assert b'name="avatar"; filename="x\'.jpg\'"' in raw_body   # guillemet neutralisé, pas d'injection d'en-tête
+    assert b"Content-Type: image/jpeg" in raw_body
+    assert PNG in raw_body                                     # octets du fichier non ré-encodés
+    assert raw_body.count(boundary) >= 2                        # ouverture + fermeture
+
+    entry = r.json()
+    assert entry["request"]["binary"] is True                  # le corps stocké est en base64 (contient des \x00)
+    assert b64.b64decode(entry["request"]["body"]) == raw_body
+
+
+def test_file_upload_invalid_base64_rejected(client, echo):
+    r = send(client, method="post", url=f"{echo}/upload", file_field="f", file_b64="not-base64-!!")
+    assert r.status_code == 400 and "base64" in r.json()["detail"].lower()
+    assert Echo.log == []
+
+
+def test_file_upload_too_big_rejected(client, echo):
+    import base64 as b64
+    big = b64.b64encode(b"a" * (1024 * 1024 + 1)).decode()
+    r = send(client, method="post", url=f"{echo}/upload", file_field="f", file_b64=big)
+    assert r.status_code == 400 and "gros" in r.json()["detail"]
+    assert Echo.log == []
+
+
+def test_basic_auth_added_when_no_authorization_header(client, echo):
+    import base64 as b64
+    send(client, url=f"{echo}/", basic_auth_user="admin", basic_auth_password="S3cret!")
+    assert Echo.log[-1]["headers"]["Authorization"] == "Basic " + b64.b64encode(b"admin:S3cret!").decode()
+
+
+def test_basic_auth_does_not_override_manual_header(client, echo):
+    send(client, url=f"{echo}/", headers="Authorization: Bearer x", basic_auth_user="admin", basic_auth_password="p")
+    assert Echo.log[-1]["headers"]["Authorization"] == "Bearer x"
 
 
 # ── Scope ─────────────────────────────────────────────────────────────────────

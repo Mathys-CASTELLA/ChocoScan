@@ -18,6 +18,12 @@ class RepeaterBody(BaseModel):
     follow: bool = False
     insecure: bool = True
     raw: bool = False          # envoi par socket brute : le chemin part octet pour octet
+    file_field: str = ""       # nom du champ de formulaire (défaut « file ») si file_b64 est posé
+    file_name: str = ""
+    file_b64: str = ""         # fichier à envoyer en multipart/form-data (octets bruts, en base64)
+    file_content_type: str = ""
+    basic_auth_user: str = ""  # ajoute Authorization: Basic (si aucune n'est déjà dans `headers`)
+    basic_auth_password: str = ""
 
 
 class RepeaterRaw(BaseModel):
@@ -73,13 +79,16 @@ def register(app: FastAPI, ctx: Context) -> None:
         try:
             # Pivot actif : la requête sort par le tunnel, donc une appli interne
             # (172.17.0.1, 10.0.0.x) est atteignable depuis le Repeater.
+            extra = dict(file_field=body.file_field, file_name=body.file_name, file_b64=body.file_b64,
+                        file_content_type=body.file_content_type, basic_auth_user=body.basic_auth_user,
+                        basic_auth_password=body.basic_auth_password)
             if body.raw:
                 # Mode brut : octets exacts du chemin (exploits path-based IIS/ASP.NET…).
                 entry = repeater.send_raw(ws.load(), body.method, body.url, body.headers, body.body,
-                                          insecure=body.insecure, socks=socks)
+                                          insecure=body.insecure, socks=socks, **extra)
             else:
                 entry = repeater.send(ws.load(), body.method, body.url, body.headers, body.body,
-                                      follow=body.follow, insecure=body.insecure, socks=socks)
+                                      follow=body.follow, insecure=body.insecure, socks=socks, **extra)
         except PermissionError as e:
             raise HTTPException(403, str(e))
         except ValueError as e:
