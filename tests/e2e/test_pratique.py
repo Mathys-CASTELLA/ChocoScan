@@ -1,4 +1,6 @@
 """Confort en CTF : LHOST choisi une fois, alerte, nouvelle IP de la box, alertes, fichiers et outils."""
+import re
+
 from playwright.sync_api import expect
 
 
@@ -61,3 +63,12 @@ def test_post_exploitation_et_nouveaux_outils(page, target):
             absent.locator("summary").click()
         for name in names:
             expect(page.locator("#tool-grid, #tool-more").get_by_text(name, exact=False).first).to_be_attached()
+
+
+def test_la_date_de_la_version_est_a_cote_du_logo(page, target):
+    shown = page.locator("#version")
+    expect(shown).to_have_text(re.compile(r"^v2 · \d{1,2}(er)? \S+$"))
+    expect(shown).to_have_attribute("title", re.compile(r"^Version du .+ 20\d\d \([0-9a-f]{7}\)\. .*chocoscan update"))
+    page.set_viewport_size({"width": 390, "height": 844})                   # téléphone : le logo a sa ligne
+    logo, button = page.locator(".brand").bounding_box(), page.locator("#overview-btn").bounding_box()
+    assert button["y"] >= logo["y"] + logo["height"] and logo["width"] > 300

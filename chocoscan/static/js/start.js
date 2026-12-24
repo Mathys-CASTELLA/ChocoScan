@@ -1,6 +1,14 @@
 // Démarrage : à charger en dernier.
 "use strict";
 
+/** À côté du logo : le jour de la version installée, pour voir d'un coup d'œil si la mise à jour a pris. */
+function showVersion(v) {
+  if (!v) return;
+  const day = (opts) => new Date(`${v.date}T12:00`).toLocaleDateString("fr-FR", opts);
+  $("#version").textContent = `v2 · ${day({ day: "numeric", month: "short" })}`;
+  $("#version").title = `Version du ${day({ dateStyle: "long" })} (${v.commit.slice(0, 7)}). Pour mettre à jour : « chocoscan update » dans un terminal.`;
+}
+
 // ── Démarrage ─────────────────────────────────────────────────────────────────
 async function init() {
   if (!TOKEN) {
@@ -11,6 +19,7 @@ async function init() {
     document.body.replaceChildren(h("div", { class: "empty" }, h("h2", {}, "Accès refusé"), h("p", {}, e.message))); return;
   }
   S.lhost = S.reg.lhost;
+  showVersion(S.reg.version);
   loadWordlists();
   $("#ws-select").onchange = (e) => openWorkspace(e.target.value);
   $("#ws-new").onclick = $("#ws-new-2").onclick = newWorkspaceDialog;

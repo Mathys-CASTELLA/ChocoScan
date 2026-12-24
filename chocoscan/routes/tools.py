@@ -9,7 +9,7 @@ import sys
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from chocoscan import installer, toolinstall, winsupport, wordlists
+from chocoscan import installer, toolinstall, version, winsupport, wordlists
 from chocoscan.jobs import clean_log
 from chocoscan.registry import delete_user_tool, load_registry, parse_definitions, save_user_tool, Tool, validate_tool
 from chocoscan.revshells import detect_lhost
@@ -61,7 +61,7 @@ def register(app: FastAPI, ctx: Context) -> None:
             if not t["installed"]:
                 t["install_methods"] = toolinstall.methods_for(reg.tools[t["id"]], specs)
         return {**data, "apt_batch": batch, "prereq": toolinstall.prereq_batches(absent, specs), "lhost": detect_lhost(), "apt": shutil.which("apt-get") is not None,
-                "platform": winsupport.info()}
+                "platform": winsupport.info(), "version": version.installed()}
 
     @app.post("/api/tools/{tool_id}/install", dependencies=[api])
     async def install_tool(tool_id: str, body: ToolInstallRequest):

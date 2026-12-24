@@ -11,6 +11,7 @@ ChocoScan est une interface web locale : un serveur sur ta machine, une page dan
 
 - [ ] Installer >> Depuis le dossier du projet, avec pipx (ou pip). :: pipx install .
 - [ ] Lancer l'interface >> Le navigateur s'ouvre tout seul. L'URL contient un jeton secret : garde-la pour toi. :: chocoscan
+- [ ] Mettre à jour >> Installe la dernière version de GitHub. Relance ensuite ChocoScan : il propose de fermer l'ancien s'il est encore ouvert. La date de ta version est à côté du logo. Refaire « pipx install . » ne suffit pas : pipx garde la version déjà installée. :: chocoscan update
 - [ ] Vérifier les outils présents >> Liste chaque outil et dit s'il est installé. Un outil absent apparaît grisé dans l'interface. :: chocoscan tools
 - [ ] Lancer en root si besoin >> Les scans marqués « root » (nmap -O, UDP…) demandent les droits root. ChocoScan n'utilise jamais sudo tout seul. :: sudo -E chocoscan
 
@@ -104,6 +105,7 @@ L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réut
 
 ## En cas de problème
 
+- [ ] « Impossible d'écouter… déjà utilisé » >> Un programme occupe le port 8000. Si c'est un ChocoScan resté ouvert, réponds « o » pour le fermer. Sinon, le terminal dit lequel c'est et donne la commande. « kill » attend un PID, pas un port : pour fermer par le port, c'est fuser. :: fuser -k -TERM 8000/tcp
 - [ ] Un outil est grisé >> Son binaire n'est pas trouvé dans le PATH (ni dans ~/.chocoscan/bin, ~/.local/bin, ~/go/bin, ~/.cargo/bin). Installe-le, puis recharge la page. :: chocoscan tools
 - [ ] « hors scope » >> La valeur visée n'est pas dans le scope de la cible : ajoute-la dans Workspace & rapport (IP, CIDR ou domaine).
 - [ ] Les vhosts ou le web ne répondent pas >> Le domaine n'est sans doute pas dans /etc/hosts. L'action « Ajouter … à /etc/hosts » du tableau de bord ajoute ce qui manque et corrige un nom qui pointe encore vers l'ancienne IP de la box. :: grep -i "$DOMAIN" /etc/hosts

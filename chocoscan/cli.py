@@ -5,14 +5,18 @@ from __future__ import annotations
 import argparse
 import os
 import secrets
+import shlex
+import signal
 import socket
 import sys
+import time
 import webbrowser
+from pathlib import Path
 
 from rich.console import Console
 from rich.table import Table
 
-from chocoscan import __version__
+from chocoscan import version
 from chocoscan.registry import load_registry
 
 console = Console()
@@ -41,6 +45,55 @@ def port_free(host: str, port: int) -> str:
     return ""
 
 
+def port_owner(port: int) -> tuple[int, list[str]]:
+    """(PID, commande) du programme qui écoute sur ce port, lus dans /proc. (0, []) si on ne peut pas le savoir :
+    Windows, macOS, ou programme d'un autre compte."""
+    sockets = set()
+    for table in ("tcp", "tcp6"):
+        try:
+            rows = Path(f"/proc/net/{table}").read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for row in map(str.split, rows):
+            if row[3] == "0A" and int(row[1].rpartition(":")[2], 16) == port:      # 0A : en écoute
+                sockets.add(f"socket:[{row[9]}]")
+    for pid in sorted(int(d) for d in os.listdir("/proc") if d.isdigit()) if sockets else ():
+        try:
+            if any(os.readlink(f"/proc/{pid}/fd/{fd}") in sockets for fd in os.listdir(f"/proc/{pid}/fd")):
+                return pid, Path(f"/proc/{pid}/cmdline").read_text(errors="replace").rstrip("\0").split("\0")
+        except OSError:                                    # terminé entre-temps, ou d'un autre compte
+            continue
+    return 0, []
+
+
+def busy_port(host: str, port: int) -> list[str]:
+    """Le port est pris : quoi faire, ligne par ligne. Si c'est un ChocoScan resté ouvert (souvent après une mise
+    à jour), propose de le fermer ; [] une fois le port libéré."""
+    another = f"Pour prendre un autre port : chocoscan gui --port {port + 1}"
+    pid, argv = port_owner(port)
+    if not pid:
+        close = [f"Pour fermer le programme qui l'occupe : sudo fuser -k -TERM {port}/tcp"] if sys.platform == "linux" else []
+        return ["ChocoScan tourne peut-être déjà.", *close, another]
+    # « python …/bin/chocoscan [gui] » ou « python -m chocoscan [gui] », pas « chocoscan ssrf-listen »
+    at = next((i for i, arg in enumerate(argv[:3]) if Path(arg).name == "chocoscan"), None)
+    if at is None or (argv[at + 1:] or ["gui"])[0] != "gui":
+        return [f"Il est pris par : {shlex.join(argv)[:200]}", f"Pour fermer ce programme : kill {pid}", another]
+    if sys.stdin.isatty():
+        try:
+            reply = console.input("Un ChocoScan est déjà ouvert sur ce port. Le fermer et ouvrir celui-ci ? "
+                                  "Ses shells et scans en cours s'arrêteront. (o/N) ")
+        except (EOFError, KeyboardInterrupt):
+            reply = ""
+        if reply.strip().lower() in ("o", "oui", "y", "yes"):
+            os.kill(pid, signal.SIGTERM)
+            for _ in range(100):
+                if not port_free(host, port):
+                    return []
+                time.sleep(0.1)
+            return [f"L'ancien ChocoScan ne se ferme pas. Pour le forcer : kill -9 {pid}"]
+    return ["C'est un ChocoScan déjà ouvert.", f"Pour le fermer : kill {pid}", another]
+
+
 def gui_url(host: str, port: int, token: str) -> str:
     shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     if ":" in shown:                                  # IPv6 : http://[::1]:8000
@@ -60,14 +113,16 @@ def cmd_gui(args) -> None:
     # Avant d'ouvrir le navigateur : sinon il tombe sur l'autre programme qui a le port
     # (souvent un ChocoScan déjà lancé, avec un autre jeton → « Accès refusé »).
     problem = port_free(args.host, args.port)
-    if problem:
-        console.print(f"[bold red]Impossible d'écouter sur {args.host}:{args.port} : {problem}.[/] "
-                      f"ChocoScan tourne peut-être déjà. Choisis un autre port : "
-                      f"chocoscan gui --port {args.port + 1}")
+    advice = (busy_port(args.host, args.port) if problem == "déjà utilisé"
+              else [f"Choisis un autre port : chocoscan gui --port {args.port + 1}"])
+    if problem and advice:
+        console.print(f"[bold red]Impossible d'écouter sur {args.host}:{args.port} : {problem}.[/]")
+        for line in advice:
+            console.print(line, markup=False, soft_wrap=True)       # une commande à copier reste sur une ligne
         sys.exit(1)
     token = secrets.token_urlsafe(24)
     url = gui_url(args.host, args.port, token)
-    console.print(f"[bold #5b8bd6]ChocoScan {__version__}[/] → [link={url}]{url}[/link]")
+    console.print(f"[bold #5b8bd6]ChocoScan {version.label()}[/] → [link={url}]{url}[/link]")
     if not args.no_browser:
         webbrowser.open(url)
     uvicorn.run(create_app(token, host=args.host, port=args.port), host=args.host, port=args.port, log_level="warning")
@@ -264,7 +319,7 @@ def main(argv: list[str] | None = None) -> None:
             if hasattr(stream, "reconfigure"):
                 stream.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(prog="chocoscan", description="Boîte à outils de pentest avec interface web.")
-    p.add_argument("--version", action="version", version=__version__)
+    p.add_argument("--version", action="version", version=version.label())
     sub = p.add_subparsers(dest="cmd")
 
     gui = sub.add_parser("gui", help="Lance l'interface web (par défaut)")
@@ -298,7 +353,7 @@ def main(argv: list[str] | None = None) -> None:
     sh.set_defaults(func=cmd_shell)
 
     from chocoscan import update
-    update.add_parsers(sub)                # chocoscan update (git pull puis réinstallation)
+    update.add_parsers(sub)                # chocoscan update (depuis le clone ou GitHub)
     from chocoscan import webtools
     webtools.add_parsers(sub)              # chocoscan js / chocoscan burp (lancés comme des jobs)
     from chocoscan import webapps
