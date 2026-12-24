@@ -103,14 +103,43 @@ Sous Windows, après avoir extrait le ZIP, lance [`install-windows.ps1`](install
 dossier extrait (il installe la dernière version depuis GitHub, voir [Sous Windows](#sous-windows)), puis
 tape `chocoscan` dans un nouveau terminal.
 
+### Mettre à jour
+
+```bash
+chocoscan update
+chocoscan                 # propose de fermer celui qui est encore ouvert, resté à l'ancienne version
+```
+
+- **Installé avec `git clone`** : la commande fait `git pull` dans ton clone et réinstalle. Elle n'écrase jamais tes
+  propres changements (`--ff-only`). Si le `git pull` échoue, `chocoscan update --github` s'en passe.
+- **Installé avec un ZIP, sous Windows, ou clone effacé depuis** : la version de GitHub est réinstallée directement.
+  Windows ne remplace pas un programme ouvert : la commande à lancer après avoir fermé ChocoScan s'affiche.
+
+Pas de sudo, et tes cibles restent dans `~/.chocoscan`. La date de ta version est à côté du logo, dans le terminal au
+lancement et avec `chocoscan --version`.
+
+**Toujours l'ancienne version après avoir retéléchargé le dépôt ?** `pipx install .` ne remplace pas un ChocoScan déjà
+installé. Une seule commande suffit, même si ta version ne connaît pas encore `chocoscan update` :
+
+```bash
+pipx install --force https://github.com/Mathys-CASTELLA/ChocoScan/archive/refs/heads/main.zip
+```
+
+### Lancer
+
 Le terminal affiche une URL du type `http://127.0.0.1:8000/#t=…`. Le jeton après `#t=` protège
 l'interface (voir [Sécurité](#sécurité-et-garde-fous)) : garde l'URL complète.
+
+**Port 8000 déjà utilisé ?** Si c'est un ChocoScan resté ouvert, il te propose de le fermer et prend sa place (ses shells
+et scans en cours s'arrêtent). Si c'est un autre programme, il te dit lequel et donne la commande pour le fermer.
 
 | Commande | Effet |
 |---|---|
 | `chocoscan` | Lance l'interface (comme `chocoscan gui`) |
 | `chocoscan gui --port 8080` | Change de port |
 | `chocoscan gui --no-browser` | N'ouvre pas le navigateur |
+| `chocoscan update` | Installe la dernière version (voir [Mettre à jour](#mettre-à-jour)) |
+| `chocoscan --version` | Date et commit de la version installée |
 | `chocoscan tools` | Liste les outils, ceux qui sont installés, et comment installer les autres |
 | `chocoscan shell <job> --ws <cible>` | Ouvre un shell reçu dans le terminal (`--cmd` pour une seule commande) |
 | `chocoscan session sauver <cible> -m "nom"` | Sauvegarde une session (voir [💾 Sessions](#linterface)) ; aussi `liste`, `restaurer <cible> <id> [--vers nouvelle-cible]`, `importer fichier.zip` |
@@ -358,7 +387,7 @@ d'une minute finit (notification du navigateur en plus sur `localhost`). Le bout
 
 **🗺 Chemin d'attaque.** En haut à droite, sur tous les onglets : le dessin du chemin de la Vue d'ensemble, en petit (toi, la machine avec 🐚 quand un shell est ouvert, puis les cibles atteintes en passant par elle et les hôtes trouvés par « Rechercher un pivot »). Il se met à jour tout seul : compte du shell (👑 quand tu passes root), tunnel actif en vert. Un clic l'affiche, un autre le masque.
 
-**⬆ Mise à jour.** `chocoscan update` fait le `git pull` dans ton clone et réinstalle. Il n'écrase jamais tes propres changements (`git pull --ff-only`) et ne demande jamais sudo.
+**⬆ Mise à jour.** À côté du logo, le jour de la version installée. `chocoscan update` installe la dernière (voir [Mettre à jour](#mettre-à-jour)).
 
 **🗺 Vue d'ensemble.** Toutes les cibles de la session : totaux (jobs en cours, user / root,
 résultats critiques, primes), avancement, cibles rangées par mode puis **par réseau** (un même
@@ -1301,6 +1330,7 @@ chocoscan/
 ├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
 ├── filecache.py    fichiers YAML relus seulement quand ils changent
+├── update.py, version.py   chocoscan update (depuis le clone ou GitHub), commit et date de la version installée
 ├── winsupport.py   Windows : outils sans version Windows lancés dans Kali (WSL2)
 ├── wordlists.py    wordlists connues : où elles sont, téléchargement, valeur par défaut
 ├── jobs.py         lancement, sortie en direct, stdin, arrêt, parseurs, fusion des résultats

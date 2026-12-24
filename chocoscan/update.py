@@ -1,4 +1,4 @@
-"""« chocoscan update » : la dernière version depuis GitHub, réinstallée. Sans sudo."""
+"""« chocoscan update » : la dernière version depuis GitHub, réinstallée. Sans sudo, avec ou sans clone."""
 from __future__ import annotations
 
 import json
@@ -11,9 +11,12 @@ from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
+from chocoscan import installer, version
 from chocoscan.winsupport import WINDOWS
 
 PACKAGE = Path(__file__).resolve().parent
+REPO = "Mathys-CASTELLA/ChocoScan"
+ZIP = f"https://github.com/{REPO}/archive/refs/heads/main.zip"
 
 
 def _installed_from() -> Path | None:
@@ -34,13 +37,24 @@ def source_dir(explicit: str = "") -> Path | None:
     return None
 
 
-def reinstall_command(source: Path) -> list[str] | None:
-    """Comment remettre l'installation à jour ; None si ChocoScan tourne directement depuis le clone."""
-    if PACKAGE == source / "chocoscan":
+def reinstall_command(source: Path | None) -> list[str] | None:
+    """Comment remettre l'installation à jour, depuis le clone ou sinon depuis GitHub.
+    None si ChocoScan tourne directement depuis le clone."""
+    if source and PACKAGE == source / "chocoscan":
         return None
     if (Path(sys.prefix) / "pipx_metadata.json").is_file():   # pipx signe ses environnements
-        return ["pipx", "install", "--force", str(source)]
-    return [sys.executable, "-m", "pip", "install", "--force-reinstall", str(source)]
+        # Sans --force, pipx garde la version déjà installée, même avec un dossier tout neuf
+        return ["pipx", "install", "--force", str(source or ZIP)]
+    return [sys.executable, "-m", "pip", "install", "--force-reinstall", str(source or ZIP)]
+
+
+def github_news(commit: str) -> list[str] | None:
+    """Ce qui a changé sur GitHub depuis `commit`, du plus récent au plus ancien. None si GitHub ne sait pas le dire."""
+    try:
+        commits = installer._get(f"{installer.API}/repos/{REPO}/compare/{commit}...main", limit=50_000_000)["commits"]
+    except (OSError, ValueError):                             # pas de réseau, limite de GitHub, commit inconnu
+        return None
+    return [c["commit"]["message"].splitlines()[0] for c in reversed(commits) if len(c["parents"]) < 2]
 
 
 def _git(source: Path, *args: str) -> str:
@@ -48,24 +62,42 @@ def _git(source: Path, *args: str) -> str:
                           encoding="utf-8", errors="replace").stdout.strip()
 
 
-def cmd_update(args) -> None:
-    source = source_dir(args.source)
-    if source is None:
-        sys.exit("Dossier de ChocoScan introuvable. Indique-le : chocoscan update --source /chemin/vers/ChocoScan")
-    if not shutil.which("git"):
-        sys.exit("git n'est pas installé.")
+def _pull(source: Path) -> None:
     print(f"Mise à jour de {source} (branche {_git(source, 'rev-parse', '--abbrev-ref', 'HEAD')})")
     before = _git(source, "rev-parse", "HEAD")
     # --ff-only : jamais de fusion surprise par-dessus tes propres changements
     if subprocess.run(["git", "-C", str(source), "pull", "--ff-only"]).returncode:
-        sys.exit("git pull a échoué (voir au-dessus) : rien n'a été réinstallé.")
+        sys.exit("git pull a échoué (voir au-dessus) : rien n'a été réinstallé. Pour installer la version de GitHub "
+                 "sans toucher à ce dossier : chocoscan update --github")
     news = _git(source, "log", "--oneline", "--no-merges", f"{before}..HEAD")
     print(f"\nNouveautés :\n{news}\n" if news else "Rien de nouveau sur GitHub.")
+
+
+def cmd_update(args) -> None:
+    source = None if args.github else source_dir(args.source)
+    if args.source and source is None:
+        sys.exit(f"{args.source} n'est pas un clone de ChocoScan.")
+    if source and shutil.which("git"):
+        _pull(source)
+    elif (PACKAGE.parent / "pyproject.toml").is_file():       # lancé depuis un dossier dézippé, jamais installé
+        sys.exit(f"ChocoScan tourne depuis {PACKAGE.parent}, sans être installé. Installe-le une fois : pipx install --force {ZIP}")
+    else:                                                     # installé depuis un ZIP, ou clone effacé depuis
+        source, here = None, version.installed()
+        print(f"Mise à jour depuis GitHub (version installée : {version.label()})")
+        news = github_news(here["commit"]) if here else None
+        if news == []:
+            print("✓ Tu as déjà la dernière version de la branche main.")
+            return
+        if news:
+            print("\nNouveautés :\n" + "\n".join(f"- {title}" for title in news[:20])
+                  + (f"\n… et {len(news) - 20} autres" if len(news) > 20 else "") + "\n")
 
     command = reinstall_command(source)
     if command is None:
         print("✓ ChocoScan tourne depuis ce dossier : rien à réinstaller. Relance-le.")
         return
+    if WINDOWS and command[0] == "pipx" and not shutil.which("pipx"):
+        command = ["py", "-m", *command]
     shown = shlex.join(command)
     if WINDOWS or not shutil.which(command[0]):   # Windows ne remplace pas un programme en cours
         print(f"Ferme ChocoScan puis lance : {shown}")
@@ -73,10 +105,12 @@ def cmd_update(args) -> None:
     print(f"Réinstallation : {shown}")
     if subprocess.run(command).returncode:
         sys.exit(f"La réinstallation a échoué. Relance à la main : {shown}")
-    print("✓ ChocoScan est à jour. Ferme puis relance « chocoscan » (une interface déjà ouverte garde l'ancienne version).")
+    print("✓ ChocoScan est à jour. Relance « chocoscan » : il propose de fermer celui qui est encore ouvert, "
+          "resté à l'ancienne version.")
 
 
 def add_parsers(sub) -> None:
     p = sub.add_parser("update", help="Récupère la dernière version depuis GitHub et la réinstalle")
     p.add_argument("--source", default="", help="dossier du clone de ChocoScan (trouvé tout seul d'habitude)")
+    p.add_argument("--github", action="store_true", help="ignore le clone et installe directement la version de GitHub")
     p.set_defaults(func=cmd_update)

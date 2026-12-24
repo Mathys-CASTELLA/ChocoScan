@@ -286,6 +286,7 @@ nav { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .85rem; }
   #tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
+  .brand { flex: 1 0 100%; }                     /* sur sa ligne : les boutons prennent toute la largeur */
   #tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
   #tabs .tab { gap: .45rem; padding: .35rem .45rem .35rem .35rem; }
   .tab-noctali { width: 4rem; height: 4rem; }

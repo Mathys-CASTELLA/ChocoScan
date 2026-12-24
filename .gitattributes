@@ -1,0 +1,2 @@
+# GitHub note le commit et la date dans les ZIP qu'il fabrique (chocoscan --version)
+chocoscan/version.py export-subst
