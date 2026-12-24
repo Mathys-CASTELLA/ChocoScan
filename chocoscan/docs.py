@@ -16,6 +16,7 @@ Format (simple à écrire à la main) :
 - un paragraphe sous un titre de section = texte d'introduction de la section
 - `{ports: 139,445}` = section pertinente seulement si un de ces ports est ouvert
 - `{web}` = section pertinente seulement s'il y a un service web
+- `{windows}` = section inutile sur une cible reconnue comme Linux
 - `{auto: outil1,outil2}` = case considérée comme faite si ChocoScan a lancé l'outil
 
 Documents fournis : chocoscan/docs/*.md. Les tiens : ~/.chocoscan/docs/*.md
@@ -28,11 +29,11 @@ import hashlib
 import re
 from pathlib import Path
 
-from chocoscan.workspace import home_dir
+from chocoscan.workspace import home_dir, linux_only
 
 BUILTIN_DIR = Path(__file__).with_name("docs")
 DOC_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
-TAG_RE = re.compile(r"\s*\{(ports|web|auto)(?::\s*([^}]*))?\}")
+TAG_RE = re.compile(r"\s*\{(ports|web|windows|auto)(?::\s*([^}]*))?\}")
 ITEM_RE = re.compile(r"^\s*[-*]\s+\[( |x|X)\]\s+(.*)$")
 
 
@@ -46,8 +47,8 @@ def _tags(text: str) -> tuple[str, dict]:
         key, val = m.group(1), (m.group(2) or "").strip()
         if key == "ports":
             tags["ports"] = [int(p) for p in re.findall(r"\d+", val)]
-        elif key == "web":
-            tags["web"] = True
+        elif key in ("web", "windows"):
+            tags[key] = True
         else:
             tags["auto"] = [t.strip() for t in val.split(",") if t.strip()]
     return TAG_RE.sub("", text).strip(), tags
@@ -86,7 +87,7 @@ def parse(md: str) -> dict:
             current = {"id": hashlib.sha1(f"{parent_title}|{text}".encode()).hexdigest()[:8],
                        "title": text, "level": level, "parent": parent_title if level == 3 else "",
                        "ports": inherited.get("ports", []), "web": inherited.get("web", False),
-                       "text": "", "items": []}
+                       "windows": inherited.get("windows", False), "text": "", "items": []}
             sections.append(current)
             continue
         m = ITEM_RE.match(line)
@@ -96,7 +97,7 @@ def parse(md: str) -> dict:
             label, _, note = label.partition(">>")
             if current is None:
                 current = {"id": "general", "title": "Général", "level": 2, "parent": "",
-                           "ports": [], "web": False, "text": "", "items": []}
+                           "ports": [], "web": False, "windows": False, "text": "", "items": []}
                 sections.append(current)
             current["items"].append({
                 "id": _item_id(f"{current['parent']}|{current['title']}", label.strip(), seen),
@@ -140,6 +141,7 @@ def for_workspace(doc: dict, state, done_tools: set[str]) -> dict:
 
     ports = {s.port for s in state.services}
     has_web = any(is_http(s) for s in state.services) or bool(state.urls)
+    linux = linux_only(state)
     checked = set(state.checklist.get(doc["id"], []))
     for sec in doc["sections"]:
         # Section sans étiquette : toujours pertinente. Avec {ports} et/ou {web} :
@@ -148,6 +150,8 @@ def for_workspace(doc: dict, state, done_tools: set[str]) -> dict:
             relevant = bool(ports & set(sec["ports"])) or (sec["web"] and has_web)
         else:
             relevant = True
+        if sec["windows"] and linux:
+            relevant = False
         sec["relevant"] = relevant if state.services else True   # rien de scanné : tout afficher
         for it in sec["items"]:
             it["checked"] = it["id"] in checked

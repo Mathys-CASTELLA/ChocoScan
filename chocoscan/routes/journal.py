@@ -64,6 +64,11 @@ def register(app: FastAPI, ctx: Context) -> None:
             if body.kind == "pin":
                 import time as _t
                 p = journal_mod.phase_for_pin(st, p, _t.time())
+            known = journal_mod.find_flag(st, body.detail) if body.kind == "flag" else None
+            if known is not None:              # déjà noté tout seul : ton libellé le précise
+                known.text, known.phase = text, p or known.phase
+                out["e"] = known
+                return
             out["e"] = journal_mod.add_entry(st, body.kind, text, detail=body.detail.rstrip(),
                                              phase=p, job=job_id, command=command)
         ws.update(apply)

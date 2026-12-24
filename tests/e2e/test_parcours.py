@@ -114,13 +114,17 @@ def test_reverse_shell_puis_flag_puis_writeup(page, target, api, tmp_path):
         page.locator("#stdin").fill("cat user.txt")
         page.locator("#stdin").press("Enter")
         banner = page.locator("#flag-banner")
+        expect(banner).to_contain_text("user.txt noté dans le journal")
         expect(banner).to_contain_text(flag)
-        banner.get_by_role("button", name="Enregistrer le flag").click()
-        expect(banner).to_be_hidden()
+        expect(banner.get_by_role("button", name="Enregistrer le flag")).to_have_count(0)
     finally:
         victim.kill()
 
     tab(page, "Journal")
+    # L'accès et le flag sont déjà là, sans un clic
+    expect(page.locator("#extra .k-foothold")).to_contain_text("Reverse shell reçu")
+    expect(page.locator("#extra .k-foothold")).to_contain_text("nc -lvnp")
+    expect(page.locator("#extra .k-flag")).to_have_count(1)
     page.locator("#extra label", has_text="Inclure les flags en clair").locator("input").check()
     page.locator("#extra").get_by_role("button", name="Aperçu").click()
     expect(page.locator(".j-preview")).to_contain_text(flag)

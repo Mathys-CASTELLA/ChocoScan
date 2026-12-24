@@ -2,8 +2,9 @@
 Journal de bord : chaque étape d'une box, horodatée.
 
 Les jobs y ajoutent automatiquement leur commande exacte et ce qu'ils ont trouvé
-(ports, hashes, mots de passe cassés, CVE confirmées, descriptions suspectes).
-Le reste vient de toi : lignes de console épinglées, notes, accès obtenu, flags.
+(ports, hashes, mots de passe cassés, CVE confirmées, descriptions suspectes), et
+les shells l'accès obtenu et les flags lus dedans. Le reste vient de toi : lignes
+de console épinglées, notes, élévation de privilèges.
 """
 
 from __future__ import annotations
@@ -85,6 +86,39 @@ def record_job(state: State, job, phase: str, found: list[tuple[str, str, str]])
               job=job.id, command=job.command, status=job.status)
     for kind, text, detail in found:
         add_entry(state, kind, text, ts=ts, detail=detail, phase=phase, job=job.id)
+
+
+def note_access(state: State, job, text: str, old_id: str = "", old_text: str = "") -> str:
+    """
+    « Accès obtenu », une fois par accès : rouvrir le même shell n'ajoute rien. `old_id` et `old_text`
+    sont la note déjà prise pour ce job, précisée quand on apprend le compte ; si tu l'as modifiée
+    ou supprimée entre-temps, elle reste telle quelle. Renvoie l'id de la note, vide si l'accès est connu.
+    """
+    mine = next((e for e in state.journal if e.id == old_id), None) if old_id else None
+    if old_id and (mine is None or mine.text != old_text):
+        return old_id
+    if any(e.kind == "foothold" and e.text == text and e is not mine for e in state.journal):
+        if mine is not None:
+            state.journal.remove(mine)
+        return ""
+    if mine is not None:
+        mine.text = text
+        return old_id
+    return add_entry(state, "foothold", text, phase="access", job=job.id, command=job.command).id
+
+
+def find_flag(state: State, value: str) -> Entry | None:
+    """La note qui porte déjà cette valeur de flag."""
+    value = value.strip().lower()
+    return next((e for e in state.journal if e.kind == "flag" and value and e.detail.strip().lower() == value), None)
+
+
+def note_flag(state: State, job, label: str, value: str, root: bool) -> bool:
+    """Un flag lu dans un shell, une seule fois par valeur. Faux s'il était déjà noté."""
+    if find_flag(state, value):
+        return False
+    add_entry(state, "flag", label, detail=value, phase="post" if root else "access", job=job.id, command=job.command)
+    return True
 
 
 def phase_for_pin(state: State, phase: str, ts: float) -> str:

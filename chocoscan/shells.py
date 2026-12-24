@@ -33,9 +33,9 @@ import socket
 from typing import Any, Iterable
 
 # Outils dont le job est un shell interactif (l'interface a la même liste).
-SHELL_TOOLS = ("listener", "evil-winrm", "ssh-client", "ssh-key",
-               "impacket-psexec", "impacket-wmiexec", "impacket-smbexec")
-WINDOWS_SHELL_TOOLS = ("evil-winrm", "impacket-psexec", "impacket-wmiexec", "impacket-smbexec")
+WINDOWS_SHELL_TOOLS = ("evil-winrm", "evil-winrm-hash", "impacket-psexec", "impacket-psexec-hash",
+                       "impacket-wmiexec", "impacket-wmiexec-hash", "impacket-smbexec")
+SHELL_TOOLS = ("listener", "ssh-client", "ssh-key", *WINDOWS_SHELL_TOOLS)
 
 MAX_NAME = 60
 NAME_BAD = re.compile(r"[\x00-\x1f\x7f]")
@@ -84,6 +84,86 @@ def job_host(job: dict) -> str:
 def guess_os(job: dict) -> str:
     """« windows » pour evil-winrm / impacket-*exec, « linux » par défaut (modifiable à la main)."""
     return "windows" if job.get("tool") in WINDOWS_SHELL_TOOLS else "linux"
+
+
+# ── Accès obtenu : ce qu'on en note dans le journal ───────────────────────────
+
+_ACCESS_NAMES = (("ssh", "SSH"), ("evil-winrm", "WinRM"), ("impacket-psexec", "PsExec"),
+                 ("impacket-wmiexec", "WmiExec"), ("impacket-smbexec", "SmbExec"))
+# Ligne que nc ou ncat écrit quand une connexion arrive
+_PEER_RE = re.compile(r"(?i)^[^\n]*\bconnect(?:ion)?\s+(?:received on|to \[[^\]\n]*\] from|from)\s([^\n]*)\n", re.M)
+_IPV4_RE = re.compile(r"(?:\d{1,3}\.){3}\d{1,3}")
+# Le compte et la machine : « www-data@box:/var/www$ », « [bob@web ~]$ », puis `id` et `whoami`
+_PROMPT_RE = re.compile(r"^(?:\([^)\n]{1,40}\) ?)?\[?([A-Za-z_][\w.-]*@[A-Za-z0-9][\w.-]*)[: ][^\n$#]{0,200}[$#]", re.M)
+_UID_RE = re.compile(r"\buid=\d+\(([^)\s]+)\)")
+_WHOAMI_RE = re.compile(r"\bwhoami[ \t]*\n\s*(?!whoami\b)([\w.$-]+(?: [\w.$-]+)*(?:\\[\w.$ -]+)?)[ \t]*$", re.M | re.I)
+# Un interpréteur de commandes répond, sans dire qui on est
+_ANSWERS_RE = re.compile(r"no job control in this shell|Microsoft Windows \[|^PS [A-Za-z]:\\|^[A-Za-z]:\\[^\n<>|]*>"
+                         r"|^[^\n<>{}]{0,80}[$#] \Z", re.M)
+
+
+def job_account(job: dict) -> str:
+    """« bob@10.10.11.5 » pour un shell ouvert avec un compte. Le mot de passe n'y figure jamais."""
+    argv = [str(a) for a in (job.get("argv") or [])]
+    host, user = job_host(job), ""
+    if "-u" in argv[:-1]:
+        user = argv[argv.index("-u") + 1]
+    else:
+        login = next((a for a in reversed(argv) if "@" in a and not a.startswith("-")), "")
+        user = login.rpartition("@")[0].partition(":")[0].rpartition("/")[2]
+    return f"{user}@{host}" if user and host else user or host
+
+
+class AccessWatch:
+    """
+    Lit la console d'un shell et dit quoi noter dans le journal : « Shell SSH : bob@10.10.11.5 »,
+    « Reverse shell reçu : www-data@box ».
+
+    Une connexion sur un listener ne suffit pas : un `curl` de test ou un fichier envoyé par `nc`
+    arrivent de la même façon. On attend qu'un interpréteur de commandes réponde.
+    """
+
+    def __init__(self, job: dict):
+        self.job, self.text, self.done = job, "", False
+        self._buf, self._peer = "", None
+
+    def feed(self, plain: str, connected: bool) -> str:
+        """Texte à noter s'il est nouveau ou plus précis que le précédent, sinon une chaîne vide."""
+        if self.done:
+            return ""
+        if self.job.get("tool") != "listener":
+            if not connected:
+                return ""
+            self.done = True
+            tool = str(self.job.get("tool"))
+            name = next((label for prefix, label in _ACCESS_NAMES if tool.startswith(prefix)), tool)
+            self.text = f"Shell {name} : {job_account(self.job)}".removesuffix(" : ")
+            return self.text
+        self._buf = (self._buf + plain).replace("\r\n", "\n").replace("\r", "\n")[-6000:]
+        for m in reversed(list(_PEER_RE.finditer(self._buf))):
+            ip = _IPV4_RE.search(m.group(1))
+            self._peer = ip.group(0) if ip else self._peer or ""
+            self._buf = self._buf[m.end():]
+            break
+        if self._peer is None:
+            return ""
+        text = self._describe()
+        if not text or text == self.text:
+            return ""
+        self.text = text
+        return text
+
+    def _describe(self) -> str:
+        if m := _PROMPT_RE.search(self._buf):
+            who = m.group(1)
+        elif m := _UID_RE.search(self._buf) or _WHOAMI_RE.search(self._buf):
+            who = m.group(1).strip() + (f"@{self._peer}" if self._peer else "")
+        elif _ANSWERS_RE.search(self._buf):
+            return "Reverse shell reçu" + (f" de {self._peer}" if self._peer else "")
+        else:
+            return ""
+        self.done = True
+        return f"Reverse shell reçu : {who}"
 
 
 # ── Noms et session active, retenus dans le workspace ─────────────────────────

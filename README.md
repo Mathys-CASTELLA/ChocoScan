@@ -763,7 +763,9 @@ conteneur sous Linux ; privilèges sous Windows). Tu peux aussi coller une sorti
 **📦 Hub de transfert de fichiers** : dépose tes outils, sers-les en HTTP ou en SMB, puis copie la
 commande de téléchargement adaptée à la cible ou envoie-la dans le shell actif.
 
-**Flags** : un flag affiché dans la console est détecté, et **🏁 Enregistrer le flag** l'ajoute au journal.
+**Flags** : un flag lu dans un shell (`cat user.txt`, `type root.txt`, `HTB{…}`) va tout seul dans le journal, une
+seule fois. Si rien ne prouve que c'en est un (un MD5 affiché par `cat`, par exemple), ChocoScan pose la question et
+**🏁 Enregistrer le flag** l'ajoute.
 
 **Secrets de l'environnement** (onglet Accès) aide à ramasser les secrets du process compromis
 une fois le shell obtenu, sans tout taper à la main : des boutons Linux/Windows donnent les
@@ -1048,8 +1050,10 @@ d'utilisation, avec une progression par cible. `$IP`, `$DC`, `$DOMAIN`, `$URL`, 
 
 <p align="center"><img src="docs/img/pense-bete.png" width="820" alt="Pense-bête : la checklist de machine, avec la progression de la cible et les sections inutiles masquées"><br><sub><i>Pense-bête : la checklist de machine, avec la progression de la cible et les sections inutiles masquées</i></sub></p>
 
-**Journal de bord et writeup.** Chaque job (commande exacte et trouvailles) est noté à la minute ;
-« J'ai un shell », « root », « user.txt », « Vulnérabilité » et les notes s'ajoutent à la main.
+**Journal de bord et writeup.** Chaque job (commande exacte et trouvailles) est noté à la minute, comme
+les shells obtenus (« Reverse shell reçu : www-data@box », « Shell WinRM : bob@10.10.11.5 ») et les flags.
+« Je suis root », « Vulnérabilité » et les notes s'ajoutent à la main ; ✎ complète une entrée, pour
+dire par exemple comment tu as obtenu le shell.
 Exports **writeup HTB** et **rapport de pentest** (périmètre, synthèse, constats, déroulé, annexe),
 chemins raccourcis et **flags masqués** par défaut.
 
@@ -1167,6 +1171,7 @@ Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace
 |---|---|
 | `{ports: 88, 389}` sur un titre | Section affichée seulement si un de ces ports est ouvert |
 | `{web}` sur un titre | Section affichée seulement s'il y a du web |
+| `{windows}` sur un titre | Section masquée quand la cible est reconnue comme Linux |
 | `Libellé :: commande` | Commande copiable, variables remplies |
 | `Libellé >> explication` | Ligne d'explication sous la case |
 | `{auto: outil1,outil2}` | Case cochée quand ChocoScan a lancé l'outil |

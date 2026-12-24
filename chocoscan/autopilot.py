@@ -34,6 +34,7 @@ from chocoscan.jobs import StopRefused, job_env
 from chocoscan.playbooks import Run
 from chocoscan.registry import Tool, load_registry
 from chocoscan.revshells import detect_lhost
+from chocoscan.workspace import linux_only
 
 DC_PORTS = {88, 389, 3268}
 # API Docker, Kubernetes et etcd exposées sans authentification (voir enum-conteneurs)
@@ -61,7 +62,8 @@ PLAN = [
     ("enum-smb-ad", lambda st: bool(_ports(st) & ENUM_PORTS), "aucun port SMB, LDAP, NFS ou SNMP ouvert", False),
     ("enum-conteneurs", lambda st: bool(_ports(st) & CONTAINER_PORTS),
      "aucun port Docker, Kubernetes ou etcd ouvert", False),
-    ("active-directory", lambda st: bool(_ports(st) & DC_PORTS), "pas de contrôleur de domaine (ports 88/389 fermés)", True),
+    ("active-directory", lambda st: bool(_ports(st) & DC_PORTS) and not linux_only(st),
+     "pas de contrôleur de domaine (ports 88/389 fermés, ou cible Linux)", True),
     ("reuse-creds", logins.reusable, "aucun identifiant à réutiliser", False),
 ]
 

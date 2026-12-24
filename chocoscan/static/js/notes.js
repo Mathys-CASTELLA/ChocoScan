@@ -40,7 +40,8 @@ function renderNotes() {
   const box = $("#notes"); if (!box || !N.data) return;
   const d = N.data;
   const q = N.q.toLowerCase();
-  const all = d.sections.flatMap((s) => s.items);
+  // Les sections masquées (pas de SMB, pas d'AD sur un Linux…) ne comptent pas dans l'avancement
+  const all = d.sections.filter((s) => !N.relevant || s.relevant).flatMap((s) => s.items);
   const done = all.filter(isDone).length;
   const pct = all.length ? Math.round((100 * done) / all.length) : 0;
 

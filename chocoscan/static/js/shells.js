@@ -7,8 +7,8 @@
 // (secrets post-exploit, rapatriement de fichier). Quand un shell tombe, le
 // serveur bascule l'active sur une session encore en vie.
 const SHELL_TOOLS = new Set([
-  "listener", "evil-winrm", "ssh-client", "ssh-key",
-  "impacket-psexec", "impacket-wmiexec", "impacket-smbexec",
+  "listener", "ssh-client", "ssh-key", "evil-winrm", "evil-winrm-hash",
+  "impacket-psexec", "impacket-psexec-hash", "impacket-wmiexec", "impacket-wmiexec-hash", "impacket-smbexec",
 ]);
 const SH = { list: [], active: "", alive: 0, port: 0 };
 const STDIN_HIST = {};
@@ -126,12 +126,12 @@ async function shellHistoryDialog(s) {
 function showFlagBanner(msg) {
   const box = $("#flag-banner");
   if (!box || !msg || !msg.flag) return;
-  const label = msg.kind === "root" ? "root.txt" : msg.kind === "user" ? "user.txt" : "Flag CTF";
+  const label = msg.label || (msg.kind === "root" ? "root.txt" : msg.kind === "user" ? "user.txt" : "Flag CTF");
   box.hidden = false;
-  box.replaceChildren(
-    h("span", {}, `🏁 Flag détecté (${label}) : `),
+  box.replaceChildren(...[
+    h("span", {}, msg.noted ? `🏁 ${label} noté dans le journal : ` : "🏁 Est-ce un flag ? "),
     h("code", {}, msg.flag),
-    h("button", { class: "small", onclick: async () => {
+    msg.noted ? null : h("button", { class: "small", onclick: async () => {
       try {
         await api(`/api/workspaces/${S.ws}/journal`, {
           method: "POST",
@@ -143,7 +143,7 @@ function showFlagBanner(msg) {
       } catch (e) { toast(e.message, true); }
     } }, "🏁 Enregistrer le flag"),
     h("button", { class: "ghost small", onclick: () => copy(msg.flag) }, "Copier"),
-    h("button", { class: "ghost small", onclick: () => { box.hidden = true; }, title: "Fermer" }, "✕"));
+    h("button", { class: "ghost small", onclick: () => { box.hidden = true; }, title: "Fermer" }, "✕")].filter(Boolean));
 }
 
 function newListener() {
