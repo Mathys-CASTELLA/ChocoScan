@@ -24,7 +24,7 @@ GPP_KEY_HEX = "4e9906e8fcb66cc9faf49310620ffee8f496e806cc057990209b09a433b66c1b"
 # <Properties cpassword="…" userName="…" .../> (Groups.xml) ; runAs= (ScheduledTasks.xml) ;
 # accountName= (DataSources.xml, Services.xml). On reste tolérant à l'ordre des attributs.
 _PROPERTIES_TAG = re.compile(r"<Properties\b[^>]*\bcpassword=\"[^\"]*\"[^>]*/?>", re.I)
-_ATTR = re.compile(r'([A-Za-z_][\w-]*)="([^"]*)"')
+_ATTR = re.compile(r'(?<![\w-])([A-Za-z_][\w-]*)="([^"]*)"')
 _USER_ATTRS = ("userName", "runAs", "accountName", "username")
 
 

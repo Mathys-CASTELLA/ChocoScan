@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import signal
 import urllib.request
 from urllib.parse import quote
 
@@ -9,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from chocoscan import remote
-from chocoscan.remote import _bch_format, _bch_version, _rs_encode, detect_lan_ips, qr_matrix, qr_svg
+from chocoscan.remote import RemoteFollower, _bch_format, _bch_version, _rs_encode, detect_lan_ips, qr_matrix, qr_svg
 from chocoscan.server import create_app
 
 
@@ -161,3 +163,20 @@ def test_reconnaitre_une_vm_en_nat(tmp_path, monkeypatch, gateway, arp, vendor, 
 def test_sans_proc_pas_de_nat_devine(tmp_path, monkeypatch):
     monkeypatch.setattr(remote, "_PROC", tmp_path / "absent")
     assert remote.nat_hypervisor() == ""
+
+
+def test_le_partage_laisse_ctrl_c_a_la_fenetre_principale(tmp_path, monkeypatch):
+    """Le second serveur ne prend pas les signaux (les versions récentes d'uvicorn le font d'office)."""
+    monkeypatch.setenv("CHOCOSCAN_HOME", str(tmp_path))
+
+    async def run():
+        before = signal.getsignal(signal.SIGINT)        # celui que la boucle vient de poser
+        follower = RemoteFollower(main_host="127.0.0.1", main_port=18920)
+        await follower.start(create_app("t"))
+        try:
+            await asyncio.sleep(0.1)
+            assert signal.getsignal(signal.SIGINT) == before
+        finally:
+            await follower.stop()
+
+    asyncio.run(run())

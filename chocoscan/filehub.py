@@ -37,11 +37,10 @@ def path_in_hub(ws, filename: str) -> Path | None:
         return None
     try:
         f = (d / str(filename or "")).resolve()
-    except (ValueError, OSError):
+        found = f.parent == d and f.is_file() and not f.name.startswith(".")
+    except (ValueError, OSError):                  # nom trop long, caractère interdit…
         return None
-    if f.parent != d or not f.is_file() or f.name.startswith("."):
-        return None
-    return f
+    return f if found else None
 
 
 def save_bytes(ws, filename: str, data: bytes) -> Path:

@@ -61,7 +61,7 @@ def parse_holehe(base: Path, console: str, state) -> ParseResult:
     """Lignes « [+] service.com » de holehe --only-used : comptes ouverts avec l'adresse."""
     res = ParseResult()
     text = ANSI.sub("", console)
-    m = re.search(r"([a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,})", text, re.I)
+    m = re.search(r"(?<![a-z0-9._%+'-])([a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,})", text, re.I)
     email = m.group(1).lower() if m else ""
     sites = sorted({s for s in re.findall(r"^\[\+\]\s+([A-Za-z0-9.-]+\.[a-z]{2,})\s*$", text, re.M)})
     if email and sites:

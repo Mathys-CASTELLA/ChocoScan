@@ -15,7 +15,9 @@ from chocoscan.journal import add_entry
 from chocoscan.workspace import Cred
 
 # protocole  hôte  port  nom  [+] domaine\utilisateur:secret (Pwn3d!)
-_LINE = re.compile(r"^\s*(SMB|WINRM|LDAPS?|MSSQL|RDP|SSH|FTP|WMI)\s+(\S+)\s+\d+\s+.*?\[([+-])\] ([^:\n]*):(.*)$", re.M)
+# [^\S\n] : des blancs sans retour à la ligne (avec \s, des milliers de lignes vides figeaient la lecture)
+_LINE = re.compile(r"^[^\S\n]*(SMB|WINRM|LDAPS?|MSSQL|RDP|SSH|FTP|WMI)[^\S\n]+(\S+)[^\S\n]+\d+[^\S\n]+.*?\[([+-])\] "
+                   r"([^:\n\[]*):(.*)$", re.M)
 # Ce que NetExec ajoute après le secret quand il réussit
 _TAIL = re.compile(r"(?:\s+\((?:Guest|Pwn3d!)\))*(?:\s+(?:With UAC - )?(?:Linux|Windows|Network Devices)?(?: - Shell access!)?)?"
                    r"(?:\s+- Anonymous Login!)?\s*$")

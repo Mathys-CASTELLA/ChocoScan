@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import uuid
 
+from chocoscan import filecache
 from chocoscan import overview
 from chocoscan.journal import add_entry
 from chocoscan.workspace import Cred, State, Workspace
@@ -31,11 +32,13 @@ def clean_name(name: str) -> str:
 
 
 def load_all() -> dict[str, State]:
-    """Toutes les cibles lisibles (une cible abîmée ne cache pas les autres)."""
+    """Toutes les cibles lisibles (une cible abîmée ne cache pas les autres), relues seulement quand elles
+    changent. En lecture seule : pour modifier une cible, passer par Workspace.update."""
     out = {}
     for name in Workspace.list_all():
+        ws = Workspace(name)
         try:
-            out[name] = Workspace(name).load()
+            out[name] = filecache.cached(("fiche", str(ws.state_file)), [ws.state_file], ws.load)
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             continue
     return out

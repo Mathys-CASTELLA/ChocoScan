@@ -70,7 +70,6 @@ function crackLoot(f) {
   if (!tool.installed) toast("john n'est pas installé : la commande reste copiable", true);
   runDialog(tool, { loot_file: f.path });
 }
-const VALID_LABEL = (v) => (v === true ? "valide" : v === false ? "invalide" : "pas testé");
 const CR = { edit: null, show: new Set() };
 
 async function saveCred(body) {

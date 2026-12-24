@@ -12,6 +12,7 @@ ChocoScan tourne dans une VM en NAT, seul le PC qui l'héberge peut la joindre :
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import re
 import secrets
@@ -562,7 +563,9 @@ class RemoteFollower:
                 log_level="warning",
             )
             server = uvicorn.Server(cfg)
-            server.install_signal_handlers = lambda: None
+            # Ctrl+C reste à la fenêtre principale : sans cela ce second serveur prendrait les signaux
+            server.install_signal_handlers = lambda: None            # anciennes versions d'uvicorn
+            server.capture_signals = contextlib.nullcontext          # versions récentes
             task = asyncio.create_task(server.serve())
 
             # Attend que le socket soit réellement en écoute (ou que le démarrage échoue)
