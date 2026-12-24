@@ -48,6 +48,17 @@ function defaultValue(v, tool = null) {
   return S.reg.defaults[v] ?? "";
 }
 
+// La commande morceau par morceau, pour apprendre ce qu'on lance. Replié ou déplié : on s'en souvient.
+function drawExplain(parts) {
+  const box = $("#run-explain");
+  box.hidden = !(parts || []).length;
+  box.open = localStorage.getItem("chocoexplain") === "1";
+  box.querySelector("summary").onclick = () => localStorage.setItem("chocoexplain", box.open ? "0" : "1");
+  box.querySelector("table").replaceChildren(...(parts || []).map((e) => h("tr", {},
+    h("td", {}, h("code", {}, e.part)),
+    h("td", {}, e.text || h("span", { class: "muted" }, "—")))));
+}
+
 const RUN_PREVIEW = { seq: 0 };     // aperçus de la fenêtre Lancer : numéro de la dernière demande
 function runDialog(tool, prefill = {}) {
   const dlg = $("#dlg-run");
@@ -55,6 +66,7 @@ function runDialog(tool, prefill = {}) {
   $("#run-help").textContent = fillIp(tool.help);
   $("#run-error").textContent = "";
   $("#run-preview").textContent = ""; $("#run-go").disabled = true;   // pas la commande de l'outil précédent
+  drawExplain([]);
   const fields = tool.variables.map((v) => {
     const listId = `dl-${v}`;
     const input = h("input", { name: v, value: prefill[v] ?? defaultValue(v, tool), list: v === "url" ? listId : null,
@@ -154,6 +166,7 @@ function runDialog(tool, prefill = {}) {
       }
       extHint.textContent = sg && run.opts.has(sg.option) ? sg.reason : "";
       $("#run-preview").textContent = r.command; run.ok = true;
+      drawExplain(r.explain);
       if ((r.too_fast || "") !== run.tooFast) {      // nouvelle raison : il faut reconfirmer
         run.tooFast = r.too_fast || ""; run.force = false; confirm.firstChild.checked = false;
       }
@@ -163,6 +176,7 @@ function runDialog(tool, prefill = {}) {
     } catch (e) {
       if (seq !== RUN_PREVIEW.seq) return;
       $("#run-preview").textContent = ""; $("#run-error").textContent = e.message; run.ok = false;
+      drawExplain([]);
     }
     updateGo();
   }

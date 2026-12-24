@@ -1,0 +1,677 @@
+# « Que fait cette commande ? » : ce que veut dire chaque morceau des commandes de tools.yaml.
+# Par programme :
+#   ""            ce que fait le programme
+#   "-x"          un drapeau seul (ou un mot de la commande, écrit comme dans tools.yaml)
+#   "-x ="        un drapeau suivi d'une valeur
+#   "-x valeur"   un drapeau avec une valeur précise (prioritaire), écrite comme dans tools.yaml
+# Les options cochables ne sont pas répétées ici : leur libellé les explique déjà.
+
+nmap:
+  "": "scanne les ports d'une machine et reconnaît les services qui répondent"
+  "-sV": "demande à chaque port ouvert quel logiciel et quelle version tournent"
+  "-sC": "lance les scripts par défaut de nmap : titres de pages, partages, certificats, connexion anonyme…"
+  "-O": "essaie de deviner le système d'exploitation (demande root)"
+  "-Pn": "ne vérifie pas d'abord que la machine répond au ping (utile si elle bloque l'ICMP, comme souvent Windows)"
+  "--open": "n'affiche que les ports ouverts"
+  "--reason": "dit pourquoi chaque port est marqué ouvert, fermé ou filtré"
+  "--top-ports 100": "seulement les 100 ports les plus courants"
+  "-sU": "scanne les ports UDP au lieu des ports TCP (demande root)"
+  "-p-": "tous les ports TCP, de 1 à 65535 (sinon seulement les 1000 plus courants)"
+  "-T3": "rythme normal (l'échelle va de 0, très lent, à 5, très agressif)"
+  "-T4": "rythme rapide (l'échelle va de 0, très lent, à 5, très agressif)"
+  "--min-rate =": "envoie au moins ce nombre de paquets par seconde"
+  "--max-rate =": "envoie au plus ce nombre de paquets par seconde"
+  "--max-retries =": "nombre de nouveaux essais sur un port qui ne répond pas"
+  "-oX =": "écrit le résultat dans un fichier XML, que ChocoScan relit"
+
+whatweb:
+  "": "devine les technologies d'un site (serveur, CMS, bibliothèques)"
+  "-a 1": "agressivité minimale, une requête par site"
+  "-a 3": "agressivité plus forte, quelques requêtes de plus pour préciser les versions"
+
+wpscan:
+  "": "analyse un site WordPress (version, extensions, thèmes)"
+  "--url =": "le site analysé"
+  "--random-user-agent": "change le nom de navigateur annoncé à chaque requête"
+  "--format json": "résultat en JSON, que ChocoScan relit"
+  "-o =": "fichier de résultat"
+  "--max-threads =": "nombre de requêtes en parallèle"
+  "--throttle =": "pause en millisecondes entre deux requêtes"
+
+ffuf:
+  "": "essaie des milliers de mots à l'endroit marqué FUZZ et garde les réponses intéressantes"
+  "-u {url}/FUZZ": "adresse testée, FUZZ est remplacé par chaque mot (on cherche des pages et dossiers)"
+  "-u =": "adresse testée"
+  "-H Host: FUZZ.{domain}": "change l'en-tête Host à chaque essai, pour trouver les sites cachés sur la même IP (vhosts)"
+  "-w =": "la liste de mots essayés"
+  "-ac": "repère tout seul les réponses « introuvable » et les filtre"
+  "-of json": "format du fichier de résultat"
+  "-o =": "fichier de résultat, que ChocoScan relit"
+  "-t =": "nombre de requêtes en parallèle"
+  "-rate =": "au plus ce nombre de requêtes par seconde"
+
+gobuster:
+  "": "essaie une liste de mots pour trouver des pages ou des dossiers"
+  "dir": "mode « dossiers et fichiers »"
+  "-u =": "le site testé"
+  "-w =": "la liste de mots essayés"
+  "-q": "n'affiche que les résultats, sans bannière"
+  "-t =": "nombre de requêtes en parallèle"
+  "--delay =": "pause entre deux requêtes de chaque fil"
+
+feroxbuster:
+  "": "cherche des pages et des dossiers, puis redescend dans chaque dossier trouvé"
+  "-u =": "le site testé"
+  "-w =": "la liste de mots essayés"
+  "-q": "affichage discret"
+  "--no-state": "n'écrit pas de fichier de reprise"
+  "-t =": "nombre de requêtes en parallèle"
+  "--rate-limit =": "au plus ce nombre de requêtes par seconde"
+
+nikto:
+  "": "cherche les failles de configuration connues d'un serveur web"
+  "-h =": "le serveur testé"
+  "-Pause =": "pause en secondes entre deux requêtes"
+
+subfinder:
+  "": "trouve des sous-domaines à partir de sources publiques, sans toucher la cible"
+  "-d =": "le domaine cherché"
+  "-silent": "n'affiche que les résultats"
+  "-o =": "fichier de résultat"
+
+httpx:
+  "": "regarde quels hôtes de la liste répondent en HTTP"
+  "-l =": "fichier qui contient la liste des hôtes ou des URLs"
+  "-sc": "affiche le code de réponse HTTP"
+  "-title": "affiche le titre de la page"
+  "-server": "affiche le serveur web annoncé"
+  "-td": "devine les technologies utilisées"
+  "-silent": "n'affiche que les résultats"
+  "-nc": "sans couleurs"
+  "-j": "résultat en JSON, que ChocoScan relit"
+  "-o =": "fichier de résultat"
+  "-t =": "nombre de requêtes en parallèle"
+  "-rl =": "au plus ce nombre de requêtes par seconde"
+  "-ss": "prend une capture d'écran de chaque page"
+  "-esb": "n'ajoute pas l'image de la capture dans le JSON"
+  "-ehb": "n'ajoute pas le HTML de la page dans le JSON"
+  "-srd =": "dossier où ranger les captures"
+
+gau:
+  "": "récupère les anciennes URLs d'un domaine dans les archives publiques"
+  "--o =": "fichier de résultat"
+  "--threads =": "nombre de requêtes en parallèle"
+
+katana:
+  "": "parcourt un site lien par lien (crawler)"
+  "-u =": "le site parcouru"
+  "-silent": "n'affiche que les résultats"
+  "-nc": "sans couleurs"
+  "-o =": "fichier de résultat"
+  "-c =": "nombre de requêtes en parallèle"
+  "-rl =": "au plus ce nombre de requêtes par seconde"
+  "-d =": "profondeur maximale du parcours"
+
+arjun:
+  "": "cherche les paramètres cachés d'une page (?debug=, ?id=…)"
+  "-u =": "la page testée"
+  "-oJ =": "fichier de résultat en JSON"
+  "-t =": "nombre de requêtes en parallèle"
+  "--rate-limit =": "au plus ce nombre de requêtes par seconde"
+  "--stable": "va moins vite pour éviter les faux résultats sur un serveur fragile"
+
+dnsx:
+  "": "résout des noms de domaine en masse"
+  "-l =": "fichier qui contient les noms"
+  "-cname": "demande les alias (CNAME)"
+  "-a": "demande les adresses IPv4"
+  "-resp": "affiche les réponses reçues"
+  "-rcode =": "garde les réponses avec ces codes (NXDOMAIN : le nom n'existe pas)"
+  "-silent": "n'affiche que les résultats"
+  "-nc": "sans couleurs"
+  "-j": "résultat en JSON"
+  "-o =": "fichier de résultat"
+  "-t =": "nombre de requêtes en parallèle"
+  "-rl =": "au plus ce nombre de requêtes par seconde"
+
+chocoscan:
+  "": "un outil intégré à ChocoScan, rien à installer"
+  "osint-mail": "vérifie MX, SPF et DMARC : peut-on envoyer un faux e-mail au nom de ce domaine ?"
+  "osint-ip": "pays, fournisseur et ports publics des adresses IP"
+  "osint-meta": "lit les métadonnées des documents (auteurs, logiciels)"
+  "names-scrape": "relève les noms de personnes sur une page"
+  "webver": "lit la version des applis web trouvées, pour chercher leurs CVE"
+  "js": "analyse les fichiers JavaScript du site (routes, secrets)"
+  "burp": "envoie les URLs connues dans Burp"
+  "ab": "compare deux comptes pour trouver les contrôles d'accès cassés"
+  "leads": "vérifie des pistes (redirection ouverte, paramètre renvoyé tel quel)"
+  "webprobe": "tests web guidés : inclusion de fichiers, injections"
+  "upload-probe": "teste un formulaire d'envoi de fichier"
+  "graphql-probe": "sonde une API GraphQL"
+  "smb-grab": "télécharge les fichiers lisibles des partages"
+  "ssrf-listen": "écoute et note chaque requête reçue"
+  "clock-check": "mesure l'écart d'horloge avec le contrôleur de domaine (Kerberos refuse plus de 5 minutes)"
+  "crack-file": "casse un fichier protégé avec john"
+  "crack-hash": "casse des hashes avec john"
+  "default-creds-http": "essaie les identifiants par défaut d'une appli web"
+  "wifi-pmkid": "capture le PMKID d'un point d'accès"
+  "cloud-recon": "le domaine est-il sur Microsoft 365 ?"
+  "cloud-whoami": "à quel compte cloud tes identifiants donnent accès"
+  "cloud-pacu": "lance un module Pacu sur un compte AWS"
+  "--dir =": "le dossier de la cible, où l'outil lit ce qui est connu et range ses fichiers"
+  "-o =": "fichier de résultat"
+  "--delay =": "pause en secondes entre deux requêtes"
+  "--max =": "limite le nombre d'éléments testés"
+  "--url =": "l'adresse visée"
+  "--domain =": "le domaine visé"
+  "--hosts =": "les IP ou noms à étudier"
+  "--target =": "la cible"
+  "--share =": "le partage à lire"
+  "--user =": "l'identifiant"
+  "--password =": "le mot de passe"
+  "--page =": "la page à tester"
+  "--data =": "le corps de la requête POST de cette page"
+  "--field =": "le champ du formulaire qui reçoit le fichier"
+  "--fields =": "les autres champs du formulaire"
+  "--upload-dir =": "le dossier du site où arrivent les fichiers envoyés"
+  "--proxy =": "l'adresse du proxy Burp"
+  "--dc =": "le contrôleur de domaine"
+  "--app =": "l'application visée"
+  "--port =": "le port"
+  "--file =": "le fichier à casser"
+  "--hashfile =": "le fichier qui contient les hashes"
+  "--wordlist =": "la liste de mots de passe essayés"
+  "--iface =": "la carte Wi-Fi"
+  "--bssid =": "l'adresse MAC du point d'accès"
+  "--channel =": "le canal Wi-Fi"
+  "--provider =": "le fournisseur cloud"
+  "--profile =": "le profil AWS utilisé"
+  "--session =": "le nom de la session Pacu"
+  "--module =": "le module Pacu lancé"
+  "--scan-only": "liste les chemins d'escalade sans les exploiter"
+
+theHarvester:
+  "": "ramasse adresses e-mail et noms d'hôtes dans des sources publiques"
+  "-d =": "le domaine cherché"
+  "-f =": "fichier de résultat"
+
+trufflehog:
+  "": "cherche des secrets (clés, mots de passe) dans du code"
+  "github": "fouille des dépôts GitHub"
+  "--org =": "l'organisation dont on fouille les dépôts"
+  "--json": "résultat en JSON"
+  "--no-update": "ne se met pas à jour au lancement"
+
+crosslinked:
+  "": "devine les adresses e-mail des employés à partir de leurs noms vus sur les moteurs de recherche"
+  "-f =": "le format des adresses à générer"
+  "-o =": "fichier de résultat"
+
+spiderfoot:
+  "": "outil d'OSINT avec une interface web"
+  "-l =": "adresse sur laquelle son interface écoute"
+
+holehe:
+  "": "regarde sur quels sites une adresse e-mail a un compte"
+  "--only-used": "n'affiche que les sites où un compte existe"
+  "--no-color": "sans couleurs"
+  "--no-clear": "n'efface pas l'écran"
+
+whois:
+  "": "interroge le registre public d'un nom de domaine"
+
+dnsrecon:
+  "": "énumère les enregistrements DNS d'un domaine"
+  "-d =": "le domaine interrogé"
+  "-t std": "énumération standard (SOA, NS, A, AAAA, MX, SRV)"
+
+sherlock:
+  "": "cherche un pseudo sur des centaines de sites"
+
+smbclient:
+  "": "client pour les partages Windows (SMB)"
+  "-N": "sans mot de passe"
+  "-L =": "liste les partages du serveur"
+
+nxc:
+  "": "NetExec, teste des comptes et interroge des machines Windows"
+  "smb": "parle le protocole de partage de fichiers Windows (port 445)"
+  "ldap": "interroge l'annuaire Active Directory"
+  "-u =": "l'identifiant (ou un fichier de noms)"
+  "-p =": "le mot de passe (ou un fichier de mots de passe)"
+  "-H =": "le hash NTLM, à la place du mot de passe (pass-the-hash)"
+  "--users": "liste les comptes"
+  "--continue-on-success": "continue après le premier compte qui marche"
+
+enum4linux-ng:
+  "": "rassemble les informations SMB d'une machine Windows ou Samba"
+
+showmount:
+  "": "liste les partages NFS d'un serveur"
+
+snmpwalk:
+  "": "lit les informations qu'un équipement publie en SNMP"
+  "-c =": "la « communauté », le mot de passe SNMP (souvent public)"
+  "1.3.6.1.4.1": "la branche des données propres aux fabricants"
+
+docker:
+  "": "client Docker, ici pour parler à une API distante"
+  "-H =": "l'adresse de l'API Docker visée"
+
+kubeletctl:
+  "": "interroge le kubelet, l'agent Kubernetes d'une machine"
+  "-s =": "la machine visée"
+  "-i": "ignore ta configuration Kubernetes locale"
+
+kubectl:
+  "": "client Kubernetes"
+  "--kubeconfig=/dev/null": "ignore ta configuration locale"
+  "--server =": "l'API visée"
+  "--insecure-skip-tls-verify=true": "ne vérifie pas le certificat"
+  "--token =": "le jeton d'authentification"
+
+etcdctl:
+  "": "client etcd, la base de données de Kubernetes"
+  "--endpoints =": "le serveur visé"
+  "get": "lit des clés"
+  "/": "à partir de la racine"
+  "--prefix": "toutes les clés qui commencent ainsi"
+  "--keys-only": "les noms des clés, sans leur contenu"
+
+dig:
+  "": "interroge un serveur DNS"
+  "@{target}": "le serveur DNS interrogé"
+  "+noall": "n'affiche rien par défaut…"
+  "+answer": "… sauf la section réponse"
+  "-x =": "recherche inverse, le nom qui correspond à cette IP"
+
+ftp:
+  "": "client FTP"
+
+mysql:
+  "": "client MySQL / MariaDB"
+  "-h =": "le serveur"
+  "-P =": "le port (P majuscule)"
+  "-u =": "l'utilisateur"
+
+psql:
+  "": "client PostgreSQL"
+  "-h =": "le serveur"
+  "-p =": "le port"
+  "-U =": "l'utilisateur"
+
+impacket-mssqlclient:
+  "": "client Microsoft SQL Server"
+  "{user}:{password}@{target}": "compte, mot de passe et serveur"
+
+mongosh:
+  "": "client MongoDB"
+  "--host =": "le serveur"
+  "--port =": "le port"
+  "--quiet": "sans bannière"
+  "--eval =": "exécute cette commande puis quitte"
+
+rsync:
+  "": "copie des fichiers, ici depuis un service rsync exposé"
+  "-av": "copie tout en gardant dates et droits (-a), en détaillant (-v)"
+  "--list-only": "liste seulement, sans rien copier"
+  "{out_dir}/": "dossier où copier les fichiers"
+
+redis-cli:
+  "": "client Redis"
+  "-h =": "le serveur"
+  "-p =": "le port"
+
+git-dumper:
+  "": "reconstruit un dépôt git à partir d'un dossier /.git exposé"
+  "{out_dir}/git-{out_name}": "dossier où reconstruire le dépôt"
+
+ldapsearch:
+  "": "interroge un annuaire LDAP"
+  "-x": "authentification simple (ici anonyme)"
+  "-H =": "l'adresse du serveur LDAP"
+  "-s base": "ne lit que la racine de l'annuaire"
+  "namingcontexts": "demande le nom du domaine (base DN)"
+
+rpcclient:
+  "": "interroge les services RPC de Windows"
+  "-U =": "l'identifiant ('' : anonyme)"
+  "-N": "sans mot de passe"
+
+kerbrute:
+  "": "teste des noms de comptes auprès de Kerberos"
+  "userenum": "cherche quels noms d'utilisateurs existent"
+  "-d =": "le domaine"
+  "--dc =": "le contrôleur de domaine"
+  "-t =": "nombre d'essais en parallèle"
+  "--delay =": "pause en millisecondes entre deux essais"
+
+impacket-GetNPUsers:
+  "": "AS-REP roasting, récupère un hash pour les comptes sans pré-authentification Kerberos"
+  "{domain}/": "le domaine"
+  "-usersfile =": "la liste des comptes essayés"
+  "-dc-ip =": "IP du contrôleur de domaine"
+  "-no-pass": "sans mot de passe"
+  "-outputfile =": "fichier où ranger les hashes"
+
+responder:
+  "": "répond aux requêtes de noms du réseau local pour capter des authentifications"
+  "-I =": "la carte réseau écoutée"
+
+impacket-ntlmrelayx:
+  "": "relaie une authentification NTLM captée vers une autre machine"
+  "-t =": "la machine visée par le relais"
+
+bloodhound-ce-python:
+  "": "collecte les relations du domaine pour BloodHound"
+  "-d =": "le domaine"
+  "-u =": "l'identifiant"
+  "-p =": "le mot de passe"
+  "-ns =": "le serveur DNS à utiliser (le contrôleur de domaine)"
+  "--zip": "regroupe les fichiers dans une archive à importer"
+
+impacket-GetUserSPNs:
+  "": "Kerberoasting, demande des tickets de comptes de service pour les casser hors ligne"
+  "{domain}/{user}:{password}": "domaine, compte et mot de passe utilisés"
+  "-dc-ip =": "IP du contrôleur de domaine"
+  "-outputfile =": "fichier où ranger les hashes"
+
+certipy-ad:
+  "": "audite et exploite les certificats Active Directory (ADCS)"
+  "find": "liste les autorités et modèles de certificats"
+  "req": "demande un certificat"
+  "auth": "s'authentifie avec un certificat"
+  "-u =": "le compte, sous la forme nom@domaine"
+  "-p =": "le mot de passe"
+  "-dc-ip =": "IP du contrôleur de domaine"
+  "-stdout": "affiche le résultat à l'écran"
+  "-ca =": "le nom de l'autorité de certification"
+  "-template =": "le modèle de certificat demandé"
+  "-pfx =": "le certificat (et sa clé) à présenter"
+
+impacket-findDelegation:
+  "": "liste les comptes qui ont le droit d'agir à la place d'autres (délégation)"
+  "{domain}/{user}:{password}": "domaine, compte et mot de passe utilisés"
+  "-dc-ip =": "IP du contrôleur de domaine"
+
+bloodyAD:
+  "": "lit et modifie les droits dans Active Directory"
+  "--host =": "le contrôleur de domaine"
+  "-d =": "le domaine"
+  "-u =": "l'identifiant"
+  "-p =": "le mot de passe"
+  "get": "lit des informations"
+  "writable": "les objets que ce compte peut modifier"
+  "add": "ajoute quelque chose"
+  "groupMember": "un membre à un groupe"
+  "dcsync": "le droit de répliquer les mots de passe du domaine (DCSync)"
+
+adidnsdump:
+  "": "liste les enregistrements DNS stockés dans Active Directory"
+  "-u =": "le compte, sous la forme domaine\\utilisateur"
+  "-p =": "le mot de passe"
+  "ldap://{target}": "le contrôleur de domaine"
+
+ldapdomaindump:
+  "": "exporte utilisateurs, groupes et machines du domaine en pages HTML"
+  "-u =": "le compte, sous la forme domaine\\utilisateur"
+  "-p =": "le mot de passe"
+  "ldap://{target}": "le contrôleur de domaine"
+
+impacket-secretsdump:
+  "": "extrait les hashes de mots de passe"
+  "{domain}/{user}:{password}@{target}": "compte administrateur et machine visée"
+  "-sam =": "la ruche SAM rapatriée (comptes locaux)"
+  "-system =": "la ruche SYSTEM rapatriée, qui contient la clé pour lire SAM"
+  "LOCAL": "lit des fichiers sur ta machine, sans contacter la cible"
+
+impacket-getTGT:
+  "": "demande un ticket Kerberos pour un compte"
+  "{domain}/{user}:{password}": "domaine, compte et mot de passe"
+  "-dc-ip =": "IP du contrôleur de domaine"
+
+impacket-psexec:
+  "": "shell sur Windows en créant un service (administrateur requis)"
+  "{domain}/{user}:{password}@{target}": "compte, mot de passe et machine"
+  "{domain}/{user}@{target}": "compte et machine"
+  "-hashes =": "le hash NTLM à la place du mot de passe"
+
+impacket-wmiexec:
+  "": "shell sur Windows via WMI, sans créer de service"
+  "{domain}/{user}:{password}@{target}": "compte, mot de passe et machine"
+  "{domain}/{user}@{target}": "compte et machine"
+  "-hashes =": "le hash NTLM à la place du mot de passe"
+
+impacket-smbexec:
+  "": "shell sur Windows via SMB et des services temporaires"
+  "{domain}/{user}:{password}@{target}": "compte, mot de passe et machine"
+
+searchsploit:
+  "": "cherche dans la copie locale d'Exploit-DB"
+  "-j": "résultat en JSON, que ChocoScan relit"
+
+nuclei:
+  "": "teste des milliers de modèles de failles connues"
+  "-l =": "fichier qui contient les cibles"
+  "-silent": "n'affiche que les résultats"
+  "-nc": "sans couleurs"
+  "-j": "résultat en JSON"
+  "-o =": "fichier de résultat"
+  "-c =": "nombre de modèles testés en parallèle"
+  "-bs =": "nombre de cibles par modèle en parallèle"
+  "-rl =": "au plus ce nombre de requêtes par seconde"
+  "-tags takeover": "seulement les modèles de prise de contrôle de sous-domaine"
+
+badsecrets:
+  "": "cherche des clés secrètes connues (cookies, ViewState…) qui permettent de les falsifier"
+  "-nc": "sans couleurs"
+  "--url =": "la page analysée"
+
+commix:
+  "": "cherche et exploite les injections de commandes"
+  "--url =": "l'adresse testée, avec ses paramètres"
+  "--batch": "ne pose pas de questions, prend les réponses par défaut"
+
+dalfox:
+  "": "cherche les failles XSS"
+  "scan": "lance l'analyse de l'adresse donnée"
+
+hashcat:
+  "": "casse des hashes, de préférence avec la carte graphique"
+  "-m 16500": "type de hash à casser : 16500 = jeton JWT signé"
+  "-m =": "le type de hash (chaque format a son numéro)"
+  "--potfile-disable": "ne garde pas en mémoire les mots de passe déjà cassés"
+  "-o =": "fichier où écrire les mots de passe trouvés"
+  "--outfile-format 1,2": "écrit le hash (1) et le mot de passe (2)"
+
+sqlmap:
+  "": "cherche et exploite les injections SQL"
+  "-u =": "l'adresse testée, avec ses paramètres"
+  "--batch": "ne pose pas de questions, prend les réponses par défaut"
+  "--threads =": "nombre de requêtes en parallèle"
+  "--delay =": "pause en secondes entre deux requêtes"
+
+nc:
+  "": "netcat, ouvre ou écoute une connexion brute"
+  "-lvnp =": "écoute (-l), détaille (-v), sans résolution de noms (-n), sur ce port (-p)"
+
+ssh:
+  "": "connexion chiffrée à une machine"
+  "-tt": "force un vrai terminal"
+  "-o StrictHostKeyChecking=no": "accepte la clé du serveur sans demander (normal en CTF, risqué ailleurs)"
+  "-o UserKnownHostsFile=none": "n'enregistre pas la clé du serveur"
+  "-p =": "le port"
+  "-i =": "la clé privée utilisée"
+  "-D =": "ouvre un proxy SOCKS local qui sort par la machine distante"
+  "-N": "n'ouvre pas de shell, garde seulement le tunnel"
+  "-L =": "redirige un port de ta machine vers une adresse vue par la machine distante"
+  "-R =": "ouvre un port sur la machine distante qui revient vers la tienne"
+  "{user}@{target}": "compte et machine"
+
+hydra:
+  "": "essaie des mots de passe sur un service en ligne"
+  "-l =": "un seul identifiant (l minuscule)"
+  "-P =": "fichier de mots de passe (P majuscule)"
+  "-C =": "fichier de couples identifiant:motdepasse"
+  "-s =": "le port"
+  "-t =": "nombre d'essais en parallèle"
+  "-W =": "pause en secondes entre deux connexions"
+  "ssh://{target}": "service et machine visés"
+  "ftp://{target}": "service et machine visés"
+  "mysql://{target}": "service et machine visés"
+  "postgres://{target}": "service et machine visés"
+  "mssql://{target}": "service et machine visés"
+  "vnc://{target}": "service et machine visés"
+  "redis://{target}": "service et machine visés"
+
+evil-winrm:
+  "": "shell PowerShell sur Windows via WinRM (port 5985)"
+  "-i =": "la machine"
+  "-u =": "l'identifiant"
+  "-p =": "le mot de passe"
+  "-H =": "le hash NTLM à la place du mot de passe"
+
+xfreerdp3:
+  "": "bureau à distance Windows (RDP)"
+  "/v:{target}": "la machine"
+  "/u:{user}": "l'identifiant"
+  "/p:{password}": "le mot de passe"
+
+curl:
+  "": "envoie une requête HTTP"
+  "-s": "silencieux, sans barre de progression"
+  "-u =": "identifiant et mot de passe HTTP"
+  "-T =": "envoie ce fichier (méthode PUT)"
+
+chisel:
+  "": "monte un tunnel à travers HTTP"
+  "server": "côté attaquant, attend que la cible se connecte"
+  "-p =": "le port d'écoute"
+
+ligolo-proxy:
+  "": "côté attaquant de ligolo-ng, un tunnel qui crée une interface réseau"
+  "-selfcert": "fabrique son propre certificat"
+  "-laddr =": "adresse et port d'écoute"
+
+sshuttle:
+  "": "un VPN improvisé à travers un accès SSH"
+  "-r =": "le compte et la machine qui servent de relais"
+
+socat:
+  "": "relie deux connexions entre elles"
+  "TCP-LISTEN:{relay_port},fork,reuseaddr": "écoute sur ce port, accepte plusieurs connexions (fork)"
+  "TCP:{relay_to}": "et les renvoie vers cette adresse"
+
+python3:
+  "": "lance un module Python"
+  "-m http.server": "petit serveur web qui sert les fichiers d'un dossier"
+  "-d =": "le dossier servi"
+  "{http_port}": "le port d'écoute"
+
+chocoprivesc:
+  "": "analyse la sortie de linpeas ou winPEAS et classe les pistes d'élévation"
+  "-f =": "la sortie à analyser"
+  "--verbose": "détaille"
+
+john:
+  "": "John the Ripper, casse des hashes"
+  "--wordlist =": "la liste de mots de passe essayés"
+
+wes:
+  "": "compare les correctifs d'un Windows aux failles connues (WES-NG)"
+  "--update": "télécharge la base de failles à jour"
+
+airmon-ng:
+  "": "gère le mode moniteur de la carte Wi-Fi"
+  "check": "liste les processus qui gênent le mode moniteur"
+  "start =": "passe cette carte en mode moniteur"
+
+airodump-ng:
+  "": "écoute et liste les réseaux Wi-Fi"
+  "--write =": "préfixe des fichiers de capture"
+  "--output-format =": "formats des fichiers écrits"
+  "--write-interval =": "réécrit les fichiers toutes les N secondes"
+  "--background =": "mode sans affichage interactif"
+  "--bssid =": "ne garde que ce point d'accès"
+  "-c =": "reste sur ce canal"
+
+wash:
+  "": "repère les points d'accès avec WPS activé"
+  "-i =": "la carte en mode moniteur"
+
+aireplay-ng:
+  "": "envoie des trames Wi-Fi"
+  "--deauth =": "déconnecte un client, ce nombre de fois, pour capter sa reconnexion"
+  "-a =": "le point d'accès"
+  "-c =": "le client visé"
+
+hcxpcapngtool:
+  "": "convertit une capture Wi-Fi au format de hashcat"
+  "-o =": "fichier converti"
+
+aircrack-ng:
+  "": "casse une clé Wi-Fi à partir d'une capture"
+  "-w =": "la liste de mots de passe essayés"
+
+reaver:
+  "": "attaque le code PIN WPS"
+  "-i =": "la carte en mode moniteur"
+  "-b =": "le point d'accès (BSSID)"
+  "-c =": "le canal"
+  "-vv": "affiche le détail"
+
+bully:
+  "": "attaque le code PIN WPS"
+  "-b =": "le point d'accès (BSSID)"
+  "-c =": "le canal"
+
+nmcli:
+  "": "gère le réseau sous Linux"
+  "device wifi connect": "se connecte à un réseau Wi-Fi"
+  "password =": "la clé du réseau"
+  "ifname =": "la carte utilisée"
+
+cloud_enum:
+  "": "cherche des stockages cloud publics dont le nom contient le mot-clé"
+  "-k =": "le mot-clé"
+  "-l =": "fichier de résultat"
+  "-f json": "format JSON"
+  "-t =": "nombre de requêtes en parallèle"
+
+aws:
+  "": "l'outil en ligne de commande d'Amazon Web Services"
+  "s3 ls": "liste le contenu d'un bucket de stockage"
+  "--no-sign-request": "sans compte, comme un inconnu"
+
+prowler:
+  "": "audite la configuration de sécurité d'un compte cloud"
+  "aws": "sur Amazon Web Services"
+  "azure": "sur Microsoft Azure"
+  "m365": "sur Microsoft 365"
+  "--profile =": "le profil AWS utilisé"
+  "--az-cli-auth": "utilise ta session az login"
+  "-M csv html": "formats des rapports"
+  "-o =": "dossier des rapports"
+  "-F =": "nom des fichiers de rapport"
+  "-b": "sans bannière"
+  "--ignore-exit-code-3": "ne considère pas comme une erreur le fait de trouver des failles"
+
+azurehound:
+  "": "collecte les relations Entra ID pour BloodHound"
+  "list": "liste les objets du tenant"
+  "-u =": "l'identifiant"
+  "-p =": "le mot de passe"
+  "-t =": "le tenant"
+  "-o =": "fichier de résultat"
+
+roadrecon:
+  "": "explore un annuaire Entra ID"
+  "auth": "s'authentifie et garde un jeton"
+  "--device-code": "connexion par un code à saisir dans un navigateur"
+  "-u =": "l'identifiant"
+  "-p =": "le mot de passe"
+  "-t =": "le tenant"
+  "gather": "télécharge le contenu de l'annuaire"
+  "plugin policies": "rapport sur les règles d'accès conditionnel"
+  "-f =": "fichier du rapport"
+  "gui": "ouvre l'interface web pour explorer"

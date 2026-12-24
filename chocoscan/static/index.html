@@ -45,6 +45,7 @@
       <button id="quest-toggle" class="ghost small ai-toggle" title="Mode quête : la prochaine étape à essayer et pourquoi. Coupe-le pour faire la box sans aide.">🗺️ Quêtes</button>
       <button id="ai-toggle" class="ghost small ai-toggle" title="Mode IA : l'IA de ton choix (Claude, Gemini, DeepSeek ou modèle local) analyse les résultats et propose la suite. S'ajoute au mode choisi.">🤖 Mode IA</button>
       <button id="remote-btn" class="ghost small" title="Ouvrir un accès réseau temporaire pour suivre le scan depuis un téléphone ou un autre appareil">📱 Suivre ailleurs</button>
+      <button id="find-btn" class="ghost small" title="Chercher un outil, une recherche ou un onglet (Ctrl+K)">🔎 Ctrl+K</button>
       <button id="alerts-btn" class="ghost small" aria-label="Alertes"></button>
       <button id="prefs-btn" class="ghost small" title="Personnaliser la couleur d'accent, la police, la taille du texte et les bordures">🎨 Apparence</button>
     </div>
@@ -131,6 +132,12 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-find">
+    <input id="find-q" type="search" autocomplete="off" aria-label="Chercher un outil"
+      placeholder="Outil, recherche ou onglet (ex : sqlmap, kerberos, -sV)">
+    <div id="find-list" role="listbox"></div>
+  </dialog>
+
   <dialog id="dlg-run">
     <form method="dialog" id="form-run">
       <h3 id="run-title"></h3>
@@ -138,6 +145,7 @@
       <div id="run-fields"></div>
       <div id="run-opts"></div>
       <label>Commande<pre id="run-preview" class="preview"></pre></label>
+      <details id="run-explain" class="explain" hidden><summary>📖 Que fait cette commande ?</summary><table></table></details>
       <p id="run-error" class="error"></p>
       <div class="row"><button value="cancel" class="ghost" formnovalidate>Annuler</button><button value="ok" id="run-go">Lancer</button></div>
     </form>
@@ -279,6 +287,7 @@
   <script src="/static/js/run.js"></script>
   <script src="/static/js/playbooks.js"></script>
   <script src="/static/js/search.js"></script>
+  <script src="/static/js/find.js"></script>
   <script src="/static/js/console.js"></script>
   <script src="/static/js/shells.js"></script>
   <script src="/static/js/live.js"></script>

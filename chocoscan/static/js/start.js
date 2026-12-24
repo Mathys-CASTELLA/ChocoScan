@@ -18,6 +18,7 @@ async function init() {
   $("#target-edit").onclick = retargetDialog;
   setupIp();
   setupAlerts();
+  setupFind();
   $("#prefs-btn").onclick = prefsDialog;
   $("#remote-btn").onclick = remoteDialog;
   if ($("#brand-mascot")) $("#brand-mascot").onclick = noctaliGalleryDialog;

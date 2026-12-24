@@ -1300,3 +1300,17 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 .found ul { margin: 6px 0 0; padding-left: 4px; list-style: none; max-height: 220px; overflow: auto; }
 .found li { font-size: .9rem; padding: 2px 0; overflow-wrap: anywhere; }
 .advice { margin: 6px 0 10px; }
+
+/* « Que fait cette commande ? » */
+.explain { margin: 0 0 8px; }
+.explain summary { cursor: pointer; }
+.explain table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: .9rem; }
+.explain td { padding: 3px 8px 3px 0; vertical-align: top; }
+.explain td:first-child { max-width: 220px; overflow-wrap: anywhere; }
+
+/* Ctrl+K */
+#dlg-find { width: min(620px, 92vw); margin-top: 12vh; }
+#find-q { width: 100%; box-sizing: border-box; }
+#find-list { max-height: 50vh; overflow: auto; margin-top: 8px; }
+#find-list .find-item { display: flex; gap: 10px; width: 100%; text-align: left; background: transparent; color: inherit; border: 0; box-shadow: none; }
+#find-list .find-item.active, #find-list .find-item:hover { background: rgb(127 160 255 / .18); }
