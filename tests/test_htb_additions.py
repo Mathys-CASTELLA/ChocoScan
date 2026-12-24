@@ -118,7 +118,8 @@ def test_crack_file_real_job_with_fake_converter_and_john(isolated_home, monkeyp
             "tool": "crack-file", "values": {"loot_file": files[0]["path"], "wordlist_passwords": str(wl)}}).json()
         for _ in range(100):
             jobs = c.get("/api/workspaces/box/jobs", headers=H).json()
-            if jobs[0]["status"] != "running":
+            # « done » dit que john a fini, pas que ses résultats sont rangés : « parsed » vient après
+            if jobs[0]["status"] != "running" and jobs[0]["parsed"]:
                 break
             time.sleep(0.1)
         assert jobs[0]["status"] == "done", jobs[0]
