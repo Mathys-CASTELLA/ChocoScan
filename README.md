@@ -1298,7 +1298,7 @@ chocoscan/
 ├── fuzzext.py      extensions de fuzzing selon la techno
 ├── parsers/        nmap, ffuf, webenum (gobuster, feroxbuster, nikto), searchsploit, hashes, secretsdump, hashcat, users, bounty,
 │                   wifi, cloud, osint, filecrack, johncrack, responder, wpscan…
-└── static/         index.html, app.js, theme.js, style.css, poses de Noctali
+└── static/         index.html, style.css, theme.js, js/ (un fichier par sujet), poses de Noctali
 ```
 
 ---

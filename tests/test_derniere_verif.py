@@ -14,14 +14,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from chocoscan import defaultcreds, hashes, jobs as jobs_mod, registry, sessions, ssrf, webupload
-from chocoscan import workspace as workspace_mod
 from chocoscan.parsers import get_parser
 from chocoscan.registry import build_argv, load_registry
 from chocoscan.server import create_app
 from chocoscan.workspace import Service, State, Workspace
 
+from ui_source import JS
+
 H = {"X-Token": "t"}
-APP_JS = Path(workspace_mod.__file__).with_name("static") / "app.js"
 
 
 @pytest.fixture
@@ -324,7 +324,7 @@ def test_etat_d_une_installation(client):
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node absent")
 def test_le_navigateur_termine_chaque_installation_une_seule_fois():
-    src = APP_JS.read_text(encoding="utf-8")
+    src = JS
     fn = src[src.index("// ── Suivi des installations"):]
     fn = fn[:fn.index("// ── Fin du suivi")]
     script = """

@@ -8,9 +8,10 @@ from fastapi.testclient import TestClient
 from chocoscan.registry import load_registry
 from chocoscan.server import create_app
 
+from ui_source import JS
+
 STATIC = Path(__file__).resolve().parent.parent / "chocoscan" / "static"
 NOCTALI_DIR = STATIC / "noctali"
-APP_JS = (STATIC / "app.js").read_text(encoding="utf-8")
 SPECIAL_TABS = ("dashboard", "creds", "notes", "journal", "workspace")
 
 
@@ -20,8 +21,8 @@ def all_tab_ids() -> list[str]:
 
 
 def test_every_tab_has_its_own_unique_noctali_pose_in_js_and_on_disk():
-    m = re.search(r"const NOCTALI = \{([\s\S]*?)\n\};", APP_JS)
-    assert m is not None, "Objet NOCTALI introuvable dans app.js"
+    m = re.search(r"const NOCTALI = \{([\s\S]*?)\n\};", JS)
+    assert m is not None, "Objet NOCTALI introuvable"
     entries = dict(re.findall(r'(\w+):\s*\{\s*img:\s*"(/static/noctali/[^"]+\.webp)"', m.group(1)))
 
     tabs = all_tab_ids()

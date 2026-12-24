@@ -1,6 +1,5 @@
 """Capture des erreurs de l'interface, et bugs trouvés au test général avant les tests sur HTB."""
 import json
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,8 +8,9 @@ from chocoscan import clienterrors, wifi
 from chocoscan.server import create_app
 from chocoscan.workspace import State
 
+from ui_source import JS
+
 H = {"X-Token": "t"}
-JS = (Path(clienterrors.__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
 
 
 @pytest.fixture(autouse=True)

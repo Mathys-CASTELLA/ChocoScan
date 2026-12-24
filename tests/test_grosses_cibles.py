@@ -5,7 +5,6 @@ import shutil
 import subprocess
 import time
 from dataclasses import asdict
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,8 +14,9 @@ from chocoscan import workspace as workspace_mod
 from chocoscan.server import create_app
 from chocoscan.workspace import Cred, Finding, Service, Workspace
 
+from ui_source import JS
+
 H = {"X-Token": "t"}
-APP_JS = Path(workspace_mod.__file__).with_name("static") / "app.js"
 
 
 @pytest.fixture
@@ -103,7 +103,7 @@ def test_to_dict_identique_a_asdict(ws):
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node absent")
 def test_le_navigateur_recolle_les_resultats():
-    src = APP_JS.read_text(encoding="utf-8")
+    src = JS
     fn = src[src.index("async function fetchState"):]
     fn = fn[:fn.index("\n}\n") + 3]
     script = """

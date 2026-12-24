@@ -7,6 +7,8 @@ from chocoscan import shells
 from chocoscan.server import create_app
 from chocoscan.workspace import Workspace
 
+from ui_source import JS
+
 TOKEN = "test-token"
 H = {"X-Token": TOKEN}
 
@@ -213,6 +215,6 @@ def test_api_shells_bascule_quand_la_session_active_tombe(client, monkeypatch):
 
 def test_interface_connait_les_memes_outils_de_shell():
     """La liste SHELL_TOOLS de l'interface doit suivre celle du module."""
-    js = (__import__("pathlib").Path(__file__).parents[1] / "chocoscan" / "static" / "app.js").read_text(encoding="utf-8")
+    js = JS
     for tool in shells.SHELL_TOOLS:
         assert f'"{tool}"' in js

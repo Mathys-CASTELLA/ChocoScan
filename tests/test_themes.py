@@ -11,11 +11,12 @@ from fastapi.testclient import TestClient
 
 from chocoscan.server import create_app
 
+from ui_source import JS
+
 STATIC = Path(__file__).resolve().parent.parent / "chocoscan" / "static"
 CSS = (STATIC / "style.css").read_text(encoding="utf-8")
 HTML = (STATIC / "index.html").read_text(encoding="utf-8")
 JS_THEME = (STATIC / "theme.js").read_text(encoding="utf-8")
-JS_APP = (STATIC / "app.js").read_text(encoding="utf-8")
 
 STYLE_BLOCK_RE = re.compile(r'(?::root,\s*)?\[data-style="([a-z-]+)"\]\s*\{([^}]*)\}')
 ROOT_RE = re.compile(r"(?:^|\n):root\s*\{([^}]*)\}")
@@ -48,7 +49,7 @@ def test_every_style_defines_the_same_palette_and_matches_theme_js():
 def test_no_legacy_preset_themes_remain():
     assert "[data-theme=" not in CSS
     assert "theme-grid" not in CSS and "theme-card" not in CSS and ".tc-" not in CSS
-    assert "ChocoTheme" not in JS_THEME and "ChocoTheme" not in JS_APP
+    assert "ChocoTheme" not in JS_THEME and "ChocoTheme" not in JS
     assert "dlg-theme" not in HTML and "theme-btn" not in HTML
 
 

@@ -65,7 +65,7 @@ from chocoscan.workspace import (Cred, DomUser, Finding, Workspace, all_users, a
 
 STATIC = Path(__file__).with_name("static")
 # Le navigateur garde les fichiers mais demande s'ils ont changé (réponse 304, vide) : sans cela il
-# peut garder un ancien app.js après une mise à jour de ChocoScan.
+# peut garder un ancien script après une mise à jour de ChocoScan.
 REVALIDATE = {"Cache-Control": "no-cache"}
 # Windows et Python < 3.13 ne connaissent pas ce type : les images partiraient en « octet-stream »
 mimetypes.add_type("image/webp", ".webp")
