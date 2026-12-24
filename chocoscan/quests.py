@@ -183,6 +183,10 @@ def _finding_command(f: dict) -> str:
         if kind == "sudo":
             name = path.strip("'").rsplit("/", 1)[-1]
             if path and name not in GTFOBINS_REF:                 # script ou programme maison
+                # binaire maison (ni script nommé, ni dossier système) : sa version dit plus que son contenu
+                plain = path.strip("'")
+                if "." not in name and not plain.startswith(("/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/")):
+                    return f"ls -l {path}; file -b {path} | grep -q text && cat {path} || {path} --version 2>&1 | head -n 5"
                 return f"ls -l {path}; cat {path}"
             return "sudo -l   # puis exploiter l'entrée (voir GTFOBins)"
     if kind == "capability" and "cap_setuid" in title:

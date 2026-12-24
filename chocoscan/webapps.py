@@ -230,6 +230,8 @@ def from_httpx(url: str, tech: list, webserver: str = "") -> list[WebApp]:
 TITLE_RE = re.compile(r"<title[^<>]*>([^<]{1,200})</title>", re.I)
 GENERATOR_RE = re.compile(r"""<meta[^<>]+name=["']generator["'][^<>]+content=["']([^"']{1,120})["']""", re.I)
 GITEA_RE = re.compile(r"Powered by (Gitea|Forgejo)[^<]{0,80}?Version:\s*v?(\d+(?:\.\d+)+)", re.I | re.S)
+# Roundcube écrit « "rcversion":10610 » (1.6.10) dans chaque page, connexion comprise
+RCVERSION_RE = re.compile(r'"rcversion"\s*:\s*(\d{5,6})\b')
 MALTRAIL_RE = re.compile(r'Powered by <b>(Maltrail)</b>[^<]*<span class="ver">v?(\d+(?:\.\d+)+)</span>', re.I | re.S)
 
 
@@ -340,6 +342,10 @@ def probe(fetch, url: str) -> list[dict]:
     m = GITEA_RE.search(text)
     if m:
         add(m.group(1), m.group(2), "pied de page")
+    m = RCVERSION_RE.search(text)
+    if m:
+        n = int(m.group(1))
+        add("Roundcube", f"{n // 10000}.{n // 100 % 100}.{n % 100}", "rcversion dans la page")
     m = MALTRAIL_RE.search(text)
     if m:
         add(m.group(1), m.group(2), "pied de page")
