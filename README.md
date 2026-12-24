@@ -122,7 +122,7 @@ Variables d'environnement utiles (toutes facultatives) :
 | `CHOCOSCAN_WSL_DISTRO=…` | Windows : distribution WSL où lancer les outils sans version Windows (par défaut `kali-linux`) |
 | `CHOCOSCAN_KEV_DAYS=92` | Fenêtre des CVE KEV récentes reliées aux technos Microsoft courantes (IIS, Exchange…), en jours |
 | `NVD_API_KEY=…` | Clé gratuite du NVD ([demande ici](https://nvd.nist.gov/developers/request-an-api-key)) : recherche de CVE environ 10 fois plus rapide |
-| `GITHUB_TOKEN=ghp_…` | Lève la limite de l'API GitHub (installation d'outils, trufflehog) |
+| `GITHUB_TOKEN=ghp_…` | Lève la limite de l'API GitHub (installation d'outils, recherche de PoC, trufflehog) |
 | `IPINFO_TOKEN=…` | Plus de requêtes pour la géolocalisation de l'infrastructure (OSINT) |
 | `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` | Clé du mode IA, si tu ne la colles pas dans l'interface |
 
@@ -284,7 +284,7 @@ Chaque onglet a sa pose de Noctali shiny.
 | **Recon** | nmap (rapide, tous les ports, UDP), WhatWeb, ffuf, gobuster, feroxbuster, nikto, subfinder, httpx, gau, katana, dnsx, captures d'écran |
 | **Énumération** | SMB (partages, et téléchargement de leur contenu dans loot/), NetExec, enum4linux-ng, NFS, SNMP, Docker, kubelet, Kubernetes, etcd, nmap Windows, transfert de zone DNS, FTP, MySQL, PostgreSQL, MSSQL, Redis, git-dumper ; en bug bounty : arjun, analyse JavaScript, Burp, comparateur A/B, pistes |
 | **Active Directory** | LDAP, rpcclient, kerbrute, AS-REP roasting, spraying, BloodHound CE, Kerberoasting, Certipy, délégations, bloodyAD, adidnsdump, ldapdomaindump, secretsdump, tickets Kerberos (getTGT), psexec / wmiexec / smbexec |
-| **Recherche d'exploits** | CVE du NVD, searchsploit, nmap `--script vuln`, nuclei, sqlmap, badsecrets, exploits copiés |
+| **Recherche d'exploits** | CVE du NVD, searchsploit, nmap `--script vuln`, nuclei, sqlmap, badsecrets, placard à CVE (PoC GitHub), exploits copiés |
 | **Accès initial** | Conseiller d'exploit (module Metasploit prêt à coller, Exploit-DB en un clic), adaptation guidée des PoC (RHOST/LHOST/port suggérés), reverse shells (⚡ Tout préparer), listener nc, client SSH (mot de passe ou clé), hydra SSH, NetExec, hashcat, Evil-WinRM |
 | **Pivot** | chisel, ligolo-ng, sshuttle, proxy SOCKS SSH |
 | **Post-exploitation** | Journal de quêtes (missions à valider après l'accès), triage PrivEsc, hub de transfert de fichiers, serveur pour linpeas/winPEAS/deepce/CDK, ChocoPrivesc |
@@ -574,6 +574,11 @@ chaque appli par les routes qu'elle expose (`/api/v1/version`, `/health/readines
   la calculatrice du FIRST), CWE, et les liens de référence triés (exploits, correctifs, avis) avec leurs tags.
 - **⬇ Exploit EDB-xxxxx** copie l'exploit public depuis la copie locale d'Exploit-DB dans
   `workspaces/<cible>/exploits/`, **sans droit d'exécution**. Relis-le avant de le lancer (**▶ Lancer** ou l'atelier). Seul le [pilote automatique](#automatiser--playbooks-et-pilote-automatique) en lance un sans clic.
+- **🗄️ Placard à CVE** : Exploit-DB est loin d'avoir tous les PoC. Cherche une CVE ou un produit sur GitHub
+  (bouton **PoC GitHub** d'une CVE, ou en bas de l'onglet), ou colle le lien que tu as trouvé toi-même : dépôt,
+  dossier, fichier ou gist. Le code est téléchargé dans `~/.chocoscan/placard/` et reste disponible pour **toutes
+  tes cibles**. **⬇ Copier dans la cible** le met dans `exploits/`, prêt à adapter et à lancer. **Lis-le d'abord** :
+  il existe de faux PoC piégés. Rien ici ne s'exécute sans toi, même avec 🚀 Tout lancer.
 - **🧪 Atelier Scripts / PoC** : écris, modifie et lance un script Python ou shell du workspace.
   `{target}`, `{domain}`, `{url}`, `{lhost}`, `{lport}` et `{ws_dir}` sont remplacés dans les arguments,
   et le script passe par le pivot si le routage est actif.
@@ -1167,7 +1172,7 @@ Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace
 │   ├── repeater.json    historique du Repeater HTTP (200 dernières requêtes et leurs réponses)
 │   ├── documents/       documents publiés du client, pour les métadonnées (OSINT)
 │   ├── hashes/          fichiers préparés pour hashcat
-│   ├── exploits/        exploits copiés depuis Exploit-DB et tes scripts de l'atelier
+│   ├── exploits/        exploits copiés (Exploit-DB, placard à CVE) et tes scripts de l'atelier
 │   ├── revshell/        payload servi par « ⚡ Tout préparer »
 │   ├── files/           fichiers du hub de transfert
 │   ├── loot/            fichiers rapatriés de la cible
@@ -1175,6 +1180,7 @@ Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace
 │   ├── rapports/        rapports du pilote automatique
 │   └── jobs/            sortie brute de chaque outil + fichiers écrits (zip BloodHound, rapport Prowler…)
 ├── sauvegardes/<cible>/ sessions sauvegardées : un .zip daté par sauvegarde + son résumé (.json)
+├── placard/             PoC GitHub rangés par toi, communs à toutes les cibles
 ├── ai.json              mode IA : fournisseur, modèle, clé API (droits 600)
 ├── tools.d/             tes outils et playbooks
 ├── checks.d/            tes commandes de vérification de CVE
@@ -1243,6 +1249,7 @@ chocoscan/
 ├── webapps.py      applis web avec version (WhatWeb, httpx, chocoscan webver) pour leurs CVE
 ├── checks.yaml     commandes de vérification des CVE connues
 ├── exploits.py     script de vérification, copie des exploits Exploit-DB
+├── placard.py      placard à CVE : recherche et rangement de PoC GitHub
 ├── hashes.py       type de hash et mode hashcat
 ├── osint.py        scope OSINT, identifiants, SPF/DMARC, infrastructure, métadonnées
 ├── osinttools.py   chocoscan osint-mail | osint-ip | osint-meta

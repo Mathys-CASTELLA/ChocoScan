@@ -1417,7 +1417,7 @@ function render({ keep = false } = {}) {
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
   if (pbs.length && QUIET.has(S.state.mode))
     $("#phase-actions").append(h("p", { class: "muted small" }, `${MODE_BTN[S.state.mode]} : les playbooks tournent lentement et sautent les outils bruyants (nmap vuln, nikto, hydra…).`));
-  if (S.phase === "exploits") $("#extra").append(findingsBlock(["manuel", "nuclei", "cve", "searchsploit", "nmap"]), accessPlanPanel(), exploitsPanel(), scriptsBlock());
+  if (S.phase === "exploits") $("#extra").append(findingsBlock(["manuel", "nuclei", "cve", "searchsploit", "nmap"]), accessPlanPanel(), placardPanel(), exploitsPanel(), scriptsBlock());
   const nCve = S.state.findings.filter((f) => f.source === "cve" && (f.confidence === "probable" || f.confidence === "confirmé")).length;
   if (S.phase === "recon" && nCve)
     $("#phase-actions").append(h("p", { class: "hint" }, `${nCve} CVE probable(s) ou confirmée(s) sur les versions détectées. `,
@@ -3709,6 +3709,8 @@ function scriptButtons(f) {
         `verif-${f.cve}-${f.host}-${f.port}.sh`) }, "⬇ Vérification .sh") : null,
     f.source === "cve" ? h("button", { class: "ghost small", title: "Choisir et adapter l'exploit : modules Metasploit prêts à coller, exploits publics à copier",
       onclick: () => accessDialog(f) }, "🎯 Adapter l'exploit") : null,
+    f.source === "cve" && f.cve ? h("button", { class: "ghost small", title: "PoC de cette CVE : ton placard, et la recherche sur GitHub",
+      onclick: () => placardDialog(f) }, "🗄️ PoC GitHub") : null,
     ids.map((id) => h("button", { class: "ghost small", title: "Copier l'exploit depuis Exploit-DB (copie locale de searchsploit) dans le workspace",
       onclick: () => fetchExploit(id) }, `⬇ Exploit EDB-${id}`)));
 }
@@ -3758,6 +3760,8 @@ async function accessDialog(f) {
   if (!adv.msf.length && !others.length) {
     blocks.push(h("p", { class: "muted" }, "Aucun exploit candidat repéré pour cette faille. Vérifie-la (bouton Vérification), ou cherche à la main sur la page du NVD."));
   }
+  blocks.push(h("div", { class: "row left" },
+    h("button", { class: "ghost small", onclick: () => placardDialog(f) }, "🗄️ Chercher un PoC sur GitHub")));
   blocks.push(h("p", { class: "muted small" }, "ChocoScan n'exécute rien tout seul : ouvrir msfconsole ou lancer un script récupéré reste un clic de plus, et « run » (ou l'exécution) est toujours le tien."));
   $("#xpl-body").replaceChildren(...blocks);
 }
@@ -3790,7 +3794,7 @@ async function fetchExploit(id) {
 
 async function showExploit(info) {
   const dlg = $("#dlg-exploit");
-  $("#xpl-title").textContent = `Exploit EDB-${info.edb} : ${info.name}`;
+  $("#xpl-title").textContent = info.source ? `PoC GitHub : ${info.name}` : info.edb ? `Exploit EDB-${info.edb} : ${info.name}` : `Script : ${info.name}`;
   let code = "";
   try { code = await api(`/api/workspaces/${S.ws}/exploits/${encodeURIComponent(info.name)}`); }
   catch (e) { code = e.message; }
@@ -3808,7 +3812,8 @@ async function showExploit(info) {
       h("button", { class: "ghost small", onclick: () => copy(info.path) }, "Copier le chemin"),
       h("button", { class: "ghost small", title: "Repérer les valeurs à régler (RHOST, LPORT, URL…) avec les valeurs suggérées depuis le workspace",
         onclick: () => adaptExploit(info.name, adaptBox) }, "🎯 Adapter à la cible"),
-      info.url ? h("a", { href: info.url, target: "_blank", rel: "noreferrer", class: "small" }, "Page Exploit-DB") : null),
+      info.url ? h("a", { href: info.url, target: "_blank", rel: "noreferrer", class: "small" }, info.source ? `${info.source} ↗` : "Page Exploit-DB") : null),
+    info.source ? h("p", { class: "hint small" }, POC_WARNING) : null,
     adaptBox,
     h("div", { class: "row left" }, h("span", { class: "muted small" }, "Lancer :"), runInterp, runArgs, runBtn),
     h("pre", { class: "xpl-code" }, code));
@@ -3887,6 +3892,141 @@ function accessPlanPanel() {
   return box;
 }
 
+// ── Placard à CVE : PoC GitHub gardés pour toutes les cibles ──────────────────
+const POC_WARNING = "⚠ Personne n'a relu ce code avant toi, et de faux PoC piégés visent les pentesters : lis-le en entier (base64, exec, curl | sh, dépendances inconnues…) avant de le lancer, de préférence dans une VM.";
+
+function placardDialog(f) {
+  $("#xpl-title").textContent = `PoC GitHub — ${f.cve}`;
+  $("#xpl-body").replaceChildren(placardBox(f.cve));
+  if (!$("#dlg-exploit").open) $("#dlg-exploit").showModal();
+}
+
+function placardPanel() {
+  return h("div", { class: "panel", id: "placard" }, h("h3", {}, "🗄️ Placard à CVE"),
+    h("p", { class: "muted small" }, "Exploit-DB n'a pas tout : cherche un PoC sur GitHub, ou colle le lien de celui que tu as trouvé. Il est téléchargé et rangé ici, pour toutes tes cibles. Rien n'est exécuté."),
+    placardBox(""));
+}
+
+/** Recherche GitHub, ajout par lien et contenu du placard ; `cve` limite le tout à une CVE. */
+function placardBox(cve) {
+  const results = h("div", {}), list = h("div", {});
+  const busy = async (btn, label, fn) => {
+    const was = btn.textContent;
+    btn.disabled = true; btn.textContent = label;
+    try { return await fn(); } catch (e) { toast(e.message, true); return null; }
+    finally { btn.disabled = false; btn.textContent = was; }
+  };
+  const store = async (btn, body) => {
+    const e = await busy(btn, "Téléchargement…", () => api("/api/placard", { method: "POST", body }));
+    if (!e) return false;
+    toast(e.updated ? `${e.name} mis à jour dans le placard` : `${e.name} rangé dans le placard`);
+    if (cve && !e.cves.includes(cve)) toast(`${e.name} est rangé, mais pas pour ${cve}`, true);
+    await changed();
+    return true;
+  };
+
+  // Recherche
+  const q = h("input", { class: "grow", value: cve, placeholder: "CVE-2021-41773 ou « vsftpd 2.3.4 »", "aria-label": "Recherche GitHub", spellcheck: "false" });
+  const go = h("button", { class: "small" }, "🔎 Chercher sur GitHub");
+  const result = (r, id) => {
+    const btn = h("button", { class: "small", disabled: r.saved }, r.saved ? "✓ Rangé" : "+ Ranger");
+    btn.onclick = async () => {
+      if (await store(btn, { url: r.url, cve: id })) { btn.disabled = true; btn.textContent = "✓ Rangé"; }
+    };
+    return h("li", {}, btn, h("a", { href: r.url, target: "_blank", rel: "noreferrer" }, r.name),
+      h("span", { class: "muted small" }, `★ ${r.stars}${r.updated ? ` · ${r.updated}` : ""}${r.fork ? " · fork" : ""}${r.description ? ` · ${r.description}` : ""}`));
+  };
+  go.onclick = async () => {
+    const res = await busy(go, "Recherche…", () => api(`/api/placard/search?q=${encodeURIComponent(q.value)}`));
+    if (!res) return;
+    const rows = res.results.map((r) => result(r, res.cve || cve));
+    const more = rows.splice(8);
+    results.replaceChildren(
+      h("p", { class: "muted small" }, res.total ? `${res.total} dépôt(s) trouvé(s) pour « ${res.query} », les plus pertinents d'abord. Ouvre le lien pour juger avant de ranger.` : `Aucun dépôt trouvé pour « ${res.query} ».`),
+      ...res.errors.map((e) => h("p", { class: "hint small" }, `Résultats partiels : ${e}`)),
+      h("ul", { class: "xpl-list placard-results" }, rows),
+      ...(more.length ? [h("details", {}, h("summary", {}, `${more.length} autre(s)`), h("ul", { class: "xpl-list placard-results" }, more))] : []));
+  };
+  q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go.click(); } };
+
+  // Ajout à la main
+  const url = h("input", { class: "grow", type: "url", placeholder: "https://github.com/auteur/depot (ou un dossier, un fichier, un gist)", "aria-label": "Lien GitHub", spellcheck: "false" });
+  const cveIn = h("input", { value: cve, placeholder: "CVE (facultatif)", "aria-label": "CVE du PoC", spellcheck: "false" });
+  const note = h("input", { class: "grow", placeholder: "Note : python2, marche sur telle box…", "aria-label": "Note", maxlength: 2000 });
+  const addBtn = h("button", { class: "small" }, "+ Ranger ce lien");
+  addBtn.onclick = async () => {
+    if (!url.value.trim()) return toast("Colle un lien GitHub", true);
+    if (await store(addBtn, { url: url.value, cve: cveIn.value, note: note.value })) { url.value = ""; note.value = ""; cveIn.value = cve; }
+  };
+
+  // Contenu du placard
+  const filter = h("input", { placeholder: "Filtrer : CVE, nom, note…", "aria-label": "Filtrer le placard", spellcheck: "false" });
+  let all = [];
+  const file = (e, f) => h("li", {},
+    h("button", { class: "ghost small", onclick: () => placardFile(e, f.path) }, "Lire"),
+    h("button", { class: "small", title: "Copie ce fichier dans exploits/ de la cible, sans droit d'exécution, pour l'adapter et le lancer",
+      onclick: () => placardCopy(e, f.path) }, "⬇ Copier dans la cible"),
+    h("code", {}, f.path), h("span", { class: "muted small" }, `${(f.size / 1024).toFixed(1)} Ko`));
+  const entry = (e) => h("details", { class: "placard-entry" },
+    h("summary", {}, h("strong", {}, e.cves.length ? e.cves.slice(0, 3).join(", ") + (e.cves.length > 3 ? "…" : "") : "Sans CVE"), ` ${e.name} `,
+      h("span", { class: "muted small" }, `${e.files.length} fichier(s)${e.stars != null ? ` · ★ ${e.stars}` : ""}${e.note ? ` · ${e.note}` : ""}`)),
+    e.description ? h("p", { class: "small" }, e.description) : null,
+    h("div", { class: "row left wrap" },
+      h("a", { href: e.url, target: "_blank", rel: "noreferrer", class: "small" }, "Voir sur GitHub ↗"),
+      h("span", { class: "muted small" }, `rangé ${jWhen(e.added)}${e.commit ? ` · commit ${e.commit.slice(0, 7)}` : ""}${e.skipped ? ` · ${e.skipped} fichier(s) ignoré(s), trop gros ou non pris en charge` : ""}`),
+      h("button", { class: "ghost small", title: "Télécharger la dernière version (les copies dans tes cibles ne changent pas)",
+        onclick: (ev) => store(ev.target, { url: e.url }) }, "Mettre à jour"),
+      h("button", { class: "ghost small danger-text", onclick: async () => {
+        if (!confirm(`Retirer ${e.name} du placard ?`)) return;
+        try { await api(`/api/placard/${e.id}`, { method: "DELETE" }); await changed(); } catch (x) { toast(x.message, true); }
+      } }, "Retirer")),
+    h("ul", { class: "xpl-list" }, e.files.slice(0, 40).map((f) => file(e, f))),
+    e.files.length > 40 ? h("p", { class: "muted small" }, `… et ${e.files.length - 40} autres fichiers (voir le dépôt).`) : null);
+  const draw = () => {
+    const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = all.filter((e) => { const t = [e.name, e.note, e.description, ...e.cves].join(" ").toLowerCase(); return words.every((w) => t.includes(w)); });
+    list.replaceChildren(
+      h("h4", {}, cve ? `Dans ton placard pour ${cve} (${all.length})` : `Dans ton placard (${all.length})`),
+      all.length > 5 ? filter : "",
+      ...(shown.length ? shown.map(entry) : [h("p", { class: "muted small" }, all.length ? "Rien ne correspond au filtre." : "Vide pour l'instant.")]));
+  };
+  filter.oninput = () => { draw(); filter.focus(); };
+  const load = async () => {
+    try { all = await api(`/api/placard${cve ? `?cve=${encodeURIComponent(cve)}` : ""}`); draw(); } catch (e) { toast(e.message, true); }
+  };
+  // Depuis la fenêtre d'une CVE, le panneau de l'onglet (derrière) doit suivre
+  const changed = async () => { await load(); if (cve && $("#placard")) $("#placard").replaceWith(placardPanel()); };
+  load();
+  return h("div", { class: "placard" },
+    h("div", { class: "row left wrap" }, q, go), results,
+    h("div", { class: "row left wrap" }, url, cveIn), h("div", { class: "row left wrap" }, note, addBtn),
+    list);
+}
+
+async function placardFile(e, path) {
+  let code;
+  try { code = await api(`/api/placard/${e.id}/file?path=${encodeURIComponent(path)}`); }
+  catch (x) { return toast(x.message, true); }
+  if (typeof code !== "string") code = JSON.stringify(code, null, 2);
+  $("#xpl-title").textContent = `${e.name} : ${path}`;
+  $("#xpl-body").replaceChildren(
+    h("p", { class: "hint small" }, POC_WARNING),
+    h("div", { class: "row left" },
+      h("button", { class: "small", onclick: () => placardCopy(e, path) }, "⬇ Copier dans la cible"),
+      h("a", { href: e.url, target: "_blank", rel: "noreferrer", class: "small" }, "Voir sur GitHub ↗")),
+    h("pre", { class: "xpl-code" }, code));
+  if (!$("#dlg-exploit").open) $("#dlg-exploit").showModal();
+}
+
+async function placardCopy(e, path) {
+  try {
+    const info = await api(`/api/workspaces/${S.ws}/placard`, { method: "POST", body: { id: e.id, path } });
+    toast(info.kept ? `${info.name} est déjà dans la cible : ta version est gardée` : `${info.name} copié dans la cible`);
+    await showExploit(info);
+    if (S.phase === "exploits") render();
+  } catch (x) { toast(x.message, true); }
+}
+
 function exploitsPanel() {
   const box = h("div", { class: "panel" });
   api(`/api/workspaces/${S.ws}/exploits`).then((files) => {
@@ -3895,7 +4035,7 @@ function exploitsPanel() {
       h("ul", { class: "xpl-list" }, files.map((x) => h("li", {},
         h("button", { class: "ghost small", onclick: () => showExploit(x) }, "Voir"),
         h("code", {}, x.name), h("span", { class: "muted small" }, ` ${(x.size / 1024).toFixed(1)} Ko`),
-        x.url ? h("a", { href: x.url, target: "_blank", rel: "noreferrer", class: "small" }, ` EDB-${x.edb}`) : null))));
+        x.url ? h("a", { href: x.url, target: "_blank", rel: "noreferrer", class: "small" }, x.source ? ` ${x.source}` : ` EDB-${x.edb}`) : null))));
   }).catch(() => box.remove());
   return box;
 }

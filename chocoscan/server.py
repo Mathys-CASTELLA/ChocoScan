@@ -41,7 +41,7 @@ from chocoscan import ai as ai_mod
 from chocoscan import overview as overview_mod
 from chocoscan import mission as mission_mod
 from chocoscan import ratelimit
-from chocoscan import access, adpaths, autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, kerberos_clock, scopeimport, toolinstall, webtools, wifi, wordlists
+from chocoscan import access, adpaths, autopilot, codec, dashboard, exploits, filehub, hostsfile, installer, kerberos, kerberos_clock, placard, scopeimport, toolinstall, webtools, wifi, wordlists
 from chocoscan import clienterrors, cloud, defaultcreds, fuzzext, loot as loot_mod, osint, postexploit, repeater, sessions, winsupport
 from chocoscan import pivot as pivot_mod
 from chocoscan import shells as shells_mod
@@ -279,6 +279,17 @@ class WordlistDownload(BaseModel):
 
 class ExploitRequest(BaseModel):
     edb: str
+
+
+class PlacardAdd(BaseModel):
+    url: str
+    cve: str = ""
+    note: str = ""
+
+
+class PlacardCopy(BaseModel):
+    id: str
+    path: str
 
 
 class VerifyRequest(BaseModel):
@@ -1986,6 +1997,71 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             raise HTTPException(404, "Fichier introuvable")
         return {"ok": True}
 
+    # ── Placard à CVE (PoC GitHub, commun à toutes les cibles) ───────────────
+    @app.get("/api/placard", dependencies=[api])
+    def placard_list(cve: str = ""):
+        try:
+            return placard.entries(cve)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/placard/search", dependencies=[api])
+    def placard_search(q: str):
+        """Cherche des dépôts GitHub pour une CVE ou un produit. Ne télécharge aucun code."""
+        try:
+            return placard.search(q)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except OSError as e:
+            raise HTTPException(502, f"GitHub injoignable : {e}")
+
+    @app.post("/api/placard", dependencies=[api])
+    def placard_add(body: PlacardAdd):
+        """Télécharge un dépôt, un dossier, un fichier ou un gist et le range. N'exécute rien."""
+        try:
+            return placard.add(body.url, body.cve, body.note)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except OSError as e:
+            raise HTTPException(502, f"Téléchargement impossible : {e}")
+
+    @app.get("/api/placard/{entry_id}/file", dependencies=[api], response_class=PlainTextResponse)
+    def placard_file(entry_id: str, path: str):
+        try:
+            return placard.read(entry_id, path)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except FileNotFoundError:
+            raise HTTPException(404, "Fichier introuvable")
+
+    @app.delete("/api/placard/{entry_id}", dependencies=[api])
+    def placard_remove(entry_id: str):
+        try:
+            placard.remove(entry_id)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except FileNotFoundError:
+            raise HTTPException(404, "PoC introuvable dans le placard")
+        return {"ok": True}
+
+    @app.post("/api/workspaces/{name}/placard", dependencies=[api])
+    def placard_copy(name: str, body: PlacardCopy):
+        """Copie un fichier du placard dans `exploits/` de la cible, sans droit d'exécution."""
+        ws = ws_or_404(name)
+        try:
+            info = placard.copy_to(ws, body.id, body.path)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except FileNotFoundError:
+            raise HTTPException(404, "Fichier introuvable")
+        if info.get("kept"):
+            return info
+        ws.update(lambda st: journal_mod.add_entry(
+            st, "note", f"PoC GitHub copié : {info['name']} ({info['source']})",
+            detail=f"{info['path']}\n{info['url']}", phase="exploits"))
+        jobs.publish({"type": "state", "workspace": ws.name})
+        return info
+
     async def _run_script_job(ws, st, filename: str, args: str, interpreter: str) -> dict:
         """Lance un script du workspace comme un job (sans shell, routé par le pivot si actif) —
         partagé par l'Atelier Scripts et « Tenter l'accès » (même geste, exploit EDB ou non)."""
@@ -2139,8 +2215,9 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         lhost, lport = _access_lhost_lport(st)
         if not port:                    # l'interface ne le donne pas : celui de la faille qui cite cet EDB
             edb = exploits.describe(exploits.exploit_dir(ws) / filename)["edb"]
+            cves = (exploits.origins(ws).get(filename) or {}).get("cves", [])      # ou la CVE du PoC GitHub
             f = next((f for f in access.rank(st.findings)
-                      if edb and edb in exploits.edb_ids(f.exploit, f.detail)), None)
+                      if f.cve in cves or (edb and edb in exploits.edb_ids(f.exploit, f.detail))), None)
             if f:
                 host, port = host or f.host, f.port or 0
         ctx = access.AdaptContext(
