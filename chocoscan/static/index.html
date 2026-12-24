@@ -38,14 +38,19 @@
       <button id="repeater-btn" class="ghost" title="Repeater HTTP : envoyer une requête à la main, lire la réponse, modifier et renvoyer (dans le scope)">🔁 Repeater</button>
       <button id="codec-btn" class="ghost" title="Décodeur / Encodeur rapide : Base64, PowerShell UTF-16LE, URL, Hex, JWT, ViewState, hash, timestamp">🧪 Décodeur</button>
       <span id="ws-info" class="muted"></span>
+      <button id="target-edit" class="ghost small" hidden title="La box a redémarré avec une autre IP ?">✎ IP cible</button>
+      <button id="ip-chip" class="ghost small" hidden title="Ton IP (LHOST), reprise dans les commandes. Clic pour la choisir."></button>
       <button id="hosts-chip" class="ghost small chip-warn" hidden title="Noms d'hôte trouvés et /etc/hosts"></button>
       <div id="mode-switch" class="seg" title="Vitesse et discrétion des outils pour cette cible"></div>
       <button id="quest-toggle" class="ghost small ai-toggle" title="Mode quête : la prochaine étape à essayer et pourquoi. Coupe-le pour faire la box sans aide.">🗺️ Quêtes</button>
       <button id="ai-toggle" class="ghost small ai-toggle" title="Mode IA : l'IA de ton choix (Claude, Gemini, DeepSeek ou modèle local) analyse les résultats et propose la suite. S'ajoute au mode choisi.">🤖 Mode IA</button>
       <button id="remote-btn" class="ghost small" title="Ouvrir un accès réseau temporaire pour suivre le scan depuis un téléphone ou un autre appareil">📱 Suivre ailleurs</button>
+      <button id="alerts-btn" class="ghost small" aria-label="Alertes"></button>
       <button id="prefs-btn" class="ghost small" title="Personnaliser la couleur d'accent, la police, la taille du texte et les bordures">🎨 Apparence</button>
     </div>
   </header>
+
+  <div id="ip-banner" class="ip-banner" hidden></div>
 
   <main id="app" hidden>
     <section class="left">
@@ -205,6 +210,11 @@
     <div id="xpl-body"></div>
   </dialog>
 
+  <dialog id="dlg-ip">
+    <div id="ip-body"></div>
+    <div class="row"><button class="ghost" onclick="document.getElementById('dlg-ip').close()">Fermer</button></div>
+  </dialog>
+
   <dialog id="dlg-hosts" class="wide">
     <div id="hosts-body"></div>
     <div class="row"><button class="ghost" onclick="document.getElementById('dlg-hosts').close()">Fermer</button></div>
@@ -296,6 +306,9 @@
   <script src="/static/js/ai.js"></script>
   <script src="/static/js/remote.js"></script>
   <script src="/static/js/prefs.js"></script>
+  <script src="/static/js/lhost.js"></script>
+  <script src="/static/js/retarget.js"></script>
+  <script src="/static/js/alerts.js"></script>
   <script src="/static/js/start.js"></script>
 </body>
 </html>

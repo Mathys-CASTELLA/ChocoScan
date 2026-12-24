@@ -815,6 +815,11 @@ button.install { background: var(--warn); color: var(--on-status); }
 
 /* Noms d'hôte et /etc/hosts */
 button.ghost.chip-warn { border: 1px solid var(--warn); color: var(--warn); }
+.ip-banner { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .45rem .9rem; font-size: .85rem;
+  background: color-mix(in srgb, var(--warn) 14%, var(--panel2)); border-bottom: 1px solid var(--warn); }
+.ip-banner[hidden] { display: none; }
+#ip-body form { display: flex; flex-direction: column; gap: .6rem; min-width: min(26rem, 80vw); }
+#ip-body input[hidden] { display: none; }
 .hosts-best { display: flex; align-items: center; gap: .8rem; padding: .6rem .8rem; margin: .4rem 0 .8rem;
   border: 1px solid var(--accent-border); background: var(--accent-soft); border-radius: var(--radius); }
 .hosts-table { width: 100%; border-collapse: collapse; margin: .4rem 0; }

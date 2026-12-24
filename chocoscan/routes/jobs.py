@@ -37,6 +37,11 @@ class RunRequest(BaseModel):
     force: bool = False                 # lancer un outil bruyant en mode réel
 
 
+# Variables « fichier rapatrié de la cible » : noms cherchés dans loot/
+LOOT_FILES = {"sam_file": ("sam.save", "SAM", "sam"), "system_file": ("system.save", "SYSTEM", "system"),
+              "shadow_file": ("shadow", "shadow.txt"), "systeminfo_file": ("systeminfo.txt",)}
+
+
 def register(app: FastAPI, ctx: Context) -> None:
     api, ws_or_404, jobs = ctx.api, ctx.ws_or_404, ctx.jobs
 
@@ -65,7 +70,10 @@ def register(app: FastAPI, ctx: Context) -> None:
             kind = req.tool.removeprefix("defaultcreds-")
             if kind in defaultcreds.HYDRA_CREDS:
                 ctx[f"defaultcreds_{kind}"] = str(defaultcreds.ensure_combo_file(ws.dir, kind))
-        ctx.update({k: v for k, v in req.values.items() if v is not None and k not in AUTO_VARS})
+        for var, names in LOOT_FILES.items():          # fichiers rapatriés de la cible : déjà remplis
+            ctx[var] = next((str(ws.dir / "loot" / n) for n in names if (ws.dir / "loot" / n).is_file()), "")
+        ctx.update({k: v for k, v in req.values.items()
+                    if v is not None and k not in AUTO_VARS and (v or k not in LOOT_FILES)})
         # Un spray sur la wordlist géante par défaut verrouillerait des comptes au hasard
         generic = wordlists.entry_for_path(ctx.get("wordlist_users", ""))
         if req.tool == "nxc-spray" and (ctx.get("wordlist_users") == load_registry().defaults.get("wordlist_users")
@@ -171,6 +179,9 @@ def register(app: FastAPI, ctx: Context) -> None:
         except KeyError as e:
             raise HTTPException(404, str(e))
         values = resolve_values(ws, req)
+        empty = [LOOT_FILES[v][0] for v in tool.variables if v in LOOT_FILES and not values[v]]
+        if empty and not req.preview:
+            raise HTTPException(400, f"Indique le chemin du fichier : {', '.join(empty)} (rapatrié de la cible)")
         if "http_port" in tool.variables:
             # Le port voulu (défaut ou saisi) peut déjà être pris, souvent par l'interface
             # elle-même (chocoscan gui) ou un autre serveur déjà lancé : on bascule sur le

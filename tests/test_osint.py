@@ -29,8 +29,8 @@ def test_osint_phase_first_and_tools():
     assert list(reg.phases)[0] == "osint" and reg.phases["osint"] == "OSINT"
     ids = [t.id for t in reg.tools.values() if t.phase == "osint"]
     assert ids == ["osint-harvester", "osint-mail", "osint-trufflehog", "osint-ip", "osint-meta", "osint-crosslinked",
-                   "osint-names-scrape", "osint-spiderfoot", "osint-holehe"]
-    assert reg.tools["osint-crosslinked"].nobounty
+                   "osint-names-scrape", "osint-spiderfoot", "osint-holehe", "osint-whois", "osint-dnsrecon", "osint-sherlock"]
+    assert reg.tools["osint-crosslinked"].nobounty and reg.tools["osint-sherlock"].nobounty
     assert reg.tools["osint-holehe"].nobounty and reg.tools["osint-holehe"].to_dict()["nobounty"]
     assert not reg.tools["osint-harvester"].nobounty
 

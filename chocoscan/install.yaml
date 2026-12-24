@@ -124,4 +124,10 @@ impacket-psexec: {apt: impacket-scripts, pipx: impacket}
 impacket-wmiexec: {apt: impacket-scripts, pipx: impacket}
 impacket-smbexec: {apt: impacket-scripts, pipx: impacket}
 impacket-smbserver: {apt: impacket-scripts, pipx: impacket}
-
+whois: {apt: whois}
+dnsrecon: {apt: dnsrecon, pipx: dnsrecon}
+sherlock: {apt: sherlock, pipx: sherlock-project}
+commix: {apt: commix}                          # le « commix » de PyPI est un autre projet
+dalfox: {apt: dalfox, github: "https://github.com/hahwul/dalfox"}
+socat: {apt: socat}
+wes: {pipx: wesng}

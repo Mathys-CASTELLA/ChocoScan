@@ -36,7 +36,7 @@ function revshellBlock() {
         h("pre", { class: "preview" }, s.cmd))));
       if (save && ws && val !== (S.state?.lhost || "")) {
         api(`/api/workspaces/${ws}`, { method: "PATCH", body: { lhost: val } })
-          .then(() => { if (S.ws === ws && S.state) S.state.lhost = val; })
+          .then(() => { if (S.ws === ws && S.state) { S.state.lhost = val; refreshIp(); } })
           .catch(() => {});
       }
     } catch (e) { list.replaceChildren(h("p", { class: "error" }, e.message)); }

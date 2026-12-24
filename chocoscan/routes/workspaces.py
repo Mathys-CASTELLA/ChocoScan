@@ -6,12 +6,12 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, SecretStr
 
 from chocoscan import (cloud, dashboard, hostsfile, journal as journal_mod, mission as mission_mod, osint, overview as
-                       overview_mod, proofs as proofs_mod, wifi)
+                       overview_mod, proofs as proofs_mod, sessions, wifi)
 from chocoscan.registry import load_registry, MODES
 from chocoscan.report import to_markdown
 from chocoscan.routes.context import Context
 from chocoscan.workspace import (all_users, apply_domain, check_target_not_excluded, only_new_findings,
-                                 validate_header, validate_host, validate_scope_entry, Workspace)
+                                 retarget, validate_header, validate_host, validate_scope_entry, Workspace)
 
 
 class NewWorkspace(BaseModel):
@@ -44,6 +44,7 @@ class HostsApply(BaseModel):
 
 
 class WorkspacePatch(BaseModel):
+    target: str | None = None
     notes: str | None = None
     domain: str | None = None
     scope: list[str] | None = None
@@ -215,6 +216,27 @@ def register(app: FastAPI, ctx: Context) -> None:
         ws.update(apply)
         return {"added": added, "scope": ws.load().scope}
 
+    def change_target(ws: Workspace, value: str, exclude: list[str] | None) -> None:
+        """La box a redémarré avec une autre IP : tout suit, après une sauvegarde."""
+        try:
+            new = validate_host(value)
+            st = ws.load()
+            check_target_not_excluded(new, st.exclude if exclude is None else exclude)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        old = st.target
+        if new == old:
+            return
+        if jobs.busy(ws.name) or any(r.workspace == ws.name and r.status == "running" for r in ctx.runner.runs.values()):
+            raise HTTPException(409, "Arrête d'abord ce qui tourne sur cette cible (jobs, listeners, playbooks)")
+        sessions.save(ws, f"Avant le changement d'adresse ({old} devient {new})", auto=True)
+
+        def move(st):
+            retarget(st, new)
+            journal_mod.add_entry(st, "note", f"Nouvelle adresse de la cible : {new}", detail=f"Avant : {old}")
+        ws.update(move)
+        ws.retarget_endpoints(old, new)
+
     @app.patch("/api/workspaces/{name}", dependencies=[api])
     def patch_ws(name: str, body: WorkspacePatch):
         ws = ws_or_404(name)
@@ -223,6 +245,7 @@ def register(app: FastAPI, ctx: Context) -> None:
             scope = [validate_scope_entry(s) for s in body.scope] if body.scope is not None else None
             exclude = [validate_scope_entry(s) for s in body.exclude] if body.exclude is not None else None
             header = validate_header(body.header) if body.header is not None else None
+            lhost = validate_host(body.lhost) if body.lhost and body.lhost.strip() else body.lhost and ""
             if exclude:
                 check_target_not_excluded(ws.load().target, exclude)
         except ValueError as e:
@@ -267,7 +290,7 @@ def register(app: FastAPI, ctx: Context) -> None:
             if domain is not None:
                 apply_domain(st, domain)      # scope + URLs sur le nom (http://box.htb)
             if body.lhost is not None:
-                st.lhost = body.lhost
+                st.lhost = lhost
             if body.mode is not None:
                 st.mode = body.mode
             if exclude is not None:
@@ -284,6 +307,8 @@ def register(app: FastAPI, ctx: Context) -> None:
                 st.osint_scope = osint_scope
         if body.mode is not None and body.mode not in MODES:
             raise HTTPException(400, "Mode : ctf, reel ou bounty")
+        if body.target is not None:
+            change_target(ws, body.target, exclude)
         return ws.update(apply)
 
     @app.get("/api/workspaces/{name}/report.md", dependencies=[api],

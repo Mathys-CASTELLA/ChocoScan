@@ -47,6 +47,16 @@ print("22/tcp open ssh")
 '''
 
 
+def lan_ip() -> str:
+    """L'adresse de cette machine sur son réseau (aucun paquet envoyé)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+    except OSError:
+        return "192.0.2.10"
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -84,6 +94,11 @@ def server(box, tmp_path_factory):
     nmap = bindir / "nmap"
     nmap.write_text(FAKE_NMAP.replace("{python}", sys.executable).replace("{web}", box.rsplit(":", 1)[1]))
     nmap.chmod(0o755)
+    # eth0 garde la vraie adresse (l'accès distant s'y connecte), et un VPN s'y ajoute pour l'alerte LHOST
+    fake_ip = bindir / "ip"
+    fake_ip.write_text(f'#!/bin/sh\ncase "$*" in *addr*) echo "2: eth0    inet {lan_ip()}/24 scope global eth0";\n'
+                       'echo "3: tun0    inet 10.10.14.7/23 scope global tun0";; *) exit 1;; esac\n')
+    fake_ip.chmod(0o755)
     dead = "http://127.0.0.1:9"
     env = {**os.environ, "HOME": str(home), "CHOCOSCAN_HOME": str(home / "data"), "PYTHONUNBUFFERED": "1",
            "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",

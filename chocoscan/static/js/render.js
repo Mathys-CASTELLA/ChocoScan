@@ -219,7 +219,8 @@ function render({ keep = false } = {}) {
     foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock));
   if (S.phase === "post") $("#extra").append(...(questsOn() ? [questsBlock()] : []),
     foldPanel("privesc", "🪜 Triage PrivEsc (Linux & Windows)", "Classer la sortie de sudo -l, linpeas, winPEAS…", privescTriageBlock, true),
-    foldPanel("filehub", "📦 Hub de transfert de fichiers", "Servir tes outils à la cible en HTTP ou SMB", fileHubBlock));
+    foldPanel("filehub", "📦 Hub de transfert de fichiers", "Servir tes outils à la cible en HTTP ou SMB", fileHubBlock),
+    foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock));
   if (S.phase === "enum" && questsOn()) $("#extra").append(questsBlock());
   if (S.phase === "pivot") {
     $("#phase-actions").prepend(foldHint("pivot", "💡 Dans quel ordre monter un pivot",
