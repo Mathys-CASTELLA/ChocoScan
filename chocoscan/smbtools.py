@@ -262,7 +262,7 @@ def add_parsers(sub) -> None:
 def cmd_smb_grab(args) -> None:
     from chocoscan.webtools import load_workspace
 
-    ws, _state = load_workspace(args.ws_dir)
+    ws, state = load_workspace(args.ws_dir)
     auth = auth_args(args.user, args.password, args.guest)
     nt1 = ["-m", "NT1", "--option=client min protocol=NT1"] if args.nt1 else []
     max_bytes = max(1, int(args.max_mb)) * 1024 * 1024
@@ -353,9 +353,13 @@ def cmd_smb_grab(args) -> None:
         print("Pense à y chercher des identifiants : grep -riE 'pass|pwd|secret|user' loot/smb/", flush=True)
     for h in gpp_found:
         print(f"[GPP] cpassword déchiffré ({h['file']}) : user={h['user']} password={h['password']}", flush=True)
-    hits = docsecrets.scan_path(ws.dir / "loot", files=fetched)
+    hosts: set[str] = set()
+    hits = docsecrets.scan_path(ws.dir / "loot", files=fetched, hosts=hosts, domain=state.domain)
     if hits:
         print(f"[+] {len(hits)} mot(s) de passe ou hash(es) lu(s) dans les fichiers :", flush=True)
         docsecrets.report(hits)
+    if hosts:
+        print(f"[+] {len(hosts)} nom(s) d'hôte mentionné(s) dans les fichiers :", flush=True)
+        docsecrets.report([], hosts)
     if not docsecrets.pdftotext() and any(p.suffix.lower() == ".pdf" for p in fetched):
         print("PDF non lus : installe poppler-utils (pdftotext).", flush=True)

@@ -494,6 +494,7 @@ comme les autres applis web reconnues.
 | LDAP d'un DC, `rdp-ntlm-info`, `smb-os-discovery` | le domaine AD et le nom du DC |
 | certificat TLS (`ssl-cert`) | les noms du certificat |
 | ffuf vhosts | chaque vhost (`dev.box.htb`), qui devient aussi une URL à fuzzer |
+| fichiers rapatriés d'un partage SMB | les noms en `.htb`, `.thm`, `.vl`, `.lab` et les sous-domaines du domaine de la cible |
 
 Un bandeau propose **Utiliser le domaine** (scope et URLs mis à jour). La fenêtre **Noms d'hôte
 trouvés** lit `/etc/hosts`, montre ce qui manque ou pointe vers une ancienne IP, et un bouton
@@ -824,6 +825,8 @@ que tu aies vu le code, en restant dans le scope de la mission et sans passer pa
 tire les pistes (sudo, SUID, capabilities, groupes, docker.sock, cron root, ports internes,
 fichiers et dossiers inscriptibles hors de ton compte, et conteneur sous Linux ; privilèges sous
 Windows). Tu peux aussi coller une sortie à la main.
+Sous Linux, un fichier que root utilise (crontab, unité systemd, script de démarrage, règle incron)
+et que ton compte peut modifier passe en tête des pistes, avec la commande pour voir qui l'appelle.
 
 **📦 Hub de transfert de fichiers** : dépose tes outils, sers-les en HTTP ou en SMB, puis copie la
 commande de téléchargement adaptée à la cible ou envoie-la dans le shell actif.
@@ -835,7 +838,8 @@ seule fois. Si rien ne prouve que c'en est un (un MD5 affiché par `cat`, par ex
 **Secrets de l'environnement** (onglet Accès) aide à ramasser les secrets du process compromis
 une fois le shell obtenu, sans tout taper à la main : des boutons Linux/Windows donnent les
 commandes de lecture (variables d'environnement, `/proc/*/environ`, fichiers de config `.env`,
-`config.php`, `settings.py`…, bases SQLite type `langflow.db`, profil Firefox (`logins.json`),
+`config.php`, `settings.py`… et les lignes de mot de passe des configs web, bases SQLite type
+`langflow.db`, profil Firefox (`logins.json`),
 historiques de shell) et, quand un shell tourne, « Lancer » les envoie directement dans la
 console. Colle ensuite la sortie dans « Analyser une sortie » : ChocoScan en extrait les secrets
 probables (clés d'API, jetons GitHub/JWT, clés AWS, URI avec identifiants, clés privées,
@@ -863,14 +867,16 @@ Les lignes de la table `user` de **Gitea/Forgejo** (commande « Comptes Gitea/Fo
 au format hashcat (`-m 10900`) : « Enregistrer » puis « Casser » dans les Identifiants.
 Autres aides : la version de Roundcube est lue dans sa page de connexion, Accès liste aussi les CVE sans
 exploit repéré (recherche de PoC sur GitHub), la sonde signale les processus root lancés hors des dossiers
-système, et un mot de passe enregistré s'ouvre en Basic Auth dans le Repeater.
+système (avec la commande pour lire leur script ou leur version), et un mot de passe enregistré s'ouvre
+en Basic Auth dans le Repeater.
 La sonde signale aussi les tâches cron de root à risque (joker `*`, commande sans chemin complet, script
 relatif), les règles `incron` de root, les variables que `sudo` laisse passer (`env_keep`, `SETENV`) et les
 partages NFS `no_root_squash`.
 
 Les fichiers rapatriés d'un partage SMB sont fouillés automatiquement (texte, Word, Excel, PDF) : les mots de
-passe trouvés arrivent dans les Identifiants. Pour un partage NFS monté ou un autre dossier :
-`chocoscan secrets /mnt/nfs`.
+passe trouvés arrivent dans les Identifiants, et les noms d'hôte mentionnés dans la fenêtre **Noms d'hôte
+trouvés**. Pour un partage NFS monté ou un autre dossier : `chocoscan secrets /mnt/nfs` (il affiche les
+deux).
 
 **Rapatrier un fichier** (onglet Accès) fait revenir un fichier de la cible **par la console du
 shell**, sans ouvrir de port ni installer d'outil : indique son chemin (ex. `langflow.db`), le

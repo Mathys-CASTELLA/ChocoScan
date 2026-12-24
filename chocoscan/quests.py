@@ -144,6 +144,15 @@ def _finding_command(f: dict) -> str:
     if kind == "incron" and len(words_ev) > 2:
         script = shlex.quote(words_ev[2])
         return f"ls -ld {path} {script}; cat {script}"
+    if kind == "writable-trigger" and path:
+        return (f"ls -l {path}; grep -rn -- {path} /etc/crontab /etc/cron.d /etc/systemd/system "
+                "/lib/systemd/system /etc/init.d /etc/incron.d 2>/dev/null")
+    if kind == "root-process":
+        program = f.get("title", "").split(" : ", 1)[-1]
+        prog = shlex.quote(program)
+        if program.endswith((".sh", ".py", ".pl", ".rb", ".js", ".php", ".lua")):
+            return f"ls -l {prog}; cat {prog}"
+        return f"ls -l {prog}; timeout 3 {prog} --version 2>&1 | head -n 5"
     if kind == "suid-perso" and path:
         return f"ls -l {path}; file {path}; strings {path} | head -n 60"
     if kind == "group" and "docker" in title:
