@@ -21,13 +21,14 @@ def test_encart_chemin_d_attaque(page, api, target):
         page.evaluate(f"goTab('{tab}')")
         expect(box.locator(".path-body")).to_be_visible()
     page.evaluate("refreshState()")
-    expect(box.locator(".path-behind")).to_contain_text(interne)
-    expect(box.locator(".path-behind")).to_contain_text("172.31.77.9")
+    expect(box.locator(".chain-node")).to_have_count(4)                     # toi, la machine, la cible liée, l'hôte vu
+    expect(box.locator(".chain-node.seen")).to_contain_text("172.31.77.9")
+    expect(box.locator(".chain-edge.pivot")).to_have_count(1)
 
     title.click()                                                           # un second clic le masque
     expect(box.locator(".path-body")).to_be_hidden()
     title.click()
     box.get_by_role("button", name=interne).click()                         # ouvrir la machine derrière
     page.wait_for_function(f"S.ws === '{interne}' && !!S.state")
-    expect(box.locator(".path-node.current")).to_contain_text(interne)
+    expect(box.locator(".chain-node.current")).to_contain_text(interne)
     expect(box).to_contain_text(target)                                     # la machine de passage est au-dessus
