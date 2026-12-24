@@ -849,6 +849,8 @@ rien n'est envoyé dehors.
 La même analyse reconnaît la version de **Docker, runc et containerd** (`docker --version`,
 `runc --version`, `containerd --version`) : « Ajouter comme cible CVE » lance la recherche NVD
 dessus, alors qu'aucun scan de ports ne les voit.
+Les lignes de la table `user` de **Gitea/Forgejo** (commande « Comptes Gitea/Forgejo ») sont converties
+au format hashcat (`-m 10900`) : « Enregistrer » puis « Casser » dans les Identifiants.
 
 **Rapatrier un fichier** (onglet Accès) fait revenir un fichier de la cible **par la console du
 shell**, sans ouvrir de port ni installer d'outil : indique son chemin (ex. `langflow.db`), le
