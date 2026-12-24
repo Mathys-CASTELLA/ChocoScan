@@ -3,6 +3,10 @@
 Démarre à la demande un second serveur uvicorn sur 0.0.0.0:<port> partageant
 exactement la même application FastAPI (et donc les mêmes jobs, la console
 WebSocket en direct et les workspaces) sans redémarrer la session locale.
+
+Une session déjà suivie à distance peut à son tour donner un QR code. Et quand
+ChocoScan tourne dans une VM en NAT, seul le PC qui l'héberge peut la joindre :
+`windows_relay` donne la commande qui fait passer le téléphone par ce PC.
 """
 
 from __future__ import annotations
@@ -13,6 +17,7 @@ import re
 import secrets
 import socket
 import subprocess
+from pathlib import Path
 from typing import Any
 
 # Interfaces virtuelles / conteneurs rarement joignables depuis un téléphone
@@ -77,6 +82,88 @@ def detect_lan_ips() -> list[dict[str, str]]:
 
     candidates.sort(key=lambda item: (item[0], item[1]["iface"], item[1]["ip"]))
     return [item[1] for item in candidates]
+
+
+# ── Machine virtuelle en NAT ─────────────────────────────────────────────────
+
+# La passerelle d'un NAT est jouée par l'hyperviseur : son adresse MAC le trahit. En mode pont, la
+# passerelle est la vraie box, et le téléphone peut joindre la VM.
+_NAT_MACS = (("00:50:56:", "VMware"), ("00:15:5d:", "Hyper-V ou WSL"),
+             ("52:54:00:12:35:", "VirtualBox"), ("52:55:0a:00:02:", "VirtualBox"))
+_PROC = Path("/proc/net")
+_VENDOR = Path("/sys/class/dmi/id/sys_vendor")
+
+
+def nat_hypervisor() -> str:
+    """Nom de l'hyperviseur si cette machine est une VM derrière son NAT, sinon une chaîne vide."""
+    try:
+        routes = [line.split() for line in (_PROC / "route").read_text().splitlines()[1:]]
+        raw = next(r[2] for r in routes if len(r) > 7 and r[1] == r[7] == "00000000" and r[2] != "00000000")
+        gateway = ".".join(str(b) for b in reversed(bytes.fromhex(raw)))
+        arp = [line.split() for line in (_PROC / "arp").read_text().splitlines()[1:]]
+    except (OSError, ValueError, StopIteration):
+        return ""
+    mac = next((a[3].lower() for a in arp if len(a) > 3 and a[0] == gateway), "")
+    for prefix, name in _NAT_MACS:
+        if mac.startswith(prefix):
+            return name
+    if gateway == "10.0.2.2":
+        return "VirtualBox"
+    if mac in ("", "00:00:00:00:00:00") and gateway.endswith(".2"):       # pas encore vue : le .2 de VMware
+        try:
+            return "VMware" if "vmware" in _VENDOR.read_text().lower() else ""
+        except OSError:
+            return ""
+    return ""
+
+
+ORIGIN_RE = re.compile(r"(https?)://([A-Za-z0-9][A-Za-z0-9.-]{0,120})(?::(\d{1,5}))?")
+
+# L'adresse du PC sur le réseau de la maison : la carte active qui a une passerelle (pas celles des VM)
+_PS_LAN_IP = ("$ip=@((Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } | "
+              "Sort-Object { $_.NetIPv4Interface.InterfaceMetric } | Select-Object -First 1).IPv4Address.IPAddress)[0]")
+
+
+def _elevated(command: str) -> str:
+    """Lance `command` dans un PowerShell administrateur : Windows demande une confirmation."""
+    return f'Start-Process powershell -Verb RunAs -Wait -ErrorAction Stop -ArgumentList "-NoProfile -Command {command}"'
+
+
+def windows_relay(host: str, port: int, fragment: str) -> str:
+    """
+    Commande PowerShell à coller sur le PC qui voit la VM : ce qui arrive sur son adresse du réseau
+    local part vers `host`, le pare-feu laisse passer ce port pour ce réseau seulement, et la page
+    s'ouvre à la nouvelle adresse, celle que le téléphone peut joindre.
+    """
+    relay = (f"netsh interface portproxy add v4tov4 listenaddress=$ip listenport={port} connectaddress={host} connectport={port}; "
+             "Remove-NetFirewallRule -DisplayName ChocoScan -ErrorAction SilentlyContinue; "
+             "New-NetFirewallRule -DisplayName ChocoScan -Direction Inbound -Action Allow -Protocol TCP "
+             f"-LocalPort {port} -RemoteAddress LocalSubnet")
+    return (f"{_PS_LAN_IP}; if ($ip) {{ try {{ {_elevated(relay)}; "
+            f"Start-Process \"http://${{ip}}:{port}/#{fragment}&qr\" }} catch {{ \"Relais annulé : $_\" }} }} "
+            "else { 'Aucun réseau trouvé sur ce PC' }")
+
+
+def windows_unrelay(port: int) -> str:
+    """Retire le relais et la règle de pare-feu."""
+    return (f"{_PS_LAN_IP}; " + _elevated(
+        f"netsh interface portproxy delete v4tov4 listenaddress=$ip listenport={port}; Remove-NetFirewallRule -DisplayName ChocoScan"))
+
+
+def _fragment(token: str, workspace: str) -> str:
+    return f"t={token}" + (f"&ws={workspace}" if workspace else "")
+
+
+def share(origin: str, token: str, workspace: str = "") -> dict:
+    """QR code et relais Windows pour une adresse choisie (celle de la page ouverte, le plus souvent)."""
+    m = ORIGIN_RE.fullmatch(origin.strip().rstrip("/"))
+    port = int(m.group(3) or (443 if m.group(1) == "https" else 80)) if m else 0
+    if not 1 <= port <= 65535:
+        raise ValueError("Adresse invalide (exemple : 192.168.1.20:8001)")
+    fragment = _fragment(token, workspace)
+    url = f"{m.group(0)}/#{fragment}"
+    return {"url": url, "qr_svg": qr_svg(url), "relay": windows_relay(m.group(2), port, fragment),
+            "unrelay": windows_unrelay(port)}
 
 
 def find_free_port(preferred: int = 8001, host: str = "0.0.0.0") -> int:
@@ -444,6 +531,13 @@ class RemoteFollower:
         self._sync_alive()
         return bool(self.active and self.token and candidate and same_token(candidate, self.token))
 
+    def shared_token(self) -> str:
+        """Jeton à donner à un autre appareil. Vide tant que l'accès réseau est coupé."""
+        self._sync_alive()
+        if self.already_exposed:
+            return self.token or self.main_token
+        return (self.token or "") if self.active else ""
+
     async def start(self, app: Any, *, port: int | None = None, read_only: bool = False) -> dict:
         async with self._lock:
             self.read_only = bool(read_only)
@@ -512,15 +606,16 @@ class RemoteFollower:
                     task.cancel()
             return self.status()
 
-    def status(self) -> dict:
+    def status(self, workspace: str = "") -> dict:
+        """`workspace` : cible à ouvrir sur l'autre appareil."""
         self._sync_alive()
         ips = detect_lan_ips()
         port = self.port if self.port is not None else find_free_port(self.main_port + 1, self.host)
-        active_token = (self.token or self.main_token) if self.already_exposed else (self.token or "")
+        active_token = self.shared_token()
         urls = []
         if self.active and active_token:
             for item in ips:
-                url = f"http://{item['ip']}:{port}/#t={active_token}"
+                url = f"http://{item['ip']}:{port}/#{_fragment(active_token, workspace)}"
                 urls.append({
                     **item,
                     "url": url,
@@ -533,6 +628,7 @@ class RemoteFollower:
             "port": port,
             "read_only": self.read_only,
             "command": f"chocoscan gui --host 0.0.0.0 --port {port} --no-browser",
+            "nat": nat_hypervisor(),
             "ips": ips,
             "urls": urls,
             "primary_url": urls[0]["url"] if urls else "",

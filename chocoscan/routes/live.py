@@ -40,8 +40,8 @@ def register(app: FastAPI, ctx: Context) -> None:
 
     # ── Suivi depuis un autre appareil (réseau local) ─────────────────────────
     @app.get("/api/remote", dependencies=[api])
-    def remote_status(x_token: str = Header(default="")):
-        return {**remote.status(), "is_remote_client": remote.is_remote_token(x_token)}
+    def remote_status(ws: str = "", x_token: str = Header(default="")):
+        return {**remote.status(ctx.ws_or_404(ws).name if ws else ""), "is_remote_client": remote.is_remote_token(x_token)}
 
     @app.post("/api/remote/start", dependencies=[Depends(local_only)])
     async def remote_start(body: RemoteStartBody):
@@ -56,6 +56,17 @@ def register(app: FastAPI, ctx: Context) -> None:
     @app.post("/api/remote/stop", dependencies=[Depends(local_only)])
     async def remote_stop():
         return {**await remote.stop(), "is_remote_client": False}
+
+    @app.get("/api/remote/share", dependencies=[api])
+    def remote_share(origin: str, ws: str = "", x_token: str = Header(default="")):
+        """QR code vers une adresse donnée. Le jeton est celui de l'accès réseau : jamais celui de la session locale."""
+        shared = x_token if remote.is_remote_token(x_token) else remote.shared_token()
+        if not shared:
+            raise HTTPException(409, "Active d'abord le suivi sur un autre appareil")
+        try:
+            return remote_mod.share(origin, shared, ctx.ws_or_404(ws).name if ws else "")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     # ── Temps réel ────────────────────────────────────────────────────────────
     @app.websocket("/ws")

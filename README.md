@@ -331,6 +331,13 @@ les couleurs ANSI restent lisibles.
 **📱 Suivre ailleurs.** Ouvre un accès temporaire sur le réseau local (URL et **QR code** pour un
 téléphone ou une tablette), avec un mode **lecture seule**. **Couper l'accès distant** ferme le
 port et révoque le jeton. Seulement sur un réseau de confiance (Wi-Fi maison, Tailscale).
+Une session déjà suivie sur un PC donne à son tour un **QR code** pour le téléphone, qui ouvre la même
+cible avec les mêmes droits.
+
+*VM en NAT.* Seul le PC qui héberge la VM peut la joindre, pas ton téléphone. Suis la session sur ce PC, clique sur
+**📱 QR code**, puis colle dans PowerShell la commande proposée : Windows relaie alors le port (`netsh portproxy`), ouvre
+ce port dans son pare-feu pour le réseau local seulement, et rouvre la session à une adresse que le téléphone peut
+scanner. Une deuxième commande retire le relais et la règle de pare-feu.
 
 **🗺 Vue d'ensemble.** Toutes les cibles de la session : totaux (jobs en cours, user / root,
 résultats critiques, primes), avancement, cibles rangées par mode puis **par réseau** (un même
@@ -743,7 +750,7 @@ GodPotato/PrintSpoofer pour `SeImpersonatePrivilege`, `msiexec` pour `AlwaysInst
 `reg save` pour `SeBackupPrivilege` sous Windows — que **▶ Shell** envoie dans le shell actif — tu
 valides toujours en cliquant. Les mots de passe
 trouvés deviennent des quêtes « rejouer sur les autres comptes », et la sonde repère aussi les
-services internes, les tâches cron root et le fait d'être dans un conteneur. Tu coches ou masques
+services internes, les tâches cron root et, dans un conteneur, **par où en sortir** (socket Docker monté, conteneur privilégié, disque de l'hôte visible) — chaque issue devient une quête avec sa commande, sinon une piste d'orientation (variables d'environnement, passerelle de l'hôte). Tu coches ou masques
 les pistes secondaires à la main ; la progression est rappelée sur le tableau de bord. Deux boutons
 automatisent les actions répétitives : **🔑 Tester** rejoue un mot de passe trouvé sur les comptes
 de la machine (via `su`, dans le shell actif) et marque les identifiants qui marchent comme valides ;

@@ -3,6 +3,8 @@
 
 // ── Jeton (passé dans l'URL #t=..., jamais envoyé au serveur par le navigateur) ──
 const m = location.hash.match(/t=([\w-]+)/);
+// Un QR code de « Suivre ailleurs » donne aussi la cible suivie (&ws=) et peut rouvrir cette fenêtre (&qr)
+const LINK = { ws: (location.hash.match(/&ws=([\w.-]+)/) || [])[1], qr: /&qr\b/.test(location.hash) };
 if (m) { sessionStorage.setItem("chocotoken", m[1]); history.replaceState(null, "", "/"); }
 const TOKEN = sessionStorage.getItem("chocotoken") || "";
 

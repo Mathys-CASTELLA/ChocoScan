@@ -510,3 +510,53 @@ def test_lancer_exploit_scope_et_lancement(client, monkeypatch):
     ok = client.post(f"{API}/quests/exploit", headers=H, json={"path": str(poc), "args": "10.10.10.5"})
     assert ok.status_code == 200, ok.text
     assert started["argv"][:2] == ["python3", str(poc.resolve())] and started["argv"][-1] == "10.10.10.5"
+
+
+def test_conteneur_evasion_devient_des_quetes():
+    probe = ("uid=0(root) gid=0(root) groups=0(root)\n"
+             "==CONTAINER==\n-rwxr-xr-x 1 root root 0 /.dockerenv\n"
+             "srw-rw---- 1 root root 0 /var/run/docker.sock\n"
+             "9:name=systemd:/docker/abc\nCapEff:\t000001ffffffffff\nvda\nsda\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
+    q = {x["id"]: x for x in quests.build(s, [])["quests"]}
+    # Socket monté : une quête d'évasion par l'API du démon
+    assert "unix:///var/run/docker.sock" in q["side:container-sock"]["command"]
+    assert "chroot /mnt" in q["side:container-sock"]["command"]
+    # CAP_SYS_ADMIN + disque de l'hôte : monter la partition système
+    priv = q["side:container-priv"]
+    assert "fdisk" in priv["command"] and "chroot /mnt" in priv["command"]
+    assert "CAP_SYS_ADMIN" in priv["why"] and "/dev/vda" in priv["why"]
+    # L'orientation reste là quoi qu'il arrive
+    assert "172.17.0.1" in q["side:container"]["why"]
+
+
+def test_conteneur_sans_sortie_evidente_donne_l_orientation():
+    probe = ("uid=33(www) gid=33(www) groups=33(www)\n"
+             "==CONTAINER==\n-rwxr-xr-x 1 root root 0 /.dockerenv\n9:name=systemd:/docker/abc\n"
+             "CapEff:\t00000000a80425fb\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
+    ids = {x["id"] for x in quests.build(s, [])["quests"]}
+    assert "side:container" in ids
+    assert "side:container-priv" not in ids and "side:container-sock" not in ids
+
+
+def test_socket_deja_repere_pas_de_doublon_conteneur():
+    probe = ("uid=0(root) gid=0(root) groups=0(root)\n==CONTAINER==\n/.dockerenv\n"
+             "srw-rw---- 1 root docker 0 /var/run/docker.sock\nCapEff:\t00000000a80425fb\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": probe,
+                 "findings": [{"kind": "socket", "title": "Socket Docker accessible", "severity": "high",
+                               "why": "x", "evidence": "", "ref": ""}]}
+    ids = {x["id"] for x in quests.build(s, [])["quests"]}
+    assert "side:container-sock" not in ids and "side:container" in ids
+
+
+def test_un_hote_avec_docker_n_est_pas_un_conteneur():
+    probe = ("uid=1000(bob) gid=1000(bob) groups=1000(bob),999(docker)\n==CONTAINER==\n"
+             "srw-rw---- 1 root docker 0 /var/run/docker.sock\n1:name=systemd:/init.scope\n"
+             "CapEff:\t0000000000000000\nsda\nsda1\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
+    assert not any(x["id"].startswith("side:container") for x in quests.build(s, [])["quests"])

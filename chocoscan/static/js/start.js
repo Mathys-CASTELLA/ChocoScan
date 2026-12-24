@@ -42,6 +42,7 @@ async function init() {
   $("#gh-form").onsubmit = analyzeRepo;
   connect();
   refreshRemoteBtn();
-  await loadWorkspaces();
+  await loadWorkspaces(LINK.ws);
+  if (LINK.qr) remoteDialog();
 }
 init();
