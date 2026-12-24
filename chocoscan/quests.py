@@ -272,7 +272,7 @@ def _windows_cat(f: dict) -> str:
 
 
 # Détections propres aux quêtes, lues section par section dans la sortie brute de la sonde.
-_CONTAINER = re.compile(r"(?i)/\.dockerenv|docker|kubepods|containerd|lxc")
+_CONTAINER = re.compile(r"(?i)/\.dockerenv|/\.containerenv|docker|kubepods|containerd|lxc")
 _DOCKER_SOCK = re.compile(r"/(?:var/)?run/docker\.sock\b")
 _HOST_DISK = re.compile(r"^(?:sd[a-z]|vd[a-z]|nvme\d|xvd[a-z])\w*$")
 _CAP_SYS_ADMIN = 1 << 21
@@ -318,7 +318,8 @@ def _container_quests(raw: str, findings: list[dict]) -> list[dict]:
     """Dans un conteneur : repérer par où sortir (socket, privilèges, disque de l'hôte) et en faire des quêtes.
     Sinon, une quête d'orientation dit quoi tenter ensuite (variables d'environnement, passerelle de l'hôte)."""
     lines = section(raw, "CONTAINER")
-    if not any(_CONTAINER.search(l) for l in lines):
+    # La ligne du socket ne prouve rien : un hôte qui fait tourner Docker l'a aussi.
+    if not any(_CONTAINER.search(l) for l in lines if not _DOCKER_SOCK.search(l)):
         return []
     out = []
     # Socket Docker monté dans le conteneur : l'API du démon suffit à sortir (sauf si le triage l'a déjà vu).

@@ -551,3 +551,12 @@ def test_socket_deja_repere_pas_de_doublon_conteneur():
                                "why": "x", "evidence": "", "ref": ""}]}
     ids = {x["id"] for x in quests.build(s, [])["quests"]}
     assert "side:container-sock" not in ids and "side:container" in ids
+
+
+def test_un_hote_avec_docker_n_est_pas_un_conteneur():
+    probe = ("uid=1000(bob) gid=1000(bob) groups=1000(bob),999(docker)\n==CONTAINER==\n"
+             "srw-rw---- 1 root docker 0 /var/run/docker.sock\n1:name=systemd:/init.scope\n"
+             "CapEff:\t0000000000000000\nsda\nsda1\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
+    assert not any(x["id"].startswith("side:container") for x in quests.build(s, [])["quests"])
