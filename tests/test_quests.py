@@ -465,7 +465,7 @@ def test_poc_fetch_lit_et_detecte_l_interpreteur(client, monkeypatch):
                 return (f"  Exploit: nginx\n  Path: /x\n  Copied to: {poc}\n".encode(), b"")
         return P()
 
-    monkeypatch.setattr(srv.shutil, "which", lambda b: "/usr/bin/searchsploit")
+    monkeypatch.setattr(srv.shutil, "which", lambda b, path=None: "/usr/bin/searchsploit")
     monkeypatch.setattr(srv.asyncio, "create_subprocess_exec", fake_exec)
     r = client.post(f"{API}/quests/poc", headers=H, json={"edb_id": "50000"})
     assert r.status_code == 200, r.text

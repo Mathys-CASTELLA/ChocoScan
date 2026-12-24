@@ -13,6 +13,10 @@ def isolated_home(tmp_path, monkeypatch):
     def no_network(url):
         raise kev.KevError("réseau coupé pendant les tests")
     monkeypatch.setattr(kev, "_http_get", no_network)
+    # Ni les paquets apt de la machine de test : elle peut être sous Kali, Ubuntu ou Windows
+    from chocoscan import toolinstall
+    monkeypatch.setattr(toolinstall, "_apt_query", lambda packages: None)
+    toolinstall.forget()
     return tmp_path / "home"
 
 

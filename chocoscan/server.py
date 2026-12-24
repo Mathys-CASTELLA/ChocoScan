@@ -52,7 +52,7 @@ from chocoscan import quests as quests_mod
 from chocoscan import hashes as hashes_mod
 from chocoscan import cves as cves_mod
 from chocoscan.cves import PROBABLE, VERIFY, load_known
-from chocoscan.registry import (AUTO_VARS, MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, load_registry, mode_args, selected_options,
+from chocoscan.registry import (AUTO_VARS, MODES, PLACEHOLDER, Tool, build_argv, delete_user_tool, extra_path, load_registry, mode_args, selected_options,
                                 parse_definitions, quiet, resolve_binary, save_user_tool, validate_tool)
 from chocoscan import remote as remote_mod
 from chocoscan.remote import RemoteFollower
@@ -271,6 +271,15 @@ class InstallRequest(BaseModel):
 
 class ToolInstallRequest(BaseModel):
     kind: str
+
+
+class JobsHiddenBody(BaseModel):
+    ids: list[str]
+    hidden: bool = True
+
+
+class AptInstallRequest(BaseModel):
+    what: str = "all"            # all | pipx | gem | git | go
 
 
 class WordlistDownload(BaseModel):
@@ -601,18 +610,22 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
             if fresh:
                 winsupport.forget()      # « J'ai installé, revérifier » : on redemande à Kali
             winsupport.prefetch(t.needs for t in reg.tools.values())
+        if fresh:
+            toolinstall.forget()
         data = reg.to_dict()
         data["defaults"] = wordlists.resolve_defaults(data["defaults"])   # liste téléchargée si celle du système manque
         specs = toolinstall.load_specs()
+        absent = [reg.tools[t["id"]] for t in data["tools"] if not t["installed"]]
+        batch = toolinstall.missing_batch(absent, specs)      # d'abord : une seule question à apt pour tous
         for t in data["tools"]:
             if not t["installed"]:
                 t["install_methods"] = toolinstall.methods_for(reg.tools[t["id"]], specs)
-        return {**data, "lhost": detect_lhost(), "apt": shutil.which("apt-get") is not None,
+        return {**data, "apt_batch": batch, "prereq": toolinstall.prereq_batches(absent, specs), "lhost": detect_lhost(), "apt": shutil.which("apt-get") is not None,
                 "platform": winsupport.info()}
 
     @app.post("/api/tools/{tool_id}/install", dependencies=[api])
     async def install_tool(tool_id: str, body: ToolInstallRequest):
-        """Installe le binaire d'un outil absent (pipx, go, release GitHub). Jamais sudo."""
+        """Installe le binaire d'un outil absent. Jamais sudo : pour apt, c'est le système qui demande l'autorisation."""
         try:
             tool = load_registry().get(tool_id)
         except KeyError as e:
@@ -622,14 +635,32 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         method = next((m for m in toolinstall.methods_for(tool) if m["kind"] == body.kind), None)
         if method is None:
             raise HTTPException(400, "Méthode d'installation inconnue pour cet outil")
-        if method["sudo"]:
-            raise HTTPException(400, "ChocoScan ne lance jamais sudo : copie la commande dans ton terminal")
         if not method["available"]:
-            raise HTTPException(400, f"{method['missing']} n'est pas installé sur ta machine")
+            raise HTTPException(400, method["reason"])
+        if not method["run"]:
+            raise HTTPException(400, "Cette commande demande sudo, que ChocoScan ne lance jamais : copie-la dans ton terminal")
         ws = Workspace("_install")
         job_tool = Tool(id=f"install-{tool.id}", name=f"Installation de {tool.needs}", phase="post",
                         cmd=method["command"])
         job = await jobs.start(ws, job_tool, method["argv"], jobs.new_out_base(ws, job_tool))
+        return job.to_dict()
+
+    @app.post("/api/install/apt", dependencies=[api])
+    async def install_apt(body: AptInstallRequest):
+        """Installe d'un coup les paquets apt des outils absents, ou un installateur qui manque (pipx, gem…)."""
+        absent = [t for t in load_registry().tools.values() if not t.installed]
+        if body.what == "all":
+            batch = await asyncio.to_thread(toolinstall.missing_batch, absent)
+        else:
+            batch = (await asyncio.to_thread(toolinstall.prereq_batches, absent)).get(body.what)
+        if batch is None:
+            raise HTTPException(400, "Aucun paquet à installer")
+        if not batch["run"]:
+            raise HTTPException(400, "Cette commande demande sudo, que ChocoScan ne lance jamais : copie-la dans ton terminal")
+        ws = Workspace("_install")
+        job_tool = Tool(id="install-apt", name=f"Installation de {len(batch['packages'])} paquet(s)", phase="post",
+                        cmd=batch["command"])
+        job = await jobs.start(ws, job_tool, batch["argv"], jobs.new_out_base(ws, job_tool))
         return job.to_dict()
 
     # ── Wordlists ─────────────────────────────────────────────────────────────
@@ -2462,6 +2493,14 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     def list_jobs(name: str):
         return jobs.list_jobs(ws_or_404(name))
 
+    @app.post("/api/workspaces/{name}/jobs/hidden", dependencies=[api])
+    async def hide_jobs(name: str, body: JobsHiddenBody):
+        """Masque des jobs dans la liste (ou les réaffiche). Un job en cours continue."""
+        ws = ws_or_404(name)
+        count = jobs.set_hidden(ws, body.ids, body.hidden)
+        jobs.publish({"type": "jobs", "workspace": ws.name})
+        return {"count": count}
+
     @app.get("/api/workspaces/{name}/jobs/{job_id}/log", dependencies=[api],
              response_class=PlainTextResponse)
     def job_log(name: str, job_id: str, raw: bool = False):
@@ -3028,7 +3067,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
         ws = ws_or_404(name)
         if not re.fullmatch(r"\d{1,8}", body.edb_id or ""):
             raise HTTPException(400, "Identifiant Exploit-DB invalide")
-        if shutil.which("searchsploit") is None:
+        if shutil.which("searchsploit", path=extra_path()) is None:
             raise HTTPException(400, "searchsploit n'est pas installé")
         poc_dir = ws.dir / "pocs"
         poc_dir.mkdir(parents=True, exist_ok=True)

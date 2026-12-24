@@ -69,6 +69,12 @@ def quiet(mode: str) -> bool:
 BINARY_ALIASES = {"httpx": ("httpx", "httpx-toolkit"), "gau": ("gau", "getallurls"),
                   "bloodyAD": ("bloodyAD", "bloodyad"),    # Kali : paquet bloodyad
                   "xfreerdp3": ("xfreerdp3", "xfreerdp")}  # FreeRDP 2.x plus ancien : binaire encore nommé xfreerdp
+# Kali nomme les scripts d'impacket « impacket-GetNPUsers » ; pipx garde leur nom d'origine, GetNPUsers.py.
+# De même, certipy-ad est le nom du paquet Kali de « certipy ».
+BINARY_ALIASES |= {f"impacket-{s}": (f"impacket-{s}", f"{s}.py") for s in (
+    "GetNPUsers", "GetUserSPNs", "secretsdump", "findDelegation", "ntlmrelayx", "mssqlclient",
+    "getTGT", "psexec", "wmiexec", "smbexec", "smbserver")}
+BINARY_ALIASES["certipy-ad"] = ("certipy-ad", "certipy")
 # Windows : nmap fournit ncat, pas nc
 if winsupport.WINDOWS:
     BINARY_ALIASES = {**BINARY_ALIASES, "nc": ("nc", "ncat")}

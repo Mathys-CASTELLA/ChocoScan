@@ -314,10 +314,15 @@ th { color: var(--muted); font-weight: 500; }
 .shell { margin-bottom: .6rem; }
 
 .jobs { list-style: none; padding: 0; margin: 0; max-height: 28vh; overflow-y: auto; }
-.job { display: grid; grid-template-columns: .85rem 1fr auto; align-items: center; gap: .5rem; padding: .35rem .4rem; border-radius: var(--radius-sm); cursor: pointer; }
+.jobs-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; margin-bottom: .4rem; }
+.jobs-head h3, .jobs-head .row { margin: 0; padding: 0; }
+.job .job-hide { padding: 0 .35rem; line-height: 1.3; opacity: .45; }
+.job:hover .job-hide, .job .job-hide:focus-visible { opacity: 1; }
+.job.off > :not(.job-hide) { opacity: .5; }
+.job { display: grid; grid-template-columns: .85rem 1fr auto auto; align-items: center; gap: .5rem; padding: .35rem .4rem; border-radius: var(--radius-sm); cursor: pointer; }
 .job:hover { background: var(--panel2); }
 .job.active { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
-.job .parsed { grid-column: 2 / 4; }
+.job .parsed { grid-column: 2 / -1; }
 .dot { width: .65rem; height: .65rem; border-radius: 50%; background: var(--muted); }
 .running .dot { background: var(--run); animation: pulse 1s infinite alternate; }
 .done .dot { background: var(--ok); } .failed .dot { background: var(--bad); } .cancelled .dot, .interrupted .dot { background: var(--warn); }
