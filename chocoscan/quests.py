@@ -141,6 +141,9 @@ def _finding_command(f: dict) -> str:
     kind, title = f.get("kind", ""), f.get("title", "")
     words_ev = f.get("evidence", "").split()
     path = shlex.quote(words_ev[0]) if words_ev and words_ev[0].startswith("/") else ""
+    if kind == "incron" and len(words_ev) > 2:
+        script = shlex.quote(words_ev[2])
+        return f"ls -ld {path} {script}; cat {script}"
     if kind == "suid-perso" and path:
         return f"ls -l {path}; file {path}; strings {path} | head -n 60"
     if kind == "group" and "docker" in title:
@@ -601,7 +604,8 @@ def _enum_quests(state: State, sig: dict) -> list[dict]:
             share = f.target
             q = _enum(f"nfs:{_key(share)}", "high" if f.severity == "high" else "medium", f"Monter le partage NFS {share}",
                       "Cherche des clés SSH et des sauvegardes. Si un fichier refuse de se lire, crée un "
-                      "utilisateur local avec le même UID que son propriétaire.")
+                      "utilisateur local avec le même UID que son propriétaire. Une fois monté, "
+                      "`chocoscan secrets /mnt/nfs` lit aussi les documents (Word, Excel, PDF).")
             q.update({"local": True, "command": f"sudo mkdir -p /mnt/nfs && sudo mount -t nfs -o nolock "
                                                 f"{shlex.quote(f'{f.host}:{share}')} /mnt/nfs"})
             out.append(q)

@@ -852,6 +852,10 @@ Sont aussi lus, avec leur login quand il est là : les mots de passe d'un fichie
 `'password' =>`), d'un `Unattend.xml` (base64 décodé), d'une URL, et ceux passés en ligne de commande
 (`sshpass`, `mysql -p`, `curl -u`, `net user … /add`, `ConvertTo-SecureString`). Côté Windows, la sortie de
 `whoami /all` signale les groupes sensibles (Backup Operators, Server Operators, DnsAdmins, AD Recycle Bin…).
+Les **hashes** d'un dump de table (bcrypt, phpass, argon2…), de `/etc/shadow` ou d'un `htpasswd` sont enregistrés
+avec leur utilisateur, prêts à casser ; la commande « Comptes d'une base MySQL/MariaDB » affiche les tables à coller.
+Une application nommée avec sa version (« Gitea Version: 1.21.0 » recopié d'un pied de page) peut aussi
+devenir une cible CVE.
 La même analyse reconnaît la version de **Docker, runc et containerd** (`docker --version`,
 `runc --version`, `containerd --version`) : « Ajouter comme cible CVE » lance la recherche NVD
 dessus, alors qu'aucun scan de ports ne les voit.
@@ -861,7 +865,12 @@ Autres aides : la version de Roundcube est lue dans sa page de connexion, Accès
 exploit repéré (recherche de PoC sur GitHub), la sonde signale les processus root lancés hors des dossiers
 système, et un mot de passe enregistré s'ouvre en Basic Auth dans le Repeater.
 La sonde signale aussi les tâches cron de root à risque (joker `*`, commande sans chemin complet, script
-relatif), les variables que `sudo` laisse passer (`env_keep`, `SETENV`) et les partages NFS `no_root_squash`.
+relatif), les règles `incron` de root, les variables que `sudo` laisse passer (`env_keep`, `SETENV`) et les
+partages NFS `no_root_squash`.
+
+Les fichiers rapatriés d'un partage SMB sont fouillés automatiquement (texte, Word, Excel, PDF) : les mots de
+passe trouvés arrivent dans les Identifiants. Pour un partage NFS monté ou un autre dossier :
+`chocoscan secrets /mnt/nfs`.
 
 **Rapatrier un fichier** (onglet Accès) fait revenir un fichier de la cible **par la console du
 shell**, sans ouvrir de port ni installer d'outil : indique son chemin (ex. `langflow.db`), le

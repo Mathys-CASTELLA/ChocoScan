@@ -27,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from chocoscan import gpp, loot, winsupport
+from chocoscan import docsecrets, gpp, loot, winsupport
 
 # Un seul appel smbclient peut traîner si l'hôte filtre : on borne chaque commande.
 CALL_TIMEOUT = 45
@@ -293,6 +293,7 @@ def cmd_smb_grab(args) -> None:
     base_dir = ws.dir / "loot" / "smb"
     total_files = total_bytes = skipped_big = 0
     interesting: list[str] = []
+    fetched: list[Path] = []
     taken: set[str] = set()     # « é.txt » et « è.txt » deviennent tous deux « _.txt »
     gpp_found: list[dict] = []
 
@@ -323,6 +324,7 @@ def cmd_smb_grab(args) -> None:
                     total_files += 1
                     total_bytes += f["size"]
                     rel = "smb/" + "/".join(segments)
+                    fetched.append(dest)
                     tag = " [+]" if INTERESTING.search(f["remote"]) else ""
                     if tag:
                         interesting.append(rel)
@@ -351,3 +353,9 @@ def cmd_smb_grab(args) -> None:
         print("Pense à y chercher des identifiants : grep -riE 'pass|pwd|secret|user' loot/smb/", flush=True)
     for h in gpp_found:
         print(f"[GPP] cpassword déchiffré ({h['file']}) : user={h['user']} password={h['password']}", flush=True)
+    hits = docsecrets.scan_path(ws.dir / "loot", files=fetched)
+    if hits:
+        print(f"[+] {len(hits)} mot(s) de passe ou hash(es) lu(s) dans les fichiers :", flush=True)
+        docsecrets.report(hits)
+    if not docsecrets.pdftotext() and any(p.suffix.lower() == ".pdf" for p in fetched):
+        print("PDF non lus : installe poppler-utils (pdftotext).", flush=True)
