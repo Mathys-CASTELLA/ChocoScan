@@ -58,3 +58,17 @@ def test_suid_gtfobins_connu_donne_la_bonne_commande():
     py_cmd = next(v for k, v in cmds.items() if "python3" in k)
     assert "-exec /bin/sh -p" in find_cmd
     assert "os.setuid(0)" in py_cmd
+
+
+def test_fichier_et_dossier_inscriptibles_deviennent_une_piste():
+    # Sections remplies par `find -writable -type f`/`-type d` : jusque-là récoltées par la
+    # sonde mais jamais relues par l'analyse (aucune piste WRITABLE/WRITABLEDIR n'en sortait).
+    raw = "==WRITABLE==\n/opt/app/config.yml\n==WRITABLEDIR==\n/opt/app/scripts\n==NET==\n"
+    findings = postexploit.analyze_linux_priv(raw)["findings"]
+    kinds = {f["title"]: f["kind"] for f in findings}
+    assert kinds["Fichier inscriptible /opt/app/config.yml"] == "writable-file"
+    assert kinds["Dossier inscriptible /opt/app/scripts"] == "writable-dir"
+    cmds = _cmd_by_title(_probe(raw))
+    # Pas de binaire GTFOBins à détourner ici : une piste d'orientation, pas de commande fausse.
+    assert cmds["Dossier inscriptible /opt/app/scripts"] == ""
+    assert cmds["Fichier inscriptible /opt/app/config.yml"] == ""
