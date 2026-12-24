@@ -38,12 +38,20 @@ def test_tire_les_nouveautes_puis_reinstalle(depots, monkeypatch, capfd):
     monkeypatch.setattr(update, "reinstall_command", lambda src: ["git", "-C", str(src), "status", "--short"])
     real = subprocess.run
     monkeypatch.setattr(update.subprocess, "run", lambda cmd, **kw: (ran.append(cmd), real(cmd, **kw))[1])
-    monkeypatch.setattr(update.os, "name", "posix")
+    monkeypatch.setattr(update, "WINDOWS", False)
     update.cmd_update(Namespace(source=str(clone)))
     out = capfd.readouterr().out
     assert (clone / "neuf.txt").exists()
     assert "Ajoute le bouton magique" in out and "à jour" in out
     assert ran[-1][-2:] == ["status", "--short"]                 # la réinstallation vient après le pull
+
+
+def test_sous_windows_la_commande_est_affichee_pas_lancee(depots, monkeypatch, capfd):
+    _, clone = depots
+    monkeypatch.setattr(update, "reinstall_command", lambda src: ["ne-pas-lancer", str(src)])
+    monkeypatch.setattr(update, "WINDOWS", True)
+    update.cmd_update(Namespace(source=str(clone)))
+    assert "Ferme ChocoScan puis lance : ne-pas-lancer" in capfd.readouterr().out
 
 
 def test_pull_impossible_ne_reinstalle_rien(depots, monkeypatch):

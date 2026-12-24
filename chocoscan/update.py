@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shlex
 import shutil
 import subprocess
@@ -11,6 +10,8 @@ from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import url2pathname
+
+from chocoscan.winsupport import WINDOWS
 
 PACKAGE = Path(__file__).resolve().parent
 
@@ -66,7 +67,7 @@ def cmd_update(args) -> None:
         print("✓ ChocoScan tourne depuis ce dossier : rien à réinstaller. Relance-le.")
         return
     shown = shlex.join(command)
-    if os.name == "nt" or not shutil.which(command[0]):   # Windows ne remplace pas un programme en cours
+    if WINDOWS or not shutil.which(command[0]):   # Windows ne remplace pas un programme en cours
         print(f"Ferme ChocoScan puis lance : {shown}")
         return
     print(f"Réinstallation : {shown}")
