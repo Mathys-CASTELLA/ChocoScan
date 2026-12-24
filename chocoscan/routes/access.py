@@ -108,6 +108,16 @@ def register(app: FastAPI, ctx: Context) -> None:
         if listener_id:                       # les boutons sous la console suivent l'OS de la cible
             with contextlib.suppress(ValueError):
                 shells_mod.set_os(ws, jobs.list_jobs(ws), listener_id, plan["os"])
+        # La commande va chercher le payload tout de suite : elle n'est donnée qu'une fois le serveur prêt
+        if serve_id:
+            server = jobs.jobs[serve_id]
+            if not await shells_mod.wait_listening(http_port, lambda: server.status == shells_mod.RUNNING):
+                if server.status == shells_mod.RUNNING:
+                    notes.append("Le serveur du payload ne répond pas encore : "
+                                 "attends un instant avant de lancer la commande")
+                else:
+                    notes.append("Le serveur du payload s'est arrêté : ouvre son job pour voir pourquoi")
+                    serve_id = None
         return {**plan, "lhost": lhost, "lport": body.lport, "http_port": http_port,
                 "serve_dir": str(serve_dir), "serve_job": serve_id, "listener_job": listener_id,
                 "reused": reused,

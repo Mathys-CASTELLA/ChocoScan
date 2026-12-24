@@ -26,11 +26,14 @@ jobs reste seul à parler aux processus.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import os
 import re
 import socket
-from typing import Any, Iterable
+import time
+from typing import Any, Callable, Iterable
 
 # Outils dont le job est un shell interactif (l'interface a la même liste).
 WINDOWS_SHELL_TOOLS = ("evil-winrm", "evil-winrm-hash", "impacket-psexec", "impacket-psexec-hash",
@@ -532,6 +535,24 @@ def next_port(session_list: list[dict], preferred: int = 4444) -> int:
         if port not in taken and port_is_free(port):
             return port
     return start
+
+
+SERVER_WAIT = 5.0           # secondes laissées à un serveur qu'on vient de lancer pour répondre
+
+
+async def wait_listening(port: int, running: Callable[[], bool]) -> bool:
+    """Attend qu'un serveur lancé à l'instant réponde ; faux s'il s'arrête ou tarde trop.
+
+    Une connexion vide suffit. Jamais sur un listener : nc la prendrait pour le shell attendu.
+    """
+    end = time.monotonic() + SERVER_WAIT
+    while running() and time.monotonic() < end:
+        with contextlib.suppress(OSError):
+            _, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.close()
+            return True
+        await asyncio.sleep(0.05)
+    return False
 
 
 def payload_server(jobs: Iterable[dict], folder, avoid: int = 0) -> tuple[str | None, int]:
