@@ -74,7 +74,6 @@ function ovSections() {
 function drawOverview() {
   const t = OV.data.totals;
   const tile = (n, label, cls = "") => h("div", { class: `tile ${cls}` }, h("b", {}, n), h("span", {}, label));
-  const total = Math.max(1, t.targets);
   const bar = h("div", { class: "ov-stagebar", title: "Avancement de toutes tes cibles" },
     Object.entries(STAGE).filter(([s]) => t.by_stage[s]).map(([s, [label, cls]]) =>
       h("span", { class: cls, style: `flex:${t.by_stage[s]}` }, `${label} ${t.by_stage[s]}`)));
