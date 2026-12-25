@@ -46,12 +46,12 @@ les labs, le bug bounty et les missions autorisées.*
 
 | | |
 |---|---|
-| 🖱️ **Un clic par outil** | **148 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
+| 🖱️ **Un clic par outil** | **161 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
 | 🔎 **OSINT** | Adresses et format des identifiants, géolocalisation et fournisseurs de l'infrastructure, ports déjà vus par Shodan, SPF/DMARC, secrets GitHub, métadonnées des documents, employés LinkedIn, puis génération de la liste d'utilisateurs. |
 | 🏰 **Active Directory** | Un onglet rangé dans l'ordre d'une attaque : sans compte, avec un compte, puis domaine compromis (kerbrute, AS-REP, spraying, BloodHound, Kerberoasting, ADCS, délégations, ACL, secretsdump). |
 | 📶 **Wi-Fi** et ☁️ **Cloud** | Du mode moniteur au cassage de la clé ; de la recon Microsoft 365 et des buckets publics à Prowler, Pacu, AzureHound et ROADrecon. |
 | 🐳 **Conteneurs** | API Docker, kubelet, API Kubernetes et etcd exposés en Énumération ; boutons d'évasion de conteneur dans le shell. |
-| ▶️ **Playbooks et pilote automatique** | 10 playbooks enchaînent les outils, et **Tout lancer** enchaîne les playbooks selon les ports trouvés, casse les hashes, tente un accès et une élévation (CTF), puis écrit un rapport. |
+| ▶️ **Playbooks et pilote automatique** | 12 playbooks enchaînent les outils, et **Tout lancer** enchaîne les playbooks selon les ports trouvés, casse les hashes, tente un accès et une élévation (CTF), puis écrit un rapport. |
 | 🎯 **CVE sans faux positifs** | Recherchées en ligne sur le NVD pour la version exacte, triées par exploit public et exploitation connue (CISA KEV), avec un bouton **Vérifier**. |
 | 🔑 **Identifiants, hashes, utilisateurs** | Récoltés automatiquement, cassés en un clic avec le bon mode hashcat, réutilisés partout. |
 | 🐞 **Bug bounty** | Scope importé depuis la page du programme, débit et en-tête respectés, recon surveillée, pistes, comparateur deux comptes pour les IDOR, brouillons de rapport. |
@@ -968,6 +968,8 @@ attendre l'arrêt du job (l'écran se met à jour en une ou deux secondes).
 | **Prises de contrôle de sous-domaines** | Exploits | dnsx → nuclei `-tags takeover` |
 | **Énumération SMB / AD** | Énumération | smbclient (partages + rapatriement des fichiers), nxc, enum4linux-ng, LDAP, NFS, SNMP, chacun si son port est ouvert |
 | **Active Directory** | Active Directory | Sans compte : rpcclient, kerbrute, AS-REP. Avec un identifiant : BloodHound, Kerberoasting, Certipy, ldapdomaindump |
+| **Recherche en sources ouvertes** | OSINT | whois → enregistrements DNS → theHarvester → protection e-mail du domaine (SPF, DMARC) ; sources publiques et requêtes DNS seulement |
+| **Recherche cloud sans compte** | Cloud | tenant Microsoft 365 → stockages publics portant le mot-clé (déclare d'abord le scope cloud) |
 | **Réutiliser les identifiants** | Accès initial | NetExec avec l'identifiant valide sur chaque service ouvert |
 | **Chercher des exploits** | Exploits | searchsploit sur chaque version → nmap `--script vuln` |
 
@@ -1368,14 +1370,14 @@ ChocoScan lance des commandes sur ta machine, donc :
 
 ## Architecture
 
-Environ 25 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune étape de build.
+Environ 36 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune étape de build.
 
 ```
 chocoscan/
 ├── cli.py          chocoscan gui | tools | wordlists | session | shell, et les outils intégrés lancés comme des jobs
 ├── server.py       serveur FastAPI : jeton, démarrage, page unique
 ├── routes/         routes de l'API, un fichier par sujet (context.py : ce qu'ils partagent)
-├── tools.yaml      registre des 148 outils : phases, options, modes, playbooks
+├── tools.yaml      registre des 161 outils : phases, options, modes, playbooks
 ├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
 ├── filecache.py    fichiers YAML relus seulement quand ils changent
@@ -1439,7 +1441,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # environ 1 250 tests (aussi lancés sous Windows par GitHub Actions)
+pytest                    # environ 1 400 tests (aussi lancés sous Windows par GitHub Actions)
 ```
 
 **Un bug d'interface ne passe plus inaperçu.** Une erreur JavaScript non rattrapée (bouton qui

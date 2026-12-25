@@ -184,6 +184,35 @@ def test_url_host_comme_urlsplit(url):
     assert workspace_mod.url_host(url) == urlsplit(url).hostname      # et depuis le cache
 
 
+def test_url_mal_formee_ne_casse_pas_le_workspace():
+    # Un state.json restauré (ou écrit par une autre version) peut contenir une URL que
+    # urlsplit() refuse (crochet IPv6 non fermé). from_dict doit la jeter : sinon elle reste
+    # dans state.urls, et TOUT ce qui relit les URLs avec urlsplit plante (save, rapport
+    # bounty, liste des captures…) — la cible devient alors impossible à ouvrir ou à exporter.
+    from urllib.parse import urlsplit
+    assert workspace_mod.url_host("http://[::1") is None               # le helper partagé ne lève pas
+    st = workspace_mod.State.from_dict(
+        {"name": "cassee", "target": "box.htb", "scope": ["box.htb"],
+         "urls": ["http://box.htb/", "http://[::1"]})
+    assert "http://[::1" not in st.urls                                # la poison n'entre jamais dans l'état
+    assert st.urls == ["http://box.htb/"]
+    assert "http://[::1" not in st.to_dict()["urls"]                   # ni dans le state.json réécrit
+    for u in st.urls:                                                  # un lecteur brut (rapport, captures) ne plante pas
+        urlsplit(u).netloc
+    ws = Workspace("cassee")
+    ws.dir.mkdir(parents=True, exist_ok=True)
+    ws.save(st)                                                        # ne doit pas lever
+    assert ws.urls_file.read_text().split() == ["http://box.htb/"]    # la bonne URL, pas la cassée
+
+
+def test_from_dict_ne_jette_que_les_urls_illisibles():
+    # On ne jette que ce qu'urlsplit() refuse : une entrée sans nom d'hôte (sans « http:// »,
+    # chemin relatif) n'a jamais rien fait planter et ne doit pas disparaître en silence.
+    urls = ["box.htb:8080/admin", "/relatif", "http://[::1]/ipv6", "http://box.htb/a?x=[1]"]
+    st = workspace_mod.State.from_dict({"name": "x", "target": "box.htb", "urls": urls + ["//[::1", None]})
+    assert st.urls == urls
+
+
 def test_cache_depends_remplace_l_entree(tmp_path):
     f = tmp_path / "f"
     f.write_text("x")
