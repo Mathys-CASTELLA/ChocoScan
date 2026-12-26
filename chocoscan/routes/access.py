@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import contextlib
+import json
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from chocoscan import loot as loot_mod, shells as shells_mod
+from chocoscan import hashes as hashes_mod, loot as loot_mod, nsscrypt, shells as shells_mod
+from chocoscan.journal import add_entry
 from chocoscan.registry import load_registry
 from chocoscan.revshells import (build_shells, build_war, detect_lhost, interfaces, lhost_warning,
                                  staging as revshell_staging)
@@ -22,6 +25,12 @@ class RevShell(BaseModel):
     lhost: str = ""                       # IP d'écoute (vide = détection auto : tun0 en priorité)
     lport: int = 4444                     # port du listener
     os: str = "linux"                     # linux | windows : forme du payload servi et du trigger
+
+
+class FirefoxDecrypt(BaseModel):
+    key: str                              # key4.db / key3.db, nom dans le butin
+    logins: str                           # logins.json / signons.sqlite, nom dans le butin
+    password: str = ""                    # Primary Password ("" : essaie sans mot de passe)
 
 
 def register(app: FastAPI, ctx: Context) -> None:
@@ -168,3 +177,49 @@ def register(app: FastAPI, ctx: Context) -> None:
             raise HTTPException(404, "Fichier introuvable")
         f.unlink()
         return {"ok": True}
+
+    # ── Firefox : déchiffrer un profil rapatrié dans le butin, sans quitter l'interface ────────
+    @app.get("/api/workspaces/{name}/firefox/profiles", dependencies=[api])
+    def firefox_profiles(name: str):
+        """Fichiers du butin reconnus comme un profil Firefox, groupés par rôle (par contenu,
+        jamais par nom : un doublon renommé par un deuxième rapatriement, key4-2.db, est reconnu
+        pareil que l'original)."""
+        return {"files": nsscrypt.scan_loot(loot_mod.loot_dir(ws_or_404(name)))}
+
+    @app.post("/api/workspaces/{name}/firefox/decrypt", dependencies=[api])
+    def firefox_decrypt(name: str, body: FirefoxDecrypt):
+        """Déchiffre un profil (key4.db+logins.json ou key3.db+signons.sqlite) déjà dans le
+        butin. Le résultat est rangé dans le butin et les identifiants trouvés ajoutés tout
+        seuls (comme un outil de cassage). 401 : Primary Password requis ou incorrect."""
+        ws = ws_or_404(name)
+        if len(body.password) > 1000:
+            raise HTTPException(400, "Mot de passe trop long")
+        key_path = loot_mod.path_in_loot(ws, body.key)
+        logins_path = loot_mod.path_in_loot(ws, body.logins)
+        if key_path is None or logins_path is None:
+            raise HTTPException(404, "Fichier introuvable dans le butin")
+        try:
+            logins = nsscrypt.decrypt_profile(key_path, logins_path, body.password)
+        except nsscrypt.WrongPassword as e:
+            raise HTTPException(401, str(e))
+        except nsscrypt.UnrecognizedProfile as e:
+            raise HTTPException(400, str(e))
+
+        found = [l for l in logins if "error" not in l]
+        added = 0
+        if found:
+            new_creds = [hashes_mod.new_cred(user=l["user"], secret=l["password"], kind="mot de passe",
+                                            service=l.get("hostname", ""), source="Firefox (déchiffré)")
+                         for l in found]
+
+            def apply(st) -> None:
+                nonlocal added
+                added = hashes_mod.merge_creds(st, new_creds)
+                if added:
+                    add_entry(st, "cred", f"{added} identifiant(s) Firefox déchiffré(s)",
+                             detail=Path(body.key).name, phase="access")
+            ws.update(apply)
+
+        out_path = loot_mod.loot_dir(ws) / loot_mod.safe_name(f"firefox-{Path(body.key).stem}.json")
+        out_path.write_text(json.dumps(logins, ensure_ascii=False, indent=2), encoding="utf-8")
+        return {"logins": logins, "added": added, "saved_as": out_path.name}
