@@ -1896,6 +1896,15 @@ tools:
       - 'CHOCOSCAN_CRACKED'
       - 'password hash cracked'
 
+  - id: firefox-crack
+    name: Casser le Primary Password (Firefox)
+    phase: access
+    cmd: chocoscan firefox-crack --file {loot_file} --wordlist {wordlist_passwords} {options}
+    parser: firefoxcrack
+    help: "Essaie chaque mot d'une wordlist comme Primary Password d'un profil Firefox rapatrié (key4.db ou key3.db). Pur Python, aucun outil externe : ne déchiffre que le petit bloc de vérification NSS, indépendant du nombre d'identifiants du profil. Le mot de passe trouvé est ajouté aux identifiants et réutilisé tout seul au prochain déchiffrement."
+    highlight:
+      - 'CHOCOSCAN_FIREFOX_CRACKED'
+
   - id: john-hash
     name: John the Ripper (hashes)
     phase: access

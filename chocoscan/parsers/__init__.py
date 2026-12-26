@@ -48,16 +48,17 @@ def output(console: str) -> str:
 
 def get_parser(name: str):
     from chocoscan.parsers import ad, badsecrets, netenum, webenum
-    from chocoscan.parsers import (bounty, cloud, cvecheck, dns, ffuf, filecrack, gpp, hashcat, hashes, hydra,
-                                   johncrack, nmap, osint, responder, searchsploit, secretsdump, users, webapps,
-                                   wifi, wpscan)
+    from chocoscan.parsers import (bounty, cloud, cvecheck, dns, ffuf, filecrack, firefoxcrack, gpp, hashcat,
+                                   hashes, hydra, johncrack, nmap, osint, responder, searchsploit, secretsdump,
+                                   users, webapps, wifi, wpscan)
     from chocoscan.parsers import defaultcreds
     from chocoscan import logins
     return {**ad.PARSERS, **netenum.PARSERS, **bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, **osint.PARSERS, **webenum.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
             "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
             "hashcat": hashcat.parse, "users": users.parse, "whatweb": webapps.parse_whatweb,
             "webver": webapps.parse_webver, "badsecrets": badsecrets.parse,
-            "filecrack": filecrack.parse, "johncrack": johncrack.parse, "responder": responder.parse,
+            "filecrack": filecrack.parse, "johncrack": johncrack.parse, "firefoxcrack": firefoxcrack.parse,
+            "responder": responder.parse,
             "wpscan": wpscan.parse, "dns": dns.parse, "gpp": gpp.parse, "hydra": hydra.parse,
             "logins": lambda base, console, state: ParseResult(logins=logins.parse(console)),
             "defaultcreds": defaultcreds.parse}[name]

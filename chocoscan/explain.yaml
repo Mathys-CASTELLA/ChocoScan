@@ -153,6 +153,7 @@ chocoscan:
   "clock-check": "mesure l'écart d'horloge avec le contrôleur de domaine (Kerberos refuse plus de 5 minutes)"
   "crack-file": "casse un fichier protégé avec john"
   "crack-hash": "casse des hashes avec john"
+  "firefox-crack": "casse le Primary Password d'un profil Firefox, en pur Python"
   "default-creds-http": "essaie les identifiants par défaut d'une appli web"
   "wifi-pmkid": "capture le PMKID d'un point d'accès"
   "cloud-recon": "le domaine est-il sur Microsoft 365 ?"

@@ -10,6 +10,11 @@ sans shell, depuis le butin (loot/) du workspace.
 « chocoscan crack-hash » : un complément à hashcat pour les formats qu'il ne
 gère pas (yescrypt...), ou simplement pour essayer john en plus sur un fichier
 de hashes déjà produit par le bouton « Casser » de l'onglet Identifiants.
+
+« chocoscan firefox-crack » : le Primary Password d'un profil Firefox (key4.db ou key3.db)
+rapatrié dans le butin. Pur Python (voir `nsscrypt`) : pas de *2john, pas de john, pas de
+hashcat — chaque mot de la wordlist est essayé directement contre le petit bloc de
+vérification NSS, indépendant du nombre d'identifiants du profil.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ from chocoscan.registry import extra_path
 
 MARK_FILE = "CHOCOSCAN_CRACKED"
 MARK_HASH = "CHOCOSCAN_CRACKED_HASH"
+MARK_FIREFOX = "CHOCOSCAN_FIREFOX_CRACKED"
 NO_PASSWORD = ("0 password hash", "password hashes cracked", "no password hashes")
 
 
@@ -39,6 +45,11 @@ def add_parsers(sub) -> None:
     p2.add_argument("--wordlist", required=True)
     p2.add_argument("--rules", default="", help="Règles john (ex. best64)")
     p2.set_defaults(func=cmd_crack_hash)
+
+    p3 = sub.add_parser("firefox-crack", help="Casse le Primary Password d'un profil Firefox (key4.db/key3.db)")
+    p3.add_argument("--file", required=True, help="key4.db ou key3.db (butin du workspace)")
+    p3.add_argument("--wordlist", required=True)
+    p3.set_defaults(func=cmd_firefox_crack)
 
 
 def _john(path_env: str | None) -> str:
@@ -156,3 +167,25 @@ def cmd_crack_hash(args) -> None:
             found = True
     if not found:
         print("Aucun mot de passe cassé avec cette wordlist.", flush=True)
+
+
+def cmd_firefox_crack(args) -> None:
+    from chocoscan import nsscrypt
+    path = Path(args.file)
+    if not path.is_file():
+        sys.exit(f"Fichier introuvable : {args.file}")
+    wordlist = Path(args.wordlist)
+    if not wordlist.is_file():
+        sys.exit(f"Wordlist introuvable : {args.wordlist}")
+    kind = nsscrypt.classify(path)
+    if kind not in ("key4", "key3"):
+        sys.exit(f"{path.name} n'est pas reconnu comme key4.db ou key3.db")
+    print(f"$ type détecté : {'key4.db (profil récent)' if kind == 'key4' else 'key3.db (vieux profil)'}", flush=True)
+    try:
+        found = nsscrypt.crack_wordlist(path, wordlist)
+    except nsscrypt.UnrecognizedProfile as e:
+        sys.exit(str(e))
+    if found is None:
+        print("Primary Password non trouvé avec cette wordlist.", flush=True)
+        return
+    print(f"{MARK_FIREFOX}:{path.name}:{found}", flush=True)
