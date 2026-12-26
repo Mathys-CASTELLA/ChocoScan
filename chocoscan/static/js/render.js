@@ -216,12 +216,14 @@ function render({ keep = false } = {}) {
   if (S.phase === "access") $("#extra").append(
     foldPanel("revshell", "Reverse shells", "Payload, listener et commande à coller", revshellBlock, true),
     foldPanel("secrets", "Secrets de l'environnement", "Variables, fichiers de config et bases SQLite, après un shell", secretsBlock),
-    foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock));
+    foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock),
+    foldPanel("firefox", "Déchiffrer un profil Firefox", "key4.db/logins.json ou key3.db/signons.sqlite, depuis le butin", firefoxBlock));
   if (S.phase === "post") $("#phase-actions").append(privescSearch());
   if (S.phase === "post") $("#extra").append(...(questsOn() ? [questsBlock()] : []), carnetBlock({ privesc: true }),
     foldPanel("privesc", "🪜 Triage PrivEsc (Linux & Windows)", "Classer la sortie de sudo -l, linpeas, winPEAS…", privescTriageBlock, true),
     foldPanel("filehub", "📦 Hub de transfert de fichiers", "Servir tes outils à la cible en HTTP ou SMB", fileHubBlock),
-    foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock));
+    foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock),
+    foldPanel("firefox", "Déchiffrer un profil Firefox", "key4.db/logins.json ou key3.db/signons.sqlite, depuis le butin", firefoxBlock));
   if (S.phase === "enum" && questsOn()) $("#extra").append(questsBlock());
   if (S.phase === "pivot") {
     $("#phase-actions").append(pivotSearch());

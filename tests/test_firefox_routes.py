@@ -30,8 +30,8 @@ def test_profiles_groups_files_even_when_renamed(client):
     r = client.get("/api/workspaces/box/firefox/profiles", headers=H)
     assert r.status_code == 200, r.text
     files = r.json()["files"]
-    assert files["key4"] == ["key4-2.db"]
-    assert files["logins_json"] == ["logins-2.json"]
+    assert files["key4"] == [{"name": "key4-2.db", "path": str(loot / "key4-2.db")}]
+    assert files["logins_json"] == [{"name": "logins-2.json", "path": str(loot / "logins-2.json")}]
 
 
 def test_decrypt_no_primary_password(client):

@@ -183,8 +183,11 @@ def register(app: FastAPI, ctx: Context) -> None:
     def firefox_profiles(name: str):
         """Fichiers du butin reconnus comme un profil Firefox, groupés par rôle (par contenu,
         jamais par nom : un doublon renommé par un deuxième rapatriement, key4-2.db, est reconnu
-        pareil que l'original)."""
-        return {"files": nsscrypt.scan_loot(loot_mod.loot_dir(ws_or_404(name)))}
+        pareil que l'original). Le chemin absolu sert à préremplir le cassage par wordlist
+        (même convention que /loot : ce champ attend un chemin, pas un nom)."""
+        d = loot_mod.loot_dir(ws_or_404(name))
+        groups = nsscrypt.scan_loot(d)
+        return {"files": {kind: [{"name": n, "path": str(d / n)} for n in names] for kind, names in groups.items()}}
 
     @app.post("/api/workspaces/{name}/firefox/decrypt", dependencies=[api])
     def firefox_decrypt(name: str, body: FirefoxDecrypt):
