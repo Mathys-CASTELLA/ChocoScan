@@ -890,6 +890,14 @@ cible imprime le fichier entre deux marqueurs ; « Récupérer depuis la console
 range dans `loot/` du workspace (`base64` suffit côté Linux, PowerShell côté Windows). Pour des
 fichiers de quelques Mo au plus — la base64 transite à la vitesse de la console.
 
+**Déchiffrer un profil Firefox** (même onglet) : une fois `key4.db` + `logins.json` (profil récent) ou
+`key3.db` + `signons.sqlite` (vieux profil) rapatriés par le bouton ci-dessus, le panneau les repère tout
+seul par leur contenu (même renommés en double) et affiche les identifiants en clair, sans passer par un
+autre shell ni un outil externe comme `firefox_decrypt` — pur Python (`cryptography` pour le 3DES/AES-256
+du format NSS). Si le profil a un Primary Password : tape-le, ou lance « Casser avec une wordlist » (pur
+Python aussi, ne déchiffre que le petit bloc de vérification NSS, indépendant du nombre d'identifiants).
+Les identifiants trouvés sont ajoutés tout seuls aux Identifiants.
+
 <div align="center"><img src="docs/img/console-linpeas.png" width="600" alt="Sortie linpeas filtrée sur les lignes importantes"></div>
 
 ### Wi-Fi : du scan à la nouvelle cible
@@ -1427,11 +1435,12 @@ chocoscan/
 ├── kerberos.py     tickets .ccache
 ├── kerberos_clock.py  écart d'horloge avec le DC (NTP) et correction libfaketime (chocoscan clock-check)
 ├── filecrack.py, cracktools.py  cassage de fichiers protégés : détection, ssh2john/zip2john/keepass2john + john
-│                   (chocoscan crack-file | crack-hash)
+│                   (chocoscan crack-file | crack-hash | firefox-crack)
+├── nsscrypt.py     déchiffrement d'un profil Firefox (key4.db/key3.db) en pur Python, sans firefox_decrypt
 ├── codec.py        décodeur / encodeur
 ├── fuzzext.py      extensions de fuzzing selon la techno
 ├── parsers/        nmap, ffuf, webenum (gobuster, feroxbuster, nikto), searchsploit, hashes, secretsdump, hashcat, users, bounty,
-│                   wifi, cloud, osint, filecrack, johncrack, responder, wpscan…
+│                   wifi, cloud, osint, filecrack, johncrack, firefoxcrack, responder, wpscan…
 └── static/         index.html, style.css, theme.js, js/ (un fichier par sujet), poses de Noctali
 ```
 

@@ -220,3 +220,102 @@ async function dlLoot(name) {
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   } catch (e) { toast(e.message, true); }
 }
+
+// ── Firefox : déchiffrer un profil (key4.db/logins.json, key3.db/signons.sqlite) ──────────────
+// Le mot de passe et le résultat survivent à un rafraîchissement (un job qui se termine
+// redessine tout l'onglet), comme RV pour les reverse shells.
+const KIND_LABEL = { key4: "profil récent", key3: "vieux profil", logins_json: "profil récent", signons_sqlite: "vieux profil" };
+const FX = { ws: "", key: "", logins: "", password: "", result: null, authError: null, show: new Set() };
+
+function firefoxBlock() {
+  if (FX.ws !== S.ws) Object.assign(FX, { ws: S.ws, key: "", logins: "", password: "", result: null, authError: null, show: new Set() });
+  const body = h("div", { class: "muted small" }, "Recherche de profils Firefox dans le butin…");
+
+  const load = async () => {
+    try {
+      const { files } = await api(`/api/workspaces/${S.ws}/firefox/profiles`);
+      const keys = [...files.key4.map((f) => ({ ...f, kind: "key4" })), ...files.key3.map((f) => ({ ...f, kind: "key3" }))];
+      const logins = [...files.logins_json.map((f) => ({ ...f, kind: "logins_json" })), ...files.signons_sqlite.map((f) => ({ ...f, kind: "signons_sqlite" }))];
+      if (!keys.length || !logins.length) {
+        body.replaceChildren(h("p", { class: "muted small" },
+          "Aucun profil Firefox détecté dans le butin pour l'instant. Rapatrie key4.db + logins.json (profil récent) "
+          + "ou key3.db + signons.sqlite (vieux profil) via « Rapatrier un fichier » ci-dessus."));
+        return;
+      }
+      if (!keys.some((k) => k.name === FX.key)) FX.key = keys[0].name;
+      if (!logins.some((l) => l.name === FX.logins)) FX.logins = logins[0].name;
+      body.replaceChildren(form(keys, logins));
+    } catch (e) { body.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+
+  function form(keys, logins) {
+    const keySel = h("select", {}, keys.map((k) => h("option", { value: k.name, selected: k.name === FX.key }, `${k.name} (${KIND_LABEL[k.kind]})`)));
+    keySel.onchange = () => { FX.key = keySel.value; };
+    const loginsSel = h("select", {}, logins.map((l) => h("option", { value: l.name, selected: l.name === FX.logins }, `${l.name} (${KIND_LABEL[l.kind]})`)));
+    loginsSel.onchange = () => { FX.logins = loginsSel.value; };
+    const existingPw = (S.state.creds || []).find((c) => c.service === "firefox" && c.kind === "mot de passe");
+    if (!FX.password && existingPw) FX.password = existingPw.secret;
+    const pwInput = h("input", { type: "password", placeholder: "Primary Password (vide si aucun)", value: FX.password });
+    pwInput.oninput = () => { FX.password = pwInput.value; };
+    const pwHint = h("div");
+    const resultBox = h("div");
+
+    const showHint = () => {
+      const msg = FX.authError === "wrong" ? h("p", { class: "error small" }, "Primary Password incorrect.")
+        : FX.authError === "needs" ? h("p", { class: "hint small" }, "Ce profil est protégé par un Primary Password. Saisis-le, ou casse-le avec une wordlist ci-dessous.")
+        : null;
+      pwHint.replaceChildren(...(msg ? [msg] : []));
+    };
+    showHint();
+
+    const toggleShow = (i) => { FX.show.has(i) ? FX.show.delete(i) : FX.show.add(i); showResult(); };
+    const rowFor = (l, i) => h("tr", {},
+      h("td", {}, h("code", {}, l.hostname || "—")),
+      ...(l.error
+        ? [h("td", { class: "error small", colspan: "2" }, l.error)]
+        : [h("td", {}, l.user || h("span", { class: "muted" }, "(vide)")),
+           h("td", { class: "secret" },
+             h("code", { onclick: () => toggleShow(i), title: "Afficher / masquer" },
+               FX.show.has(i) ? l.password : "•".repeat(8)))]));
+
+    const showResult = () => {
+      if (!FX.result) { resultBox.replaceChildren(); return; }
+      resultBox.replaceChildren(FX.result.length
+        ? h("table", { class: "creds" }, h("tbody", {}, ...FX.result.map(rowFor)))
+        : h("p", { class: "muted small" }, "Aucun identifiant dans ce profil."));
+    };
+    showResult();
+
+    const go = h("button", { onclick: async () => {
+      go.disabled = true;
+      try {
+        const r = await api(`/api/workspaces/${S.ws}/firefox/decrypt`, { method: "POST",
+          body: { key: FX.key, logins: FX.logins, password: FX.password } });
+        FX.authError = null; FX.result = r.logins; FX.show = new Set();
+        toast(`${r.added} identifiant(s) ajouté(s) aux identifiants, résultat rangé dans butin/${r.saved_as}`);
+      } catch (e) {
+        FX.authError = /mot de passe principal/.test(e.message) ? (FX.password.trim() ? "wrong" : "needs") : null;
+        if (!FX.authError) toast(e.message, true);
+      }
+      go.disabled = false; showHint(); showResult();
+    } }, "Déchiffrer");
+
+    const crackBtn = h("button", { class: "ghost", onclick: () => {
+      const tool = S.reg.tools.find((t) => t.id === "firefox-crack");
+      if (!tool) return toast("Outil firefox-crack introuvable", true);
+      runDialog(tool, { loot_file: keys.find((k) => k.name === FX.key).path });
+    } }, "Casser avec une wordlist");
+
+    return h("div", {},
+      h("div", { class: "row left" }, h("label", {}, "Fichier clé (key4.db / key3.db)", keySel)),
+      h("div", { class: "row left" }, h("label", {}, "Identifiants (logins.json / signons.sqlite)", loginsSel)),
+      h("div", { class: "row left" }, h("label", { class: "grow" }, "Primary Password", pwInput), go, crackBtn),
+      pwHint, resultBox);
+  }
+
+  load();
+  return h("div", { class: "panel" }, h("h3", {}, "Déchiffrer un profil Firefox"),
+    h("p", { class: "hint small" }, "Déchiffre directement ici un profil Firefox rapatrié dans le butin (key4.db récent "
+      + "ou key3.db ancien) : plus besoin d'un autre shell ni d'outils comme firefox_decrypt. Identifiants trouvés ajoutés tout seuls."),
+    body);
+}
