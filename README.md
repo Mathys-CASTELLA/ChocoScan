@@ -715,11 +715,15 @@ NetExec pour tester un identifiant sur SMB, WinRM, LDAP, MSSQL, RDP, SSH ou FTP,
 Evil-WinRM et xfreerdp.
 
 **Casser un fichier protégé.** Dans l'onglet **Butin**, le bouton **Casser** sur une clé SSH, une
-archive `.zip` ou une base KeePass (`.kdbx`) rapatriée détecte le type, enchaîne le bon convertisseur
-(`ssh2john`, `zip2john`, `keepass2john`) puis john avec la wordlist : le mot de passe trouvé est
-ajouté tout seul aux identifiants. Et dans l'onglet **Identifiants**, le bouton **Casser** sur un
-hash bascule tout seul sur john quand hashcat n'a pas de mode pour ce format (yescrypt des
-`/etc/shadow` Linux récents, par exemple).
+archive `.zip`, une base KeePass (`.kdbx`), un document Office (`.doc`/`.docx`/`.xls`/`.xlsx`/`.ppt`/`.pptx`
+protégé par mot de passe), un PDF ou un volume LUKS rapatrié détecte le type, enchaîne le bon
+convertisseur (`ssh2john`, `zip2john`, `keepass2john`, `office2john`, `pdf2john`, `luks2john`) puis
+john avec la wordlist : le mot de passe trouvé est ajouté tout seul aux identifiants. VeraCrypt n'est
+pas détecté automatiquement (le volume est conçu pour ressembler à des données aléatoires, déni
+plausible oblige) : le champ **Forcer le type** du dialogue de lancement permet de le préciser à la
+main (utile aussi pour corriger un fichier mal détecté). Et dans l'onglet **Identifiants**, le bouton
+**Casser** sur un hash bascule tout seul sur john quand hashcat n'a pas de mode pour ce format
+(yescrypt des `/etc/shadow` Linux récents, par exemple).
 
 **Choisir et adapter l'exploit.** Sur une CVE, le bouton **🎯 Adapter l'exploit** rassemble les
 exploits candidats repérés dans les champs déjà remplis (checks.yaml, références « Exploit » du NVD) :

@@ -182,6 +182,7 @@ chocoscan:
   "--file =": "le fichier à casser"
   "--hashfile =": "le fichier qui contient les hashes"
   "--wordlist =": "la liste de mots de passe essayés"
+  "--kind =": "force le type du fichier au lieu de le détecter (vide = détection automatique)"
   "--iface =": "la carte Wi-Fi"
   "--bssid =": "l'adresse MAC du point d'accès"
   "--channel =": "le canal Wi-Fi"
