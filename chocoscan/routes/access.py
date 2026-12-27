@@ -9,7 +9,8 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from chocoscan import hashes as hashes_mod, loot as loot_mod, nsscrypt, shells as shells_mod
+from chocoscan import (chromedecrypt, hashes as hashes_mod, kdbx, loot as loot_mod, nsscrypt,
+                        shells as shells_mod)
 from chocoscan.journal import add_entry
 from chocoscan.registry import load_registry
 from chocoscan.revshells import (build_shells, build_war, detect_lhost, interfaces, lhost_warning,
@@ -31,6 +32,15 @@ class FirefoxDecrypt(BaseModel):
     key: str                              # key4.db / key3.db, nom dans le butin
     logins: str                           # logins.json / signons.sqlite, nom dans le butin
     password: str = ""                    # Primary Password ("" : essaie sans mot de passe)
+
+
+class KeepassOpen(BaseModel):
+    file: str                             # .kdbx, nom dans le butin
+    password: str = ""                    # mot de passe maître (déjà cassé par crack-file, ou connu)
+
+
+class ChromeDecrypt(BaseModel):
+    file: str                             # « Login Data », nom dans le butin
 
 
 def register(app: FastAPI, ctx: Context) -> None:
@@ -224,5 +234,86 @@ def register(app: FastAPI, ctx: Context) -> None:
             ws.update(apply)
 
         out_path = loot_mod.loot_dir(ws) / loot_mod.safe_name(f"firefox-{Path(body.key).stem}.json")
+        out_path.write_text(json.dumps(logins, ensure_ascii=False, indent=2), encoding="utf-8")
+        return {"logins": logins, "added": added, "saved_as": out_path.name}
+
+    # ── KeePass : ouvrir une base .kdbx (mot de passe déjà cassé par crack-file, ou connu) ──────
+    @app.get("/api/workspaces/{name}/keepass/files", dependencies=[api])
+    def keepass_files(name: str):
+        """Fichiers du butin reconnus comme une base KeePass (.kdbx, par contenu)."""
+        d = loot_mod.loot_dir(ws_or_404(name))
+        return {"files": [{"name": n, "path": str(d / n)} for n in kdbx.scan_loot(d)]}
+
+    @app.post("/api/workspaces/{name}/keepass/open", dependencies=[api])
+    def keepass_open(name: str, body: KeepassOpen):
+        """Ouvre une base .kdbx (KDBX4 seulement) déjà dans le butin et liste ses identifiants.
+        401 : mot de passe maître requis ou incorrect."""
+        ws = ws_or_404(name)
+        if len(body.password) > 1000:
+            raise HTTPException(400, "Mot de passe trop long")
+        path = loot_mod.path_in_loot(ws, body.file)
+        if path is None:
+            raise HTTPException(404, "Fichier introuvable dans le butin")
+        try:
+            entries = kdbx.open_database(path, body.password)
+        except kdbx.WrongPassword as e:
+            raise HTTPException(401, str(e))
+        except kdbx.UnsupportedDatabase as e:
+            raise HTTPException(400, str(e))
+
+        added = 0
+        if entries:
+            new_creds = [hashes_mod.new_cred(user=e.get("user", ""), secret=e["password"], kind="mot de passe",
+                                            service=e.get("url") or e.get("title", ""), source="KeePass (déchiffré)")
+                         for e in entries if e.get("password")]
+
+            def apply(st) -> None:
+                nonlocal added
+                added = hashes_mod.merge_creds(st, new_creds)
+                if added:
+                    add_entry(st, "cred", f"{added} identifiant(s) KeePass déchiffré(s)",
+                             detail=Path(body.file).name, phase="access")
+            ws.update(apply)
+
+        out_path = loot_mod.loot_dir(ws) / loot_mod.safe_name(f"keepass-{Path(body.file).stem}.json")
+        out_path.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
+        return {"entries": entries, "added": added, "saved_as": out_path.name}
+
+    # ── Chrome/Chromium/Edge/Brave : « Login Data » Linux sans trousseau, hors ligne ────────────
+    @app.get("/api/workspaces/{name}/chrome/files", dependencies=[api])
+    def chrome_files(name: str):
+        """Fichiers du butin reconnus comme un « Login Data » Chrome/Chromium (par contenu)."""
+        d = loot_mod.loot_dir(ws_or_404(name))
+        return {"files": [{"name": n, "path": str(d / n)} for n in chromedecrypt.scan_loot(d)]}
+
+    @app.post("/api/workspaces/{name}/chrome/decrypt", dependencies=[api])
+    def chrome_decrypt(name: str, body: ChromeDecrypt):
+        """Déchiffre un « Login Data » déjà dans le butin (pas de mot de passe : la clé est fixe
+        sur un Linux sans trousseau — voir chromedecrypt.py pour ce qui est hors sujet)."""
+        ws = ws_or_404(name)
+        path = loot_mod.path_in_loot(ws, body.file)
+        if path is None:
+            raise HTTPException(404, "Fichier introuvable dans le butin")
+        try:
+            logins = chromedecrypt.decrypt_profile(path)
+        except chromedecrypt.UnrecognizedFile as e:
+            raise HTTPException(400, str(e))
+
+        found = [l for l in logins if "error" not in l]
+        added = 0
+        if found:
+            new_creds = [hashes_mod.new_cred(user=l["user"], secret=l["password"], kind="mot de passe",
+                                            service=l.get("url", ""), source="Chrome (déchiffré)")
+                         for l in found]
+
+            def apply(st) -> None:
+                nonlocal added
+                added = hashes_mod.merge_creds(st, new_creds)
+                if added:
+                    add_entry(st, "cred", f"{added} identifiant(s) Chrome déchiffré(s)",
+                             detail=Path(body.file).name, phase="access")
+            ws.update(apply)
+
+        out_path = loot_mod.loot_dir(ws) / loot_mod.safe_name(f"chrome-{Path(body.file).stem}.json")
         out_path.write_text(json.dumps(logins, ensure_ascii=False, indent=2), encoding="utf-8")
         return {"logins": logins, "added": added, "saved_as": out_path.name}

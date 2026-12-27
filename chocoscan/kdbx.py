@@ -57,6 +57,15 @@ class UnsupportedDatabase(ValueError):
     pass
 
 
+def scan_loot(loot_dir: Path) -> list[str]:
+    """Fichiers du butin reconnus comme une base KeePass (.kdbx, par leur CONTENU — un doublon
+    renommé est reconnu pareil que l'original), chemins relatifs au butin."""
+    if not loot_dir.is_dir():
+        return []
+    return [p.relative_to(loot_dir).as_posix() for p in sorted(loot_dir.rglob("*"))
+            if p.is_file() and not p.is_symlink() and is_kdbx(p)]
+
+
 def is_kdbx(path: Path) -> bool:
     try:
         head = path.read_bytes()[:8]

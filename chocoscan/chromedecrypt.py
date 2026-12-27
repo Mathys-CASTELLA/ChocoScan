@@ -80,6 +80,15 @@ def classify(path: Path) -> str | None:
     return "chrome_login_data" if {"origin_url", "username_value", "password_value"} <= cols else None
 
 
+def scan_loot(loot_dir: Path) -> list[str]:
+    """Fichiers du butin reconnus comme un « Login Data » Chrome/Chromium (par leur CONTENU — un
+    doublon renommé est reconnu pareil que l'original), chemins relatifs au butin."""
+    if not loot_dir.is_dir():
+        return []
+    return [p.relative_to(loot_dir).as_posix() for p in sorted(loot_dir.rglob("*"))
+            if p.is_file() and not p.is_symlink() and classify(p) == "chrome_login_data"]
+
+
 def decrypt_value(blob: bytes) -> str:
     """Déchiffre un `password_value` brut (le contenu de la colonne BLOB). Lève `UnsupportedSecret`
     si ce n'est pas (ou probablement pas) le schéma Linux-sans-trousseau visé ici."""
