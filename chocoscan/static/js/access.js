@@ -319,3 +319,160 @@ function firefoxBlock() {
       + "ou key3.db ancien) : plus besoin d'un autre shell ni d'outils comme firefox_decrypt. Identifiants trouvés ajoutés tout seuls."),
     body);
 }
+
+// ── KeePass : ouvrir une base .kdbx (mot de passe déjà cassé par crack-file, ou connu) ────────
+const KP = { ws: "", file: "", password: "", result: null, authError: null, show: new Set() };
+
+function keepassBlock() {
+  if (KP.ws !== S.ws) Object.assign(KP, { ws: S.ws, file: "", password: "", result: null, authError: null, show: new Set() });
+  const body = h("div", { class: "muted small" }, "Recherche de bases KeePass dans le butin…");
+
+  const load = async () => {
+    try {
+      const { files } = await api(`/api/workspaces/${S.ws}/keepass/files`);
+      if (!files.length) {
+        body.replaceChildren(h("p", { class: "muted small" },
+          "Aucune base KeePass (.kdbx) détectée dans le butin pour l'instant. Rapatrie-la via « Rapatrier un fichier » ci-dessus, "
+          + "puis si besoin casse son mot de passe maître dans l'onglet Butin (keepass2john + john)."));
+        return;
+      }
+      if (!files.some((f) => f.name === KP.file)) KP.file = files[0].name;
+      body.replaceChildren(form(files));
+    } catch (e) { body.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+
+  function form(files) {
+    const fileSel = h("select", {}, files.map((f) => h("option", { value: f.name, selected: f.name === KP.file }, f.name)));
+    const pwInput = h("input", { type: "password", placeholder: "Mot de passe maître" });
+    fileSel.onchange = () => { KP.file = fileSel.value; KP.password = ""; fillPw(); };
+    const fillPw = () => {
+      const known = (S.state.creds || []).find((c) => c.service === KP.file && c.kind === "mot de passe");
+      if (!KP.password && known) KP.password = known.secret;
+      pwInput.value = KP.password;
+    };
+    fillPw();
+    pwInput.oninput = () => { KP.password = pwInput.value; };
+    const pwHint = h("div");
+    const resultBox = h("div");
+
+    const showHint = () => {
+      const msg = KP.authError === "wrong" ? h("p", { class: "error small" }, "Mot de passe maître incorrect.")
+        : KP.authError === "needs" ? h("p", { class: "hint small" }, "Cette base est protégée par un mot de passe maître. Saisis-le, "
+            + "ou casse-le avec une wordlist dans l'onglet Butin (keepass2john + john).")
+        : null;
+      pwHint.replaceChildren(...(msg ? [msg] : []));
+    };
+    showHint();
+
+    const toggleShow = (i) => { KP.show.has(i) ? KP.show.delete(i) : KP.show.add(i); showResult(); };
+    const rowFor = (e, i) => h("tr", {},
+      h("td", {}, e.title || h("span", { class: "muted" }, "(sans titre)")),
+      h("td", {}, e.user || h("span", { class: "muted" }, "(vide)")),
+      h("td", { class: "secret" },
+        h("code", { onclick: () => toggleShow(i), title: "Afficher / masquer" },
+          KP.show.has(i) ? e.password : "•".repeat(8))),
+      h("td", { class: "muted small" }, e.url || ""));
+
+    const showResult = () => {
+      if (!KP.result) { resultBox.replaceChildren(); return; }
+      resultBox.replaceChildren(KP.result.length
+        ? h("table", { class: "creds" }, h("tbody", {}, ...KP.result.map(rowFor)))
+        : h("p", { class: "muted small" }, "Base ouverte, mais aucune entrée dedans."));
+    };
+    showResult();
+
+    const go = h("button", { onclick: async () => {
+      go.disabled = true;
+      try {
+        const r = await api(`/api/workspaces/${S.ws}/keepass/open`, { method: "POST",
+          body: { file: KP.file, password: KP.password } });
+        KP.authError = null; KP.result = r.entries; KP.show = new Set();
+        toast(`${r.added} identifiant(s) ajouté(s) aux identifiants, résultat rangé dans butin/${r.saved_as}`);
+      } catch (e) {
+        KP.authError = /cette base KeePass/.test(e.message) ? (KP.password.trim() ? "wrong" : "needs") : null;
+        if (!KP.authError) toast(e.message, true);
+      }
+      go.disabled = false; showHint(); showResult();
+    } }, "Ouvrir");
+
+    return h("div", {},
+      h("div", { class: "row left" }, h("label", {}, "Base (.kdbx)", fileSel)),
+      h("div", { class: "row left" }, h("label", { class: "grow" }, "Mot de passe maître", pwInput), go),
+      pwHint, resultBox);
+  }
+
+  load();
+  return h("div", { class: "panel" }, h("h3", {}, "Ouvrir une base KeePass"),
+    h("p", { class: "hint small" }, "Ouvre directement ici une base KeePass (.kdbx, format KDBX4) rapatriée dans le butin, une fois son "
+      + "mot de passe maître connu ou cassé : plus besoin de réinstaller KeePass. Identifiants trouvés ajoutés tout seuls. "
+      + "KDBX3.1 (vieux format), fichier de clé/compte Windows et flux Salsa20 ne sont pas gérés."),
+    body);
+}
+
+// ── Chrome/Chromium/Edge/Brave : « Login Data », cas Linux sans trousseau, hors ligne ─────────
+const CH = { ws: "", file: "", result: null, show: new Set() };
+
+function chromeBlock() {
+  if (CH.ws !== S.ws) Object.assign(CH, { ws: S.ws, file: "", result: null, show: new Set() });
+  const body = h("div", { class: "muted small" }, "Recherche de fichiers « Login Data » dans le butin…");
+
+  const load = async () => {
+    try {
+      const { files } = await api(`/api/workspaces/${S.ws}/chrome/files`);
+      if (!files.length) {
+        body.replaceChildren(h("p", { class: "muted small" },
+          "Aucun fichier « Login Data » détecté dans le butin pour l'instant. Rapatrie-le (profil Chrome/Chromium/Edge/Brave, "
+          + "fichier « Default/Login Data ») via « Rapatrier un fichier » ci-dessus."));
+        return;
+      }
+      if (!files.some((f) => f.name === CH.file)) CH.file = files[0].name;
+      body.replaceChildren(form(files));
+    } catch (e) { body.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+
+  function form(files) {
+    const fileSel = h("select", {}, files.map((f) => h("option", { value: f.name, selected: f.name === CH.file }, f.name)));
+    fileSel.onchange = () => { CH.file = fileSel.value; };
+    const resultBox = h("div");
+
+    const toggleShow = (i) => { CH.show.has(i) ? CH.show.delete(i) : CH.show.add(i); showResult(); };
+    const rowFor = (l, i) => h("tr", {},
+      h("td", {}, h("code", {}, l.url || "—")),
+      ...(l.error
+        ? [h("td", { class: "error small", colspan: "2" }, l.error)]
+        : [h("td", {}, l.user || h("span", { class: "muted" }, "(vide)")),
+           h("td", { class: "secret" },
+             h("code", { onclick: () => toggleShow(i), title: "Afficher / masquer" },
+               CH.show.has(i) ? l.password : "•".repeat(8)))]));
+
+    const showResult = () => {
+      if (!CH.result) { resultBox.replaceChildren(); return; }
+      resultBox.replaceChildren(CH.result.length
+        ? h("table", { class: "creds" }, h("tbody", {}, ...CH.result.map(rowFor)))
+        : h("p", { class: "muted small" }, "Aucun identifiant dans ce fichier."));
+    };
+    showResult();
+
+    const go = h("button", { onclick: async () => {
+      go.disabled = true;
+      try {
+        const r = await api(`/api/workspaces/${S.ws}/chrome/decrypt`, { method: "POST", body: { file: CH.file } });
+        CH.result = r.logins; CH.show = new Set();
+        toast(`${r.added} identifiant(s) ajouté(s) aux identifiants, résultat rangé dans butin/${r.saved_as}`);
+      } catch (e) { toast(e.message, true); }
+      go.disabled = false; showResult();
+    } }, "Déchiffrer");
+
+    return h("div", {},
+      h("div", { class: "row left" }, h("label", { class: "grow" }, "Fichier (Login Data)", fileSel), go),
+      resultBox);
+  }
+
+  load();
+  return h("div", { class: "panel" }, h("h3", {}, "Déchiffrer des mots de passe Chrome/Chromium"),
+    h("p", { class: "hint small" }, "Déchiffre directement ici un fichier « Login Data » Chrome/Chromium/Edge/Brave rapatrié dans le "
+      + "butin — seulement si le navigateur tournait sous Linux SANS trousseau de bureau déverrouillé (cas fréquent sur une machine "
+      + "HTB/CTF) : la clé est alors fixe, pas de mot de passe à fournir. Windows (DPAPI), macOS (Keychain) et Linux avec un trousseau "
+      + "déverrouillé ne sont pas gérés (accès direct à la machine cible nécessaire, hors sujet ici). Identifiants trouvés ajoutés tout seuls."),
+    body);
+}
