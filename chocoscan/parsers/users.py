@@ -12,9 +12,9 @@ from chocoscan.parsers import ParseResult
 from chocoscan.workspace import DomUser
 
 KERBRUTE = re.compile(r"VALID USERNAME:\s+([^@\s]+)@")
-RPC_USER = re.compile(r"^user:\[([^\]]+)\]\s+rid:\[", re.M)
-RPC_DISP = re.compile(r"Account:\s*(\S+)\s+Name:.*?Desc:\s*(.*)$", re.M)
-RID_BRUTE = re.compile(r"\d+:\s+[^\\\s]+\\([^\s(\\]+)\s+\(SidTypeUser\)")
+RPC_USER = re.compile(r"^user:\[([^\]\n]+)\]\s+rid:\[", re.M)
+RPC_DISP = re.compile(r"(?<!\S)Account:\s*(\S+)\s+Name:(?:(?!Account:).)*?Desc:\s*(.*)$", re.M)
+RID_BRUTE = re.compile(r"(?<!\d)\d+:\s+[^\\\s]+\\([^\s(\\]+)\s+\(SidTypeUser\)")
 NXC_OLD = re.compile(r"\\([^\s\\]+)\s+badpwdcount:\s*\d+(?:\s+desc:\s*(.*))?")
 NXC_ROW = re.compile(r"^\S+\s+\S+\s+\d+\s+\S+\s+(\S+)\s+(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d|<never>)\s+\d+\s*(.*)$")
 E4L_USER = re.compile(r"^\s*username:\s*(\S+)\s*$")

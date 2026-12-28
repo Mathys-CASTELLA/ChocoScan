@@ -30,5 +30,11 @@ def test_coller_puis_deposer(page, api, target):
     page.get_by_role("button", name="📥 Importer").click()
     dlg.locator("input[type=file]").set_input_files(
         {"name": "autre.nmap", "mimeType": "text/plain", "buffer": NMAP.replace("127.0.0.1", "10.9.9.9").encode()})
+    expect(dlg.locator(".hub-drop")).to_have_text("autre.nmap")
     expect(dlg).to_contain_text("hors du scope de cette cible : 10.9.9.9")
     expect(dlg.get_by_role("button", name="Ranger dans la fiche")).to_have_count(0)
+
+    # un texte tapé ensuite remplace le fichier : son nom n'est plus affiché
+    dlg.locator("textarea").fill(NMAP)
+    expect(dlg.locator(".hub-drop")).to_contain_text("Glisse ici un fichier")
+    expect(dlg).to_contain_text("2 services : 22/tcp ssh, 8080/tcp http")

@@ -31,3 +31,23 @@ def test_unknown_sudo_binary_asks_its_version():
     f = postexploit.analyze_linux_priv("==SUDO==\n    (root) NOPASSWD: /opt/tools/mytool\n")["findings"][0]
     cmd = quests._finding_command(f)
     assert "/opt/tools/mytool --version" in cmd and "grep -q text && cat" in cmd
+
+
+def test_sudo_l_coupe_ses_lignes_a_80_colonnes():
+    raw = """Matching Defaults entries for lea on box:
+    env_reset, mail_badpass, env_keep+="COLORS DISPLAY HOSTNAME HISTSIZE
+    LD_PRELOAD PS1"
+
+User lea may run the following commands on box:
+    (root) NOPASSWD: /usr/bin/systemctl status trail.service, /usr/bin/journalctl,
+        /usr/bin/find /srv/sauvegardes -name *.tar, /usr/local/bin/sauvegarde.sh
+        --tout
+    (www-data) NOPASSWD:
+        /opt/un/chemin/tellement/long/qu-il/passe/tout/entier/a/la/ligne/lancer.sh
+    (ALL : ALL) /usr/bin/vim
+"""
+    found = {f["title"]: f["evidence"] for f in postexploit.analyze_linux_priv(raw)["findings"]}
+    assert {"sudo NOPASSWD: find (root)", "sudo NOPASSWD: sauvegarde.sh (root)", "sudo NOPASSWD: lancer.sh (www-data)",
+            "sudo vim (ALL : ALL)"} <= set(found)
+    assert found["sudo NOPASSWD: sauvegarde.sh (root)"] == "/usr/local/bin/sauvegarde.sh --tout"
+    assert any("LD_PRELOAD" in t for t in found)

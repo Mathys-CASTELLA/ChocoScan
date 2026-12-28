@@ -305,11 +305,13 @@ def parse_prowler_csv(text: str) -> list[dict]:
     sample = text[:4096]
     delim = ";" if sample.count(";") >= sample.count(",") else ","
     rows = []
-    for r in csv.DictReader(io.StringIO(text), delimiter=delim):
-        r = {str(k).strip().upper(): (v or "").strip() for k, v in r.items() if k}
-        if r.get("STATUS", "").upper() != "FAIL" or r.get("MUTED", "").lower() == "true":
-            continue
-        rows.append(r)
+    try:
+        for r in csv.DictReader(io.StringIO(text), delimiter=delim):
+            r = {str(k).strip().upper(): (v or "").strip() for k, v in r.items() if k}
+            if r.get("STATUS", "").upper() == "FAIL" and r.get("MUTED", "").lower() != "true":
+                rows.append(r)
+    except csv.Error:            # guillemet jamais refermé, scan interrompu : ce qui est lu reste bon
+        pass
     return rows
 
 

@@ -11,7 +11,7 @@ from chocoscan.parsers import ParseResult
 from chocoscan.workspace import Finding
 
 # /admin   (Status: 301) [Size: 0] [--> /admin/]   (ou l'URL complète avec -e)
-GOBUSTER_RE = re.compile(r"^(\S.*?)\s+\(Status: (\d{3})\)(?:\s+\[Size: (\d+)\])?(?:\s+\[--> (.*)\])?\s*$")
+GOBUSTER_RE = re.compile(r"^(\S(?:.*\S)?)\s+\(Status: (\d{3})\)(?:\s+\[Size: (\d+)\])?(?:\s+\[--> (.*)\])?$")
 # 301  GET  9l  28w  313c http://x/admin => http://x/admin/
 FEROX_RE = re.compile(r"^(\d{3})\s+[A-Z]+\s+\S+l\s+(\S+)w\s+(\S+)c\s+(https?://\S+)(?:\s+=>\s+(\S+))?\s*$")
 # + /images/: Directory indexing found.   (« OSVDB-3268: », « [999990] » ou « GET » devant selon la version)

@@ -146,7 +146,11 @@ def _table_accounts(text: str):
     """`(login, mot de passe)` d'un tableau dont l'en-tête nomme les deux colonnes."""
     columns = None
     for line in text.splitlines():
-        cells = [c.strip() for c in re.split(r"\t| {2,}", line.strip())]
+        line = line.strip()
+        if "\t" not in line and "  " not in line:            # une seule colonne : presque toutes les lignes
+            columns = None
+            continue
+        cells = [c.strip() for c in re.split(r"\t| {2,}", line)]
         user = next((i for i, c in enumerate(cells) if _USER_HEAD.match(c)), None)
         password = next((i for i, c in enumerate(cells) if _PASS_HEAD.match(c)), None)
         if user is not None and password is not None:

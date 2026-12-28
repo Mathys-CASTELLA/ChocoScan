@@ -1,5 +1,6 @@
 """Mots propres au site de la cible, pour la wordlist sur mesure."""
 import threading
+import time
 from argparse import Namespace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -26,6 +27,26 @@ def test_les_mots_du_site_sans_les_mots_courants_ni_le_code():
 
 def test_les_liens_restent_sur_le_site():
     assert sitewords.links(HOME, "http://10.0.0.5/") == ["http://10.0.0.5/equipe"]
+
+
+def test_ce_qui_n_est_pas_affiche_ne_compte_pas():
+    words = sitewords.count_words(
+        "<!DOCTYPE bizarrerie><h2 class='x'>Praline <b>Zéphyr</b></h2><svg/><p>nougatine</p>"
+        "<META content='Marcelle Dupuis' NAME=author><noscript>invisible</noscript><!-- <p>brouillon</p> -->"
+        "<TEMPLATE>modele</TEMPLATE><h3>Réglisse<script>var codedutitre</script></h3><h1>sansfin<p>caramel<script>var jamaisfermee = 1; <p>dedans</p>")
+    assert set(words) == {"praline", "zephyr", "nougatine", "marcelle", "dupuis", "reglisse", "sansfin", "caramel"}
+    assert words["praline"] == words["reglisse"] == 10 and words["caramel"] == 1                       # titre + nom propre, simple mot
+
+
+@pytest.mark.parametrize("piece", ["<script>", "<!--", "<svg>", "<h1>", "<h1 ", "<title ", "<meta ", "<meta name=author ", "<a ", "<a href=",
+                                   "<a href=/x>", "<a href=/%d>", "<", ">", "&", "&#x", "a", "a1", "href ", "content='"])
+def test_une_page_piegee_ne_fige_pas(piece):
+    n = sitewords.MAX_TEXT // len(piece)
+    page = "".join(piece % i for i in range(n)) if "%d" in piece else piece * n
+    start = time.monotonic()
+    sitewords.count_words(page)
+    sitewords.links(page, "http://10.0.0.5/")
+    assert time.monotonic() - start < 5
 
 
 @pytest.fixture

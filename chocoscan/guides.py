@@ -4,7 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-import yaml
+from chocoscan.filecache import parse_yaml
 
 RUBRIQUES = (("but", "À quoi ça sert"), ("quand", "Quand l'utiliser"), ("lire", "Quoi lire"), ("apres", "Et après"))
 
@@ -12,6 +12,6 @@ RUBRIQUES = (("but", "À quoi ça sert"), ("quand", "Quand l'utiliser"), ("lire"
 @lru_cache(maxsize=1)
 def table() -> dict[str, list[dict[str, str]]]:
     """`{id de l'outil: [{titre, texte}, …]}`"""
-    entries = yaml.safe_load(Path(__file__).with_name("guides.yaml").read_text(encoding="utf-8"))
+    entries = parse_yaml(Path(__file__).with_name("guides.yaml").read_text(encoding="utf-8"))
     return {tool: [{"title": title, "text": e[key]} for key, title in RUBRIQUES]
             for e in entries for tool in e["outils"]}

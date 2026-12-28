@@ -72,18 +72,26 @@ def _lines(base: Path, suffix: str, console: str) -> list[str]:
 
 
 def _jsonl(base: Path, suffix: str) -> list[dict]:
+    """Un objet JSON par ligne, ou un seul bloc : la liste de « nuclei -json-export », un objet mis en page."""
     f = Path(f"{base}{suffix}")
     if not f.exists():
         return []
+    text = f.read_text(encoding="utf-8", errors="replace").strip()
     out = []
-    for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in [] if text.startswith("[") else text.splitlines():
         line = line.strip()
         if line.startswith("{"):
             try:
                 out.append(json.loads(line))
             except ValueError:
                 continue
-    return out
+    if not out and text:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return []
+        out = data if isinstance(data, list) else [data]
+    return [r for r in out if isinstance(r, dict)]
 
 
 # ── subfinder ─────────────────────────────────────────────────────────────────

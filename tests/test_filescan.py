@@ -8,6 +8,7 @@ import sqlite3
 import struct
 import subprocess
 import sys
+import tarfile
 import zipfile
 import zlib
 from pathlib import Path
@@ -203,6 +204,32 @@ def test_image_ordinaire_sans_fausse_piste(tmp_path):
     noise = b"".join(zlib.crc32(struct.pack("<I", i)).to_bytes(4, "little") for i in range(1800))
     rep = scan(tmp_path, "i.png", png(noise, 60))
     assert not [h for h in rep.hints if h["severity"] in ("medium", "high")] and not rep.saved and not rep.secrets
+
+
+def test_un_fichier_illisible_n_arrete_pas_la_lecture_de_l_archive(tmp_path):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, text in (("a.txt", "rien"), ("b.txt", "HTB{dans_le_zip}"), ("c.txt", "password: Praline9!")):
+            z.writestr(name, text)
+    data = bytearray(buf.getvalue())
+    for sig, at in ((b"PK\x03\x04", 8), (b"PK\x01\x02", 10)):            # compression inconnue pour a.txt
+        data[data.index(sig) + at] = 98
+    rep = scan(tmp_path, "abimee.zip", bytes(data))
+    assert "HTB{dans_le_zip}" in titles(rep) and [s["secret"] for s in rep.secrets] == ["Praline9!"]
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as t:
+        for name, text in (("a.txt", b"HTB{dans_le_tar}"), ("b.txt", b"x" * 5000)):
+            info = tarfile.TarInfo(name)
+            info.size = len(text)
+            t.addfile(info, io.BytesIO(text))
+    rep = scan(tmp_path, "coupee.tar", buf.getvalue()[:3000])
+    assert "HTB{dans_le_tar}" in titles(rep)
+
+
+def test_les_commandes_proposees_supportent_un_espace_dans_le_nom(tmp_path):
+    rep = scan(tmp_path, "mon archive.7z", b"7z\xbc\xaf\x27\x1c" + b"\0" * 64)
+    assert f"7z l '{tmp_path / 'mon archive.7z'}' ;" in titles(rep)
 
 
 def test_archive_collee_apres_l_image(tmp_path):

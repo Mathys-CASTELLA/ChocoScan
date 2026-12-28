@@ -208,7 +208,7 @@ def roundcube_decrypt(text: str, des_key: str) -> dict:
     return {"output": plain, "notes": [f"Utilisateur : {user}"] if user else []}
 
 
-_RC_SESSION_SHAPE = re.compile(r'\w+\|[sib]:\d*:?"?[^;]*;')
+_RC_SESSION_SHAPE = re.compile(r'\w\|[sib]:\d*:?"?[^;]{0,500};')
 
 
 def _maybe_session(value: str) -> str | None:

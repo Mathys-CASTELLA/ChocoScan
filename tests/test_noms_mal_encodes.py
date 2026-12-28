@@ -40,6 +40,7 @@ def test_loot_lists_downloads_and_deletes_it(client):
     path = drop(Workspace("box").dir / "loot", NAME)
     files = client.get("/api/workspaces/box/loot", headers=H).json()["files"]
     assert [f["name"] for f in files] == ["Réseau/accès.txt"]
+    assert Path(files[0]["path"]).read_bytes() == b"bob:Azerty2024!"      # « Analyser » et « Casser » reçoivent ce chemin
     url = f"/api/workspaces/box/loot/file?file={quote(files[0]['name'])}"
     assert client.get(url, headers=H).content == b"bob:Azerty2024!"
     assert client.delete(url, headers=H).status_code == 200

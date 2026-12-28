@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import binascii
 import io
+import os
 import re
 import shutil
 from pathlib import Path
@@ -148,13 +149,31 @@ def save_stream(ws, name: str, source) -> Path:
     return target
 
 
+def _fix_names(d: Path) -> None:
+    """Renomme ce qui n'est pas en UTF-8 : « Analyser », « Casser » ou une commande copiée cherchent le nom affiché."""
+    for folder, dirs, files in os.walk(d, topdown=False):
+        for old in files + dirs:
+            new = os.path.join(folder, shown_name(old))
+            if shown_name(old) != old and not os.path.lexists(new):
+                try:
+                    os.rename(os.path.join(folder, old), new)
+                except OSError:
+                    pass
+
+
 def listing(ws) -> list[dict]:
     """Fichiers déjà rapatriés dans ce workspace, le plus récent en premier."""
     d = ws.dir / "loot"
     if not d.is_dir():
         return []
-    # rglob : smb-grab range les partages dans loot/smb/<partage>/…
-    files = [f for f in d.rglob("*") if f.is_file() and not f.is_symlink()]
+
+    def read() -> list[Path]:
+        # rglob : smb-grab range les partages dans loot/smb/<partage>/…
+        return [f for f in d.rglob("*") if f.is_file() and not f.is_symlink()]
+    files = read()
+    if any(shown_name(str(f)) != str(f) for f in files):
+        _fix_names(d)
+        files = read()
     files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
     return [{"name": shown_name(f.relative_to(d).as_posix()), "size": f.stat().st_size,
              "ts": int(f.stat().st_mtime), "path": shown_name(str(f))} for f in files]

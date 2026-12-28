@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from chocoscan import webapps as wa
+from chocoscan.hashes import new_cred
 from chocoscan.parsers import ParseResult
 from chocoscan.workspace import Finding
 
@@ -51,7 +52,11 @@ def parse(base: Path, console: str, state) -> ParseResult:
     for slug, plugin in (data.get("plugins") or {}).items():
         if isinstance(plugin, dict):
             add_vulns(plugin.get("vulnerabilities"), f"Extension {slug}")
-    for slug, theme in (data.get("themes") or {}).items():
+    themes = dict(data.get("themes") or {})
+    main = data.get("main_theme")
+    if isinstance(main, dict):                      # le thème actif est décrit à part
+        themes.setdefault(str(main.get("slug") or "actif"), main)
+    for slug, theme in themes.items():
         if isinstance(theme, dict):
             add_vulns(theme.get("vulnerabilities"), f"Thème {slug}")
 
@@ -61,6 +66,8 @@ def parse(base: Path, console: str, state) -> ParseResult:
         findings.append(Finding(source="wpscan", title=f"{len(users)} compte(s) WordPress énuméré(s)",
                                 detail=names, url=url, host=host, port=port, confidence="confirmé"))
 
+    creds = [new_cred(user=str(user), secret=str(hit["password"]), kind="mot de passe", service="wordpress", source="wpscan", valid=True)
+             for user, hit in (data.get("password_attack") or {}).items() if isinstance(hit, dict) and hit.get("password")]
     if url and not wa.allowed(url, state):
-        findings = []
-    return ParseResult(webapps=webapps, findings=findings)
+        findings, creds = [], []
+    return ParseResult(webapps=webapps, findings=findings, creds=creds)

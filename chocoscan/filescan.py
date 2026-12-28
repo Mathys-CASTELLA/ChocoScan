@@ -18,6 +18,7 @@ import codecs
 import io
 import json
 import re
+import shlex
 import shutil
 import sqlite3
 import struct
@@ -112,6 +113,7 @@ class Report:
 
     def __init__(self, path: Path, name: str, out_dir: Path | None = None):
         self.path, self.name, self.out_dir = path, name, out_dir
+        self.arg = shlex.quote(str(path))               # dans une commande à copier
         self.hints: list[dict] = []
         self.secrets: list[dict] = []
         self.hosts: set[str] = set()
@@ -575,7 +577,7 @@ def scan_steghide(rep: Report) -> None:
             rep.hint("Fichier caché avec steghide, sans mot de passe", LABELS[kind] + (f", {kept.name}" if kept else "") + text, "high")
             rep.flags(data, "fichier caché par steghide")
             return
-    rep.hint("steghide : rien sans mot de passe", f"Pour en essayer une liste : stegseek {where} /usr/share/wordlists/rockyou.txt", "info")
+    rep.hint("steghide : rien sans mot de passe", f"Pour en essayer une liste : stegseek {rep.arg} /usr/share/wordlists/rockyou.txt", "info")
 
 
 def scan_image(rep: Report, kind: str, data: bytes) -> None:
@@ -728,13 +730,13 @@ def scan_pe(rep: Report, data: bytes) -> None:
     if i["imports"]:
         rep.say("Bibliothèques : " + ", ".join(i["imports"][:20]))
     if i["dotnet"]:
-        rep.hint("Programme .NET : son code source se relit", f"ilspycmd {rep.path}, ou dnSpy sous Windows", "high")
+        rep.hint("Programme .NET : son code source se relit", f"ilspycmd {rep.arg}, ou dnSpy sous Windows", "high")
 
 
 def scan_program(rep: Report, kind: str, data: bytes) -> None:
     attempt(rep, scan_elf if kind == "elf" else scan_pe, rep, data)
     if b"UPX!" in data:
-        rep.hint("Programme compressé avec UPX", f"upx -d {rep.path} le remet en clair, puis relance l'analyse", "high")
+        rep.hint("Programme compressé avec UPX", f"upx -d {rep.arg} le remet en clair, puis relance l'analyse", "high")
     if b"MEI\x0c\x0b\x0a\x0b\x0e" in data:
         rep.hint("Programme Python emballé (PyInstaller)", "pyinstxtractor en sort les .pyc, puis pycdc ou decompyle3", "high")
     elif b"Go build ID:" in data or b"\xff Go buildinf:" in data:
@@ -774,8 +776,12 @@ def scan_zip(rep: Report, data: bytes) -> None:
             total += i.file_size
             if i.flag_bits & 1 or i.is_dir() or i.file_size > 20 * 1024 * 1024 or total > MAX_READ:
                 continue
-            with z.open(i) as f:
-                body = f.read(20 * 1024 * 1024)
+            try:
+                with z.open(i) as f:
+                    body = f.read(20 * 1024 * 1024)
+            except ERRORS as e:                                  # compression inconnue, fichier abîmé : les autres se lisent
+                rep.say(f"{i.filename} : illisible ({e})")
+                continue
             rep.flags(body, f"dans {i.filename}")
             if identify(body) == "texte":
                 text_secrets(rep, body.decode("utf-8", "replace"))
@@ -804,7 +810,11 @@ def scan_tar(rep: Report, data: bytes) -> None:
             rep.say(f"{len(members)} fichier(s) dans l'archive : " + ", ".join(m.name for m in members[:30]))
             for m in members:
                 if m.isfile() and m.size <= 20 * 1024 * 1024 and (f := t.extractfile(m)):
-                    body = f.read()
+                    try:
+                        body = f.read()
+                    except (tarfile.TarError, *ERRORS) as e:     # archive coupée
+                        rep.say(f"{m.name} : illisible ({e})")
+                        continue
                     rep.flags(body, f"dans {m.name}")
                     if identify(body) == "texte":
                         text_secrets(rep, body.decode("utf-8", "replace"))
@@ -842,7 +852,7 @@ def scan_pdf(rep: Report, data: bytes) -> None:
         rep.hint("PDF protégé par mot de passe", "Bouton « Casser » de ce fichier", "medium")
     for word, title in [(b"/JavaScript", "Le PDF contient du JavaScript"), (b"/EmbeddedFile", "Le PDF contient un fichier joint")]:
         if word in data:
-            rep.hint(title, f"pdf-parser.py ou pdfdetach -saveall {rep.path}" if b"File" in word else f"pdf-parser.py -s javascript {rep.path}")
+            rep.hint(title, f"pdf-parser.py ou pdfdetach -saveall {rep.arg}" if b"File" in word else f"pdf-parser.py -s javascript {rep.arg}")
     if data.count(b"%%EOF") > 1:
         rep.hint("Le PDF a été modifié après coup", "Ses anciennes versions sont encore dedans : pdfresurrect -w", "info")
 
@@ -912,7 +922,7 @@ def analyse(path: Path, name: str, out_dir: Path | None = None) -> Report:
         rep.hint("Clé privée", "Enregistre-la dans Identifiants. Si elle demande une phrase : bouton « Casser »", "high")
     if kind in NEXT:
         title, advice = NEXT[kind]
-        rep.hint(title, advice.format(file=path), "info")
+        rep.hint(title, advice.format(file=rep.arg), "info")
     return rep
 
 

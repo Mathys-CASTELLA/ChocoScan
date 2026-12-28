@@ -128,6 +128,9 @@ def test_parsers_cloud_enum_prowler_recon_identity(tmp_path):
     assert [(f.severity, f.title) for f in res.findings] == [("critical", "S3 bucket is public"), ("high", "SG open to world")]
     assert res.findings[0].url == "arn:aws:s3:::contoso-backup" and "Bloquer l'accès public" in res.findings[0].detail
     assert cloud_parsers.parse_prowler(tmp_path / "absent", "", None).findings == []
+    # scan interrompu au milieu d'un texte entre guillemets : ce qui précède est gardé
+    (tmp_path / f"{base.name}.csv").write_text(PROWLER_CSV + '"' + "x" * 200_000, encoding="utf-8")
+    assert len(cloud_parsers.parse_prowler(base, "", None).findings) == 2
 
     base = tmp_path / "recon"
     (tmp_path / "recon.json").write_text(json.dumps({"domain": "contoso.com", "m365": True, "namespace": "Federated",

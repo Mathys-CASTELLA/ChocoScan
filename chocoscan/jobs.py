@@ -485,6 +485,7 @@ class JobManager:
         kinds = await asyncio.to_thread(importer.detect, text)
         tool = importer.tool_for(kinds)
         out_base = self.new_out_base(ws, tool)
+        ws.jobs_dir.mkdir(parents=True, exist_ok=True)
         now = time.time()
         job = Job(id=out_base.name, workspace=ws.name, tool=tool.id, tool_name=tool.name, returncode=0,
                   argv=importer.command(text, kinds, filename), started=now, ended=now)
