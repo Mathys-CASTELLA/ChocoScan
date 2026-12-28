@@ -66,7 +66,7 @@ function runDialog(tool, prefill = {}) {
   $("#run-help").textContent = fillIp(tool.help);
   $("#run-error").textContent = "";
   $("#run-preview").textContent = ""; $("#run-go").disabled = true;   // pas la commande de l'outil précédent
-  drawExplain([]);
+  drawExplain([]); drawGuide(tool);
   const fields = tool.variables.map((v) => {
     const listId = `dl-${v}`;
     const input = h("input", { name: v, value: prefill[v] ?? defaultValue(v, tool), list: v === "url" ? listId : null,

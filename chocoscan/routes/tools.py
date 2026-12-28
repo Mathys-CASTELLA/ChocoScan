@@ -9,7 +9,7 @@ import sys
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from chocoscan import installer, toolinstall, version, winsupport, wordlists
+from chocoscan import guides, installer, toolinstall, version, winsupport, wordlists
 from chocoscan.jobs import clean_log
 from chocoscan.registry import delete_user_tool, load_registry, parse_definitions, save_user_tool, Tool, validate_tool
 from chocoscan.revshells import detect_lhost
@@ -137,6 +137,10 @@ def register(app: FastAPI, ctx: Context) -> None:
         for tool in parsed:
             save_user_tool(tool)
         return [t.to_dict() for t in parsed]
+
+    @app.get("/api/guides", dependencies=[api])
+    def tool_guides():
+        return guides.table()
 
     @app.post("/api/tools", dependencies=[api], status_code=201)
     def add_tool(body: dict):

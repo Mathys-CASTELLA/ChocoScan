@@ -1,0 +1,502 @@
+# Le petit guide de chaque outil (bouton « ? » d'une carte, et fenêtre Lancer).
+#   outils  les id de tools.yaml qui partagent ce guide
+#   but     à quoi il sert, en une phrase
+#   quand   à quel moment le lancer, et quand s'en passer
+#   lire    ce qui compte dans sa sortie
+#   apres   quoi faire du résultat
+# `aide` (tools.yaml) dit ce que fait le bouton, explain.yaml ce que veut dire la commande : ne pas les répéter ici.
+
+# ── OSINT ─────────────────────────────────────────────────────────────────────
+- outils: [osint-harvester]
+  but: "Voir ce que le monde entier sait déjà d'une organisation, avant de lui envoyer le moindre paquet."
+  quand: "En tout premier sur une mission réelle. Sur une box HTB, inutile : le domaine n'existe pas sur Internet."
+  lire: "La forme des adresses (prenom.nom, p.nom…) et les noms d'hôtes qui sortent de l'ordinaire : vpn, dev, old, intranet."
+  apres: "Le format des adresses sert à fabriquer la liste d'utilisateurs dans « Noms → identifiants ». Les noms d'hôtes passent à httpx."
+- outils: [osint-mail]
+  but: "Savoir si quelqu'un peut envoyer un e-mail en se faisant passer pour le domaine."
+  quand: "Sur une mission réelle, toujours : c'est rapide et le constat a sa place dans le rapport."
+  lire: "La politique DMARC : « none » surveille sans bloquer, « quarantine » et « reject » protègent. Un SPF qui finit par ~all ou ?all est permissif."
+  apres: "Note le constat avec sa correction : passer DMARC à « reject » une fois les expéditeurs légitimes déclarés."
+- outils: [osint-trufflehog]
+  but: "Retrouver une clé ou un mot de passe oublié dans l'historique d'un dépôt public."
+  quand: "Dès que l'organisation a un compte GitHub. Un secret effacé du code reste dans les anciens commits."
+  lire: "« Verified » d'abord : la clé marche encore. Les autres sont peut-être déjà révoquées, ou de simples exemples."
+  apres: "Vérifie que le service concerné est dans le scope avant d'y toucher, et préviens vite le client : d'autres peuvent la trouver aussi."
+- outils: [osint-ip]
+  but: "Savoir chez qui est hébergée chaque adresse, et ce qui y a déjà été vu ouvert."
+  quand: "Avant le premier scan d'une mission réelle, pour ne pas viser un serveur qui n'appartient pas au client."
+  lire: "Le propriétaire du réseau : un CDN cache la vraie adresse du serveur, un hébergeur mutualisé héberge aussi d'autres clients."
+  apres: "Ajuste le scope avec le client, puis lance la recon sur les adresses qui sont vraiment à lui."
+- outils: [osint-meta]
+  but: "Lire ce qu'un document publié raconte sans le vouloir : son auteur, son logiciel, son chemin d'origine."
+  quand: "Quand le site propose des PDF ou des documents à télécharger. Marche aussi sur beaucoup de box."
+  lire: "Le champ Author ou Creator (souvent un login) et les chemins, qui montrent le nom d'un compte ou d'un serveur interne."
+  apres: "Ajoute les logins à la liste d'utilisateurs, et cherche les CVE du logiciel qui a produit le document."
+- outils: [site-words]
+  but: "Fabriquer une petite liste de mots de passe qui ressemble à la cible, au lieu d'une énorme liste générique."
+  quand: "Quand le site a un vrai contenu (équipe, produits, projets) et que les mots de passe courants n'ont rien donné."
+  lire: "Les noms propres : projet, produit, ville, mascotte. Ce sont eux qui finissent dans un mot de passe."
+  apres: "« Mettre les mots du site » dans Mots-clés → mots de passe, puis « Générer ». La liste apparaît dans les outils de connexion."
+- outils: [osint-crosslinked, osint-names-scrape]
+  but: "Passer d'une liste d'employés à une liste d'identifiants plausibles."
+  quand: "Avant de travailler un Active Directory dont tu n'as aucun compte. La page « équipe » du site suffit souvent."
+  lire: "Les noms complets, et les postes : support et informatique ont plus souvent des droits."
+  apres: "« Noms → identifiants » les met dans le bon format, puis kerbrute dit lesquels existent."
+- outils: [osint-spiderfoot]
+  but: "Interroger des centaines de sources d'un coup et voir les liens entre elles."
+  quand: "Quand les outils simples n'ont pas suffi et que tu as du temps. Pour une box, c'est trop."
+  lire: "L'onglet Browse, trié par type : fuites, sous-domaines, adresses. Beaucoup de bruit, vérifie chaque piste."
+  apres: "Reporte à la main ce qui est dans le scope."
+- outils: [osint-holehe]
+  but: "Savoir quels services en ligne connaissent une adresse professionnelle."
+  quand: "Seulement en mission, avec l'accord écrit du client."
+  lire: "Les lignes marquées [+]. Un [x] veut dire que le site a limité la requête, pas que le compte n'existe pas."
+  apres: "Un constat pour le rapport : adresses professionnelles utilisées sur des services personnels."
+- outils: [osint-whois, osint-dnsrecon]
+  but: "Lire la carte d'identité d'un domaine : qui le gère, où va son courrier, quels services il annonce."
+  quand: "Au début d'une mission, pour confirmer que le domaine est bien celui du client."
+  lire: "Les serveurs NS et MX, et les TXT, qui trahissent les fournisseurs utilisés (Microsoft 365, Google, outils tiers)."
+  apres: "Microsoft 365 dans les TXT ? L'onglet Cloud prend la suite. Un serveur DNS à lui ? Essaie le transfert de zone."
+- outils: [osint-sherlock]
+  but: "Retrouver un même pseudo sur beaucoup de sites."
+  quand: "Pour un challenge OSINT, ou le compte d'une organisation du scope."
+  lire: "Ouvre chaque lien : un même pseudo ne veut pas dire la même personne, et certains sites répondent toujours oui."
+  apres: "Compare avatar, langue et dates pour confirmer que c'est le bon compte."
+
+# ── Recon ─────────────────────────────────────────────────────────────────────
+- outils: [nmap-quick]
+  but: "Savoir ce qui tourne sur la machine : c'est de là que part tout le reste."
+  quand: "Toujours en premier."
+  lire: "Les versions, puis les scripts : un titre de page, une redirection vers un nom de domaine, un accès anonyme."
+  apres: "Lance « tous les ports » pendant que tu regardes le web. Une redirection vers un nom ? Il va dans /etc/hosts."
+- outils: [nmap-full]
+  but: "Trouver le service posé sur un port inhabituel, celui que le scan rapide ne voit pas."
+  quand: "Juste après le scan rapide, en arrière-plan. Obligatoire si rien d'évident n'est sorti."
+  lire: "Les ports absents du premier scan, surtout au-dessus de 1024."
+  apres: "Relance un scan de versions sur ces ports, puis cherche ce que fait le service."
+- outils: [nmap-udp]
+  but: "Voir les services UDP, que personne ne pense à regarder."
+  quand: "Quand le TCP ne donne rien, ou en parallèle si tu as du temps : c'est lent."
+  lire: "« open » est sûr. « open|filtered » veut dire que rien n'a répondu, donc probablement rien."
+  apres: "161 ouvert ? SNMP walk. 69 ? TFTP. 500 ? Un VPN."
+- outils: [whatweb, webver]
+  but: "Mettre un nom et une version sur le site."
+  quand: "Dès qu'un port web est ouvert, avant de chercher des pages au hasard."
+  lire: "Le CMS ou l'application et son numéro de version exact. Un titre inconnu mérite une recherche."
+  apres: "Une version précise part dans la recherche de CVE. WordPress ? WPScan. Sinon, cherche les pages cachées."
+- outils: [wpscan]
+  but: "Faire l'inventaire d'un WordPress : version, extensions, thèmes, comptes."
+  quand: "Seulement si WhatWeb ou la page dit WordPress."
+  lire: "Les extensions plutôt que WordPress lui-même : c'est presque toujours par elles que ça passe. Regarde « out of date »."
+  apres: "Une extension vulnérable va dans la recherche d'exploits. Les comptes trouvés vont dans la liste d'utilisateurs."
+- outils: [ffuf-dirs, gobuster-dir, feroxbuster]
+  but: "Trouver les pages qui existent mais qu'aucun lien ne montre."
+  quand: "Sur chaque site trouvé. ffuf par défaut, gobuster si ffuf coince, feroxbuster pour descendre dans les sous-dossiers."
+  lire: "200 : la page est là. 301 : un dossier, à fouiller à son tour. 401 et 403 : ça existe, mais c'est protégé. Une taille différente des autres attire l'œil."
+  apres: "Ouvre chaque résultat à la main. Rien ? Change de wordlist ou coche les extensions de la bonne techno."
+- outils: [ffuf-vhosts]
+  but: "Trouver les autres sites servis par la même adresse IP."
+  quand: "Dès que tu connais le nom de domaine de la box. À ne pas oublier si le site principal est une simple vitrine."
+  lire: "Une réponse de taille différente. Si tout répond pareil, c'est la page par défaut : filtre cette taille."
+  apres: "Le nom va dans /etc/hosts, puis on recommence la recon web dessus : c'est un nouveau site."
+- outils: [nikto]
+  but: "Repérer les oublis classiques d'un serveur web."
+  quand: "En CTF, en arrière-plan. À éviter en mission discrète : il envoie des milliers de requêtes reconnaissables."
+  lire: "Les fichiers et dossiers trouvés. Les en-têtes manquants comptent pour un rapport, pas pour entrer."
+  apres: "Vérifie chaque ligne à la main : il y a beaucoup de faux positifs."
+- outils: [subfinder, dnsx, httpx]
+  but: "Passer d'un domaine à la liste des sites qui répondent vraiment."
+  quand: "En bug bounty ou en mission avec un domaine entier. Dans l'ordre : subfinder, dnsx, puis httpx."
+  lire: "Les noms qui sortent du lot (staging, admin, old) et les titres de page par défaut. Chez dnsx, un CNAME orphelin."
+  apres: "Vérifie que chaque nom est dans le scope, puis prends des captures d'écran pour choisir où creuser."
+- outils: [gau, katana]
+  but: "Récolter des URLs : les anciennes avec gau, celles d'aujourd'hui avec katana."
+  quand: "En bug bounty surtout. gau n'envoie rien à la cible, katana parcourt le site."
+  lire: "Les URLs avec des paramètres (id, file, url, redirect) et les fichiers oubliés (.bak, .zip, .sql)."
+  apres: "« Vérifier les pistes » trie les paramètres. Les fichiers .js passent à l'analyse JavaScript."
+- outils: [httpx-captures]
+  but: "Trier des dizaines de sites d'un coup d'œil."
+  quand: "Après httpx, dès qu'il y a plus d'une poignée de sites."
+  lire: "Les pages de connexion, les pages d'erreur bavardes et les interfaces d'administration."
+  apres: "Commence par le site qui a l'air le plus ancien ou le moins fini."
+
+# ── Énumération ───────────────────────────────────────────────────────────────
+- outils: [arjun]
+  but: "Découvrir un paramètre que la page accepte sans le montrer."
+  quand: "Sur une page qui semble ne rien faire, ou une API sans documentation."
+  lire: "Les noms trouvés, et ce qui change dans la réponse quand ils sont présents."
+  apres: "Essaie-les dans le Repeater, une valeur à la fois."
+- outils: [js-analyse]
+  but: "Lire dans le code du navigateur ce que le serveur sait faire."
+  quand: "Sur toute application moderne (React, Vue, Angular), où les pages cachées sont dans le JavaScript."
+  lire: "Les routes d'API d'abord, puis les secrets. Une clé publique (Stripe pk_, Google Maps) n'est pas une faille."
+  apres: "Rejoue les routes dans le Repeater, avec et sans session."
+- outils: [burp-send]
+  but: "Retrouver dans Burp tout ce que ChocoScan a déjà découvert."
+  quand: "Quand tu passes au test manuel."
+  lire: "Rien ici : tout arrive dans le site map de Burp."
+  apres: "Trie le site map par paramètres et choisis les requêtes à étudier."
+- outils: [ab-compare]
+  but: "Vérifier qu'un utilisateur ne peut pas voir les données d'un autre."
+  quand: "Dès que tu peux créer deux comptes. C'est une des failles les plus fréquentes en bug bounty."
+  lire: "Les requêtes où B reçoit la même réponse que A. Une page publique est normale, une facture de A non."
+  apres: "Confirme à la main avec deux comptes à toi, jamais avec les données d'un vrai utilisateur."
+- outils: [lead-check]
+  but: "Séparer les paramètres prometteurs de ceux qui n'ont rien."
+  quand: "Après gau ou katana, quand la liste d'URLs est trop longue pour tout tester à la main."
+  lire: "Les pistes confirmées : redirection qui sort du site, valeur renvoyée telle quelle."
+  apres: "Une piste n'est pas encore une faille : reprends-la dans le Repeater."
+- outils: [web-probe]
+  but: "Savoir quel type de faille chercher sur un paramètre."
+  quand: "Quand un paramètre nomme un fichier, un gabarit, une commande ou du XML."
+  lire: "Le type signalé et la preuve affichée à côté. Sans preuve, considère que c'est une piste."
+  apres: "Reproduis la preuve dans le Repeater avant d'aller plus loin."
+- outils: [upload-probe]
+  but: "Comprendre ce que vérifie vraiment un formulaire d'envoi de fichier."
+  quand: "Quand le site accepte un avatar, un document ou une image."
+  lire: "Deux choses distinctes : le fichier est accepté, et le serveur l'exécute. Seule la deuxième compte."
+  apres: "Note la règle qui a laissé passer le fichier : c'est elle qu'il faut corriger, ou réutiliser sur la box."
+- outils: [graphql-probe]
+  but: "Obtenir le plan complet d'une API GraphQL."
+  quand: "Quand tu vois /graphql, ou une requête avec « query » et « variables »."
+  lire: "Les mutations et les champs au nom sensible : password, token, role, isAdmin."
+  apres: "Demande ces champs à la main dans le Repeater, avec un compte normal."
+- outils: [nmap-windows]
+  but: "Tirer d'un Windows ses noms, son domaine et ses réglages de sécurité, sans compte."
+  quand: "Dès que 445, 3389 ou 5985 est ouvert."
+  lire: "Le nom de la machine et du domaine, et si la signature SMB est obligatoire ou non."
+  apres: "Les noms vont dans /etc/hosts. Un domaine ? Passe à l'onglet Active Directory."
+- outils: [smb-null, nxc-smb]
+  but: "Voir les dossiers partagés, et ce que tu as le droit d'y lire."
+  quand: "Dès que 445 est ouvert : sans compte d'abord, puis à chaque identifiant trouvé."
+  lire: "READ et WRITE. ADMIN$, C$ et IPC$ sont normaux ; un partage au nom inventé est la vraie piste."
+  apres: "Un partage lisible ? « SMB rapatrier les fichiers ». NETLOGON et SYSVOL lisibles ? Regarde les scripts."
+- outils: [smb-grab, rsync-grab]
+  but: "Copier tout un partage chez toi pour le fouiller tranquillement."
+  quand: "Quand un partage est lisible et contient plus que quelques fichiers."
+  lire: "Les fichiers de configuration, les scripts, les sauvegardes et les bases KeePass."
+  apres: "Les mots de passe trouvés vont dans les Identifiants. Essaie-les ensuite sur les autres services."
+- outils: [enum4linux]
+  but: "Poser toutes les questions possibles à SMB et RPC en une seule fois."
+  quand: "Sur un Windows ou un Samba, quand la session nulle est acceptée."
+  lire: "Les utilisateurs, la politique de mot de passe (seuil de verrouillage) et les descriptions de comptes."
+  apres: "Retiens le seuil de verrouillage avant tout essai de mot de passe."
+- outils: [showmount]
+  but: "Voir les dossiers qu'un serveur Linux partage par NFS."
+  quand: "Quand 2049 ou 111 est ouvert."
+  lire: "À qui chaque dossier est ouvert : une étoile veut dire tout le monde."
+  apres: "Monte le partage et regarde à qui appartiennent les fichiers : NFS se fie au numéro d'utilisateur."
+- outils: [snmpwalk, snmpwalk-ext]
+  but: "Lire l'état interne de la machine : processus, logiciels, comptes, réseau."
+  quand: "Quand 161/udp est ouvert. Si « public » ne répond pas, la communauté a peut-être un autre nom."
+  lire: "Les lignes de commande des processus : un mot de passe y traîne parfois en argument."
+  apres: "Un second réseau dans les adresses ? Garde-le pour le pivot."
+- outils: [docker-api]
+  but: "Vérifier si n'importe qui peut piloter Docker à distance."
+  quand: "Quand 2375 ou 2376 est ouvert."
+  lire: "La liste des conteneurs et des images. Une réponse sans demande d'identité est déjà un constat critique."
+  apres: "Regarde les variables d'environnement des conteneurs. Qui contrôle Docker contrôle l'hôte."
+- outils: [kubelet, k8s-api, etcd]
+  but: "Savoir ce qu'un cluster Kubernetes laisse voir sans compte, ou avec un jeton trouvé."
+  quand: "Ports 6443, 8443, 10250, 10255 ou 2379 ouverts, ou shell dans un pod."
+  lire: "Ce que le compte a le droit de faire, puis les noms des espaces et des secrets."
+  apres: "Un secret lisible contient souvent un mot de passe en base64 : passe-le au Décodeur."
+- outils: [dig-axfr, dns-reverse]
+  but: "Demander au serveur DNS de la cible tous les noms qu'il connaît."
+  quand: "Quand 53 est ouvert en TCP. Commence par le nom inverse si tu ne connais pas encore le domaine."
+  lire: "Une longue liste : le transfert est permis. « Transfer failed » : il est refusé, et c'est le cas normal."
+  apres: "Chaque nom est un site à visiter. Ajoute-les à /etc/hosts."
+- outils: [ftp-client]
+  but: "Parcourir un serveur de fichiers FTP."
+  quand: "Quand 21 est ouvert. Essaie d'abord « anonymous », que nmap signale souvent."
+  lire: "Les fichiers cachés aussi (ls -la), et si tu peux écrire dans un dossier."
+  apres: "Un dossier inscriptible qui est aussi servi par le site web est une piste sérieuse."
+- outils: [mysql-client, psql-client, mssql-client]
+  but: "Lire directement la base de données."
+  quand: "Quand le port est ouvert et que tu as un identifiant, souvent lu dans la configuration du site."
+  lire: "Les tables d'utilisateurs et leurs hashes, puis les droits de ton compte dans la base."
+  apres: "Les hashes vont dans les Identifiants, où « Casser » choisit le bon mode."
+- outils: [ssrf-listener]
+  but: "Prouver que le serveur visite une adresse que tu lui donnes."
+  quand: "Quand un champ accepte une URL (webhook, image distante, import) et que rien ne s'affiche en retour."
+  lire: "L'adresse d'où vient la requête : si c'est celle de la cible, c'est confirmé."
+  apres: "Note ce que le serveur envoie avec sa requête, puis cherche ce qu'il peut joindre en interne."
+- outils: [mongo-noauth, mongo-client, redis-cli]
+  but: "Vérifier si une base NoSQL répond sans mot de passe."
+  quand: "Quand 27017 (MongoDB) ou 6379 (Redis) est ouvert."
+  lire: "La liste des bases ou des clés. « NOAUTH » ou « requires authentication » : il faut un compte."
+  apres: "Cherche les sessions, les comptes et les hashes."
+- outils: [rsync-list]
+  but: "Voir les dossiers qu'un serveur rsync propose à la copie."
+  quand: "Quand 873 est ouvert."
+  lire: "Le nom et la description de chaque module."
+  apres: "« rsync (copier un module) » les ramène chez toi et y cherche les mots de passe."
+- outils: [git-dumper]
+  but: "Reconstruire le code source d'un site qui a laissé son dossier .git en ligne."
+  quand: "Quand /.git/ répond, ce que nmap et ffuf signalent."
+  lire: "Les fichiers de configuration, puis l'historique : un secret retiré est encore dans un ancien commit."
+  apres: "Avec le code sous les yeux, cherche où une entrée de l'utilisateur est utilisée sans contrôle."
+
+# ── Active Directory ──────────────────────────────────────────────────────────
+- outils: [ldap-base, rpcclient, nxc-users]
+  but: "Apprendre le nom du domaine et la liste de ses comptes sans en avoir un seul."
+  quand: "En premier face à un contrôleur de domaine (ports 88, 389 et 445 ouverts ensemble)."
+  lire: "Les comptes de personnes et de services. Lis aussi les descriptions : un mot de passe y est parfois noté."
+  apres: "La liste sert à toute la suite : vérification des comptes, puis essais prudents."
+- outils: [clock-check]
+  but: "Vérifier que ton horloge est à l'heure du domaine."
+  quand: "Avant tout outil Kerberos, ou devant l'erreur KRB_AP_ERR_SKEW."
+  lire: "L'écart : au-delà de cinq minutes, Kerberos refuse tout."
+  apres: "ChocoScan sait corriger l'heure pour ses propres commandes, sans toucher à celle de ta machine."
+- outils: [kerbrute-users]
+  but: "Trier une liste de noms possibles : lesquels existent vraiment ?"
+  quand: "Quand les listes anonymes sont refusées et que tu as des noms probables."
+  lire: "Les lignes VALID USERNAME."
+  apres: "Les comptes valides rejoignent users.txt, utilisé d'office par les autres outils du domaine."
+- outils: [asrep-roast, kerberoast]
+  but: "Repérer les comptes dont le mot de passe peut se vérifier hors ligne, à cause d'un réglage."
+  quand: "Sans compte pour l'AS-REP, avec n'importe quel compte du domaine pour le Kerberoasting."
+  lire: "Un hash par compte concerné. Aucun hash : aucun compte n'a ce réglage, ce n'est pas une erreur."
+  apres: "« Casser » dans les Identifiants. Pour le rapport : mots de passe longs et comptes de service gérés (gMSA)."
+- outils: [responder, ntlmrelayx]
+  but: "Montrer ce que risque un réseau qui garde les vieux protocoles de noms et n'impose pas la signature SMB."
+  quand: "Seulement sur le même réseau local que les machines, et avec un accord écrit : ça touche tout le monde autour."
+  lire: "Le compte et la machine d'où vient chaque authentification."
+  apres: "Pour le rapport : désactiver LLMNR et NBT-NS, exiger la signature SMB."
+- outils: [nxc-spray]
+  but: "Vérifier si un mot de passe trop simple est utilisé par quelqu'un."
+  quand: "Après avoir lu le seuil de verrouillage. Jamais avant : tu bloquerais de vrais comptes."
+  lire: "[+] : le compte marche. STATUS_ACCOUNT_LOCKED_OUT : arrête tout de suite."
+  apres: "Un seul compte suffit pour passer aux outils qui demandent un identifiant."
+- outils: [nxc-ldap, ldapdomaindump, adidnsdump]
+  but: "Lire l'annuaire comme n'importe quel employé peut le faire."
+  quand: "Dès le premier compte du domaine."
+  lire: "Les membres des groupes d'administration, les descriptions, et les noms de machines inattendus."
+  apres: "Note les comptes intéressants, puis regarde dans BloodHound comment on va de l'un à l'autre."
+- outils: [bloodhound]
+  but: "Dessiner les liens entre comptes, groupes et machines, pour voir le chemin le plus court vers l'administration."
+  quand: "Dès le premier compte du domaine. C'est l'outil le plus rentable de cet onglet."
+  lire: "Marque ton compte « Owned », puis demande le chemin le plus court depuis lui. Clique sur une flèche pour savoir ce qu'elle veut dire."
+  apres: "Chaque flèche est un réglage à corriger : c'est aussi le cœur du rapport."
+- outils: [certipy-find]
+  but: "Vérifier les réglages de l'autorité de certification du domaine."
+  quand: "Avec un compte, si le domaine a une autorité de certification (AD CS)."
+  lire: "La section Vulnerabilities, et qui a le droit de demander chaque modèle : ton groupe y est-il ?"
+  apres: "Le numéro ESC dit de quel mauvais réglage il s'agit, et donc quoi corriger."
+- outils: [certipy-req, certipy-auth]
+  but: "Obtenir un certificat, puis s'identifier avec lui à la place d'un mot de passe."
+  quand: "Seulement après certipy find, sur un modèle signalé et dans le scope."
+  lire: "Le nom inscrit dans le certificat, et l'horloge si l'identification échoue."
+  apres: "Un certificat reste valable même si le mot de passe change : signale-le dans le rapport pour qu'il soit révoqué."
+- outils: [find-delegation, bloodyad-writable]
+  but: "Voir quels droits ton compte ou une machine possède sur les autres."
+  quand: "Avec un compte du domaine, pour confirmer une flèche de BloodHound."
+  lire: "Les objets que ton compte peut modifier, et les délégations « unconstrained » hors contrôleurs de domaine."
+  apres: "Un droit d'écriture est une piste. Regarde d'abord ce qu'il permet avant de changer quoi que ce soit."
+- outils: [bloodyad-add-member, bloodyad-dcsync]
+  but: "Modifier vraiment l'annuaire, avec un droit que ton compte a déjà."
+  quand: "En CTF, ou en mission avec l'accord du client : ces deux outils changent le domaine."
+  lire: "La ligne de confirmation. Un refus veut dire que le droit n'était pas là."
+  apres: "Note l'heure et le changement, et remets tout comme avant à la fin."
+- outils: [secretsdump]
+  but: "Montrer ce qu'un compte administrateur permet de lire : les hashes des autres comptes."
+  quand: "Avec un compte déjà administrateur de la machine ou du domaine."
+  lire: "Les comptes, un par ligne. Le même hash sur plusieurs machines montre un mot de passe local réutilisé."
+  apres: "Ces données sont très sensibles : garde le strict nécessaire, et efface-les à la fin de la mission."
+- outils: [get-tgt]
+  but: "Avoir un ticket Kerberos, la carte d'accès que le domaine préfère au mot de passe."
+  quand: "Quand NTLM est désactivé, ou qu'un outil demande un ticket."
+  lire: "Le chemin du fichier .ccache. Une erreur de décalage ? Lance la vérification de l'horloge."
+  apres: "Active le ticket dans le gestionnaire Kerberos : les outils suivants s'en servent."
+- outils: [impacket-psexec, impacket-psexec-hash, impacket-wmiexec, impacket-wmiexec-hash, impacket-smbexec]
+  but: "Ouvrir une console sur un Windows dont tu es déjà administrateur."
+  quand: "Quand NetExec affiche « Pwn3d! ». WmiExec laisse le moins de traces, PsExec est le plus connu des antivirus."
+  lire: "Le compte obtenu : SYSTEM avec PsExec, le tien avec WmiExec."
+  apres: "Le shell apparaît dans la barre « Shells ». L'onglet Post-exploitation prend la suite."
+
+# ── Recherche d'exploits ──────────────────────────────────────────────────────
+- outils: [searchsploit]
+  but: "Savoir si une faille connue vise exactement cette version."
+  quand: "Dès que tu as un nom de logiciel et une version."
+  lire: "Le numéro de version dans le titre, puis le type : « remote » sert à entrer, « local » une fois dedans."
+  apres: "Lis le code avant de t'en servir. Rien ici ? Cherche aussi sur GitHub avec le placard à CVE."
+- outils: [nmap-vuln, nuclei]
+  but: "Tester d'un coup beaucoup de failles et de mauvais réglages connus."
+  quand: "Quand la recherche par version n'a rien donné. C'est bruyant : à éviter en mission discrète."
+  lire: "Les gravités hautes d'abord. « info » décrit seulement la cible."
+  apres: "Confirme à la main : un scanner se trompe, et un constat non vérifié n'a pas sa place dans un rapport."
+- outils: [nuclei-takeover]
+  but: "Vérifier si un sous-domaine pointe vers un service que plus personne ne possède."
+  quand: "En bug bounty, après dnsx."
+  lire: "Le sous-domaine et le service abandonné."
+  apres: "Le constat suffit souvent. Lis les règles du programme avant de réserver quoi que ce soit."
+- outils: [badsecrets, jwt-crack]
+  but: "Savoir si un site signe ses jetons avec une clé connue ou trop simple."
+  quand: "Quand tu vois un __VIEWSTATE, un cookie signé, ou un jeton qui commence par eyJ."
+  lire: "La clé trouvée. Rien : la clé est sans doute correcte, passe à autre chose."
+  apres: "Lis d'abord ce que contient le jeton (Décodeur) : c'est le champ du rôle ou du compte qui compte."
+- outils: [commix, dalfox, sqlmap]
+  but: "Confirmer une injection sur un paramètre que tu soupçonnes déjà."
+  quand: "Après un test manuel qui a donné une réponse étrange. Pas sur tout le site : c'est lent et bruyant."
+  lire: "Le paramètre et la technique retenue. sqlmap : injection SQL, commix : commandes, dalfox : XSS."
+  apres: "Refais la preuve à la main dans le Repeater : c'est elle que tu montreras."
+
+# ── Accès initial ─────────────────────────────────────────────────────────────
+- outils: [listener]
+  but: "Attendre qu'une machine se connecte à toi."
+  quand: "Toujours avant de déclencher la connexion."
+  lire: "« connection received » : le shell est là. Rien ? Vérifie ton IP (tun0), le port, puis essaie 443."
+  apres: "Passe en vrai terminal avec les boutons du shell, sinon Ctrl-C le ferme."
+- outils: [ssh-client, ssh-key]
+  but: "Avoir un terminal stable et complet sur la machine."
+  quand: "Dès qu'un identifiant ou une clé marche. Toujours préférable à un reverse shell."
+  lire: "« Permission denied (publickey) » : ce serveur n'accepte que les clés."
+  apres: "Lis user.txt, puis lance la sonde de l'onglet Post-exploitation."
+- outils: [hydra-ssh, defaultcreds-tomcat, defaultcreds-ssh, defaultcreds-ftp, defaultcreds-mysql, defaultcreds-postgres, defaultcreds-mssql, defaultcreds-vnc, defaultcreds-redis]
+  but: "Vérifier si un service garde un mot de passe d'usine ou très courant."
+  quand: "La petite liste par défaut d'abord, elle prend quelques secondes. hydra ensuite, avec un compte dont tu es sûr."
+  lire: "L'identifiant accepté. Des erreurs de connexion en série veulent dire que le serveur te freine."
+  apres: "Il rejoint les Identifiants : essaie-le aussi sur les autres services."
+- outils: [nxc-auth, nxc-auth-hash]
+  but: "Savoir où marche un identifiant que tu viens de trouver."
+  quand: "À chaque nouvel identifiant, sur chaque service ouvert. Le réflexe le plus rentable d'une box."
+  lire: "[+] : accepté. « Pwn3d! » : administrateur. [-] avec STATUS_LOGON_FAILURE : refusé."
+  apres: "WinRM accepté ? Evil-WinRM. SMB seulement ? Relis les partages avec ce compte."
+- outils: [hashcat, john-hash, shadow-crack]
+  but: "Retrouver un mot de passe à partir de son empreinte."
+  quand: "Dès qu'un hash arrive. hashcat en général, John pour les formats que hashcat ne connaît pas."
+  lire: "« Cracked » : trouvé. « Exhausted » : la liste est finie sans résultat. Sur une box, rockyou suffit presque toujours."
+  apres: "Rien trouvé ? Le mot de passe n'est sans doute pas le chemin prévu : cherche ailleurs avant de grossir la liste."
+- outils: [crack-file, firefox-crack]
+  but: "Retrouver le mot de passe d'un fichier protégé : archive, clé SSH, base KeePass, profil Firefox."
+  quand: "Quand tu as rapatrié un fichier qui demande un mot de passe. Essaie d'abord ceux que tu connais déjà."
+  lire: "Le mot de passe affiché à la fin."
+  apres: "Ouvre le fichier, puis essaie ce mot de passe ailleurs : il est souvent réutilisé."
+- outils: [file-scan]
+  but: "Savoir ce qu'est vraiment un fichier et ce qu'il cache."
+  quand: "Sur toute capture, image ou programme trouvé, et sur les challenges Root-Me."
+  lire: "Le type réel, puis les pistes de gravité moyenne et haute."
+  apres: "Les mots de passe et les flags sont déjà rangés. Un programme se poursuit dans Ghidra ou gdb."
+- outils: [evil-winrm, evil-winrm-hash]
+  but: "Avoir un PowerShell confortable sur un Windows."
+  quand: "Quand 5985 ou 5986 est ouvert et que NetExec a validé WinRM."
+  lire: "« AuthorizationError » : le compte est bon, mais il n'est pas dans « Remote Management Users »."
+  apres: "Lis user.txt sur le bureau du compte, puis regarde ses privilèges et ses groupes."
+- outils: [xfreerdp]
+  but: "Voir le bureau Windows comme si tu étais devant."
+  quand: "Quand 3389 est ouvert et qu'un programme graphique t'intéresse."
+  lire: "Un refus peut venir du groupe « Remote Desktop Users », pas du mot de passe."
+  apres: "Regarde le bureau, les navigateurs et les programmes installés. En mission, ne déconnecte pas quelqu'un qui travaille."
+- outils: [tomcat-deploy]
+  but: "Installer une application sur un Tomcat dont tu connais le compte d'administration."
+  quand: "Quand /manager accepte ton identifiant."
+  lire: "« OK - Deployed » et l'adresse de l'application."
+  apres: "Retire l'application à la fin : c'est un changement visible sur le serveur."
+
+# ── Pivot ─────────────────────────────────────────────────────────────────────
+- outils: [chisel-server, ligolo-proxy]
+  but: "Atteindre un réseau interne en passant par une machine déjà prise."
+  quand: "Quand tu n'as pas de SSH sur cette machine. Ligolo-ng est le plus confortable, chisel le plus simple."
+  lire: "L'agent connecté dans la console. Rien ? Vérifie que la machine peut joindre ton IP."
+  apres: "Choisis le tunnel dans « Tunnel » et coche le routage : les outils de ChocoScan passent par lui."
+- outils: [sshuttle, ssh-socks]
+  but: "Atteindre un réseau interne avec un simple accès SSH."
+  quand: "Dès que tu as SSH : rien à poser sur la machine. sshuttle pour tout le réseau, SOCKS pour quelques outils."
+  lire: "« Connected ». Un scan à travers un proxy SOCKS doit rester en mode connexion complète."
+  apres: "Coche le routage dans l'onglet, puis crée une cible par machine interne."
+- outils: [ssh-local, ssh-remote, socat-relay]
+  but: "Relier un seul port d'un côté à l'autre."
+  quand: "-L pour voir chez toi un service interne, -R pour qu'une machine interne te joigne, socat pour renvoyer un port."
+  lire: "Pas d'erreur « bind » : le port est ouvert. Sinon il est déjà pris, change-le."
+  apres: "Ouvre 127.0.0.1 et ton port dans le navigateur : c'est le service interne."
+
+# ── Post-exploitation ─────────────────────────────────────────────────────────
+- outils: [serve-peas]
+  but: "Mettre un dossier de ta machine à disposition de la cible."
+  quand: "Avant de vouloir y copier un script d'inventaire."
+  lire: "Une ligne par fichier demandé. 200 : bien reçu. 404 : le fichier n'est pas dans le dossier."
+  apres: "Arrête le serveur quand tu as fini."
+- outils: [chocoprivesc]
+  but: "Trier un long rapport de linpeas ou winPEAS pour n'en garder que l'utile."
+  quand: "Quand tu as la sortie sous la main et que tu ne sais pas par où commencer."
+  lire: "Les premières lignes : elles sont classées par probabilité."
+  apres: "Comprends la piste avant de l'essayer : pourquoi ce réglage est-il une erreur ?"
+- outils: [secretsdump-local]
+  but: "Lire les comptes locaux d'un Windows à partir de deux fichiers rapatriés."
+  quand: "Quand tu as SAM et SYSTEM, par exemple dans une sauvegarde."
+  lire: "Une ligne par compte local. 31d6cfe0… veut dire mot de passe vide ou compte désactivé."
+  apres: "Vérifie où l'identifiant marche avec NetExec."
+- outils: [wes, wes-update]
+  but: "Lister les correctifs qui manquent à un Windows, sans rien lancer dessus."
+  quand: "Sur un vieux Windows, quand les mauvais réglages n'ont rien donné. Mets la base à jour d'abord."
+  lire: "Les failles d'élévation de privilèges avec un exploit connu. Beaucoup de lignes sont des faux positifs."
+  apres: "Vérifie que la version exacte de Windows correspond avant d'aller plus loin."
+
+# ── Wi-Fi ─────────────────────────────────────────────────────────────────────
+- outils: [wifi-kill, wifi-monitor]
+  but: "Préparer ta carte à écouter tout ce qui passe dans l'air."
+  quand: "Avant tous les autres outils de l'onglet, avec une carte compatible."
+  lire: "Le nom de l'interface créée, souvent wlan0mon."
+  apres: "Elle est reprise dans les outils suivants. Tu n'auras plus Internet par cette carte."
+- outils: [airodump-scan, wash]
+  but: "Voir les réseaux autour, et leurs réglages."
+  quand: "Au début, pour repérer TON réseau de test. Rien n'est émis avec airodump."
+  lire: "Le chiffrement, le canal et la puissance (PWR : -40 est tout près, -85 est loin)."
+  apres: "Ajoute le réseau au scope Wi-Fi : les autres outils refusent tout le reste."
+- outils: [airodump-target, wifi-deauth, hcx-pmkid]
+  but: "Enregistrer l'échange qui permet de vérifier le mot de passe du réseau hors ligne."
+  quand: "Sur un réseau à toi ou autorisé par écrit. Commence par le PMKID, qui ne dérange personne."
+  lire: "« WPA handshake » en haut à droite d'airodump, ou « PMKID » chez hcxdumptool."
+  apres: "« Convertir pour hashcat », puis « Casser »."
+- outils: [hcxpcapngtool, aircrack]
+  but: "Passer d'une capture à la vérification du mot de passe."
+  quand: "Une fois l'échange capturé. hashcat si tu as une carte graphique, aircrack-ng sinon."
+  lire: "Le nombre de hashes écrits. Zéro : la capture est incomplète, recommence."
+  apres: "Mot de passe trouvé : pour le rapport, conseille une phrase longue et WPA3."
+- outils: [reaver, bully]
+  but: "Vérifier si le bouton WPS d'un routeur est mal fait."
+  quand: "Seulement si wash montre WPS actif et non verrouillé."
+  lire: "« WPS PIN found ». « Locked » : le routeur s'est protégé, arrête."
+  apres: "Pour le rapport : désactiver le WPS."
+- outils: [wifi-connect]
+  but: "Entrer sur le réseau avec la clé trouvée."
+  quand: "Une fois la clé connue."
+  lire: "« successfully activated »."
+  apres: "« Nouvelle cible pour ce réseau » ouvre une fiche pour la suite."
+
+# ── Cloud ─────────────────────────────────────────────────────────────────────
+- outils: [cloud-recon, cloud-enum]
+  but: "Savoir quels services cloud une organisation utilise, sans compte."
+  quand: "Au début, avec le domaine ou le nom de l'entreprise."
+  lire: "Un tenant trouvé, et les stockages publics. « Protected » veut dire qu'il existe mais qu'il est fermé."
+  apres: "Un nom qui ressemble ne prouve rien : vérifie que le stockage appartient bien au client."
+- outils: [s3-anon]
+  but: "Voir si un stockage est ouvert à tout le monde."
+  quand: "Sur un bucket confirmé dans le scope."
+  lire: "La liste des fichiers. « AccessDenied » : fermé, c'est ce qu'on veut."
+  apres: "La liste suffit comme preuve : ne télécharge pas de données personnelles."
+- outils: [aws-whoami, az-whoami]
+  but: "Vérifier à qui appartient l'accès que tu utilises."
+  quand: "Avant tout autre outil cloud avec un compte."
+  lire: "Le numéro de compte ou le tenant : est-ce celui du client ?"
+  apres: "Il est dans le scope ? Continue avec Prowler, puis les permissions."
+- outils: [prowler-aws, prowler-azure, prowler-m365]
+  but: "Passer la configuration entière en revue, en lecture seule."
+  quand: "Avec le compte d'audit fourni par le client. Compte de longues minutes."
+  lire: "FAIL en critique et haut d'abord : stockage public, compte sans MFA, clé trop ancienne."
+  apres: "Chaque ligne donne sa correction : c'est la base du rapport."
+- outils: [pacu-enum, pacu-privesc]
+  but: "Savoir ce qu'une clé AWS permet, et jusqu'où elle pourrait mener."
+  quand: "Avec une clé trouvée ou fournie, une fois « Qui suis-je » fait."
+  lire: "Les permissions confirmées, puis les chemins « potential » et « confirmed »."
+  apres: "Le chemin suffit pour le constat : ChocoScan ne va pas plus loin."
+- outils: [azurehound]
+  but: "Dessiner les liens d'un Entra ID, comme BloodHound pour un domaine classique."
+  quand: "Avec un compte du tenant, surtout si l'entreprise a aussi un Active Directory."
+  lire: "Dans BloodHound : qui possède quelle application, et quels rôles elle a."
+  apres: "Les applications avec trop de droits sont le constat le plus fréquent."
+- outils: [roadrecon-auth, roadrecon-device, roadrecon-gather, roadrecon-policies, roadrecon-gui]
+  but: "Copier l'annuaire Entra ID pour l'étudier au calme."
+  quand: "Avec un compte de test. Dans l'ordre : connexion, collecte, accès conditionnels, puis l'interface."
+  lire: "Les comptes exclus de la MFA et les applications qui ont des droits d'administration."
+  apres: "Chaque exception à la MFA est à justifier avec le client."

@@ -1320,6 +1320,9 @@ tr.wifi-target td { background: var(--panel2, transparent); font-weight: 600; }
 .advice { margin: 6px 0 10px; }
 
 /* « Que fait cette commande ? » */
+.guide { margin: .4rem 0 0; }
+.guide dt { font-weight: 600; color: var(--accent); margin-top: .6rem; }
+.guide dd { margin: .1rem 0 0; line-height: 1.5; }
 .explain { margin: 0 0 8px; }
 .explain summary { cursor: pointer; }
 .explain table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: .9rem; }

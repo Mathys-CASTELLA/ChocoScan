@@ -391,6 +391,9 @@ d'une minute finit (notification du navigateur en plus sur `localhost`). Le bout
 
 **🔍 Rechercher.** Chaque onglet a son bouton : il lance la recherche de l'onglet, et ce qu'elle apporte de nouveau s'affiche en haut. Sur **Pivot**, il faut un shell : ChocoScan y lit les réseaux, voisins et ports vus par la machine (lecture seule), puis conseille un tunnel. Sur **Post-exploitation**, il sonde le shell et liste les pistes d'élévation.
 
+**💡 Petit guide de l'outil.** Le bouton **?** de chaque carte dit à quoi sert l'outil, quand l'utiliser, quoi lire dans sa sortie
+et quoi faire ensuite. Le même guide est replié dans la fenêtre « Lancer ».
+
 **📖 Que fait cette commande ?** Dans la fenêtre « Lancer », déplie ce bloc sous la commande : chaque drapeau et chaque valeur est expliqué (`-sV`, `-oX`, `-H "Host: FUZZ.box.htb"`…).
 
 **🔎 Ctrl+K.** Tape le nom d'un outil, d'un drapeau ou d'un onglet, puis Entrée. La fenêtre de lancement s'ouvre : rien ne part sans ton clic.
@@ -1489,6 +1492,7 @@ chocoscan/
 ├── osinttools.py   chocoscan osint-mail | osint-ip | osint-meta
 ├── sitewords.py    mots propres au site de la cible, pour la wordlist sur mesure (chocoscan site-words)
 ├── importer.py     résultat obtenu ailleurs (fichier ou terminal collé) : outil reconnu, rangé comme un job
+├── guides.py, guides.yaml   petit guide de chaque outil : but, quand, quoi lire, et après
 ├── cloud.py        scope cloud, « Qui suis-je », buckets, tenants
 ├── cloudtools.py   chocoscan cloud-recon | cloud-whoami | cloud-pacu
 ├── wifi.py         scope Wi-Fi, réseaux, captures (wifitools.py : chocoscan wifi-pmkid)
