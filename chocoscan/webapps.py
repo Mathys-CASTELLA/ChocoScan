@@ -118,8 +118,15 @@ def lookup(name: str) -> tuple[str, str, str] | None:
     return None
 
 
+def _split(url: str):
+    try:
+        return urlsplit(url)
+    except ValueError:                              # « http://[ » dans un fichier abîmé
+        return urlsplit("")
+
+
 def host_port(url: str) -> tuple[str, int]:
-    p = urlsplit(url)
+    p = _split(url)
     try:
         port = p.port
     except ValueError:
@@ -161,7 +168,7 @@ BANNER_RE = re.compile(r"([A-Za-z][\w.\-! ]*?)/(v?\d[\w.\-]*)")
 
 
 def from_banner(url: str, banner: str, source: str) -> list[WebApp]:
-    banner = str(banner or "")
+    banner = str(banner or "")[:1000]               # un en-tête peut faire 64 Ko : la recherche figerait
     extra = " ".join(re.findall(r"\([^)]*\)", banner))
     out = []
     for name, ver in BANNER_RE.findall(banner):
@@ -337,7 +344,7 @@ def _grafana(j, home) -> tuple[str, str] | None:
 def _openapi(j, home) -> tuple[str, str] | None:
     info = j.get("info") if isinstance(j, dict) else None
     if isinstance(info, dict) and info.get("title") and info.get("version"):
-        title = re.sub(r"\s*(api|proxy|server)\b.*$", "", str(info["title"]), flags=re.I).strip()
+        title = re.sub(r"\s*(api|proxy|server)\b.*$", "", str(info["title"])[:200], flags=re.I).strip()
         if lookup(title):
             return title, str(info["version"])
     return None
@@ -478,7 +485,7 @@ def allowed(url: str, state) -> bool:
     """Dans le scope du workspace (s'il en a un) et pas exclu."""
     if state is None:
         return True
-    host = urlsplit(url).hostname or ""
+    host = _split(url).hostname or ""
     scope, exclude = getattr(state, "scope", []) or [], getattr(state, "exclude", []) or []
     if not host:
         return False

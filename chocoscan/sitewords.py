@@ -20,11 +20,13 @@ MAX_PAGES = 15
 MAX_SITES = 10
 MAX_TEXT = 400_000
 
-_HIDDEN = re.compile(r"(?is)<(script|style|noscript|svg|template)\b.*?</\1\s*>|<!--.*?-->")
-_STRONG = re.compile(r"(?is)<(title|h1|h2|h3)\b[^>]*>(.*?)</\1\s*>")
-_META = re.compile(r"""(?is)<meta\b[^>]*\bname\s*=\s*["']?(?:author|description|keywords|application-name)\b[^>]*>""")
+_OPENING = re.compile(r"(?i)<(?:(!--)|(script|style|noscript|svg|template|title|h1|h2|h3|meta)\b([^<>]*)>)")
+_CLOSING = {tag: re.compile(rf"(?i)</{tag}\s*>") for tag in ("script", "style", "noscript", "svg", "template", "title", "h1", "h2", "h3")}
+_CLOSING["!--"] = re.compile("-->")
+_TITLES = ("title", "h1", "h2", "h3")
+_META = re.compile(r"""(?is)\bname\s*=\s*["']?(?:author|description|keywords|application-name)\b""")
 _CONTENT = re.compile(r"""(?is)\bcontent\s*=\s*(["'])(.*?)\1""")
-_HREF = re.compile(r"""(?is)<a\b[^>]*\bhref\s*=\s*["']?([^"'\s>]+)""")
+_HREF = re.compile(r"""(?is)<a\b[^<>]*\bhref\s*=\s*["']?([^"'\s<>]+)""")
 _TAG = re.compile(r"<[^<>]*>")
 _WORD = re.compile(r"[^\W\d_][^\W_]{3,23}")
 _FILES = re.compile(r"(?i)\.(?:png|jpe?g|gif|svg|ico|webp|css|js|pdf|zip|gz|tar|exe|mp[34]|woff2?|docx?|xlsx?)$")
@@ -67,15 +69,43 @@ voici voir vos votre vous
 """.split())
 
 
-def _text(fragment: str) -> str:
-    return html.unescape(_TAG.sub(" ", fragment))
+def _read(page: str) -> tuple[str, str]:
+    """Le texte affiché par une page, et ce qu'elle met en avant (titres, auteur, description).
+
+    Une balise à la fois, sans jamais revenir en arrière : une page piégée ne fige pas l'outil."""
+    shown, strong = [], []
+    at = title_end = 0
+    never_closed: set[str] = set()
+
+    def keep(start: int, end: int) -> None:
+        shown.append(page[start:end])
+        strong.append(page[start:min(end, title_end)])          # vide hors d'un titre
+
+    while m := _OPENING.search(page, at):
+        tag = (m.group(1) or m.group(2)).lower()
+        keep(at, m.start())
+        at = m.end()
+        if tag == "meta":
+            if _META.search(m.group(3)) and (content := _CONTENT.search(m.group(3))):
+                strong.append(content.group(2))
+        elif tag not in never_closed and not (tag in _TITLES and at < title_end):
+            end = _CLOSING[tag].search(page, at)
+            if end and tag in _TITLES:
+                title_end = end.start()
+            elif end:
+                at = end.end()
+            elif tag in ("!--", "script", "style"):             # jamais fermé : le navigateur cache tout le reste
+                at = len(page)
+            else:
+                never_closed.add(tag)
+    keep(at, len(page))
+    return tuple(html.unescape(_TAG.sub(" ", " ".join(parts))) for parts in (shown, strong))
 
 
 def count_words(page: str) -> Counter:
     """Poids de chaque mot d'une page, en minuscules et sans accent : les titres comptent davantage."""
     from chocoscan.osint import _ascii
 
-    page = _HIDDEN.sub(" ", page[:MAX_TEXT])
     weights: Counter = Counter()
 
     def add(text: str, weight: int) -> None:
@@ -84,18 +114,15 @@ def count_words(page: str) -> Counter:
             if len(word) >= 4 and word not in COMMON:
                 weights[word] += weight * (2 if m.group(0)[0].isupper() else 1)      # un nom propre, souvent
 
-    for m in _STRONG.finditer(page):
-        add(_text(m.group(2)), 4)
-    for m in _META.finditer(page):
-        if content := _CONTENT.search(m.group(0)):
-            add(html.unescape(content.group(2)), 4)
-    add(_text(page), 1)
+    shown, strong = _read(page[:MAX_TEXT])
+    add(strong, 4)
+    add(shown, 1)
     return weights
 
 
 def links(page: str, base: str) -> list[str]:
     """Pages du même site liées par une page, sans les fichiers ni les liens qui déconnectent ou suppriment."""
-    host, out = urlsplit(base).netloc, []
+    host, out = urlsplit(base).netloc, {}
     for m in _HREF.finditer(page[:MAX_TEXT]):
         try:
             url = urldefrag(urljoin(base, html.unescape(m.group(1))))[0]
@@ -103,9 +130,9 @@ def links(page: str, base: str) -> list[str]:
         except ValueError:
             continue
         if parts.scheme in ("http", "https") and parts.netloc == host and not _FILES.search(parts.path) \
-                and not _LEAVE.search(url) and url not in out:
-            out.append(url)
-    return out
+                and not _LEAVE.search(url):
+            out[url] = None
+    return list(out)
 
 
 def read_words(ws) -> list[str]:
@@ -140,7 +167,7 @@ def cmd_site_words(args) -> None:
                 continue
             page = body.decode("utf-8", errors="replace")
             total.update(count_words(page))
-            todo += [u for u in links(page, url) if u not in seen and u not in todo]
+            todo += [u for u in links(page, url)[:500] if u not in seen and u not in todo]
         say(f"{site} : {len(seen)} page(s) lue(s), {len(total) - before} mot(s) nouveau(x)")
     best = [w for w, _ in total.most_common(MAX_WORDS)]
     if not best:

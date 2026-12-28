@@ -28,7 +28,7 @@ TOKEN_RE = re.compile(
     r"|(?P<cidr>\b\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}\b)"
     r"|(?P<ip>\b\d{1,3}(?:\.\d{1,3}){3}\b)"
     r"|(?P<dom>(?<![@\w.-])(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b(?![\w-]*@))", re.I)
-HEADER_RE = re.compile(r"\b((?:X-[A-Za-z0-9-]+)|User-Agent)\s*:\s*([^\s\"'`,;]{1,200})")
+HEADER_RE = re.compile(r"(?<![\w-])((?:X-[A-Za-z0-9-]+)|User-Agent)\s*:\s*([^\s\"'`,;]{1,200})")
 HEADER_NAME_RE = re.compile(r"\b(X-(?:Bug-?Bounty|HackerOne|Intigriti|YesWeHack|YWH|Bugcrowd)[A-Za-z0-9-]*)\b", re.I)
 # Faux domaines : extensions de fichiers et identifiants d'application (com.société.app)
 FILE_EXT = {"js", "json", "php", "html", "htm", "asp", "aspx", "jsp", "png", "jpg", "jpeg", "gif", "svg", "css",
@@ -109,10 +109,10 @@ def find_header(text: str) -> str:
 
 
 RATE_RE = re.compile(
-    r"(\d+(?:[.,]\d+)?)\s*(?:requests?|requ[êe]tes?|reqs?|rps|hits?|calls?|appels?)?\s*"
+    r"(?<!\d)(\d{1,9}(?:[.,]\d{1,9})?)\s*(?:requests?|requ[êe]tes?|reqs?|rps|hits?|calls?|appels?)?\s*"
     r"(?:/|per|par|an?|each|chaque|every)\s*(second|seconde|sec|s|minute|min|m)\b", re.I)
 RATE_HINT = re.compile(r"(?i)rate|req|rps|débit|limit")
-RPS_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*rps\b", re.I)
+RPS_RE = re.compile(r"(?<!\d)(\d{1,9}(?:[.,]\d{1,9})?)\s*rps\b", re.I)
 
 
 def find_rate(text: str) -> float:

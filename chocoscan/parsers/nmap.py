@@ -20,13 +20,13 @@ REDIRECT_RE = re.compile(r"redirect to https?://([A-Za-z0-9.-]+)")
 # LDAP d'un contrôleur de domaine : « Domain: htb.local0., Site: … » (nmap ajoute parfois « 0. »)
 LDAP_DOMAIN_RE = re.compile(r"Domain: ([A-Za-z0-9.-]+?)(?:0\.)?\.?,")
 # rdp-ntlm-info, smb-os-discovery, *-ntlm-info
-DNS_DOMAIN_RE = re.compile(r"^\s*(?:DNS_Domain_Name|Domain name|Forest name|DNS_Tree_Name):\s*([A-Za-z0-9.-]+)\s*$", re.M)
-DNS_HOST_RE = re.compile(r"^\s*(?:DNS_Computer_Name|FQDN):\s*([A-Za-z0-9.-]+)\s*$", re.M)
+DNS_DOMAIN_RE = re.compile(r"^[^\S\n]*(?:DNS_Domain_Name|Domain name|Forest name|DNS_Tree_Name):\s*([A-Za-z0-9.-]+)\s*$", re.M)
+DNS_HOST_RE = re.compile(r"^[^\S\n]*(?:DNS_Computer_Name|FQDN):\s*([A-Za-z0-9.-]+)\s*$", re.M)
 # ssl-cert : « Subject: commonName=dc01.htb.local » et « Subject Alternative Name: DNS:a, DNS:b »
 CERT_CN_RE = re.compile(r"Subject: commonName=([A-Za-z0-9.-]+)")
 CERT_SAN_RE = re.compile(r"DNS:([A-Za-z0-9.*-]+)")
 # Machine seule (box HTB sans domaine : « DNS_Domain_Name: DarkTrust ») : NetBIOS en dernier recours
-NETBIOS_HOST_RE = re.compile(r"^\s*(?:NetBIOS_Computer_Name|Computer name):\s*([A-Za-z0-9-]+)\s*$", re.M)
+NETBIOS_HOST_RE = re.compile(r"^[^\S\n]*(?:NetBIOS_Computer_Name|Computer name):\s*([A-Za-z0-9-]+)\s*$", re.M)
 # Scripts qui donnent le vrai nom de la machine : un nom sans point y est fiable
 NAME_SCRIPTS = ("rdp-ntlm-info", "http-ntlm-info", "smb-os-discovery", "ssl-cert")
 
@@ -100,7 +100,7 @@ def parse_xml(xml_text: str, domain: str = "", state=None) -> ParseResult:
         web_host = domain if domain and (state is None or serves_domain(state, ip, domain)) else ip
         for port in host.findall("ports/port"):
             st = port.find("state")
-            if st is None or st.get("state") != "open":
+            if st is None or st.get("state") != "open" or not port.get("portid", "").isdecimal():
                 continue
             s = port.find("service")
             raw_name = s.get("name", "") if s is not None else ""
@@ -113,7 +113,7 @@ def parse_xml(xml_text: str, domain: str = "", state=None) -> ParseResult:
                         and "ssl" not in raw_name and "https" not in raw_name else raw_name)
             svc = Service(
                 host=ip,
-                port=int(port.get("portid", 0)),
+                port=int(port.get("portid")),
                 protocol=port.get("protocol", "tcp"),
                 name=svc_name,
                 product=s.get("product", "") if s is not None else "",
