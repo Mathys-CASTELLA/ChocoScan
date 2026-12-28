@@ -44,7 +44,6 @@ function defaultValue(v, tool = null) {
     const c = pw.find((x) => x.valid) || pw.find((x) => x.valid == null);
     if (c) return v === "user" ? c.user : c.secret;
   }
-  if (v === "query") { const s = st.services.find((s) => s.product); return s ? `${s.product} ${(s.version || "").split(" ")[0]}`.trim() : ""; }
   return S.reg.defaults[v] ?? "";
 }
 
@@ -181,6 +180,15 @@ function runDialog(tool, prefill = {}) {
     updateGo();
   }
   $("#run-fields").oninput = () => { clearTimeout(timer); timer = setTimeout(preview, 250); };
+  const query = $("#run-fields input[name=query]");
+  if (query) {                          // les logiciels trouvés, avec leur nom dans Exploit-DB (« Samba », pas « Samba smbd »)
+    query.setAttribute("list", "dl-query");
+    api(`/api/workspaces/${S.ws}/exploit-queries`).then(({ queries }) => {
+      if (!query.isConnected) return;   // fenêtre déjà rouverte pour un autre outil
+      query.after(h("datalist", { id: "dl-query" }, queries.map((q) => h("option", { value: q }))));
+      if (queries.length && !query.value) { query.value = queries[0]; preview(); }
+    }).catch(() => {});                 // champ vide : à remplir soi-même
+  }
   drawMode();
   preview();
   dlg.returnValue = "";

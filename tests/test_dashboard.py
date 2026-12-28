@@ -24,7 +24,7 @@ def test_empty_target_suggests_recon():
 def test_phases_categories_and_actions():
     st = State(name="b", target="10.10.11.5", urls=["http://10.10.11.5"], services=[
         Service("10.10.11.5", 80, name="http", product="Apache httpd", version="2.4.49"),
-        Service("10.10.11.5", 445, name="microsoft-ds", product="Samba smbd", version="4.6.2"),
+        Service("10.10.11.5", 445, name="microsoft-ds", product="Samba smbd", version="4.5.9"),
         Service("10.10.11.5", 22, name="ssh", product="OpenSSH", version="8.9p1 Ubuntu"),
         Service("10.10.11.5", 3306, name="mysql"),
         Service("10.10.11.5", 9999, name="abyss"),

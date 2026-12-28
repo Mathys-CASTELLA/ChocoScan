@@ -36,7 +36,7 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 
-from chocoscan import logins, ratelimit
+from chocoscan import cves, logins, ratelimit, versions
 from chocoscan.jobs import StopRefused
 from chocoscan.registry import ID_RE, MODE_LABEL, Tool, mode_args, quiet, selected_options
 
@@ -146,9 +146,10 @@ def validate_playbook(raw: dict, phases: dict, tools: dict[str, Tool], custom: b
                     help=str(raw.get("help", "")), steps=steps, parallel=parallel, custom=custom)
 
 
-def service_query(svc) -> str:
-    version = svc.version.split()[0] if svc.version else ""
-    return " ".join(x for x in (svc.product, version) if x).strip()
+def exploit_queries(state) -> list[str]:
+    """Une recherche Exploit-DB par logiciel dont la version est connue : services nmap et applis web."""
+    return list(dict.fromkeys(versions.exploit_query(s.product, s.version, s.extrainfo)
+                              for s in cves.targets(state) if versions.version(s)))
 
 
 def pick_cred(state):
@@ -183,7 +184,7 @@ def expand_step(step: Step, state, cred_id: str = "") -> tuple[list[dict], str]:
         urls = state.urls[: step.max]
         return ([{**step.values, "url": u} for u in urls], "" if urls else "aucune URL HTTP trouvée")
     if step.for_each == "service":
-        queries = list(dict.fromkeys(q for q in map(service_query, state.services) if q))[: step.max]
+        queries = exploit_queries(state)[: step.max]
         return ([{**step.values, "query": q} for q in queries],
                 "" if queries else "aucune version de service détectée")
     return [dict(step.values)], ""

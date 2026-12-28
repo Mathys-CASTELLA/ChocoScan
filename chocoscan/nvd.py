@@ -24,6 +24,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass, field, fields
 
+from chocoscan import versions
 from chocoscan.workspace import Service, home_dir
 
 API = "https://services.nvd.nist.gov/rest/json/cves/2.0"
@@ -46,9 +47,18 @@ ALIASES: dict[tuple[str, str], list[tuple[str, str]]] = {
     ("microsoft", "iis"): [("microsoft", "internet_information_services")],
     ("proftpd_project", "proftpd"): [("proftpd", "proftpd")],
     ("apache", "activemq"): [("apache", "activemq")],
+    ("redislabs", "redis"): [("redis", "redis"), ("redislabs", "redis")],
+    ("elasticsearch", "elasticsearch"): [("elastic", "elasticsearch")],
+    ("elasticsearch", "kibana"): [("elastic", "kibana")],
+    ("rejetto", "httpfileserver"): [("rejetto", "http_file_server")],
+    ("massimo_melina", "httpfileserver"): [("rejetto", "http_file_server")],
+    ("matt_johnston", "dropbear_ssh_server"): [("dropbear_ssh_project", "dropbear_ssh"),
+                                               ("matt_johnston", "dropbear_ssh_server")],
+    ("apple", "cups"): [("openprinting", "cups"), ("apple", "cups")],
 }
 
-# Produits nmap sans CPE dans la sortie (anciens workspaces, signatures incomplètes)
+# Produits nmap sans CPE dans la sortie (anciens workspaces, signatures incomplètes), ou dont le CPE
+# est celui d'autre chose (« Werkzeug httpd » ne donne que celui de Python)
 FALLBACK: list[tuple[str, str, str]] = [
     (r"^Apache httpd$", "apache", "http_server"),
     (r"^Apache Tomcat", "apache", "tomcat"),
@@ -74,6 +84,13 @@ FALLBACK: list[tuple[str, str, str]] = [
     (r"^HttpFileServer", "rejetto", "http_file_server"),
     (r"^nostromo", "nazgul", "nostromo_nhttpd"),
     (r"^UnrealIRCd$", "unrealircd", "unrealircd"),
+    (r"^Werkzeug\b", "palletsprojects", "werkzeug"),
+    (r"^CouchDB\b", "apache", "couchdb"),
+    (r"^JAMES (?!3)", "apache", "james_server"),
+]
+# Application annoncée dans les détails, derrière un serveur web générique (« Indy httpd », PRTG)
+BEHIND: list[tuple[str, str, str]] = [
+    (r"\bPRTG\b", "paessler", "prtg_network_monitor"),
 ]
 
 
@@ -100,25 +117,59 @@ class NvdError(Exception):
 
 # ── Produits à chercher ───────────────────────────────────────────────────────
 
-def _cpe_parts(cpe: str) -> tuple[str, str, str] | None:
-    """'cpe:/a:apache:http_server:2.4.49' ou 'cpe:2.3:a:apache:http_server:…' -> ('a', vendor, product)."""
-    m = re.match(r"^cpe:(?:/|2\.3:)([aoh]):([^:]+):([^:]+)", cpe.strip().lower())
-    return (m.group(1), m.group(2), m.group(3)) if m else None
+def _cpe_parts(cpe: str) -> tuple[str, str, str, str] | None:
+    """'cpe:/a:apache:http_server:2.4.49' ou 'cpe:2.3:a:apache:…' -> ('a', vendor, product, version ou '')."""
+    m = re.match(r"^cpe:(?:/|2\.3:)([aoh]):([^:]+):([^:]+)(?::([^:]*))?", cpe.strip().lower())
+    return (m.group(1), m.group(2), m.group(3), (m.group(4) or "").strip("*-")) if m else None
+
+
+def _same_software(svc: Service, vendor: str, product: str) -> bool:
+    """Un CPE sans version : parle-t-il du logiciel dont nmap donne la version ? (« Liferay Portal » et tomcat : non)"""
+    name = re.sub(r"[^a-z0-9]", "", svc.product.lower())
+    return any(len(w) > 2 and w in name for w in re.split(r"[^a-z0-9]+", f"{vendor} {product}"))
+
+
+def sought(svc: Service) -> list[tuple[str, str, str]]:
+    """
+    [(vendor, product, version)] : ce qu'on demande au NVD pour ce service (applications seulement),
+    et la version à comparer ("" si nmap ne la connaît pas).
+
+    Un service peut annoncer plusieurs logiciels, chacun avec sa version dans son CPE : « Werkzeug httpd
+    2.0.2 (Python 3.8.10) ». Comparer Python à 2.0.2 affichait les failles de Python 2.
+    """
+    main, raw = versions.version(svc), svc.version.strip().lower()
+    if versions.is_mariadb(svc):                    # nmap l'appelle « MySQL »
+        return [("mariadb", "mariadb", main)]
+    out: list[tuple[str, str, str]] = []
+
+    def add(vendor: str, product: str, version: str) -> None:
+        out.extend((v, p, version) for v, p in ALIASES.get((vendor, product), [(vendor, product)]))
+
+    own = False                                     # un CPE pour le logiciel même du service ?
+    for cpe in getattr(svc, "cpe", []) or []:
+        parts = _cpe_parts(cpe)
+        if not parts or parts[0] != "a":
+            continue
+        _, vendor, product, ver = parts
+        if versions.clean(ver) and not raw.startswith(ver):
+            add(vendor, product, versions.clean(ver))
+        elif ver or not raw or not svc.port or _same_software(svc, vendor, product):
+            add(vendor, product, main)
+            own = True
+    if not own and svc.product:
+        for pat, vendor, product in FALLBACK:
+            if re.search(pat, svc.product, re.I):
+                add(vendor, product, main)
+                break
+    for pat, vendor, product in BEHIND:
+        if re.search(pat, svc.extrainfo, re.I):
+            add(vendor, product, main)
+    return list(dict.fromkeys(out))
 
 
 def products_for(svc: Service) -> list[tuple[str, str]]:
-    """[(vendor, product)] NVD à interroger pour ce service (applications seulement)."""
-    out: list[tuple[str, str]] = []
-    for cpe in getattr(svc, "cpe", []) or []:
-        parts = _cpe_parts(cpe)
-        if parts and parts[0] == "a":
-            out += ALIASES.get((parts[1], parts[2]), [(parts[1], parts[2])])
-    if not out and svc.product:
-        for pat, vendor, product in FALLBACK:
-            if re.search(pat, svc.product, re.I):
-                out += ALIASES.get((vendor, product), [(vendor, product)])
-                break
-    return list(dict.fromkeys(out))
+    """[(vendor, product)] NVD à interroger pour ce service."""
+    return list(dict.fromkeys((v, p) for v, p, _ in sought(svc)))
 
 
 # ── Lecture de la réponse du NVD ──────────────────────────────────────────────

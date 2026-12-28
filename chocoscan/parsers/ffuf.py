@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from chocoscan.parsers import ParseResult
 from chocoscan.workspace import Finding, HostName
 
+VHOST_RE = re.compile(r"Host:\s*FUZZ(?:\.([\w.-]+))?", re.I)   # l'en-tête fuzzé : « Host: FUZZ.box.htb »
 
-def domain_ip(state) -> str:
-    """IP de la cible à associer aux vhosts trouvés."""
+
+def domain_ip(state, domain: str = "") -> str:
+    """IP à associer aux noms trouvés : celle du domaine (par défaut celui de la fiche), sinon de la cible."""
     if state is None:
         return ""
     for h in state.hostnames:
-        if h.name == state.domain:
+        if h.name == (domain or state.domain):
             return h.ip
     try:
         return str(ipaddress.ip_address(state.target))
@@ -34,10 +37,11 @@ def vhost_name(r: dict, domain: str) -> str:
 
 def parse_json(data: dict, state=None) -> ParseResult:
     res = ParseResult()
-    domain = getattr(state, "domain", "") or ""
-    ip = domain_ip(state)
-    # Fuzzing de vhost : l'URL ne change pas, c'est l'en-tête Host qui varie
-    is_vhost = "Host: FUZZ" in data.get("commandline", "")
+    # Fuzzing de vhost : l'URL ne change pas, c'est l'en-tête Host qui varie. Le domaine est celui de la
+    # commande : la fiche peut ne pas encore en avoir, ou en avoir un autre.
+    is_vhost = VHOST_RE.search(data.get("commandline") or "")
+    domain = (is_vhost and is_vhost[1] or getattr(state, "domain", "") or "").strip(".").lower()
+    ip = domain_ip(state, domain)
     for r in data.get("results") or []:
         if not isinstance(r, dict):
             continue

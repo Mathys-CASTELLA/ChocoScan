@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import html
 import re
 
 from chocoscan.nsscrypt import AES, decrypt_cbc
@@ -58,7 +59,7 @@ def find_cpasswords(text: str, max_file: int = 2_000_000) -> list[dict]:
     text = (text or "")[:max_file]
     out = []
     for m in _PROPERTIES_TAG.finditer(text):
-        attrs = dict(_ATTR.findall(m.group(0)))
+        attrs = {k: html.unescape(v) for k, v in _ATTR.findall(m.group(0))}
         plain = decrypt_cpassword(attrs.get("cpassword", ""))
         if plain is None:
             continue

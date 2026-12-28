@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from chocoscan import versions
 from chocoscan.parsers import ParseResult
 from chocoscan.workspace import Finding
 
@@ -30,7 +31,7 @@ def parse_text(console: str) -> ParseResult:
         return res
     query = data.get("SEARCH", "")
     for e in data.get("RESULTS_EXPLOIT") or []:
-        if not isinstance(e, dict):
+        if not isinstance(e, dict) or not versions.fits(str(query), str(e.get("Title") or "")):
             continue
         edb = str(e.get("EDB-ID") or "").strip()
         res.findings.append(Finding(

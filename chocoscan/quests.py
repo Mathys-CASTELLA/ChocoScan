@@ -17,7 +17,7 @@ import re
 import shlex
 from urllib.parse import parse_qsl, urlsplit
 
-from chocoscan import adpaths, logins
+from chocoscan import adpaths, logins, versions
 from chocoscan.postexploit import GTFOBINS_REF, section
 from chocoscan.postexploit import _gtfo_key as gtfo_key
 from chocoscan.workspace import State
@@ -425,10 +425,10 @@ def _svc_query(state: State, host: str, port) -> str:
     """Produit/version d'un service repéré, pour une recherche searchsploit."""
     svc = next((s for s in (state.services or []) if s.host == host and s.port == port), None)
     if svc and svc.product:
-        return f"{svc.product} {svc.version}".strip()
+        return versions.exploit_query(svc.product, svc.version, svc.extrainfo)
     app = next((a for a in (getattr(state, "webapps", None) or []) if a.host == host and a.port == port), None)
     if app and app.name:
-        return f"{app.name} {app.version}".strip()
+        return versions.exploit_query(app.name, app.version)
     return ""
 
 

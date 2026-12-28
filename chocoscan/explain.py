@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 from chocoscan import ratelimit
-from chocoscan.registry import MODE_LABEL, PLACEHOLDER, Tool, mode_args, selected_options
+from chocoscan.registry import MODE_LABEL, PLACEHOLDER, Tool, account_values, mode_args, selected_options
 
 # Ce que représente une variable de tools.yaml quand elle est seule dans la commande
 VALUES = {
@@ -64,10 +64,11 @@ def _walk(tokens: list[str], texts: dict[str, str], values: dict[str, str]) -> l
 
 def explain(tool: Tool, values: dict[str, str], options: list[str] | None = None, mode: str = "ctf",
             header: str = "", rate: float = 0) -> list[dict]:
-    """La commande de l'outil, morceau par morceau : [{"part", "text"}]."""
+    """La commande de l'outil, morceau par morceau : [{"part", "text"}]. `rate` : débit à tenir (0 = aucun)."""
     template = shlex.split(tool.cmd)
     if not template:
         return []
+    values = account_values(tool, values)
     program = Path(template[0]).name
     texts = table().get(program) or {}
     out = [{"part": program, "text": texts.get("", "")}]
@@ -85,7 +86,7 @@ def explain(tool: Tool, values: dict[str, str], options: list[str] | None = None
                     for o in selected_options(tool, options)]
         elif token == "{mode}":
             flush()
-            extra = ratelimit.limit(tool, shlex.split(mode_args(tool, mode)), rate if mode == "bounty" else 0)
+            extra = ratelimit.limit(tool, shlex.split(mode_args(tool, mode)), rate)
             out += [{**e, "text": f"Mode {MODE_LABEL[mode]} : {e['text']}" if e["text"] else f"Mode {MODE_LABEL[mode]}"}
                     for e in _walk(extra, texts, values)]
         elif token == "{header}":
