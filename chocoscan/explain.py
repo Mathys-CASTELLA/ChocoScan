@@ -5,9 +5,8 @@ import shlex
 from functools import lru_cache
 from pathlib import Path
 
-import yaml
-
 from chocoscan import ratelimit
+from chocoscan.filecache import parse_yaml
 from chocoscan.registry import MODE_LABEL, PLACEHOLDER, Tool, account_values, mode_args, selected_options
 
 # Ce que représente une variable de tools.yaml quand elle est seule dans la commande
@@ -27,7 +26,7 @@ VALUES = {
 
 @lru_cache(maxsize=1)
 def table() -> dict[str, dict[str, str]]:
-    return yaml.safe_load(Path(__file__).with_name("explain.yaml").read_text(encoding="utf-8"))
+    return parse_yaml(Path(__file__).with_name("explain.yaml").read_text(encoding="utf-8"))
 
 
 def _fill(token: str, values: dict[str, str]) -> str:

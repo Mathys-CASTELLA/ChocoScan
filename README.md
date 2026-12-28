@@ -138,7 +138,7 @@ et scans en cours s'arrêtent). Si c'est un autre programme, il te dit lequel et
 |---|---|
 | `chocoscan` | Lance l'interface (comme `chocoscan gui`) |
 | `chocoscan gui --port 8080` | Change de port |
-| `chocoscan gui --no-browser` | N'ouvre pas le navigateur |
+| `chocoscan gui --no-browser` | N'ouvre pas le navigateur (sans écran, en SSH par exemple, il ne s'ouvre jamais) |
 | `chocoscan update` | Installe la dernière version (voir [Mettre à jour](#mettre-à-jour)) |
 | `chocoscan --version` | Date et commit de la version installée |
 | `chocoscan tools` | Liste les outils, ceux qui sont installés, et comment installer les autres |
@@ -319,10 +319,11 @@ d'un coup, et **Voir les masqués** les retrouve. Rien n'est supprimé.
 
 **📥 Importer un résultat.** Une commande lancée dans ton propre terminal, ou un fichier reçu d'un coéquipier ? Le bouton
 **📥 Importer**, au-dessus des jobs, lit une sortie collée ou un fichier déposé (10 Mo au plus). ChocoScan reconnaît nmap
-(`-oX`, `-oN`, `-oG` ou le terminal), ffuf, gobuster, feroxbuster, nikto, WhatWeb, WPScan, nuclei, httpx, NetExec, hydra,
-kerbrute, enum4linux-ng, secretsdump, Responder, les hashes Kerberos, dig, SNMP et showmount, même plusieurs à la suite dans le même texte.
-Il montre d'abord ce qu'il a trouvé ; **Ranger dans la fiche** en fait un job comme les autres : ports, pages, utilisateurs et mots de
-passe vont dans la fiche, et la recherche de CVE part toute seule. Une machine hors du scope de la cible est laissée de côté.
+(`-oX`, `-oN`, `-oG` ou le terminal), ffuf, gobuster, feroxbuster, nikto, WhatWeb, NetExec, hydra, kerbrute, enum4linux-ng,
+secretsdump, Responder, les hashes Kerberos, dig, SNMP et showmount, ainsi que WPScan, nuclei et httpx, en JSON ou recopiés du
+terminal. Plusieurs outils à la suite dans le même texte ne le gênent pas. Il montre d'abord ce qu'il a trouvé ; **Ranger dans la
+fiche** en fait un job comme les autres : ports, pages, utilisateurs et mots de passe (ceux que WPScan a devinés compris) vont dans
+la fiche, et la recherche de CVE part toute seule. Une machine hors du scope de la cible est laissée de côté.
 
 Chaque onglet a sa pose de Noctali shiny.
 
@@ -881,9 +882,10 @@ que tu aies vu le code, en restant dans le scope de la mission et sans passer pa
 **Triage PrivEsc** : **🔍 Sonder le shell actif** lance des commandes de lecture dans le shell et en
 tire les pistes. Tu peux aussi coller une sortie à la main.
 
-- **Linux** : sudo, SUID, capabilities, groupes, docker.sock, ports internes, conteneur, fichiers et dossiers
-  inscriptibles hors de ton compte. Un fichier que root utilise (crontab, unité systemd, script de démarrage, règle
-  incron) et que ton compte peut modifier passe en tête, avec la commande pour voir qui l'appelle.
+- **Linux** : sudo (même les longues règles que `sudo -l` coupe en plusieurs lignes), SUID, capabilities, groupes,
+  docker.sock, ports internes, conteneur, fichiers et dossiers inscriptibles hors de ton compte. Un fichier que root
+  utilise (crontab, unité systemd, script de démarrage, règle incron) et que ton compte peut modifier passe en tête,
+  avec la commande pour voir qui l'appelle.
 - **Root par ses tâches et ses programmes** : cron à risque (joker `*`, commande sans chemin complet, script relatif),
   règles `incron`, processus lancés hors des dossiers système, programmes avec un débogueur ouvert (Node `--inspect`,
   Java JDWP, debugpy, port de débogage de Chrome).
@@ -1439,6 +1441,8 @@ ChocoScan lance des commandes sur ta machine, donc :
   les comptes ou l'IP d'une personne ; holehe et CrossLinked masqués en bug bounty ;
 - la sortie des outils et les réponses de l'IA ne sont jamais interprétées comme du HTML, et un
   lien de résultat n'est cliquable que s'il est en `http(s)` ;
+- une page ou une sortie **piégée** par la cible (ligne interminable, balises jamais fermées, archive abîmée) ne fige pas
+  ChocoScan : il garde ce qui se lit et passe le reste ;
 - le mode IA n'envoie rien sans ton clic, montre ce qui part, masque les secrets et **n'exécute
   jamais de commande** ;
 - un exploit copié n'est pas rendu exécutable et attend ton clic, **sauf avec 🚀 Tout lancer** (mode CTF),
@@ -1454,7 +1458,7 @@ ChocoScan lance des commandes sur ta machine, donc :
 
 ## Architecture
 
-Environ 37 000 lignes de Python et de JavaScript natif, moins de dix dépendances, aucune étape de build.
+Environ 40 000 lignes de Python et de JavaScript natif, moins de dix dépendances, aucune étape de build.
 
 ```
 chocoscan/
@@ -1539,7 +1543,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # environ 1 500 tests (aussi lancés sous Windows par GitHub Actions)
+pytest                    # plus de 1 700 tests (aussi lancés sous Windows par GitHub Actions)
 ```
 
 **Un bug d'interface ne passe plus inaperçu.** Une erreur JavaScript non rattrapée (bouton qui
@@ -1558,8 +1562,8 @@ pip install -e '.[dev,e2e]' && playwright install chromium
 pytest tests/e2e          # une à deux minutes, sous Linux
 ```
 
-Les parseurs sont testés sur des sorties types de chaque outil, les garde-fous (scopes, bug
-bounty, valeurs piégées) ont leurs propres tests, et ceux du serveur lancent de vrais processus.
+Les parseurs sont testés sur des sorties types de chaque outil et sur des textes piégés de 200 000 caractères,
+les garde-fous (scopes, bug bounty, valeurs piégées) ont leurs propres tests, et ceux du serveur lancent de vrais processus.
 Sur GitHub, les tests tournent à chaque pull request et à chaque push sur `main` (Python 3.10,
 3.12 et 3.13), sur ChocoScan installé comme avec `pipx`. Une idée, un bug, un outil à ajouter ?
 Ouvre une issue ou une pull request.
