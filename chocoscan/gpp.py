@@ -16,7 +16,8 @@ from __future__ import annotations
 import base64
 import binascii
 import re
-import subprocess
+
+from chocoscan.nsscrypt import AES, decrypt_cbc
 
 # Clé AES-256 publique (MSDN « [MS-GPPREF] »), identique pour tout le monde.
 GPP_KEY_HEX = "4e9906e8fcb66cc9faf49310620ffee8f496e806cc057990209b09a433b66c1b"
@@ -41,15 +42,7 @@ def decrypt_cpassword(cpassword: str) -> str | None:
         return None
     if not raw or len(raw) % 16:
         return None                                     # AES-CBC : un multiple de 16 octets
-    try:
-        proc = subprocess.run(
-            ["openssl", "enc", "-d", "-aes-256-cbc", "-K", GPP_KEY_HEX, "-iv", "0" * 32, "-nopad"],
-            input=raw, capture_output=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return None
-    if proc.returncode != 0 or not proc.stdout:
-        return None
-    data = proc.stdout
+    data = decrypt_cbc(AES(bytes.fromhex(GPP_KEY_HEX)), bytes(16), raw)
     n = data[-1]                                        # retrait du bourrage PKCS7
     if 1 <= n <= 16 and len(data) >= n and data[-n:] == bytes([n]) * n:
         data = data[:-n]

@@ -16,9 +16,8 @@ import urllib.parse
 
 import hashlib
 import hmac
-import subprocess
 
-from chocoscan import hashes, wordlists
+from chocoscan import hashes, nsscrypt, wordlists
 
 MAX_INPUT = 256 * 1024
 PRINTABLE_RUN_RE = re.compile(rb"[\x20-\x7e]{4,}")
@@ -199,17 +198,12 @@ def roundcube_decrypt(text: str, des_key: str) -> dict:
     data = _b64_decode_bytes(value)
     if len(data) < 16 or len(data) % 8:
         raise ValueError("Ce n'est pas un mot de passe de session Roundcube chiffré")
-    iv, cipher = data[:8], data[8:]
-    try:
-        proc = subprocess.run(
-            ["openssl", "enc", "-d", "-des-ede3-cbc", "-K", key.hex(), "-iv", iv.hex()],
-            input=cipher, capture_output=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise ValueError(f"openssl indisponible : {e}") from None
-    if proc.returncode != 0 or not proc.stdout:
+    plain = nsscrypt.decrypt_cbc(nsscrypt.TripleDES(key), data[:8], data[8:])
+    n = plain[-1]                                       # bourrage PKCS7 : il trahit une mauvaise clé
+    if not 1 <= n <= 8 or n == len(plain) or plain[-n:] != bytes([n]) * n:
         raise ValueError("Déchiffrement impossible : mauvaise clé, ou valeur tronquée")
     try:
-        plain = proc.stdout.decode("utf-8")
+        plain = plain[:-n].decode("utf-8")
     except UnicodeDecodeError:
         raise ValueError("Résultat illisible : mauvaise clé") from None
     return {"output": plain, "notes": [f"Utilisateur : {user}"] if user else []}

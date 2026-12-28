@@ -167,10 +167,15 @@ def _derive_3des(global_salt: bytes, password: bytes, entry_salt: bytes) -> tupl
     return k[:24], k[-8:]
 
 
+def decrypt_cbc(algorithm: AES | TripleDES, iv: bytes, ciphertext: bytes) -> bytes:
+    """Déchiffrement CBC, bourrage encore au bout. Sert aussi aux GPP et aux sessions Roundcube."""
+    dec = Cipher(algorithm, modes.CBC(iv)).decryptor()
+    return dec.update(ciphertext) + dec.finalize()
+
+
 def _decrypt_3des(global_salt: bytes, password: bytes, entry_salt: bytes, ciphertext: bytes) -> bytes:
     key, iv = _derive_3des(global_salt, password, entry_salt)
-    dec = Cipher(TripleDES(key), modes.CBC(iv)).decryptor()
-    return dec.update(ciphertext) + dec.finalize()
+    return decrypt_cbc(TripleDES(key), iv, ciphertext)
 
 
 def _encrypt_3des(global_salt: bytes, password: bytes, entry_salt: bytes, plaintext: bytes) -> bytes:
@@ -194,8 +199,7 @@ def _decrypt_pbes2_aes(kdf_params: Der, enc_scheme: Der, password: bytes, global
     # stocké (14 octets) : un détail d'implémentation NSS repris tel quel (voir le lien ci-dessus).
     iv = b"\x04\x0e" + enc_scheme[1].octets()
     key = pbkdf2_hmac("sha256", _password_hash(global_salt, password), entry_salt, iterations, dklen=key_len)
-    dec = Cipher(AES(key), modes.CBC(iv)).decryptor()
-    return dec.update(ciphertext) + dec.finalize()
+    return decrypt_cbc(AES(key), iv, ciphertext)
 
 
 def _decrypt_pbe(der: Der, password: bytes, global_salt: bytes) -> bytes:
