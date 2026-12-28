@@ -179,7 +179,8 @@ function lootBlock() {
         ? h("table", { class: "creds" }, h("tbody", {}, ...files.map((f) => h("tr", {},
             h("td", {}, h("code", {}, f.name)),
             h("td", { class: "muted small" }, `${(f.size / 1024).toFixed(1)} Ko`),
-            h("td", {}, h("button", { class: "ghost small", title: "Clé SSH, .zip ou base KeePass : ssh2john/zip2john/keepass2john + john", onclick: () => crackLoot(f) }, "Casser"),
+            h("td", {}, h("button", { class: "small", title: "Ce qu'il est et ce qu'il cache : capture réseau, image, programme, archive… Lu, jamais exécuté", onclick: () => scanLoot(f) }, "Analyser"),
+              h("button", { class: "ghost small", title: "Clé SSH, .zip ou base KeePass : ssh2john/zip2john/keepass2john + john", onclick: () => crackLoot(f) }, "Casser"),
               h("button", { class: "ghost small", onclick: () => dlLoot(f.name) }, "Télécharger"),
               h("button", { class: "ghost small", title: "Supprimer", onclick: async () => { await api(`/api/workspaces/${S.ws}/loot/file?file=${encodeURIComponent(f.name)}`, { method: "DELETE" }); refresh(); } }, "✕"))))))
         : h("p", { class: "muted small" }, "Aucun fichier rapatrié pour l'instant."));
@@ -195,6 +196,25 @@ function lootBlock() {
       refresh();
     } catch (e) { result.replaceChildren(h("p", { class: "error" }, e.message)); }
   };
+  const fileIn = h("input", { type: "file", multiple: true, hidden: true });
+  const drop = h("div", { class: "hub-drop", title: "Glisse un fichier ici, ou clique", onclick: () => fileIn.click() },
+    "Glisse ici un fichier de ta machine (capture réseau, image, programme d'un challenge…), ou clique pour le choisir.");
+  const upload = async (picked) => {
+    for (const f of [...picked]) {
+      try {
+        const r = await fetch(`/api/workspaces/${S.ws}/loot/upload?filename=${encodeURIComponent(f.name)}`,
+          { method: "POST", headers: { "X-Token": TOKEN }, body: f });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+        toast(`Ajouté : ${data.name}. Clique sur « Analyser »`);
+      } catch (e) { toast(`${f.name} : ${e.message}`, true); }
+    }
+    refresh();
+  };
+  fileIn.onchange = () => { upload(fileIn.files); fileIn.value = ""; };
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("drag"); };
+  drop.ondragleave = () => drop.classList.remove("drag");
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("drag"); upload(e.dataTransfer.files); };
   const pasted = h("textarea", { rows: 4, placeholder: "…ou colle ici la sortie contenant le bloc (si le shell n'est pas dans cette console)." });
   refresh();
 
@@ -207,8 +227,8 @@ function lootBlock() {
       h("button", { class: "ghost", onclick: () => grab(pasted.value) }, "Décoder le texte collé")),
     pasted,
     result,
-    h("h4", {}, "Fichiers rapatriés"),
-    list);
+    h("h4", {}, "Fichiers rapatriés ou déposés"),
+    drop, fileIn, list, findingsBlock(["fichier"]));
 }
 
 async function dlLoot(name) {

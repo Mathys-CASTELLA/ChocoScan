@@ -79,14 +79,14 @@ Une case par test. Quand toutes les cases d'une phase sont cochées, la machine 
 ### DNS (53) {ports: 53}
 
 - [ ] Transfert de zone :: dig axfr $DOMAIN @$IP
-- [ ] Brute force de sous-domaines internes :: gobuster dns -d $DOMAIN -r $IP:53 -w ~/ wordlists/best-dns.txt
+- [ ] Brute force de sous-domaines internes :: gobuster dns -d $DOMAIN -r $IP:53 -w ~/wordlists/best-dns.txt
 - [ ] Autres enregistrements :: dig ANY $DOMAIN @$IP ; dig TXT $DOMAIN @$IP ; dig -x $IP @$IP ; dig SRV _ldap._tcp.$DOMAIN @$IP
 
 ### Bases de données et caches {ports: 6379,27017,9200,11211,3306,5432,1433,1521}
 
 - [ ] Redis sans mot de passe :: redis-cli -h $IP info ; redis-cli -h $IP keys '*' ; redis-cli -h $IP config get dir
 - [ ] MongoDB sans authentification :: mongosh --host $IP --eval 'db.adminCommand({listDatabases:1})'
-- [ ] Elasticsearch :: curl -s "http://$IP:9200/_cat/indices?v" ; curl -s "http:// $IP:9200/_search?size=5"
+- [ ] Elasticsearch :: curl -s "http://$IP:9200/_cat/indices?v" ; curl -s "http://$IP:9200/_search?size=5"
 - [ ] Memcached :: printf 'stats\r\nquit\r\n' | nc -w3 $IP 11211 ; clés : memcdump --servers=$IP
 - [ ] MySQL, PostgreSQL, MSSQL, identifiants par défaut :: mysql -h $IP -u root --password= ; psql -h $IP -U postgres ; nxc mssql $IP -u sa -p ''
 - [ ] Oracle, SID :: odat sidguesser -s $IP
