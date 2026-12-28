@@ -333,7 +333,7 @@ function keepassBlock() {
       if (!files.length) {
         body.replaceChildren(h("p", { class: "muted small" },
           "Aucune base KeePass (.kdbx) détectée dans le butin pour l'instant. Rapatrie-la via « Rapatrier un fichier » ci-dessus, "
-          + "puis si besoin casse son mot de passe maître dans l'onglet Butin (keepass2john + john)."));
+          + "puis si besoin casse son mot de passe maître dans Rapatrier un fichier (keepass2john + john)."));
         return;
       }
       if (!files.some((f) => f.name === KP.file)) KP.file = files[0].name;
@@ -358,7 +358,7 @@ function keepassBlock() {
     const showHint = () => {
       const msg = KP.authError === "wrong" ? h("p", { class: "error small" }, "Mot de passe maître incorrect.")
         : KP.authError === "needs" ? h("p", { class: "hint small" }, "Cette base est protégée par un mot de passe maître. Saisis-le, "
-            + "ou casse-le avec une wordlist dans l'onglet Butin (keepass2john + john).")
+            + "ou casse-le avec une wordlist dans Rapatrier un fichier (keepass2john + john).")
         : null;
       pwHint.replaceChildren(...(msg ? [msg] : []));
     };

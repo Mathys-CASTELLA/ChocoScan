@@ -714,7 +714,8 @@ Générateur de reverse shells (IP `tun0` détectée), **listener netcat** inté
 NetExec pour tester un identifiant sur SMB, WinRM, LDAP, MSSQL, RDP, SSH ou FTP, hashcat, john,
 Evil-WinRM et xfreerdp.
 
-**Casser un fichier protégé.** Dans l'onglet **Butin**, le bouton **Casser** sur une clé SSH, une
+**Casser un fichier protégé.** Dans **Rapatrier un fichier** (onglets Accès initial et
+Post-exploitation), le bouton **Casser** sur une clé SSH, une
 archive `.zip`, une base KeePass (`.kdbx`), un document Office (`.doc`/`.docx`/`.xls`/`.xlsx`/`.ppt`/`.pptx`
 protégé par mot de passe), un PDF ou un volume LUKS rapatrié détecte le type, enchaîne le bon
 convertisseur (`ssh2john`, `zip2john`, `keepass2john`, `office2john`, `pdf2john`, `luks2john`) puis
@@ -906,7 +907,7 @@ Python aussi, ne déchiffre que le petit bloc de vérification NSS, indépendant
 Les identifiants trouvés sont ajoutés tout seuls aux Identifiants.
 
 **Ouvrir une base KeePass** (même onglet) : une fois un `.kdbx` rapatrié et son mot de passe maître
-connu ou cassé (bouton **Casser** dans Butin, `keepass2john` + john), le panneau l'ouvre directement et
+connu ou cassé (bouton **Casser** dans **Rapatrier un fichier**, `keepass2john` + john), le panneau l'ouvre directement et
 liste titre/utilisateur/mot de passe/URL de chaque entrée — pur Python (`cryptography` pour AES/ChaCha20,
 `argon2-cffi` pour le KDF Argon2d/Argon2id). Les formats **KDBX 4** et **3.1** (celui que KeePass 2 écrit
 encore tant que la base ne demande pas Argon2) sont lus, avec le mot de passe maître seul : fichier de clé,

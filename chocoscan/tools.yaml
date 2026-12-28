@@ -1890,7 +1890,7 @@ tools:
     needs: john
     cmd: chocoscan crack-file --file {loot_file} --wordlist {wordlist_passwords} --kind {kind} {options}
     parser: filecrack
-    help: "Détecte le type du fichier (clé SSH, .zip, base KeePass, document Office/PDF protégé, volume LUKS) et enchaîne le bon convertisseur *2john (ssh2john, zip2john, keepass2john, office2john, pdf2john, luks2john) puis john avec la wordlist. Le mot de passe trouvé est ajouté tout seul aux identifiants. Bouton « Casser » depuis Butin. VeraCrypt n'est pas détecté automatiquement (volume conçu pour ressembler à des données aléatoires) : force son type avec le champ « Forcer le type »."
+    help: "Détecte le type du fichier (clé SSH, .zip, base KeePass, document Office/PDF protégé, volume LUKS) et enchaîne le bon convertisseur *2john (ssh2john, zip2john, keepass2john, office2john, pdf2john, luks2john) puis john avec la wordlist. Le mot de passe trouvé est ajouté tout seul aux identifiants. Bouton « Casser » depuis Rapatrier un fichier. VeraCrypt n'est pas détecté automatiquement (volume conçu pour ressembler à des données aléatoires) : force son type avec le champ « Forcer le type »."
     options:
       - {id: rules, label: "Règles best64 (variantes : Password1, p@ssword…)", args: "--rules best64"}
     highlight:
