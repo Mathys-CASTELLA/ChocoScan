@@ -543,7 +543,7 @@ surtout les mots de passe passés en argument d'un processus, rangés dans les i
 
 **MongoDB et rsync.** `mongo-noauth` teste l'accès sans identifiant et liste les bases ; `mongo-client` ouvre une
 session mongosh interactive. `rsync-list` liste les modules exposés par un démon rsync (port 873) et `rsync-grab`
-copie le contenu d'un module dans le dossier du job.
+copie un module dans les fichiers rapatriés (`loot/rsync/`), puis y cherche les mots de passe.
 
 L'onglet regroupe aussi les outils de test manuel du web (voir [Tests web guidés](#tests-web-guidés-et-mode-quête) et
 [Bug bounty](#bug-bounty--recon-pistes-méthodo-et-rapports)).
@@ -655,7 +655,9 @@ WordPress…) sont cherchées aussi : leur version vient de WhatWeb, de httpx (`
 chaque appli par les routes qu'elle expose (`/api/v1/version`, `/health/readiness`, `/openapi.json`…) et lit
 celle de Next.js dans les scripts de la page d'accueil.
 
-- **Pas de version précise, pas de CVE.**
+- **Pas de version précise, pas de CVE.** ChocoScan se méfie aussi de ce que nmap écrit : « Samba smbd 4.6.2 » est
+  un texte fixe donné à tout Samba récent (ignoré), « 5.5.5-10.11.14-MariaDB » est un MariaDB 10.11.14, et
+  « 9.6.0 or later » n'est pas une version (CVE *à vérifier*, seulement si un exploit existe ou si elle est au KEV).
 - Une CVE n'est **probable** que si la version est dans la plage, que l'attaque se fait **à distance**
   et qu'il existe un **exploit public** ou une **exploitation connue** (CISA KEV, badge 🔥).
 - Le reste passe en **à vérifier**, masqué par défaut : version partielle, paquet Ubuntu/Debian/RHEL
@@ -685,7 +687,12 @@ version, remonte les CVE **ajoutées au KEV ces trois derniers mois** : en *à v
 **KEV récente · vérifier le build**, toujours visibles et notées dans le journal. Exemple : IIS 10 sur
 HTB DarkTrust → CVE-2026-142748 (.NET Framework, KEV du 2026-12-09).
 
-Les réponses du NVD restent 24 h en cache, le catalogue KEV 12 h. L'onglet a aussi searchsploit, nmap `--script vuln` et
+**searchsploit** cherche chaque logiciel de la cible, services et applis web, **sous le nom que lui donne
+Exploit-DB** : nmap écrit « Microsoft IIS httpd 6.0 », « HttpFileServer httpd 2.3 » ou « MiniServ 1.910 », et ces mots
+exacts ne trouvent rien. La fenêtre de l'outil propose les logiciels trouvés, et les résultats qui ne parlent que d'une
+extension (plugins WordPress) ou d'une appli écrite en PHP sont écartés.
+
+Les réponses du NVD restent 24 h en cache, le catalogue KEV 12 h. L'onglet a aussi nmap `--script vuln` et
 nuclei (dont `-tags takeover`).
 
 <p align="center"><img src="docs/img/recherche-exploits.png" width="820" alt="CVE du NVD triées par confiance : CVSS, 🔥 exploitée (CISA KEV), exploit public, boutons Vérifier, Analyser et Exploit EDB"><br><sub><i>CVE du NVD triées par confiance : CVSS, 🔥 exploitée (CISA KEV), exploit public, boutons Vérifier, Analyser et Exploit EDB</i></sub></p>
@@ -1037,7 +1044,7 @@ Le mode se bascule en haut à droite, pour chaque cible (ou pour un seul lanceme
 | ffuf (répertoires, vhosts) | extensions, récursion, `-r`, `-mc all -fc 404`, `-ic`, `-v` |
 | Gobuster / Feroxbuster | `-x`, `-k`, `-r`, récursion, filtres |
 | Nikto | `-nointeractive`, `-Tuning x6` (pas de DoS), `-ssl`, `-maxtime 10m` |
-| NetExec SMB / utilisateurs | `--shares`, `--pass-pol`, `--sessions`, `--rid-brute`, `--groups`, `-M spider_plus`, `--local-auth` |
+| NetExec SMB / utilisateurs | `--shares`, `--pass-pol`, `--smb-sessions`, `--rid-brute`, `--groups`, `-M spider_plus`, `--local-auth` |
 | enum4linux-ng | `-A` ou `-As`, `-R`, `-d` |
 | kerbrute, AS-REP, Kerberoasting | `--downgrade`, format hashcat ou john, `-request`, `-stealth` |
 | BloodHound / Certipy | `-c All`, `Default` ou `DCOnly`, `--dns-tcp` ; `-vulnerable`, `-enabled`, `-hide-admins` |
@@ -1416,6 +1423,7 @@ chocoscan/
 ├── mission.py      mission : coffre d'identifiants commun, chemin d'attaque
 ├── ratelimit.py    débit max du bug bounty : options de chaque outil, outils non limitables
 ├── nvd.py, cves.py recherche NVD (CPE, cache, débit) et comparaison des versions
+├── versions.py     nom et version à croire dans ce que dit nmap, et nom du logiciel sur Exploit-DB
 ├── kev.py          catalogue CISA KEV local : techno courante ↔ CVE exploitées récemment
 ├── webapps.py      applis web avec version (WhatWeb, httpx, chocoscan webver) pour leurs CVE
 ├── checks.yaml     commandes de vérification des CVE connues
@@ -1423,7 +1431,7 @@ chocoscan/
 ├── access.py       « Par où commencer » : exploit candidat, bloc msfconsole, valeurs à adapter dans un PoC
 ├── placard.py      placard à CVE : recherche et rangement de PoC GitHub
 ├── hashes.py       type de hash et mode hashcat
-├── logins.py, defaultcreds.py   où un identifiant marche (NetExec) ; mots de passe par défaut
+├── logins.py, defaultcreds.py   où un identifiant marche (NetExec, hydra) ; mots de passe par défaut
 ├── osint.py        scope OSINT, identifiants, SPF/DMARC, infrastructure, métadonnées
 ├── osinttools.py   chocoscan osint-mail | osint-ip | osint-meta
 ├── cloud.py        scope cloud, « Qui suis-je », buckets, tenants
@@ -1447,7 +1455,7 @@ chocoscan/
 ├── pivot.py        tunnels, routage des outils, carte du réseau interne
 ├── postexploit.py, loot.py        secrets, triage PrivEsc, flags ; fichiers rapatriés
 ├── quests.py, adpaths.py          quêtes : pistes PrivEsc, et droits exploitables dans l'Active Directory
-├── smbtools.py     chocoscan smb-grab : rapatrie les fichiers d'un partage SMB dans loot/
+├── smbtools.py, rsynctools.py   chocoscan smb-grab | rsync-grab : rapatrient un partage SMB ou un module rsync dans loot/
 ├── docsecrets.py, gpp.py   mots de passe des fichiers d'un partage (chocoscan secrets), et ceux des GPP
 ├── filehub.py      hub de transfert de fichiers (HTTP, SMB)
 ├── kerberos.py     tickets .ccache
@@ -1484,7 +1492,7 @@ Rien ne sort de la machine. Sans Playwright, ces tests sont ignorés.
 
 ```bash
 pip install -e '.[dev,e2e]' && playwright install chromium
-pytest tests/e2e          # environ une minute, sous Linux
+pytest tests/e2e          # une à deux minutes, sous Linux
 ```
 
 Les parseurs sont testés sur des sorties types de chaque outil, les garde-fous (scopes, bug

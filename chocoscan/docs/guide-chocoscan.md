@@ -12,7 +12,7 @@ ChocoScan est une interface web locale : un serveur sur ta machine, une page dan
 - [ ] Installer >> Depuis le dossier du projet, avec pipx (ou pip). :: pipx install .
 - [ ] Lancer l'interface >> Le navigateur s'ouvre tout seul. L'URL contient un jeton secret : garde-la pour toi. :: chocoscan
 - [ ] Mettre à jour >> Installe la dernière version de GitHub. Relance ensuite ChocoScan : il propose de fermer l'ancien s'il est encore ouvert. La date de ta version est à côté du logo. Refaire « pipx install . » ne suffit pas : pipx garde la version déjà installée. :: chocoscan update
-- [ ] Vérifier les outils présents >> Liste chaque outil et dit s'il est installé. Un outil absent apparaît grisé dans l'interface. :: chocoscan tools
+- [ ] Vérifier les outils présents >> Liste chaque outil et dit s'il est installé. Dans chaque onglet, les outils absents sont repliés sous « N outil(s) absent(s) de ta machine », avec un bouton Installer. :: chocoscan tools
 - [ ] Lancer en root si besoin >> Les scans marqués « root » (nmap -O, UDP…) demandent les droits root. ChocoScan n'utilise jamais sudo tout seul. :: sudo -E chocoscan
 
 ## 2. Créer une cible
@@ -20,7 +20,7 @@ ChocoScan est une interface web locale : un serveur sur ta machine, une page dan
 Une cible = un workspace : services trouvés, résultats, identifiants, jobs et notes, rangés dans ~/.chocoscan/workspaces/NOM.
 
 - [ ] Créer la cible >> Bouton « + Nouvelle cible » : nom, IP, domaine (ex. box.htb) et scope. Tout outil visant une cible hors scope est refusé.
-- [ ] Choisir le mode >> ⚡ CTF = rapide et bruyant. 🛡 Réel = lent et discret (mission, bug bounty) ; les outils bruyants demandent une confirmation et les playbooks les sautent. Bascule en haut à droite.
+- [ ] Choisir le mode >> ⚡ CTF = rapide et bruyant. 🛡 Réel = lent et discret (mission, bug bounty) ; les outils bruyants demandent une confirmation et les playbooks les sautent. Le mode 🐞 Bug bounty respecte en plus le débit max et l'en-tête imposés par le programme. Bascule en haut à droite.
 - [ ] Ajouter le domaine à /etc/hosts >> Indispensable pour les vhosts sur HTB. Quand nmap trouve un domaine (redirection web, LDAP, NTLM, certificat), le bandeau en haut et le tableau de bord proposent « Utiliser ce domaine » et un bouton ajoute à /etc/hosts tous les noms trouvés, vhosts de ffuf compris. :: echo "$IP $DOMAIN" | sudo tee -a /etc/hosts
 
 ## 3. Le tableau de bord
@@ -99,14 +99,14 @@ L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réut
 
 ## 11. Finir la box
 
-- [ ] Exporter le rapport >> Onglet Workspace & rapport : services, résultats, CVE vérifiées, identifiants et notes en Markdown, prêt pour un writeup ou un rapport.
+- [ ] Exporter le rapport >> Onglet Journal & writeup : writeup HTB (étapes, commandes, preuves) ou rapport de pentest, en Markdown. L'onglet Workspace & rapport exporte la fiche brute : services, résultats, identifiants et notes.
 - [ ] Écrire ce que tu en retiens >> Une phrase, demandée sur le tableau de bord une fois la box rootée (ou dans Journal & writeup). Le carnet te la ressortira sur une box qui ressemble à celle-ci.
 - [ ] Sauvegarder le workspace >> Bouton « 💾 Sessions » : un point de reprise daté (résultats, identifiants, notes, jobs), à restaurer plus tard, copier en nouvelle cible ou exporter en .zip pour un autre PC. Facultatif : la cible s'enregistre déjà toute seule. :: chocoscan session sauver NOM -m "fin de la box"
 
 ## En cas de problème
 
 - [ ] « Impossible d'écouter… déjà utilisé » >> Un programme occupe le port 8000. Si c'est un ChocoScan resté ouvert, réponds « o » pour le fermer. Sinon, le terminal dit lequel c'est et donne la commande. « kill » attend un PID, pas un port : pour fermer par le port, c'est fuser. :: fuser -k -TERM 8000/tcp
-- [ ] Un outil est grisé >> Son binaire n'est pas trouvé dans le PATH (ni dans ~/.chocoscan/bin, ~/.local/bin, ~/go/bin, ~/.cargo/bin). Installe-le, puis recharge la page. :: chocoscan tools
+- [ ] Un outil est annoncé absent >> Son binaire n'est pas trouvé dans le PATH (ni dans ~/.chocoscan/bin, ~/.local/bin, ~/go/bin, ~/.cargo/bin). Clique sur Installer, ou installe-le à la main puis recharge la page. :: chocoscan tools
 - [ ] « hors scope » >> La valeur visée n'est pas dans le scope de la cible : ajoute-la dans Workspace & rapport (IP, CIDR ou domaine).
 - [ ] Les vhosts ou le web ne répondent pas >> Le domaine n'est sans doute pas dans /etc/hosts. L'action « Ajouter … à /etc/hosts » du tableau de bord ajoute ce qui manque et corrige un nom qui pointe encore vers l'ancienne IP de la box. :: grep -i "$DOMAIN" /etc/hosts
-- [ ] Un outil Windows est introuvable hors Kali >> Les commandes utilisent les noms Kali (impacket-GetUserSPNs, certipy-ad…). Crée un outil perso du même id avec ton nom de binaire (GetUserSPNs.py, certipy…).
+- [ ] Un outil Windows est introuvable hors Kali >> Les commandes utilisent les noms Kali (impacket-GetUserSPNs, certipy-ad…). Les noms de pipx (GetUserSPNs.py, certipy…) sont reconnus aussi. Pour un autre nom, crée un outil perso du même id avec ton nom de binaire.

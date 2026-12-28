@@ -149,6 +149,7 @@ chocoscan:
   "upload-probe": "teste un formulaire d'envoi de fichier"
   "graphql-probe": "sonde une API GraphQL"
   "smb-grab": "télécharge les fichiers lisibles des partages"
+  "rsync-grab": "copie un module rsync dans tes fichiers rapatriés, et y cherche des mots de passe"
   "ssrf-listen": "écoute et note chaque requête reçue"
   "clock-check": "mesure l'écart d'horloge avec le contrôleur de domaine (Kerberos refuse plus de 5 minutes)"
   "crack-file": "casse un fichier protégé avec john"
@@ -188,7 +189,7 @@ chocoscan:
   "--provider =": "le fournisseur cloud"
   "--profile =": "le profil AWS utilisé"
   "--session =": "le nom de la session Pacu"
-  "--module =": "le module Pacu lancé"
+  "--module =": "le module (Pacu à lancer, ou rsync à copier)"
   "--scan-only": "liste les chemins d'escalade sans les exploiter"
 
 theHarvester:

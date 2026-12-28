@@ -62,7 +62,9 @@ def test_les_cve_d_un_service_tiennent_sur_une_piste(page, target):
 
 def test_outils_absents_replies(page, target):
     tab(page, "Recon")
-    page.evaluate("""() => { for (const t of S.reg.tools) t.installed = t.id !== "nikto"; render(); }""")
+    # nikto est peut-être installé sur ce PC : le serveur ne donne alors aucune méthode d'installation
+    page.evaluate("""() => { for (const t of S.reg.tools) t.installed = t.id !== "nikto";
+      S.reg.tools.find((t) => t.id === "nikto").install_methods = [{ kind: "apt", command: "apt install nikto", available: true }]; render(); }""")
     expect(page.locator("#tool-grid .card", has_text="Nikto")).to_have_count(0)
     expect(page.locator("#tool-more")).to_contain_text("1 outil(s) absent(s) de ta machine")
     box = unfold(page, "absent(s) de ta machine")

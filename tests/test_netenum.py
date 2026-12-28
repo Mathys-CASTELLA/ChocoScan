@@ -120,7 +120,8 @@ def test_the_db_and_files_tools_use_their_parsers():
     reg = load_registry()
     assert reg.get("mongo-noauth").parser == "mongo"
     assert reg.get("rsync-list").parser == "rsync"
-    assert reg.get("mongo-client").parser is None and reg.get("rsync-grab").parser is None
+    assert reg.get("mongo-client").parser is None
+    assert reg.get("rsync-grab").parser == "gpp"         # les mots de passe des fichiers copiés, comme smb-grab
 
 
 # ── Docker (docker -H) ───────────────────────────────────────────────────────

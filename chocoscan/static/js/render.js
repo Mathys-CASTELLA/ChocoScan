@@ -181,8 +181,8 @@ function render({ keep = false } = {}) {
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); S.phase = "exploits"; render(); } }, "Voir dans Recherche d'exploits")));
   if (S.phase === "recon") $("#extra").append(findingsBlock(["takeover", "httpx", "urls", "ffuf", "gobuster", "feroxbuster", "nikto", "nmap"]));
   if (S.phase === "enum" && S.state.mode === "bounty") $("#extra").append(abPanel());
-  if (S.phase === "enum" && S.state.findings.some((f) => ["ab", "verif", "upload", "graphql", "js", "arjun", "snmp", "nfs", "mongo", "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd"].includes(f.source)))
-    $("#extra").append(findingsBlock(["manuel", "ab", "verif", "upload", "graphql", "js", "arjun", "snmp", "nfs", "mongo", "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd"]));
+  if (S.phase === "enum" && S.state.findings.some((f) => ["ab", "verif", "upload", "graphql", "js", "arjun", "snmp", "nfs", "mongo", "redis", "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd"].includes(f.source)))
+    $("#extra").append(findingsBlock(["manuel", "ab", "verif", "upload", "graphql", "js", "arjun", "snmp", "nfs", "mongo", "redis", "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd"]));
   if (S.phase === "ad") {
     $("#phase-actions").prepend(foldHint("ad", "💡 Dans quel ordre attaquer un domaine",
       "Dans l'ordre d'une attaque : d'abord sans compte (domaine, utilisateurs, AS-REP roasting, spraying), puis avec un compte "

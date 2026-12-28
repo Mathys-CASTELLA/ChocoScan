@@ -617,6 +617,10 @@ def _enum_quests(state: State, sig: dict) -> list[dict]:
             out.append(_enum(f"mongo:{_key(f.detail)}", "high", f.title,
                              "Pas d'identifiant requis : explore les bases avec le client interactif.",
                              tool="mongo-client"))
+        elif f.source == "redis":
+            out.append(_enum(f"redis:{_key(f.target)}", "high", f.title,
+                             "Lis les clés (KEYS *) : on y trouve des sessions et des mots de passe. Regarde aussi où il écrit "
+                             "ses fichiers (CONFIG GET dir).", tool="redis-cli"))
         elif f.source == "rsync":
             q = _enum(f"rsync:{_key(f.target)}", "medium", f.title,
                       "Copie son contenu dans le workspace pour le fouiller à tête reposée.",

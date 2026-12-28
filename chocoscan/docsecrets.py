@@ -188,7 +188,8 @@ def scan_text(text: str) -> list[tuple[str, str, str]]:
     return out
 
 
-def _files(root: Path):
+def files_in(root: Path):
+    """Fichiers lisibles d'un dossier, triés, sans suivre les liens."""
     if root.is_file():
         yield root
         return
@@ -210,7 +211,7 @@ def scan_path(root: Path, files: list[Path] | None = None, hosts: set[str] | Non
     `hosts`, si fourni, est complété avec les noms d'hôte mentionnés dans ces mêmes fichiers."""
     root = Path(root)
     hits: list[dict] = []
-    for count, path in enumerate(files if files is not None else _files(root)):
+    for count, path in enumerate(files if files is not None else files_in(root)):
         if count >= MAX_FILES or (len(hits) >= MAX_HITS and hosts is None):
             break
         text = _text(path)
@@ -235,7 +236,7 @@ def cmd_secrets(args) -> None:
     root = Path(args.folder)
     if not root.exists():
         raise SystemExit(f"Dossier introuvable : {root}")
-    files = list(islice(_files(root), MAX_FILES + 1))
+    files = list(islice(files_in(root), MAX_FILES + 1))
     hosts: set[str] = set()
     hits = scan_path(root, files=files[:MAX_FILES], hosts=hosts)
     report(hits, hosts)

@@ -55,6 +55,12 @@ def test_compte_ecrit_avec_son_domaine(tool, user, domain, attendu):
     assert attendu in argv, argv
 
 
+def test_enum4linux_la_cible_n_est_pas_prise_pour_la_taille_des_lots():
+    """« enum4linux-ng -A -R 10.10.10.10 » : -R [BULK_SIZE] avalait la cible (aide de l'outil sur kali.org)."""
+    argv = build_argv(load_registry().get("enum4linux"), {"target": "10.10.10.10", "out": "/x"}, ["all", "rid"])
+    assert argv[argv.index("-R") + 1:argv.index("-R") + 2] == [] and "10.10.10.10" in argv
+
+
 def test_pivot_phase_and_tools():
     reg = load_registry()
     assert reg.phases.get("pivot") == "Pivot"
