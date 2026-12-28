@@ -7,12 +7,15 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("CHOCOSCAN_HOME", str(tmp_path / "home"))
     # Jamais le vrai /etc/hosts de la machine de test
     monkeypatch.setattr("chocoscan.hostsfile.HOSTS_PATH", tmp_path / "etc_hosts")
-    # Jamais le vrai catalogue CISA KEV : les tests qui en ont besoin le simulent
-    from chocoscan import kev
+    # Jamais les vrais catalogues CISA KEV et NVD : les tests qui en ont besoin les simulent
+    from chocoscan import kev, nvd
 
-    def no_network(url):
-        raise kev.KevError("réseau coupé pendant les tests")
-    monkeypatch.setattr(kev, "_http_get", no_network)
+    def no_network(error):
+        def refuse(_request):
+            raise error("réseau coupé pendant les tests")
+        return refuse
+    monkeypatch.setattr(kev, "_http_get", no_network(kev.KevError))
+    monkeypatch.setattr(nvd, "_http_get", no_network(nvd.NvdError))
     # Ni les paquets apt de la machine de test : elle peut être sous Kali, Ubuntu ou Windows
     from chocoscan import toolinstall
     monkeypatch.setattr(toolinstall, "_apt_query", lambda packages: None)

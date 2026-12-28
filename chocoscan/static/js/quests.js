@@ -147,7 +147,7 @@ function questsBlock() {
     if (q.current) return questItem(q);
     const done = q.status === "done";
     return fold(`${S.ws} ${q.id}`, [h("span", { class: "quest-icon" }, done ? "✓" : (QUEST_CAT[q.cat] || "•")), h("strong", {}, q.title)],
-      () => questItem(q).querySelectorAll(":scope > p, :scope > .quest-cmd"), { session: true, cls: `quest mini${done ? " done" : ""}` });
+      () => [...questItem(q).querySelectorAll(":scope > p, :scope > .quest-cmd")], { session: true, cls: `quest mini${done ? " done" : ""}` });
   };
 
   const questGroup = (list) => {

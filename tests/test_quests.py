@@ -210,6 +210,17 @@ def test_sudo_systemctl_commande_figee_garde_echappement_pager():
     assert titre in cmd and "status trail.service" in cmd[titre] and "!/bin/sh" in cmd[titre]
 
 
+@pytest.mark.parametrize("name", ["systemctl", "journalctl"])
+def test_systemctl_suid_ne_casse_pas_les_quetes(name):
+    # L'échappement par le pager ne vaut que pour sudo : en SUID, la fiche GTFOBins suffit
+    from chocoscan.postexploit import analyze_linux_priv
+    out = f"uid=1000(bob)\n==SUID==\n/usr/bin/{name}\n"
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": out, "findings": analyze_linux_priv(out)["findings"]}
+    quest = next(q for q in quests.build(s, [])["quests"] if q["title"] == f"SUID {name}")
+    assert quest["command"] == "" and f"/gtfobins/{name}/" in quest["ref"]
+
+
 def test_sudo_joker_apres_binaire_vs_script_fige():
     """« ssh * » laisse les arguments libres → échappement GTFOBins. « python3 script.py * » fige
     le script, seuls SES arguments sont libres → pas de one-liner générique (CozyHosting vs Busqueda)."""

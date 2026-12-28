@@ -23,7 +23,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 from chocoscan import __version__
-from chocoscan.workspace import NAME_RE, State, Workspace, check_new_name, home_dir
+from chocoscan.workspace import NAME_RE, State, Workspace, check_new_name, home_dir, shown_name
 
 SAVE_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}$")
 META_NAME = "chocoscan-sauvegarde.json"      # résumé rangé aussi dans le .zip (pour l'import)
@@ -90,7 +90,7 @@ def save(ws: Workspace, label: str = "", auto: bool = False) -> dict:
             z.writestr("state.json", state_bytes)
             for p in files:
                 try:
-                    z.write(p, p.relative_to(ws.dir).as_posix())
+                    z.write(p, shown_name(p.relative_to(ws.dir).as_posix()))
                 except OSError:
                     continue                          # fichier supprimé pendant la sauvegarde (job en cours)
         tmp.replace(zpath)

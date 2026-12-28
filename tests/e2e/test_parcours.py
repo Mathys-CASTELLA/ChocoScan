@@ -72,6 +72,36 @@ def test_tous_les_onglets_s_ouvrent(page, target, width):
     assert not too_wide, f"débordement horizontal à {width} px : {too_wide}"
 
 
+# Une valeur affichée telle quelle (les commandes, elles, contiennent « /dev/null »)
+STRAY = re.compile(r"(?<!/)\b(?:null)+\b|\bundefined\b|\bNaN\b|\[object ")
+
+
+def test_tout_deplier_n_affiche_aucune_valeur_brute(page, target, api):
+    api("POST", f"/api/workspaces/{target}/journal", {"kind": "foothold", "text": "shell www"})
+    page.evaluate("refreshState()")
+    tabs = page.locator("#tabs button")
+    for i in range(tabs.count()):
+        tabs.nth(i).click()
+        page.wait_for_timeout(200)              # les panneaux se remplissent après leur requête
+        page.evaluate("document.querySelectorAll('section.left details:not([open]) > summary').forEach((s) => s.click())")
+        page.wait_for_timeout(200)
+        found = STRAY.search(page.locator("section.left").inner_text())
+        assert not found, f"« {found[0]} » affiché dans l'onglet {tabs.nth(i).inner_text()}"
+    # Une quête sur une ligne se déplie sur son explication
+    tab(page, "Post-exploitation")
+    expect(page.locator(".quest.mini", has_text="Élever les privilèges").locator("p").first).to_be_visible()
+
+
+@pytest.mark.parametrize("text, shown", [("DB_PASSWORD=Sup3r!", "DB_PASSWORD"), ("Docker version 24.0.7", "Docker Engine")])
+def test_chercher_les_secrets_dans_un_texte_colle(page, target, text, shown):
+    tab(page, "Accès initial")
+    secrets = unfold(page, "Secrets de l'environnement")
+    secrets.locator("textarea").fill(text)
+    secrets.get_by_role("button", name="Chercher les secrets").click()
+    expect(secrets.locator("table")).to_contain_text(shown)
+    assert not STRAY.search(secrets.inner_text())
+
+
 @pytest.mark.parametrize("button, dialog", [
     ("#overview-btn", "#dlg-overview"), ("#sessions-btn", "#dlg-sessions"), ("#repeater-btn", "#dlg-repeater"),
     ("#codec-btn", "#dlg-codec"), ("#prefs-btn", "#dlg-prefs"), ("#remote-btn", "#dlg-remote")])
@@ -284,6 +314,8 @@ def test_console_affichage_progressif_identique_au_complet(page):
 def test_adapter_un_exploit(page, target, api):
     api("PUT", f"/api/workspaces/{target}/exploits/poc.py", {"content": 'RHOST = "127.0.0.1"\nlport = 4444\n'})
     page.evaluate("() => showExploit({name: 'poc.py', edb: '1', path: 'poc.py'})")
+    expect(page.locator("#xpl-body pre")).to_contain_text("RHOST")
+    assert not STRAY.search(page.locator("#xpl-body").inner_text())
     page.get_by_role("button", name="🎯 Adapter à la cible").click()
     expect(page.locator(".adapt-table tr")).to_have_count(3)
     advice = {"target": "127.0.0.1:21", "kev": True, "candidates": [{"kind": "edb", "ref": "1", "label": "EDB-1", "url": ""}],

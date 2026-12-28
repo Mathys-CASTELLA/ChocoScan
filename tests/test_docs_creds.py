@@ -1,4 +1,6 @@
 """Pense-bêtes (checklists Markdown) et bloc-notes d'identifiants."""
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -58,6 +60,12 @@ def test_builtin_checklist_loads():
     assert d["count"] > 150 and not d["custom"]
     with pytest.raises(KeyError):
         docs.load("../etc/passwd")
+
+
+@pytest.mark.parametrize("path", sorted(docs.BUILTIN_DIR.glob("*.md")), ids=lambda p: p.stem)
+def test_paths_in_commands_have_no_stray_space(path):
+    # « tee -a / etc/hosts » se copie tel quel et échoue
+    assert not re.findall(r".*/ (?:dev|etc|tmp|usr|var|proc|root|home|opt|bin)/.*", path.read_text(encoding="utf-8"))
 
 
 def test_user_doc_overrides_builtin(isolated_home):

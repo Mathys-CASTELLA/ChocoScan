@@ -44,13 +44,6 @@ ACCESS = {
     "azcli": "🔑 Session az login",
     "token": "🔑 Jeton ROADrecon",
 }
-ACCESS_HELP = {
-    "anon": "Ne demande aucun compte : seulement des informations publiques. Disponible aussi en bug bounty.",
-    "aws": "Utilise un profil AWS (aws configure --profile …). « Qui suis-je (AWS) » doit d'abord confirmer que son compte est dans le scope.",
-    "azure": "Se connecte avec un compte Entra ID (utilisateur et mot de passe de l'onglet Identifiants). Le tenant doit être dans le scope.",
-    "azcli": "Utilise ta session « az login ». « Qui suis-je (Azure) » doit d'abord confirmer que son tenant est dans le scope.",
-    "token": "Réutilise le jeton obtenu par « ROADrecon : connexion » (fichier .roadtools_auth du workspace).",
-}
 
 PACU_MODULES = ("iam__enum_permissions", "iam__enum_users_roles_policies_groups",
                 "iam__bruteforce_permissions", "iam__privesc_scan")

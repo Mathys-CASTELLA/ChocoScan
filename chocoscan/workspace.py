@@ -31,8 +31,27 @@ MAX_SUBDOMAINS = 5000
 MAX_ENDPOINTS = 100_000
 
 
+# Un nom de fichier qui n'est pas en UTF-8 (partage Windows, archive, FTP) porte ses octets bruts,
+# que le JSON et les .zip refusent : on les montre comme du latin-1, « Réseau » et pas « R\xe9seau ».
+_RAW_BYTES = {0xDC00 + byte: chr(byte) for byte in range(0x80, 0x100)}
+
+
 def home_dir() -> Path:
     return Path(os.environ.get("CHOCOSCAN_HOME", Path.home() / ".chocoscan"))
+
+
+def shown_name(name: str) -> str:
+    """Nom de fichier tel qu'on peut l'afficher, l'envoyer en JSON ou le ranger dans un .zip."""
+    return name.translate(_RAW_BYTES)
+
+
+def file_shown_as(folder: Path, name: str) -> Path | None:
+    """Fichier de `folder` affiché sous ce nom, alors que son vrai nom n'est pas en UTF-8."""
+    for path in folder.rglob("*"):
+        real = path.relative_to(folder).as_posix()
+        if real != name and shown_name(real) == name and path.is_file() and not path.is_symlink():
+            return path
+    return None
 
 
 @dataclass

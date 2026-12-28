@@ -11,7 +11,6 @@ import uuid
 
 from chocoscan.workspace import Cred
 
-HASH_KINDS = ("hash NTLM", "hash AS-REP", "hash Kerberoast", "hash NetNTLMv2", "hash WPA", "hash")
 HEX32 = re.compile(r"^[0-9a-fA-F]{32}$")
 EMPTY_NT = "31d6cfe0d16ae931b73c59d7e0c089c0"   # mot de passe vide
 

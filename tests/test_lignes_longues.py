@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from chocoscan import gpp, osinttools, postexploit, webapps, webupload
+from chocoscan import docsecrets, gpp, osinttools, pivot, postexploit, webapps, webupload
 from chocoscan.parsers import get_parser
 from chocoscan.workspace import State
 
@@ -11,7 +11,7 @@ N = 200_000
 PIEGES = {
     "points": "." * N, "chiffres": "1." * (N // 2), "a.": "a." * (N // 2), "a-": "a-" * (N // 2), "a@": "a@" * (N // 2),
     "mot": "a" * N, "base64": "<img src=data:image/png;base64," + "A" * N + ">", "shell": "shell." * (N // 6),
-    "vides": "\n" * (N // 4), "tabs": "\t" * N, "crochets": "SMB 10.0.0.1 445 DC " + "[+] " * (N // 4),
+    "vides": "\n" * (N // 4), "crlf": "\r\n" * (N // 4), "tabs": "\t" * N, "crochets": "SMB 10.0.0.1 445 DC " + "[+] " * (N // 4),
     "balises": "<" * N, "meta": "<meta " * (N // 6), "script": "<script>" * (N // 8),
 }
 
@@ -26,8 +26,9 @@ def chrono(fn, text):
 def test_analyses_des_sorties_et_des_pages(piege, tmp_path):
     text = PIEGES[piege]
     st = State("box", "10.10.11.5")
-    checks = [postexploit.scan_secrets, lambda s: webupload.guesses("http://h/up.php", "", s, "shell.php"),
-              osinttools.scrape_names, lambda s: webapps.probe(lambda u: (200, {}, s.encode()), "http://h/")]
+    checks = [postexploit.scan_secrets, postexploit.analyze_linux_priv, postexploit.analyze_windows_priv,
+              postexploit.detect_flags, pivot.parse_network, docsecrets.scan_text, osinttools.scrape_names,
+              lambda s: webupload.guesses("http://h/up.php", "", s, "shell.php"), lambda s: webapps.probe(lambda u: (200, {}, s.encode()), "http://h/")]
     checks += [lambda s, p=p: get_parser(p)(tmp_path / "x", "$ tool\n" + s + "\n", st)
                for p in ("responder", "holehe", "logins", "mongo")]
     for fn in checks:

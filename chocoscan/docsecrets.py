@@ -15,12 +15,14 @@ import re
 import shutil
 import subprocess
 import zipfile
+from itertools import islice
 from pathlib import Path
 
 from chocoscan import postexploit
 
 MAX_FILE = 5 * 1024 * 1024
-MAX_FILES = 500
+MAX_FILES = 5000                          # une quinzaine de secondes de lecture
+MAX_PARTS = 500                           # fichiers d'un document Word, Excel…
 MAX_HITS = 100
 OFFICE = {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".odt", ".ods", ".odp"}
 TAG = "[SECRET] "
@@ -90,7 +92,7 @@ def _office(path: Path) -> str:
             with z.open(name) as f:                       # plafond : une archive piégée ne remplit pas la mémoire
                 return f.read(MAX_FILE).decode("utf-8", errors="replace")
 
-        names = z.namelist()[:MAX_FILES]
+        names = z.namelist()[:MAX_PARTS]
         shared = []
         if "xl/sharedStrings.xml" in names:
             shared = [_plain(s).strip() for s in read("xl/sharedStrings.xml").split("</si>")[:-1]]
@@ -221,13 +223,19 @@ def cmd_secrets(args) -> None:
     root = Path(args.folder)
     if not root.exists():
         raise SystemExit(f"Dossier introuvable : {root}")
+    files = list(islice(_files(root), MAX_FILES + 1))
     hosts: set[str] = set()
-    hits = scan_path(root, hosts=hosts)
+    hits = scan_path(root, files=files[:MAX_FILES], hosts=hosts)
     report(hits, hosts)
     print(f"[+] {len(hits)} mot(s) de passe ou hash(es) trouvé(s) dans {root}" if hits
           else f"Aucun mot de passe reconnu dans {root}", flush=True)
     if hosts:
         print(f"[+] {len(hosts)} nom(s) d'hôte mentionné(s) : " + ", ".join(sorted(hosts)[:15]), flush=True)
+    if len(files) > MAX_FILES:
+        print(f"[!] Seuls les {MAX_FILES} premiers fichiers ont été lus : relance sur un sous-dossier "
+              "pour la suite.", flush=True)
+    if len(hits) >= MAX_HITS:
+        print(f"[!] Affichage arrêté à {MAX_HITS} trouvailles : relance sur un sous-dossier pour voir les autres.", flush=True)
     if not pdftotext():
         print("PDF non lus : installe poppler-utils (pdftotext).", flush=True)
 

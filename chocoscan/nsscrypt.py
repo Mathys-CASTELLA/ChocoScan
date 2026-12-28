@@ -38,6 +38,8 @@ try:
 except ImportError:                       # cryptography 42 : pas encore déplacé
     from cryptography.hazmat.primitives.ciphers.algorithms import TripleDES
 
+from chocoscan.workspace import shown_name
+
 MAX_FILE = 64 * 1024 * 1024
 CRACK_BATCH = 512                         # mots essayés entre deux points d'avancement
 # Identifiant fixe (CKA_ID) de la « clé de déballage » maîtresse NSS, le même depuis key3.db
@@ -529,5 +531,5 @@ def scan_loot(loot_dir: Path) -> dict[str, list[str]]:
             continue
         kind = classify(path)
         if kind in out:
-            out[kind].append(path.relative_to(loot_dir).as_posix())
+            out[kind].append(shown_name(path.relative_to(loot_dir).as_posix()))
     return out

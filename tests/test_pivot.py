@@ -305,6 +305,13 @@ def test_carte_windows():
     assert any(n["mac"] == "aa:bb:cc:dd:ee:ff" for n in m["neighbors"])
 
 
+def test_carte_lit_chaque_ligne_pour_elle_meme():
+    m = pivot.parse_network("10.10.11.5\n10.10.11.6 web.box.htb\n")
+    assert m["hosts"] == [{"ip": "10.10.11.6", "names": ["web.box.htb"]}]
+    m = pivot.parse_network("eth0             UP             172.17.0.2/16 \n10.0.0.0/8 via 172.17.0.1 dev eth0\n")
+    assert m["interfaces"] == [{"iface": "eth0", "ips": ["172.17.0.2"]}]      # 10.0.0.0/8 est une route
+
+
 def test_carte_sur_du_bruit_ne_leve_pas():
     for text in ("", None, "rien à voir ici", "\x00" * 100, "ip a" * 5000):
         m = pivot.parse_network(text)

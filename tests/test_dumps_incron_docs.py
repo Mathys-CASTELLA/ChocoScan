@@ -285,3 +285,16 @@ def test_un_dossier_illisible_n_arrete_pas_la_recherche(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "lstat", refuse(0))
     monkeypatch.setattr(os, "stat", refuse(1))
     assert [h["secret"] for h in docsecrets.scan_path(tmp_path)] == ["Trouve456!"]
+
+
+def test_un_gros_partage_est_lu_plus_loin_et_dit_ou_il_s_arrete(tmp_path, monkeypatch, capsys):
+    for i in range(700):
+        (tmp_path / f"a{i:04}.txt").write_text("rien\n", encoding="utf-8")
+    (tmp_path / "z-comptes.txt").write_text("password: Trouve456!\n", encoding="utf-8")
+    docsecrets.cmd_secrets(argparse.Namespace(folder=str(tmp_path)))
+    out = capsys.readouterr().out
+    assert "Trouve456!" in out and "premiers fichiers" not in out
+    monkeypatch.setattr(docsecrets, "MAX_FILES", 600)
+    docsecrets.cmd_secrets(argparse.Namespace(folder=str(tmp_path)))
+    out = capsys.readouterr().out
+    assert "Trouve456!" not in out and "600 premiers fichiers" in out

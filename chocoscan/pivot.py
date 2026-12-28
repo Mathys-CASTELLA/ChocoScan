@@ -379,21 +379,21 @@ def search_commands(os_name: str = "linux") -> list[str]:
 
 
 _IP = r"(?:\d{1,3}\.){3}\d{1,3}"
-_RE_BRIEF = re.compile(rf"^(\S+)\s+\S+\s+((?:{_IP}/\d{{1,2}}\s*)+)", re.M)          # ip -br a
+_SP = r"[^\S\n]"                 # un blanc, sans passer à la ligne suivante
+_RE_BRIEF = re.compile(rf"^(\S+){_SP}+\S+{_SP}+((?:{_IP}/\d{{1,2}}{_SP}*)+)", re.M)          # ip -br a
 _RE_INET = re.compile(rf"\binet\s+({_IP})(?:/(\d{{1,2}})|\s+netmask\s+({_IP}))", re.I)
-_RE_WIN_IP = re.compile(rf"IP(?:v4)?[^:\n]*:\s*({_IP})[^\n]*(?:\r?\n[^\n]*?(?:Mask|masque)[^:\n]*:\s*({_IP}))?", re.I)
+_RE_WIN_IP = re.compile(rf"IP(?:v4)?[^:\n]{{0,80}}:\s*({_IP})[^\n]*(?:\r?\n[^\n]*?(?:Mask|masque)[^:\n]*:\s*({_IP}))?", re.I)
 _RE_ROUTE = re.compile(rf"^({_IP}/\d{{1,2}}|default)\s+(?:via\s+({_IP})\s+)?dev\s+(\S+)", re.M)
-_RE_WIN_ROUTE = re.compile(rf"^\s*({_IP})\s+({_IP})\s+(?:({_IP})|On-link)\s+({_IP})", re.M)
+_RE_WIN_ROUTE = re.compile(rf"^{_SP}*({_IP}){_SP}+({_IP}){_SP}+(?:({_IP})|On-link){_SP}+({_IP})", re.M)
 _RE_NEIGH = re.compile(rf"^({_IP})\s+dev\s+(\S+).*?(?:lladdr\s+([0-9a-f:]{{17}}))?\s*(\w+)?\s*$", re.M | re.I)
 _RE_ARP = re.compile(rf"\(?({_IP})\)?\s+at\s+([0-9a-f:]{{17}})", re.I)
-_RE_ARP_WIN = re.compile(rf"^\s*({_IP})\s+([0-9a-f]{{2}}(?:-[0-9a-f]{{2}}){{5}})\s+(\w+)", re.M | re.I)
-_RE_LISTEN = re.compile(r"(?:LISTEN|LISTENING)\s*.*?|^\S*\s+LISTEN\s+", re.M)
+_RE_ARP_WIN = re.compile(rf"^{_SP}*({_IP}){_SP}+([0-9a-f]{{2}}(?:-[0-9a-f]{{2}}){{5}}){_SP}+(\w+)", re.M | re.I)
 _RE_SS_LISTEN = re.compile(r"^(tcp|udp)\s+\S*LISTEN\S*\s+\S+\s+\S+\s+(\S+):(\d{1,5})", re.M | re.I)
 _RE_NETSTAT_LISTEN = re.compile(r"^(tcp|udp)\S*\s+\d+\s+\d+\s+(\S+):(\d{1,5})\s+\S+\s+(?:LISTEN|LISTENING)", re.M | re.I)
-_RE_NETSTAT_WIN_LISTEN = re.compile(r"^\s*(tcp|udp)\s+(\S+):(\d{1,5})\s+\S+\s+LISTENING\b", re.M | re.I)
+_RE_NETSTAT_WIN_LISTEN = re.compile(rf"^{_SP}*(tcp|udp){_SP}+(\S+):(\d{{1,5}}){_SP}+\S+{_SP}+LISTENING\b", re.M | re.I)
 _RE_ESTAB = re.compile(rf"({_IP}):(\d{{1,5}})\s+({_IP}):(\d{{1,5}})")
-_RE_DNS = re.compile(rf"^\s*nameserver\s+({_IP})", re.M)
-_RE_HOSTS = re.compile(rf"^\s*({_IP})\s+([^\s#][^\n#]*)", re.M)
+_RE_DNS = re.compile(rf"^{_SP}*nameserver{_SP}+({_IP})", re.M)
+_RE_HOSTS = re.compile(rf"^{_SP}*({_IP}){_SP}+([^\s#][^\n#]*)", re.M)
 # Nom d'hôte plausible, et de quoi écarter les lignes d'ARP / netstat / routes, qui ont
 # elles aussi la forme « IP  quelque chose » sans être des entrées de /etc/hosts.
 _HOSTNAME = re.compile(r"(?=.*[A-Za-z])[A-Za-z0-9][A-Za-z0-9.\-]{2,253}")

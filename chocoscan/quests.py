@@ -176,6 +176,7 @@ def _finding_command(f: dict) -> str:
         return "sudo su -   # accès sudo complet (ALL) : shell root direct"
     if kind in ("sudo", "suid"):
         table = GTFO_SUDO if kind == "sudo" else GTFO_SUID
+        pagers = PAGER_SUDO_BINS if kind == "sudo" else ()
         # sudo sans argument fixé (juste le binaire) : exploitable comme en SUID. Avec un
         # argument (un script précis), sudoers restreint à CE script : pas de GTFOBins générique.
         # Exception : un joker juste après le binaire (« /usr/bin/ssh * ») laisse les arguments
@@ -187,11 +188,11 @@ def _finding_command(f: dict) -> str:
         for w in reversed(_BIN_IN_TITLE.findall(title)):
             # Le titre ne garde que le nom du binaire, parfois versionné (python3.11,
             # vim.basic, php8.2…) : mot tel quel, puis forme normalisée (_gtfo_key).
-            k = w.lower() if (w.lower() in table or w.lower() in PAGER_SUDO_BINS) else gtfo_key(w)
-            if k in table or k in PAGER_SUDO_BINS:
+            k = w.lower() if (w.lower() in table or w.lower() in pagers) else gtfo_key(w)
+            if k in table or k in pagers:
                 raw_bin, key = w, k
                 break
-        if kind == "sudo" and key in PAGER_SUDO_BINS:
+        if key in pagers:
             allowed = f.get("evidence", "").strip() or raw_bin
             return f"sudo {allowed}   # un pager (less) s'ouvre : tape !/bin/sh pour un shell root"
         if not bare:

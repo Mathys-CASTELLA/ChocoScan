@@ -251,7 +251,7 @@ Variables : export DC=10.10.10.10 DOMAIN=corp.local. Mots de passe et noms à ad
 - [ ] SUID / SGID :: find / -perm -4000 -type f 2>/dev/null ; find / -perm -2000 -type f 2>/dev/null
 - [ ] Capabilities :: getcap -r / 2>/dev/null
 - [ ] Cron et timers :: cat /etc/crontab; ls -la /etc/cron.* ; systemctl list-timers ; en direct : ./pspy64 (laisser tourner quelques minutes)
-- [ ] Fichiers modifiables et jokers :: find / -writable -type f -not -path '/proc/*' 2>/ dev/null | head -50 ; echo $PATH ; chercher tar *, chown *, rsync * dans les scripts root
+- [ ] Fichiers modifiables et jokers :: find / -writable -type f -not -path '/proc/*' 2>/dev/null | head -50 ; echo $PATH ; chercher tar *, chown *, rsync * dans les scripts root
 - [ ] Groupes dangereux :: id | grep -E 'docker|lxd|disk|adm'
 - [ ] Services locaux :: ss -tulnp puis curl http://127.0.0.1:PORT (tunnel si besoin)
 - [ ] NFS et sudo :: cat /etc/exports (no_root_squash) ; sudo -l | grep -E 'LD_PRELOAD| env_keep'
@@ -297,7 +297,7 @@ Variables : export DC=10.10.10.10 DOMAIN=corp.local. Mots de passe et noms à ad
 - [ ] Chaque utilisateur et mot de passe trouvés testés sur tous les services :: nxc smb $IP -u users.txt -p passwords.txt --no-bruteforce --continue-on-success (remplacer smb par ssh, rdp, winrm, ftp, mssql) et sur les panneaux web
 - [ ] Chaque hash NTLM en Pass-the-Hash avant de le craquer :: nxc smb $IP -u administrator -H NTLM ; impacket-psexec $DOMAIN/user@$IP -hashes :NTLM
 - [ ] Chaque clé privée sur chaque utilisateur et hôte :: ssh -i id_rsa -o IdentitiesOnly=yes user@$IP (utilisateurs de /etc/passwd)
-- [ ] Chaque nouveau nom d'hôte ou domaine :: echo "$IP nouveau.htb" | sudo tee -a / etc/hosts puis relancer httpx et le fuzzing de vhosts
+- [ ] Chaque nouveau nom d'hôte ou domaine :: echo "$IP nouveau.htb" | sudo tee -a /etc/hosts puis relancer httpx et le fuzzing de vhosts
 - [ ] Chaque port local découvert après accès :: ss -tulnp sur la cible, puis ssh -L 8080:127.0.0.1:PORT user@$IP (ou chisel) et tester depuis ta machine
 
 ### Contrôle de couverture
