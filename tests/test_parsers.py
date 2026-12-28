@@ -123,6 +123,17 @@ def test_gpp_parser_recupere_le_mot_de_passe_depuis_la_ligne_marqueur():
     assert c.kind == "mot de passe" and "GPP" in c.source
 
 
+def test_gpp_parser_compte_avec_espaces_et_parentheses():
+    """« Administrator (built-in) » : le nom que Windows met lui-même dans Groups.xml pour le compte Administrateur."""
+    from chocoscan.parsers.gpp import parse
+    from chocoscan.workspace import State
+    console = ("[GPP] cpassword déchiffré (smb/Replication/Groups (1).xml) : user=Administrator (built-in) "
+               "password=Local*P4ssword !\n")
+    [c] = parse(None, console, State("active", "10.10.10.100")).creds
+    assert (c.user, c.secret, c.source) == ("Administrator (built-in)", "Local*P4ssword !",
+                                            "GPP cpassword (smb/Replication/Groups (1).xml)")
+
+
 def test_gpp_parser_sans_ligne_marqueur_ne_cree_rien():
     from chocoscan.parsers.gpp import parse
     from chocoscan.workspace import State

@@ -4,6 +4,7 @@ juste une petite liste de classiques documentés (tomcat:s3cret, root:toor, sa:s
 from __future__ import annotations
 
 import base64
+import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
@@ -11,8 +12,10 @@ from types import SimpleNamespace as NS
 import pytest
 
 from chocoscan import defaultcreds
+from chocoscan.hashes import merge_creds, new_cred
 from chocoscan.parsers import defaultcreds as dc_parser
 from chocoscan.parsers import hydra as hydra_parser
+from chocoscan.quests import build
 from chocoscan.registry import build_argv, load_registry
 from chocoscan.workspace import Service, State, Workspace
 
@@ -70,6 +73,32 @@ def test_hydra_parser_extrait_les_identifiants_trouves():
     assert len(res.creds) == 1
     c = res.creds[0]
     assert c.user == "anonymous" and c.secret == "anonymous" and "ftp" in c.service
+
+
+def test_hydra_ssh_range_le_mot_de_passe_trouve_et_dit_ou_il_marche():
+    """Un « Hydra SSH » réussi ne laissait rien dans Identifiants."""
+    assert load_registry().get("hydra-ssh").parser == "hydra"
+    st = State("box", "10.10.10.95")
+    st.creds = [new_cred(user="bob", secret="password123", kind="mot de passe", source="notes.txt")]
+    console = ("$ hydra -l bob -P rockyou.txt -f -I -t 4 ssh://10.10.10.95\n"
+               "[22][ssh] host: 10.10.10.95   login: bob   password: password123\n"
+               "[21][ftp] host: 10.10.10.95   login: anonymous   password: anonymous\n")
+    creds = hydra_parser.parse(None, console, st).creds
+    assert [(c.user, c.source, c.valid, c.access) for c in creds] == [
+        ("bob", "hydra", True, {"ssh": "ok"}), ("anonymous", "hydra", None, {})]     # anonyme : rien à réutiliser
+    assert merge_creds(st, creds) == 1
+    assert (st.creds[0].source, st.creds[0].valid, st.creds[0].access) == ("notes.txt", True, {"ssh": "ok"})
+
+
+def test_redis_sans_mot_de_passe_est_une_trouvaille():
+    """hydra s'arrête en erreur (vraie sortie de hydra 9.5) : ce n'est pas un échec."""
+    console = ("$ hydra -P /ws/_defaultcreds_redis.txt -s 6379 -t 4 redis://10.10.10.95\n"
+               "[DATA] attacking redis://10.10.10.95:6379/\n[!] The server 10.10.10.95 does not require password.\n")
+    st = State("box", "10.10.10.95")
+    st.findings = hydra_parser.parse(None, console, st).findings
+    assert [f.title for f in st.findings] == ["Redis sans mot de passe sur 10.10.10.95"]
+    quests = build(st)
+    assert "redis-cli" in json.dumps(quests)
 
 
 def test_hydra_parser_sans_succes_ne_trouve_rien():

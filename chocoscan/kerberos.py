@@ -12,6 +12,8 @@ import json
 import re
 from pathlib import Path
 
+from chocoscan.workspace import shown_name
+
 MAX_CCACHE = 5 * 1024 * 1024       # 5 Mo max pour un fichier .ccache
 
 
@@ -194,8 +196,8 @@ def view(ws) -> dict:
         files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
         for f in files:
             items.append({
-                "name": f.name,
-                "path": str(f),
+                "name": shown_name(f.name),
+                "path": shown_name(str(f)),
                 "size": f.stat().st_size,
                 "ts": int(f.stat().st_mtime),
                 "active": f.name == active,

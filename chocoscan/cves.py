@@ -8,8 +8,9 @@ vulnérables. Niveaux de confiance :
     confirmé     la commande de vérification a trouvé la preuve
     probable     version exacte dans la plage, attaque à distance, exploit
                  public ou exploitation connue (CISA KEV), pas de backport
-    à vérifier   le reste : version partielle, backport possible (Ubuntu,
-                 Debian…), pas d'exploit public, attaque locale…
+    à vérifier   le reste : version partielle ou approchée (« 9.6.0 or later »),
+                 backport possible (Ubuntu, Debian…), pas d'exploit public,
+                 attaque locale…
     écarté       la vérification n'a pas trouvé la preuve (masqué par défaut)
 
 Cibles : les services vus par nmap, et les applications web reconnues avec leur
@@ -40,12 +41,11 @@ from urllib.parse import urlsplit
 import yaml
 
 from chocoscan import kev as kev_mod
-from chocoscan import filecache, nvd
+from chocoscan import filecache, nvd, versions
 from chocoscan.workspace import Finding, Service, home_dir
 
 CHECKS_FILE = Path(__file__).with_name("checks.yaml")
 CVE_ID_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
-VERSION_RE = re.compile(r"^\d+(?:\.\d+)+[a-z]*\d*", re.I)   # 2.4.49, 8.9p1, 3.2.8.1
 DISTRO_RE = re.compile(r"\b(ubuntu|debian|deb\d+u\d+|el\d|centos|red ?hat|rhel|fedora|suse|"
                        r"amzn|alpine|raspbian|\d+ubuntu\d)", re.I)
 OPS = ("==", ">=", "<=", ">", "<")
@@ -202,6 +202,11 @@ def classify(svc: Service, version: str, cve: nvd.NvdCve) -> tuple[str, str] | N
     if not hits:
         return None
     _, spec, precise = max(hits, key=lambda h: (h[2], h[1] != "*"))
+    approx = versions.approximate(svc) if version == versions.version(svc) else ""
+    if approx:
+        # La vraie version peut être bien plus récente : seulement ce qui s'exploite, et jamais « probable »
+        return (VERIFY, f"nmap ne donne qu'une version approchée (« {approx} ») : trouve la vraie avant "
+                        "de tester") if cve.kev or cve.exploits else None
     full = f"{svc.product} {svc.version} {svc.extrainfo}"
     distro = DISTRO_RE.search(full)
     remote = cve.vector in ("NETWORK", "ADJACENT_NETWORK", "")
@@ -260,11 +265,6 @@ def finding_for(svc: Service, cve: nvd.NvdCve, confidence: str, reason: str, kno
 MAX_VERIFY_PER_SERVICE = 25
 
 
-def service_version(svc: Service) -> str:
-    m = VERSION_RE.match(svc.version.strip())
-    return m.group(0) if m else ""
-
-
 def _is_ip(host: str) -> bool:
     return bool(re.match(r"^[\d.]+$|:", host))
 
@@ -274,17 +274,16 @@ def web_targets(state) -> list[WebTarget]:
     sur ce port : nginx vu par nmap sur l'IP et par WhatWeb sur le vhost, c'est le même nginx)."""
     by_port: dict[int, list[tuple]] = {}
     for svc in state.services:
-        v = service_version(svc)
-        for prod in nvd.products_for(svc):
-            by_port.setdefault(svc.port, []).append((svc.host, prod, v))
+        for vendor, product, v in nvd.sought(svc):
+            by_port.setdefault(svc.port, []).append((svc.host, (vendor, product), v))
     out = []
     for app in getattr(state, "webapps", []) or []:
         tgt = WebTarget(host=app.host, port=app.port, name="http", product=app.name, version=app.version,
                         extrainfo=app.extra, cpe=[f"{app.cpe}:{app.version}"], url=app.url)
         prods = set(nvd.products_for(tgt))
+        clean = versions.version(tgt)
         dup = any(prod in prods and ver == clean and (host == app.host or not _is_ip(app.host))
-                  for host, prod, ver in by_port.get(app.port, [])
-                  for clean in [service_version(tgt)])
+                  for host, prod, ver in by_port.get(app.port, []))
         if not dup:
             out.append(tgt)
     return out
@@ -296,11 +295,8 @@ def targets(state) -> list[Service]:
 
 
 def products_needed(state) -> list[tuple[str, str]]:
-    out = []
-    for svc in targets(state):
-        if service_version(svc):
-            out += nvd.products_for(svc)
-    return list(dict.fromkeys(out))
+    return list(dict.fromkeys((vendor, product) for svc in targets(state)
+                              for vendor, product, version in nvd.sought(svc) if version))
 
 
 def refresh(state, lookup=None, known: dict[str, Known] | None = None,
@@ -317,11 +313,10 @@ def refresh(state, lookup=None, known: dict[str, Known] | None = None,
     old = {(f.cve, f.host, f.port): f for f in state.findings if f.source == "cve"}
     fresh = []
     for svc in targets(state):
-        version = service_version(svc)
-        if not version:
-            continue                                    # pas de version = pas de CVE
         seen, rows = set(), []
-        for vendor, product in nvd.products_for(svc):
+        for vendor, product, version in nvd.sought(svc):
+            if not version:
+                continue                                # pas de version = pas de CVE
             for cve in lookup(vendor, product) or []:
                 if cve.id in seen:
                     continue
@@ -472,7 +467,7 @@ def _kev_as_nvd(e) -> nvd.NvdCve:
 
 
 def kev_reason(fam, svc: Service, e) -> str:
-    version = service_version(svc)
+    version = versions.version(svc)
     seen = f"{svc.product} {version}".strip() if version else f"{svc.product or fam.label} sans version"
     warn = (f"⚠ vérifier le build : {fam.label} détecté ({seen}), la version visible ne dit pas "
             "si le correctif est appliqué")

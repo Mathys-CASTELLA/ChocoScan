@@ -222,9 +222,10 @@ def test_claude_uses_sdk_with_fallbacks_and_handles_refusal(monkeypatch):
     kw, params = FakeAnthropic.calls[-1]
     assert kw["api_key"] == "sk-ant-api03-test-abcdefghijklmnop"
     assert params["fallbacks"] == "default" and params["betas"] == ["server-side-fallback-2026-07-01"]
-    ai.save_config("claude", model="claude-haiku-5-5")         # pas de repli serveur pour Haiku
-    ai.ask(ai.load_config(), "x")
-    assert "fallbacks" not in FakeAnthropic.calls[-1][1]
+    for model in ai.PROVIDERS["claude"]["models"]:             # repli serveur pour chaque modèle proposé, sauf Haiku
+        ai.save_config("claude", model=model)
+        ai.ask(ai.load_config(), "x")
+        assert ("fallbacks" in FakeAnthropic.calls[-1][1]) == ("haiku" not in model), model
     FakeAnthropic.stop = "refusal"
     with pytest.raises(ai.AIError, match="refusé"):
         ai.ask(ai.load_config(), "x")

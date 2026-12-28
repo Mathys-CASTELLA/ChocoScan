@@ -2,10 +2,104 @@
 
 from __future__ import annotations
 
+import base64
+import json
+import sqlite3
+import warnings
+import zlib
+from pathlib import Path
+
 import pytest
 
 from chocoscan import nsscrypt
 from firefox_fixtures import build_key3_db, build_key4_db, build_logins_json, build_signons_sqlite
+
+
+# ── Vrais profils : écrits par la bibliothèque NSS de Mozilla ────────────────────────────────
+# Les profils de `firefox_fixtures` sont écrits par ce dépôt : une erreur sur le format s'y
+# retrouverait des deux côtés, et le test passerait quand même.
+
+REAL = json.loads((Path(__file__).parent / "fixtures" / "firefox_nss.json").read_text(encoding="utf-8"))["profils"]
+
+
+def real_profile(folder: Path, name: str) -> tuple[Path, Path, str, list[dict]]:
+    """(fichier clé, identifiants, Primary Password, résultat attendu) d'un vrai profil."""
+    p = REAL[name]
+    paths = []
+    for filename, packed in (p["key"], p["logins"]):
+        paths.append(folder / filename)
+        paths[-1].write_bytes(zlib.decompress(base64.b85decode(packed)))
+    return paths[0], paths[1], p["password"], p["attendu"]
+
+
+@pytest.mark.parametrize("name", REAL)
+def test_vrai_profil_dechiffre(tmp_path, name):
+    key, logins, password, expected = real_profile(tmp_path, name)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")        # 3DES pris là où `cryptography` compte le garder
+        assert nsscrypt.decrypt_profile(key, logins, password) == expected
+    if password:
+        with pytest.raises(nsscrypt.WrongPassword):
+            nsscrypt.decrypt_profile(key, logins, "")
+
+
+@pytest.mark.parametrize("name", [n for n in REAL if REAL[n]["password"]])
+def test_vrai_profil_mot_de_passe_retrouve(tmp_path, name):
+    key, _, password, _ = real_profile(tmp_path, name)
+    wordlist = tmp_path / "mots.txt"
+    wordlist.write_text("\n".join([f"mot{i}" for i in range(40)] + ["", password, "apres"]) + "\n", encoding="utf-8")
+    assert nsscrypt.crack_wordlist(key, wordlist) == password
+    assert nsscrypt.check_password(key, password) and not nsscrypt.check_password(key, "faux")
+
+
+def test_cle_manquante_ne_cache_pas_les_autres_identifiants(tmp_path):
+    """Firefox 144 garde deux clés : s'il en manque une, l'autre moitié des identifiants se lit."""
+    key, logins, password, expected = real_profile(tmp_path, "firefox-144-mdp")
+    with sqlite3.connect(key) as conn:
+        conn.execute("DELETE FROM nssPrivate WHERE a100 = x'0000001F'")          # CKK_AES
+    conn.close()
+    out = nsscrypt.decrypt_profile(key, logins, password)
+    assert out[0] == expected[0]
+    assert "error" in out[1] and "clé" in out[1]["error"]
+
+
+@pytest.mark.parametrize("change", [
+    "UPDATE metaData SET item1 = NULL", "UPDATE metaData SET item2 = 'texte'", "UPDATE metaData SET item2 = x'30'",
+    "UPDATE metaData SET item1 = 12", "UPDATE nssPrivate SET a11 = 'texte'", "UPDATE nssPrivate SET a11 = x'3082'",
+    "DELETE FROM nssPrivate", "DROP TABLE metaData", "ALTER TABLE nssPrivate RENAME COLUMN a11 TO autre"])
+def test_key4_abime_est_refuse_proprement(tmp_path, change):
+    """Le fichier vient de la cible : abîmé, il donne un message, jamais une erreur interne."""
+    key, logins, password, _ = real_profile(tmp_path, "firefox-75")
+    with sqlite3.connect(key) as conn:
+        conn.execute(change)
+    conn.close()
+    with pytest.raises(nsscrypt.UnrecognizedProfile):
+        nsscrypt.decrypt_profile(key, logins, password)
+    wordlist = tmp_path / "mots.txt"
+    wordlist.write_text("mot\n", encoding="utf-8")
+    if "nssPrivate" not in change:
+        with pytest.raises(nsscrypt.UnrecognizedProfile):
+            nsscrypt.crack_wordlist(key, wordlist)
+
+
+def test_logins_abimes_restent_lisibles(tmp_path):
+    key, logins, password, expected = real_profile(tmp_path, "firefox-75")
+    data = json.loads(logins.read_text(encoding="utf-8"))
+    supprime = {"guid": "{x}", "deleted": True, "syncCounter": 1}
+    abime = {"encryptedUsername": 5, "encryptedPassword": None, "hostname": 3}
+    data["logins"] = [None, "texte", supprime, abime, *data["logins"]]
+    logins.write_text(json.dumps(data), encoding="utf-8")
+    out = nsscrypt.decrypt_profile(key, logins, password)
+    assert out[1:] == expected and out[0]["hostname"] == "3" and "error" in out[0]
+
+
+def test_cassage_dit_ou_il_en_est(tmp_path):
+    key, _, _, _ = real_profile(tmp_path, "firefox-75")             # sans mot de passe : une itération par mot
+    wordlist = tmp_path / "mots.txt"
+    wordlist.write_text("".join(f"mot{i}\n" for i in range(1200)), encoding="utf-8")
+    seen = []
+    assert nsscrypt.crack_wordlist(key, wordlist, seen.append) is None
+    assert seen == [512, 1024, 1200]
 
 
 # ── classify : par contenu, jamais par nom ───────────────────────────────────────────────────

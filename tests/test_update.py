@@ -79,7 +79,13 @@ def test_dossier_introuvable_et_commande_selon_l_installation(tmp_path, monkeypa
     (tmp_path / "pipx_metadata.json").write_text("{}")
     monkeypatch.setattr(update.sys, "prefix", str(tmp_path))
     assert update.reinstall_command(tmp_path)[:3] == ["pipx", "install", "--force"]
-    assert update.reinstall_command(update.PACKAGE.parent) is None          # lancé depuis le clone
+    # Lancé depuis le clone : le code suit déjà. Installé avec « pip install -e . », une dépendance ajoutée depuis
+    # manquerait et ChocoScan ne démarrerait plus.
+    clone = update.PACKAGE.parent
+    monkeypatch.setattr(update, "_installed_from", lambda: clone)
+    assert update.reinstall_command(clone) == [update.sys.executable, "-m", "pip", "install", "-e", str(clone)]
+    monkeypatch.setattr(update, "_installed_from", lambda: None)
+    assert update.reinstall_command(clone) is None
 
 
 # ── Sans clone : installé depuis un ZIP, sous Windows, ou clone effacé depuis ─────────────────────────────

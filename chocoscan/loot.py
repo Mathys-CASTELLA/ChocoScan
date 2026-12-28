@@ -25,6 +25,7 @@ import re
 from pathlib import Path
 
 from chocoscan.jobs import strip_ansi
+from chocoscan.workspace import file_shown_as, shown_name
 
 MAX_FILE = 16 * 1024 * 1024         # fichier décodé : au-delà, la console n'est pas le bon canal
 MAX_TEXT = 64 * 1024 * 1024         # texte de console analysé d'un coup
@@ -142,7 +143,8 @@ def listing(ws) -> list[dict]:
     # rglob : smb-grab range les partages dans loot/smb/<partage>/…
     files = [f for f in d.rglob("*") if f.is_file() and not f.is_symlink()]
     files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
-    return [{"name": f.relative_to(d).as_posix(), "size": f.stat().st_size, "ts": int(f.stat().st_mtime), "path": str(f)} for f in files]
+    return [{"name": shown_name(f.relative_to(d).as_posix()), "size": f.stat().st_size,
+             "ts": int(f.stat().st_mtime), "path": shown_name(str(f))} for f in files]
 
 
 def path_in_loot(ws, file: str) -> Path | None:
@@ -150,8 +152,8 @@ def path_in_loot(ws, file: str) -> Path | None:
     d = (ws.dir / "loot").resolve()
     try:
         f = (d / str(file or "")).resolve()
-        if not f.is_relative_to(d) or not f.is_file():
+        if not f.is_relative_to(d):
             return None
+        return f if f.is_file() else file_shown_as(d, str(file or ""))
     except (OSError, ValueError):              # nom trop long, octet nul…
         return None
-    return f

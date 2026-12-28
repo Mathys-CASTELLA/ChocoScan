@@ -123,7 +123,7 @@ function secretsBlock() {
     try {
       const { findings, creds, host_software } = await api("/api/postexploit/scan", { method: "POST", body: { text: input.value } });
       if (!findings.length && !host_software.length) { out.replaceChildren(h("p", { class: "muted" }, "Rien repéré dans ce texte.")); return; }
-      out.replaceChildren(
+      out.replaceChildren(...[
         findings.length ? h("p", { class: "hint small" }, `${findings.length} secret(s) probable(s). Masqués ici ; vérifie avant d'enregistrer.`) : null,
         findings.length ? h("table", { class: "creds" }, h("tbody", {}, ...findings.map((f, i) => h("tr", {},
           h("td", {}, h("span", { class: "badge" }, f.kind)),
@@ -134,7 +134,7 @@ function secretsBlock() {
         host_software.length ? h("table", { class: "creds" }, h("tbody", {}, ...host_software.map((sw) => h("tr", {},
           h("td", {}, h("strong", {}, sw.name)),
           h("td", {}, h("code", {}, sw.version)),
-          h("td", {}, h("button", { class: "ghost small", title: "Ajouter comme cible CVE", onclick: (e) => addHostSoftware(sw, e.currentTarget) }, "Ajouter comme cible CVE")))))) : null);
+          h("td", {}, h("button", { class: "ghost small", title: "Ajouter comme cible CVE", onclick: (e) => addHostSoftware(sw, e.currentTarget) }, "Ajouter comme cible CVE")))))) : null].filter(Boolean));
     } catch (e) { out.replaceChildren(h("p", { class: "error" }, e.message)); }
   };
 

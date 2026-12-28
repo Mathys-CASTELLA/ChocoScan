@@ -9,7 +9,13 @@ from pathlib import Path
 from chocoscan.parsers import ParseResult
 from chocoscan.workspace import Finding, HostName, Service, serves_domain
 
-HTTP_NAMES = {"http", "https", "http-proxy", "http-alt", "ssl/http", "ssl/https"}
+HTTP_NAMES = {"http", "https", "http-proxy", "http-alt", "ssl/http", "ssl/https", "ipp", "ssl/ipp"}
+# WinRM et la découverte de périphériques de Windows : du HTTP, mais aucune page à trouver
+WINDOWS_API_PORTS = {5985, 5986, 47001, 5357, 5358}
+# nmap ne reconnaît pas tous les serveurs web : Flask sur le port 5000 sort « upnp? », et une appli sur
+# un port rare « unknown ». La réponse brute reste dans servicefp, où « . » s'écrit « \. » et l'espace « \x20 ».
+FP_HTTP_RE = re.compile(r'"HTTP/1\\?\.[01]\\x20(\d{3})\b')
+FP_SERVER_RE = re.compile(r"\\r\\nServer:\\x20((?:(?!\\r|\\n).){1,200})", re.I)
 REDIRECT_RE = re.compile(r"redirect to https?://([A-Za-z0-9.-]+)")
 # LDAP d'un contrôleur de domaine : « Domain: htb.local0., Site: … » (nmap ajoute parfois « 0. »)
 LDAP_DOMAIN_RE = re.compile(r"Domain: ([A-Za-z0-9.-]+?)(?:0\.)?\.?,")
@@ -52,7 +58,17 @@ def script_names(script_id: str, out: str, ip: str, where: str) -> list[HostName
 
 
 def is_http(svc: Service, tunnel: str = "") -> bool:
+    if svc.port in WINDOWS_API_PORTS and svc.product.startswith("Microsoft HTTPAPI"):
+        return False
     return svc.name in HTTP_NAMES or svc.name.startswith(("http", "ssl/http"))
+
+
+def server_header(servicefp: str) -> tuple[str, str, str]:
+    """(produit, version, détails) d'après l'en-tête Server d'une réponse que nmap n'a pas reconnue."""
+    m = FP_SERVER_RE.search(servicefp)
+    server = re.sub(r"\\(.)", r"\1", m.group(1).replace("\\x20", " ")).strip() if m else ""
+    m = re.match(r"([A-Za-z][\w .-]*?)/v?(\d[\w.-]*)\s*(.*)", server)      # Werkzeug/3.1.9 Python/3.13.18
+    return (m.group(1), m.group(2), m.group(3)) if m else (server, "", "")
 
 
 def service_url(svc: Service, host: str, tunnel: str = "") -> str:
@@ -89,6 +105,10 @@ def parse_xml(xml_text: str, domain: str = "", state=None) -> ParseResult:
             s = port.find("service")
             raw_name = s.get("name", "") if s is not None else ""
             tunnel = s.get("tunnel", "") if s is not None else ""
+            answer = s.get("servicefp", "") if s is not None and not s.get("product") else ""
+            http = FP_HTTP_RE.search(answer)
+            if http and not (raw_name.startswith("https") and http.group(1) == "400"):
+                raw_name = "http"           # (une erreur 400 en clair sur 8443, c'est un serveur TLS)
             svc_name = (f"ssl/{raw_name}" if tunnel == "ssl" and raw_name
                         and "ssl" not in raw_name and "https" not in raw_name else raw_name)
             svc = Service(
@@ -101,6 +121,8 @@ def parse_xml(xml_text: str, domain: str = "", state=None) -> ParseResult:
                 extrainfo=s.get("extrainfo", "") if s is not None else "",
                 cpe=[c.text.strip() for c in s.findall("cpe") if c.text] if s is not None else [],
             )
+            if http:
+                svc.product, svc.version, svc.extrainfo = server_header(answer)
             res.services.append(svc)
             if svc.protocol == "tcp" and is_http(svc, tunnel):
                 res.urls.append(service_url(svc, web_host, tunnel))

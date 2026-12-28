@@ -62,7 +62,9 @@ def test_les_cve_d_un_service_tiennent_sur_une_piste(page, target):
 
 def test_outils_absents_replies(page, target):
     tab(page, "Recon")
-    page.evaluate("""() => { for (const t of S.reg.tools) t.installed = t.id !== "nikto"; render(); }""")
+    # nikto est peut-être installé sur ce PC : le serveur ne donne alors aucune méthode d'installation
+    page.evaluate("""() => { for (const t of S.reg.tools) t.installed = t.id !== "nikto";
+      S.reg.tools.find((t) => t.id === "nikto").install_methods = [{ kind: "apt", command: "apt install nikto", available: true }]; render(); }""")
     expect(page.locator("#tool-grid .card", has_text="Nikto")).to_have_count(0)
     expect(page.locator("#tool-more")).to_contain_text("1 outil(s) absent(s) de ta machine")
     box = unfold(page, "absent(s) de ta machine")
@@ -130,3 +132,17 @@ def test_panneau_ouvert_retenu(page, target):
     page.wait_for_function("typeof S !== 'undefined' && !!S.reg && !!S.state")
     tab(page, "Recherche d'exploits")
     expect(page.locator(".fold", has_text="Placard à CVE")).to_contain_text("Vide pour l'instant")
+
+
+def test_searchsploit_propose_les_logiciels_trouves(page, target):
+    """Le champ était rempli avec le nom de nmap (« Samba smbd 3.0.20-Debian ») : aucun résultat dans Exploit-DB."""
+    page.route(re.compile(r"/exploit-queries$"), lambda r: r.fulfill(json={"queries": ["Samba 3.0.20", "vsftpd 2.3.4"]}))
+    page.evaluate("runDialog(S.reg.tools.find((t) => t.id === 'searchsploit'))")
+    field = page.locator("#run-fields input[name=query]")
+    expect(field).to_have_value("Samba 3.0.20")
+    expect(page.locator("#run-preview")).to_contain_text("'Samba 3.0.20'")
+    assert page.locator("#dl-query option").evaluate_all("(o) => o.map((x) => x.value)") == ["Samba 3.0.20", "vsftpd 2.3.4"]
+    page.keyboard.press("Escape")
+    page.evaluate("runDialog(S.reg.tools.find((t) => t.id === 'searchsploit'), { query: 'nginx' })")
+    expect(page.locator("#dl-query option")).to_have_count(2)
+    expect(field).to_have_value("nginx")                          # ce qui est demandé reste en place

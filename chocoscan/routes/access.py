@@ -16,6 +16,7 @@ from chocoscan.registry import load_registry
 from chocoscan.revshells import (build_shells, build_war, detect_lhost, interfaces, lhost_warning,
                                  staging as revshell_staging)
 from chocoscan.routes.context import Context
+from chocoscan.workspace import shown_name
 
 
 class LootGrab(BaseModel):
@@ -177,7 +178,7 @@ def register(app: FastAPI, ctx: Context) -> None:
         f = loot_mod.path_in_loot(ws_or_404(name), file)
         if f is None:
             raise HTTPException(404, "Fichier introuvable")
-        return FileResponse(f, filename=f.name, media_type="application/octet-stream",
+        return FileResponse(f, filename=shown_name(f.name), media_type="application/octet-stream",
                             headers={"Content-Security-Policy": "sandbox"})
 
     @app.delete("/api/workspaces/{name}/loot/file", dependencies=[api])

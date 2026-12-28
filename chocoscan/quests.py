@@ -17,7 +17,7 @@ import re
 import shlex
 from urllib.parse import parse_qsl, urlsplit
 
-from chocoscan import adpaths, logins
+from chocoscan import adpaths, logins, versions
 from chocoscan.postexploit import GTFOBINS_REF, section
 from chocoscan.postexploit import _gtfo_key as gtfo_key
 from chocoscan.workspace import State
@@ -176,6 +176,7 @@ def _finding_command(f: dict) -> str:
         return "sudo su -   # accès sudo complet (ALL) : shell root direct"
     if kind in ("sudo", "suid"):
         table = GTFO_SUDO if kind == "sudo" else GTFO_SUID
+        pagers = PAGER_SUDO_BINS if kind == "sudo" else ()
         # sudo sans argument fixé (juste le binaire) : exploitable comme en SUID. Avec un
         # argument (un script précis), sudoers restreint à CE script : pas de GTFOBins générique.
         # Exception : un joker juste après le binaire (« /usr/bin/ssh * ») laisse les arguments
@@ -187,11 +188,11 @@ def _finding_command(f: dict) -> str:
         for w in reversed(_BIN_IN_TITLE.findall(title)):
             # Le titre ne garde que le nom du binaire, parfois versionné (python3.11,
             # vim.basic, php8.2…) : mot tel quel, puis forme normalisée (_gtfo_key).
-            k = w.lower() if (w.lower() in table or w.lower() in PAGER_SUDO_BINS) else gtfo_key(w)
-            if k in table or k in PAGER_SUDO_BINS:
+            k = w.lower() if (w.lower() in table or w.lower() in pagers) else gtfo_key(w)
+            if k in table or k in pagers:
                 raw_bin, key = w, k
                 break
-        if kind == "sudo" and key in PAGER_SUDO_BINS:
+        if key in pagers:
             allowed = f.get("evidence", "").strip() or raw_bin
             return f"sudo {allowed}   # un pager (less) s'ouvre : tape !/bin/sh pour un shell root"
         if not bare:
@@ -424,10 +425,10 @@ def _svc_query(state: State, host: str, port) -> str:
     """Produit/version d'un service repéré, pour une recherche searchsploit."""
     svc = next((s for s in (state.services or []) if s.host == host and s.port == port), None)
     if svc and svc.product:
-        return f"{svc.product} {svc.version}".strip()
+        return versions.exploit_query(svc.product, svc.version, svc.extrainfo)
     app = next((a for a in (getattr(state, "webapps", None) or []) if a.host == host and a.port == port), None)
     if app and app.name:
-        return f"{app.name} {app.version}".strip()
+        return versions.exploit_query(app.name, app.version)
     return ""
 
 
@@ -616,6 +617,10 @@ def _enum_quests(state: State, sig: dict) -> list[dict]:
             out.append(_enum(f"mongo:{_key(f.detail)}", "high", f.title,
                              "Pas d'identifiant requis : explore les bases avec le client interactif.",
                              tool="mongo-client"))
+        elif f.source == "redis":
+            out.append(_enum(f"redis:{_key(f.target)}", "high", f.title,
+                             "Lis les clés (KEYS *) : on y trouve des sessions et des mots de passe. Regarde aussi où il écrit "
+                             "ses fichiers (CONFIG GET dir).", tool="redis-cli"))
         elif f.source == "rsync":
             q = _enum(f"rsync:{_key(f.target)}", "medium", f.title,
                       "Copie son contenu dans le workspace pour le fouiller à tête reposée.",

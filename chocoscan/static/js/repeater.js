@@ -41,14 +41,16 @@ function repCurl(q) {
   for (const l of q.headers.split("\n").map((x) => x.trim()).filter(Boolean)) parts.push("-H", sq(l));
   if (S.state.header) parts.push("-H", sq(S.state.header));
   if (q.file) {
-    // -F @fichier lit sur TON disque : lance curl depuis le dossier qui contient ce fichier (même nom).
-    for (const l of q.body.split("\n").map((x) => x.trim()).filter(Boolean)) {
+    // --form-string et --data-raw : « <script> » ou « @bob » part tel quel, curl y verrait un fichier à lire.
+    for (const l of q.body.split("\n").filter((x) => x.trim())) {
       const [name, ...rest] = l.split("=");
-      if (name) parts.push("-F", sq(`${name}=${rest.join("=")}`));
+      if (name.trim()) parts.push("--form-string", sq(`${name.trim()}=${rest.join("=")}`));
     }
-    const ctype = q.fileContentType ? `;type=${q.fileContentType}` : "";
-    parts.push("-F", sq(`${q.fileField || "file"}=@${q.file.name};filename=${q.fileName || q.file.name}${ctype}`));
-  } else if (q.body) parts.push("--data-binary", sq(q.body));
+    // -F @fichier lit sur TON disque : lance curl depuis le dossier qui contient ce fichier (même nom).
+    const quoted = (x) => `"${x.replace(/[\\"]/g, "\\$&")}"`;
+    parts.push("-F", sq(`${q.fileField || "file"}=@${quoted(q.file.name)};filename=${
+      quoted((q.fileName || q.file.name).replaceAll('"', "'"))};type=${q.fileContentType || "application/octet-stream"}`));
+  } else if (q.body) parts.push("--data-raw", sq(q.body));
   parts.push(sq(q.url));
   return parts.join(" ");
 }

@@ -65,6 +65,10 @@ def test_ffuf_vhost_becomes_hostname_and_url():
     res = parse_json(data, st)
     assert [(h.name, h.ip) for h in res.hostnames] == [("dev.box.htb", "10.10.11.5"), ("api.box.htb", "10.10.11.5")]
     assert res.urls == ["http://dev.box.htb", "http://api.box.htb:8080"]
+    # Domaine tapé dans la fenêtre de lancement, absent de la fiche ou différent du sien : c'est lui qui a été fuzzé
+    for fiche in (State(name="b", target="10.10.11.5"), State(name="b", target="10.10.11.5", domain="corp.local")):
+        res = parse_json(data, fiche)
+        assert [(h.name, h.ip) for h in res.hostnames] == [("dev.box.htb", "10.10.11.5"), ("api.box.htb", "10.10.11.5")]
 
 
 def test_check_hosts_file(tmp_path):

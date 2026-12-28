@@ -11,7 +11,6 @@ import uuid
 
 from chocoscan.workspace import Cred
 
-HASH_KINDS = ("hash NTLM", "hash AS-REP", "hash Kerberoast", "hash NetNTLMv2", "hash WPA", "hash")
 HEX32 = re.compile(r"^[0-9a-fA-F]{32}$")
 EMPTY_NT = "31d6cfe0d16ae931b73c59d7e0c089c0"   # mot de passe vide
 
@@ -112,6 +111,7 @@ def _cred_key(c: Cred) -> tuple[str, str, str]:
 
 def merge_creds(state, creds: list[Cred], known: set | None = None) -> int:
     """Ajoute les identifiants absents (même type, compte et secret = doublon). Renvoie le nombre ajouté.
+    Un doublon testé avec succès le note sur l'identifiant déjà là.
     `known` : clés déjà calculées des identifiants de la fiche, pour des ajouts en série."""
     known = {_cred_key(x) for x in state.creds} if known is None else known
     added = 0
@@ -121,6 +121,11 @@ def merge_creds(state, creds: list[Cred], known: set | None = None) -> int:
             known.add(key)
             state.creds.append(c)
             added += 1
+        elif c.valid:
+            for old in state.creds:
+                if _cred_key(old) == key:
+                    old.valid = True
+                    old.access.update(c.access)
     return added
 
 

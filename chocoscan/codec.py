@@ -16,9 +16,8 @@ import urllib.parse
 
 import hashlib
 import hmac
-import subprocess
 
-from chocoscan import hashes, wordlists
+from chocoscan import hashes, nsscrypt, wordlists
 
 MAX_INPUT = 256 * 1024
 PRINTABLE_RUN_RE = re.compile(rb"[\x20-\x7e]{4,}")
@@ -95,7 +94,8 @@ def _jwt_parts(token: str) -> tuple[dict, dict, list[str]]:
 # Casses essayées pour le contournement alg=none (CVE-2015-9235 et consorts) : certaines
 # bibliothèques ne comparent l'algorithme qu'en minuscules, d'autres acceptent toute casse.
 NONE_CASES = ("none", "None", "NONE", "nOnE")
-HMAC_ALGS = {"HS256": (hashlib.sha256, 16500), "HS384": (hashlib.sha384, 16600), "HS512": (hashlib.sha512, 16700)}
+HMAC_ALGS = {"HS256": hashlib.sha256, "HS384": hashlib.sha384, "HS512": hashlib.sha512}
+HASHCAT_JWT = 16500             # le même mode pour les trois : hashcat lit « alg » dans le jeton
 
 
 def jwt_none_variants(token: str) -> list[dict]:
@@ -112,17 +112,16 @@ def jwt_none_variants(token: str) -> list[dict]:
 
 
 def jwt_crack_command(token: str) -> dict:
-    """Prépare le cassage hors ligne du secret HMAC avec hashcat (-m 16500/16600/16700)."""
+    """Prépare le cassage hors ligne du secret HMAC avec hashcat."""
     header, _, parts = _jwt_parts(token)
     alg = str(header.get("alg", "")).upper()
     if alg not in HMAC_ALGS or len(parts) != 3 or not parts[2]:
         raise ValueError(f"Signature {alg or 'absente'} : le cassage hors ligne ne vaut que pour HS256/384/512 signés")
-    _, mode = HMAC_ALGS[alg]
     entry = next((e for e in wordlists.CATALOG if e["id"] == "rockyou"), None)
     wordlist = (entry and wordlists.locate(entry)) or "$WL/Passwords/Leaked-Databases/rockyou.txt"
     token = token.strip()
-    return {"mode": mode, "wordlist": wordlist,
-            "cmd": f"echo '{token}' > jwt.txt && hashcat -m {mode} jwt.txt {wordlist}"}
+    return {"mode": HASHCAT_JWT, "wordlist": wordlist,
+            "cmd": f"echo '{token}' > jwt.txt && hashcat -m {HASHCAT_JWT} jwt.txt {wordlist}"}
 
 
 def jwt_forge(token: str, secret: str, payload_json: str = "", alg: str = "") -> dict:
@@ -143,10 +142,9 @@ def jwt_forge(token: str, secret: str, payload_json: str = "", alg: str = "") ->
         raise ValueError(f"Algorithme non géré pour forger : {use_alg} (HS256, HS384 ou HS512)")
     if not secret:
         raise ValueError("Secret manquant")
-    digestmod, _ = HMAC_ALGS[use_alg]
     signing_input = (f"{_b64url(json.dumps({**header, 'alg': use_alg}, separators=(',', ':')).encode())}."
                      f"{_b64url(json.dumps(payload, separators=(',', ':')).encode())}")
-    sig = hmac.new(secret.encode("utf-8", "surrogateescape"), signing_input.encode(), digestmod).digest()
+    sig = hmac.new(secret.encode("utf-8", "surrogateescape"), signing_input.encode(), HMAC_ALGS[use_alg]).digest()
     return {"token": f"{signing_input}.{_b64url(sig)}"}
 
 
@@ -199,17 +197,12 @@ def roundcube_decrypt(text: str, des_key: str) -> dict:
     data = _b64_decode_bytes(value)
     if len(data) < 16 or len(data) % 8:
         raise ValueError("Ce n'est pas un mot de passe de session Roundcube chiffré")
-    iv, cipher = data[:8], data[8:]
-    try:
-        proc = subprocess.run(
-            ["openssl", "enc", "-d", "-des-ede3-cbc", "-K", key.hex(), "-iv", iv.hex()],
-            input=cipher, capture_output=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise ValueError(f"openssl indisponible : {e}") from None
-    if proc.returncode != 0 or not proc.stdout:
+    plain = nsscrypt.decrypt_cbc(nsscrypt.TripleDES(key), data[:8], data[8:])
+    n = plain[-1]                                       # bourrage PKCS7 : il trahit une mauvaise clé
+    if not 1 <= n <= 8 or n == len(plain) or plain[-n:] != bytes([n]) * n:
         raise ValueError("Déchiffrement impossible : mauvaise clé, ou valeur tronquée")
     try:
-        plain = proc.stdout.decode("utf-8")
+        plain = plain[:-n].decode("utf-8")
     except UnicodeDecodeError:
         raise ValueError("Résultat illisible : mauvaise clé") from None
     return {"output": plain, "notes": [f"Utilisateur : {user}"] if user else []}

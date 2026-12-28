@@ -24,10 +24,10 @@ def _encrypt(plain: str) -> str:
     return base64.urlsafe_b64encode(proc.stdout).decode().rstrip("=")
 
 
-@needs_openssl
-def test_cle_correcte_32_octets():
-    assert len(GPP_KEY_HEX) == 64
-    bytes.fromhex(GPP_KEY_HEX)
+def test_vrai_cpassword():
+    """Celui de la machine HTB « Active » (retirée), écrit par un vrai contrôleur de domaine."""
+    assert decrypt_cpassword("edBSHOwhZLTjt/QS9FeIcJ83mjWA98gw9guKOhJOdcqh+ZGMeXOsQbCpZ3xUjTLfCuNH8pG5aSVYdYw/NglVmQ"
+                             ) == "GPPstillStandingStrong2k18"
 
 
 @needs_openssl

@@ -78,6 +78,9 @@ function openMenu(btn, items) {
   items[0].focus();
 }
 
+/** Un champ mal rempli (422) revient en liste, un objet par champ : on nomme les champs. */
+const errorText = (detail) => (Array.isArray(detail) ? `Valeur refusée : ${detail.map((d) => d.loc.at(-1)).join(", ")}` : detail);
+
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     ...opts,
@@ -86,7 +89,7 @@ async function api(path, opts = {}) {
   });
   const type = res.headers.get("content-type") || "";
   const data = type.includes("json") ? await res.json() : await res.text();
-  if (!res.ok) throw new Error((data && data.detail) || data || res.statusText);
+  if (!res.ok) throw new Error(errorText(data && data.detail) || data || res.statusText);
   return data;
 }
 

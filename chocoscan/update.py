@@ -39,9 +39,10 @@ def source_dir(explicit: str = "") -> Path | None:
 
 def reinstall_command(source: Path | None) -> list[str] | None:
     """Comment remettre l'installation à jour, depuis le clone ou sinon depuis GitHub.
-    None si ChocoScan tourne directement depuis le clone."""
+    None si ChocoScan tourne depuis le clone sans y être installé."""
     if source and PACKAGE == source / "chocoscan":
-        return None
+        # « pip install -e . » : le code suit le clone, mais pas une dépendance ajoutée depuis
+        return [sys.executable, "-m", "pip", "install", "-e", str(source)] if _installed_from() == source else None
     if (Path(sys.prefix) / "pipx_metadata.json").is_file():   # pipx signe ses environnements
         # Sans --force, pipx garde la version déjà installée, même avec un dossier tout neuf
         return ["pipx", "install", "--force", str(source or ZIP)]

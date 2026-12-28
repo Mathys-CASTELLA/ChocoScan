@@ -15,12 +15,14 @@ import re
 import shutil
 import subprocess
 import zipfile
+from itertools import islice
 from pathlib import Path
 
 from chocoscan import postexploit
 
 MAX_FILE = 5 * 1024 * 1024
-MAX_FILES = 500
+MAX_FILES = 5000                          # une quinzaine de secondes de lecture
+MAX_PARTS = 500                           # fichiers d'un document Word, Excel…
 MAX_HITS = 100
 OFFICE = {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".odt", ".ods", ".odp"}
 TAG = "[SECRET] "
@@ -33,7 +35,7 @@ _WORD_PARTS = re.compile(r"^(?:word/(?:document|header\d*|footer\d*)|ppt/slides/
 _SHEET = re.compile(r"^xl/worksheets/sheet\d+\.xml$")
 _USER_HEAD = re.compile(r"(?i)^(?:user ?name|user|login|account|utilisateur|identifiant)s?$")
 _PASS_HEAD = re.compile(r"(?i)^(?:(?:default|temporary|initial) )?(?:password|passwd|pass|pwd|mot de passe)s?$")
-_SENTENCE = re.compile(r"(?i)\bpass(?:word|code)\b[ \t]+(?:is|set to)[ \t]*:?[ \t]*[\"']?([^\s\"'<>]{6,64})")
+_SENTENCE = re.compile(r"(?i)\b(?:pass(?:word|code)[ \t]+(?:is|set to)|mot de passe[ \t]+est)\b[ \t]*:?[ \t]*[\"']?([^\s\"'<>]{6,64})")
 
 
 def hostnames(text: str, domain: str = "") -> set[str]:
@@ -50,9 +52,16 @@ def pdftotext() -> str | None:
     return shutil.which("pdftotext")
 
 
+def _empty_cells(cell: re.Match) -> str:
+    repeated = re.search(r'number-columns-repeated="(\d{1,2})"', cell[1])
+    return "\t" * int(repeated[1] if repeated else 1)
+
+
 def _plain(xml: str) -> str:
     """Le texte d'un XML bureautique, une ligne par paragraphe, les cellules séparées par une tabulation."""
-    xml = re.sub(r"</(?:w:p|text:p)>\s*</(?:w:tc|table:table-cell)>", "\t", xml)
+    # Une cellule vide garde sa colonne ; Calc écrit « number-columns-repeated » pour celles qui se suivent
+    xml = re.sub(r"<table:table-cell\b([^<>]*)/>", _empty_cells, xml)
+    xml = re.sub(r"(?:</(?:w:p|text:p)>|<(?:w|text):p\b[^<>]*/>)\s*</(?:w:tc|table:table-cell)>", "\t", xml)
     xml = re.sub(r"</(?:w:p|w:tr|a:p|text:p|text:h|table:table-row)>", "\n", xml)
     return html.unescape(re.sub(r"<[^<>]*>", "", xml))
 
@@ -90,7 +99,7 @@ def _office(path: Path) -> str:
             with z.open(name) as f:                       # plafond : une archive piégée ne remplit pas la mémoire
                 return f.read(MAX_FILE).decode("utf-8", errors="replace")
 
-        names = z.namelist()[:MAX_FILES]
+        names = z.namelist()[:MAX_PARTS]
         shared = []
         if "xl/sharedStrings.xml" in names:
             shared = [_plain(s).strip() for s in read("xl/sharedStrings.xml").split("</si>")[:-1]]
@@ -121,11 +130,16 @@ def _text(path: Path) -> str:
                                   capture_output=True, timeout=30)
             return done.stdout[:MAX_FILE].decode("utf-8", errors="replace")
         data = path.read_bytes()[:MAX_FILE]
-    except (OSError, zipfile.BadZipFile, subprocess.TimeoutExpired, RuntimeError, NotImplementedError):
-        return ""                                          # RuntimeError : membre chiffré
+    except Exception:               # chiffré, coupé, corrompu, piégé : un fichier illisible n'arrête pas les autres
+        return ""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16", errors="replace")
-    return "" if b"\x00" in data else data.decode("utf-8", errors="replace")
+    if b"\x00" in data:
+        return ""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:                      # Bloc-notes d'un Windows français : « é » sur un octet
+        return data.decode("cp1252", errors="replace")
 
 
 def _table_accounts(text: str):
@@ -174,7 +188,8 @@ def scan_text(text: str) -> list[tuple[str, str, str]]:
     return out
 
 
-def _files(root: Path):
+def files_in(root: Path):
+    """Fichiers lisibles d'un dossier, triés, sans suivre les liens."""
     if root.is_file():
         yield root
         return
@@ -182,7 +197,11 @@ def _files(root: Path):
         dirs.sort()
         for name in sorted(names):
             path = Path(folder) / name
-            if not path.is_symlink() and path.is_file():   # un lien du partage pourrait viser ta machine
+            try:
+                readable = not path.is_symlink() and path.is_file()   # un lien du partage pourrait viser ta machine
+            except OSError:                                # NFS : dossier listé, mais interdit d'accès
+                continue
+            if readable:
                 yield path
 
 
@@ -192,7 +211,7 @@ def scan_path(root: Path, files: list[Path] | None = None, hosts: set[str] | Non
     `hosts`, si fourni, est complété avec les noms d'hôte mentionnés dans ces mêmes fichiers."""
     root = Path(root)
     hits: list[dict] = []
-    for count, path in enumerate(files if files is not None else _files(root)):
+    for count, path in enumerate(files if files is not None else files_in(root)):
         if count >= MAX_FILES or (len(hits) >= MAX_HITS and hosts is None):
             break
         text = _text(path)
@@ -217,13 +236,19 @@ def cmd_secrets(args) -> None:
     root = Path(args.folder)
     if not root.exists():
         raise SystemExit(f"Dossier introuvable : {root}")
+    files = list(islice(files_in(root), MAX_FILES + 1))
     hosts: set[str] = set()
-    hits = scan_path(root, hosts=hosts)
+    hits = scan_path(root, files=files[:MAX_FILES], hosts=hosts)
     report(hits, hosts)
     print(f"[+] {len(hits)} mot(s) de passe ou hash(es) trouvé(s) dans {root}" if hits
           else f"Aucun mot de passe reconnu dans {root}", flush=True)
     if hosts:
         print(f"[+] {len(hosts)} nom(s) d'hôte mentionné(s) : " + ", ".join(sorted(hosts)[:15]), flush=True)
+    if len(files) > MAX_FILES:
+        print(f"[!] Seuls les {MAX_FILES} premiers fichiers ont été lus : relance sur un sous-dossier "
+              "pour la suite.", flush=True)
+    if len(hits) >= MAX_HITS:
+        print(f"[!] Affichage arrêté à {MAX_HITS} trouvailles : relance sur un sous-dossier pour voir les autres.", flush=True)
     if not pdftotext():
         print("PDF non lus : installe poppler-utils (pdftotext).", flush=True)
 

@@ -12,6 +12,8 @@ import re
 import uuid
 from pathlib import Path
 
+from chocoscan.workspace import file_shown_as, shown_name
+
 MAX_UPLOAD = 64 * 1024 * 1024      # 64 Mo max par fichier déposé
 SERVE_TOOLS = ("filehub-http", "filehub-smb", "serve-peas")
 
@@ -37,10 +39,11 @@ def path_in_hub(ws, filename: str) -> Path | None:
         return None
     try:
         f = (d / str(filename or "")).resolve()
-        found = f.parent == d and f.is_file() and not f.name.startswith(".")
+        if f.parent != d or f.name.startswith("."):
+            return None
+        return f if f.is_file() else file_shown_as(d, str(filename))
     except (ValueError, OSError):                  # nom trop long, caractère interdit…
         return None
-    return f if found else None
 
 
 def save_bytes(ws, filename: str, data: bytes) -> Path:
@@ -98,10 +101,10 @@ def listing(ws, lhost: str = "", http_port: int = 8000, jobs: list[dict] | None 
         files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
         for f in files:
             items.append({
-                "name": f.name,
+                "name": shown_name(f.name),
                 "size": f.stat().st_size,
                 "ts": int(f.stat().st_mtime),
-                "commands": transfer_commands(f.name, lhost, http_port, smb_share=smb_share),
+                "commands": transfer_commands(shown_name(f.name), lhost, http_port, smb_share=smb_share),
             })
     return {
         "dir": str(d),

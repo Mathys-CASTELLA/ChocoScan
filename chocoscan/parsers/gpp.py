@@ -16,7 +16,8 @@ from chocoscan.parsers import ParseResult
 from chocoscan.parsers.ffuf import domain_ip
 from chocoscan.workspace import HostName
 
-LINE = re.compile(r"^\[GPP\] cpassword déchiffré \(([^)]*)\) : user=(\S*) password=(.*)$")
+# Le compte peut contenir des espaces : « Administrator (built-in) » est le nom que Windows écrit lui-même
+LINE = re.compile(r"^\[GPP\] cpassword déchiffré \((.*?)\) : user=(.*?) password=(.*)$")
 
 
 def _secret(data: str) -> list:

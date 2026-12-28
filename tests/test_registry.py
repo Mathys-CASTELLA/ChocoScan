@@ -33,6 +33,34 @@ def test_missing_variable_is_reported():
         build_argv(reg.get("nmap-quick"), {"out": "/x"})
 
 
+@pytest.mark.parametrize("tool, user, domain, attendu", [
+    # Compte lu dans un fichier GPP (box Active) : le domaine est déjà dans la commande
+    ("kerberoast", "active.htb\\SVC_TGS", "active.htb", "active.htb/SVC_TGS:pw"),
+    ("kerberoast", "active.htb\\SVC_TGS", "", "active.htb/SVC_TGS:pw"),      # domaine de la fiche inconnu
+    ("kerberoast", "SEQUEL\\sql_svc", "sequel.htb", "sequel.htb/sql_svc:pw"),   # Kerberos veut le nom DNS
+    ("certipy-find", "jdoe@corp.local", "corp.local", "jdoe@corp.local"),
+    ("bloodhound", "CORP\\jdoe", "corp.local", "jdoe"),
+    # Connexion à une machine : le domaine du compte, qui peut être un compte local
+    ("impacket-psexec", "BOX\\administrateur", "corp.local", "BOX/administrateur:pw@10.10.10.100"),
+    ("secretsdump", "active.htb\\SVC_TGS", "active.htb", "active.htb/SVC_TGS:pw@10.10.10.100"),
+    ("mssql-client", "ARCHETYPE\\sql_svc", "", "ARCHETYPE/sql_svc:pw@10.10.10.100"),
+    ("mssql-client", "sa", "", "sa:pw@10.10.10.100"),
+    # Ces outils lisent eux-mêmes « DOMAINE\compte »
+    ("nxc-smb", "CORP\\jdoe", "corp.local", "CORP\\jdoe"),
+    ("evil-winrm", "CORP\\jdoe", "corp.local", "CORP\\jdoe"),
+])
+def test_compte_ecrit_avec_son_domaine(tool, user, domain, attendu):
+    argv = build_argv(load_registry().get(tool), {"user": user, "domain": domain, "password": "pw", "out": "/x",
+                                                  "target": "10.10.10.100"})
+    assert attendu in argv, argv
+
+
+def test_enum4linux_la_cible_n_est_pas_prise_pour_la_taille_des_lots():
+    """« enum4linux-ng -A -R 10.10.10.10 » : -R [BULK_SIZE] avalait la cible (aide de l'outil sur kali.org)."""
+    argv = build_argv(load_registry().get("enum4linux"), {"target": "10.10.10.10", "out": "/x"}, ["all", "rid"])
+    assert argv[argv.index("-R") + 1:argv.index("-R") + 2] == [] and "10.10.10.10" in argv
+
+
 def test_pivot_phase_and_tools():
     reg = load_registry()
     assert reg.phases.get("pivot") == "Pivot"

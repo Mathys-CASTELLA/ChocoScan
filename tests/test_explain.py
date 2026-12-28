@@ -34,6 +34,13 @@ def test_aucun_morceau_sans_explication():
     assert muets == []
 
 
+def test_le_debit_du_programme_est_explique_dans_tous_les_modes():
+    """Fiche en bug bounty, outil lancé en mode CTF : la commande est ralentie quand même, l'explication le dit."""
+    rapide = parts("ffuf-dirs", {"url": "http://x", "wordlist_dirs": "/w.txt"}, mode="ctf")
+    lent = parts("ffuf-dirs", {"url": "http://x", "wordlist_dirs": "/w.txt"}, mode="ctf", rate=5)
+    assert "-rate 5" not in rapide and "-rate 5" in lent
+
+
 def test_l_apercu_renvoie_le_detail(tmp_path, monkeypatch):
     monkeypatch.setenv("CHOCOSCAN_HOME", str(tmp_path))
     with TestClient(create_app("t")) as c:

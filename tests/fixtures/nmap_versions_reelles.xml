@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -Pn -sV -oX versions.xml 127.0.0.1" start="1798445049" startstr="Mon Dec 28 08:04:09 2026" version="7.94SVN" xmloutputversion="1.05">
+<scaninfo type="syn" protocol="tcp" numservices="10" services="21-22,53,80,445,3306,5000,6379,8000,8088"/>
+<verbose level="0"/>
+<debugging level="0"/>
+<host starttime="1798445049" endtime="1798445141"><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="127.0.0.1" addrtype="ipv4"/>
+<hostnames>
+<hostname name="localhost" type="PTR"/>
+</hostnames>
+<ports><port protocol="tcp" portid="21"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="ftp" product="vsftpd" version="3.0.5" ostype="Unix" method="probed" conf="10"><cpe>cpe:/a:vsftpd:vsftpd:3.0.5</cpe></service></port>
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="ssh" product="OpenSSH" version="9.6p1 Ubuntu 3ubuntu13.20" extrainfo="Ubuntu Linux; protocol 2.0" ostype="Linux" method="probed" conf="10"><cpe>cpe:/a:openbsd:openssh:9.6p1</cpe><cpe>cpe:/o:linux:linux_kernel</cpe></service></port>
+<port protocol="tcp" portid="53"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="domain" product="ISC BIND" version="9.18.39-0ubuntu0.24.04.9" extrainfo="Ubuntu Linux" ostype="Linux" method="probed" conf="10"><cpe>cpe:/a:isc:bind:9.18.39-0ubuntu0.24.04.9</cpe><cpe>cpe:/o:linux:linux_kernel</cpe></service></port>
+<port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="http" product="Apache httpd" version="2.4.49" extrainfo="(Unix)" method="probed" conf="10"><cpe>cpe:/a:apache:http_server:2.4.49</cpe></service></port>
+<port protocol="tcp" portid="445"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="netbios-ssn" product="Samba smbd" version="4.6.2" method="probed" conf="10"><cpe>cpe:/a:samba:samba:4.6.2</cpe></service></port>
+<port protocol="tcp" portid="3306"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="mysql" product="MySQL" version="5.5.5-10.11.14-MariaDB-0ubuntu0.24.04.1" method="probed" conf="10"><cpe>cpe:/a:mariadb:mariadb:5.5.5-10.11.14-mariadb-0ubuntu0.24.04.1</cpe></service></port>
+<port protocol="tcp" portid="5000"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="upnp" servicefp="SF-Port5000-TCP:V=7.94SVN%I=7%D=12/28%Time=6B3217FF%P=x86_64-pc-linux-gnu%r(GetRequest,C2,&quot;HTTP/1\.1\x20200\x20OK\r\nServer:\x20Werkzeug/3\.1\.9\x20Python/3\.13\.18\r\nDate:\x20Mon,\x2028\x20Dec\x202026\x2008:04:15\x20GMT\r\nContent-Type:\x20text/html;\x20charset=utf-8\r\nContent-Length:\x2020\r\nConnection:\x20close\r\n\r\n&lt;title&gt;Box&lt;/title&gt;ok&quot;);" method="table" conf="3"/></port>
+<port protocol="tcp" portid="6379"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="redis" product="Redis key-value store" version="7.0.15" method="probed" conf="10"><cpe>cpe:/a:redislabs:redis:7.0.15</cpe></service></port>
+<port protocol="tcp" portid="8000"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="http" product="SimpleHTTPServer" version="0.6" extrainfo="Python 3.13.18" method="probed" conf="10"><cpe>cpe:/a:python:simplehttpserver:0.6</cpe></service></port>
+<port protocol="tcp" portid="8088"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="http" product="PHP cli server" version="5.5 or later" method="probed" conf="10"><cpe>cpe:/a:php:php</cpe></service></port>
+</ports>
+<times srtt="16" rttvar="394" to="100000"/>
+</host>
+<runstats><finished time="1798445141" timestr="Mon Dec 28 08:05:41 2026" summary="Nmap done at Mon Dec 28 08:05:41 2026; 1 IP address (1 host up) scanned in 92.43 seconds" elapsed="92.43" exit="success"/><hosts up="1" down="0" total="1"/>
+</runstats>
+</nmaprun>

@@ -1,9 +1,13 @@
 """Hashes d'un dump de base, tâches incron, versions d'applis collées, identifiants dans les documents."""
 
 import argparse
+import io
 import json
+import os
+import random
 import time
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -249,3 +253,75 @@ def test_empty_cells_keep_the_columns_aligned(tmp_path):
     with zipfile.ZipFile(tmp_path / "a.xlsx", "w") as z:
         z.writestr("xl/worksheets/sheet1.xml", sheet)
     assert [(h["user"], h["secret"]) for h in docsecrets.scan_path(tmp_path)] == [("lea", "N0tes!2026")]
+
+
+@pytest.mark.parametrize("name, member, cell, empty, row", [
+    ("a.docx", "word/document.xml", "<w:tc><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:tc>",
+     "<w:tc><w:p/></w:tc>", "<w:tr>{}</w:tr>"),
+    ("a.ods", "content.xml", "<table:table-cell><text:p>{}</text:p></table:table-cell>",
+     '<table:table-cell table:style-name="ce1"/>', "<table:table-row>{}</table:table-row>"),
+], ids=["Word", "Calc"])
+def test_empty_cells_of_word_and_calc_tables(tmp_path, name, member, cell, empty, row):
+    rows = [["Username", "Service", "Site", "Password"], ["lea", "", "", "N0tes!2026"], ["tom", "vpn", "", "Vpn!2026"]]
+    xml = "".join(row.format("".join(cell.format(v) if v else empty for v in r)) for r in rows)
+    if name.endswith(".ods"):          # Calc regroupe les cellules vides qui se suivent
+        xml = xml.replace(empty * 2, '<table:table-cell table:number-columns-repeated="2"/>')
+    with zipfile.ZipFile(tmp_path / name, "w") as z:
+        z.writestr(member, xml)
+    assert [(h["user"], h["secret"]) for h in docsecrets.scan_path(tmp_path)] == [
+        ("lea", "N0tes!2026"), ("tom", "Vpn!2026")]
+
+
+def test_un_document_francais_donne_ses_comptes(tmp_path):
+    (tmp_path / "acces.txt").write_bytes("Identifiant : hélène\r\nMot de passe : Été2024!\r\n".encode("cp1252"))
+    (tmp_path / "note.txt").write_text("Le mot de passe est Noel#2026\nLe mot de passe est obligatoire\n", encoding="utf-8")
+    _docx(tmp_path / "vpn.docx", "Nom d’utilisateur\xa0: paul", "Mdp\xa0: Vpn!2026")      # Word : espace insécable
+    assert [(h["user"], h["secret"]) for h in docsecrets.scan_path(tmp_path)] == [
+        ("hélène", "Été2024!"), ("", "Noel#2026"), ("paul", "Vpn!2026")]
+
+
+def test_un_document_abime_n_arrete_pas_la_recherche(tmp_path):
+    """Un .docx coupé ou corrompu parmi les fichiers d'un partage : les autres sont lus quand même."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("word/document.xml", "<w:p><w:t>Bonjour</w:t></w:p>" * 400)
+    good, rng = buf.getvalue(), random.Random(1)
+    for i in range(300):
+        raw = bytearray(good)
+        for _ in range(3):
+            raw[rng.randrange(len(raw))] = rng.randrange(256)
+        (tmp_path / f"{i:03}.docx").write_bytes(raw)
+    (tmp_path / "zz.txt").write_text("password=Trouve456!\n", encoding="utf-8")
+    assert [h["secret"] for h in docsecrets.scan_path(tmp_path)] == ["Trouve456!"]
+
+
+def test_un_dossier_illisible_n_arrete_pas_la_recherche(tmp_path, monkeypatch):
+    """Partage NFS monté : certains dossiers se listent sans qu'on puisse ouvrir ce qu'ils contiennent."""
+    (tmp_path / "ferme").mkdir()
+    (tmp_path / "ferme" / "a.txt").write_text("password=Cache123!\n", encoding="utf-8")
+    (tmp_path / "ouvert.txt").write_text("password=Trouve456!\n", encoding="utf-8")
+    real = os.lstat, os.stat, Path.stat
+
+    def refuse(which):
+        def call(path, *a, **k):
+            if "ferme" in str(path) and str(path).endswith(".txt"):
+                raise PermissionError(13, "Permission denied", str(path))
+            return real[which](path, *a, **k)
+        return call
+    monkeypatch.setattr(os, "lstat", refuse(0))
+    monkeypatch.setattr(os, "stat", refuse(1))
+    monkeypatch.setattr(Path, "stat", refuse(2))         # Python 3.10 : pathlib garde sa propre copie d'os.stat
+    assert [h["secret"] for h in docsecrets.scan_path(tmp_path)] == ["Trouve456!"]
+
+
+def test_un_gros_partage_est_lu_plus_loin_et_dit_ou_il_s_arrete(tmp_path, monkeypatch, capsys):
+    for i in range(700):
+        (tmp_path / f"a{i:04}.txt").write_text("rien\n", encoding="utf-8")
+    (tmp_path / "z-comptes.txt").write_text("password: Trouve456!\n", encoding="utf-8")
+    docsecrets.cmd_secrets(argparse.Namespace(folder=str(tmp_path)))
+    out = capsys.readouterr().out
+    assert "Trouve456!" in out and "premiers fichiers" not in out
+    monkeypatch.setattr(docsecrets, "MAX_FILES", 600)
+    docsecrets.cmd_secrets(argparse.Namespace(folder=str(tmp_path)))
+    out = capsys.readouterr().out
+    assert "Trouve456!" not in out and "600 premiers fichiers" in out

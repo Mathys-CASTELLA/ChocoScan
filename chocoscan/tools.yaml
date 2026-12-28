@@ -936,7 +936,7 @@ tools:
     options:
       - {id: shares, label: "Partages et droits (--shares)", args: "--shares", default: true}
       - {id: passpol, label: "Politique de mots de passe (--pass-pol)", args: "--pass-pol"}
-      - {id: sessions, label: "Sessions actives (--sessions)", args: "--sessions"}
+      - {id: sessions, label: "Sessions actives (--smb-sessions)", args: "--smb-sessions"}
       - {id: loggedon, label: "Utilisateurs connectés (--loggedon-users)", args: "--loggedon-users"}
       - {id: spider, label: "Lister les fichiers des partages (-M spider_plus)", args: "-M spider_plus"}
       - {id: gpp, label: "Mots de passe des GPP dans SYSVOL (-M gpp_password)", args: "-M gpp_password"}
@@ -951,7 +951,7 @@ tools:
     name: enum4linux-ng
     phase: enum
     needs: enum4linux-ng
-    cmd: enum4linux-ng {options} {target}
+    cmd: enum4linux-ng {target} {options}        # cible d'abord : « -R » avale le mot suivant (taille des lots)
     parser: users
     options:
       - {id: all, label: "Tout (-A)", args: "-A", group: scope, default: true}
@@ -1188,8 +1188,9 @@ tools:
     name: rsync (copier un module)
     phase: enum
     needs: rsync
-    cmd: rsync -av rsync://{target}:{rsync_port}/{module}/ {out_dir}/
-    help: Copie le contenu d'un module rsync (vu avec « rsync (modules exposés) ») dans le dossier du job.
+    cmd: chocoscan rsync-grab --target {target} --port {rsync_port} --module {module} --dir {ws_dir}
+    parser: gpp
+    help: Copie un module rsync (vu avec « rsync (modules exposés) ») dans les fichiers rapatriés (loot/rsync/) et y cherche les mots de passe.
 
   - id: redis-cli
     name: Client Redis
@@ -1282,7 +1283,7 @@ tools:
     parser: users
     help: Trouve les comptes valides via Kerberos (port 88), sans identifiants et sans verrouiller de compte.
     options:
-      - {id: downgrade, label: "Forcer RC4, hash AS-REP plus facile à casser (--downgrade)", args: "--downgrade"}
+      - {id: downgrade, label: "Forcer RC4, hash AS-REP plus facile à casser (--downgrade, absent de kerbrute 1.0.3 : à compiler depuis les sources)", args: "--downgrade"}
       - {id: verbose, label: "Afficher aussi les échecs (-v)", args: "-v"}
     modes:
       ctf: "-t 50"
@@ -1813,6 +1814,7 @@ tools:
     phase: access
     needs: hydra
     cmd: hydra -l {user} -P {wordlist_passwords} {options} {mode} ssh://{target}
+    parser: hydra
     noisy: true
     options:
       - {id: nsr, label: "Tester aussi vide, login et login inversé (-e nsr)", args: "-e nsr"}

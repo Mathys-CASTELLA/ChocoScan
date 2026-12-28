@@ -469,6 +469,25 @@ def _hashcat_rule(arg: str) -> str:
     return arg
 
 
+def account_values(tool: Tool, values: dict[str, str]) -> dict[str, str]:
+    """
+    Compte écrit avec son domaine : « active.htb\\SVC_TGS » lu dans un fichier GPP, « jdoe@corp.local »…
+    Un outil qui reçoit le domaine à part n'attend que le compte, sinon il cherche un compte de ce nom complet.
+    impacket veut « DOMAINE/compte » pour se connecter à une machine : là, c'est le domaine du compte qui compte
+    (« BOX\\administrateur » est un compte local, pas un compte du domaine de la fiche).
+    """
+    user = str(values.get("user") or "")
+    domain, sep, name = user.partition("\\")
+    if not sep:
+        name, _, domain = user.partition("@")
+    if not (domain and name):
+        return values
+    connects = tool.needs.startswith("impacket-") and "@{target}" in tool.cmd
+    if "{domain}" in tool.cmd:
+        return {**values, "user": name, "domain": domain if connects else values.get("domain") or domain}
+    return {**values, "user": f"{domain}/{name}"} if connects else values
+
+
 def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = None,
                mode: str = "ctf", header: str = "", rate: float = 0, force_rate: bool = False) -> list[str]:
     """
@@ -498,6 +517,7 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
     missing = [v for v in tool.variables if v not in values and v not in SPECIAL]
     if missing:
         raise ValueError(f"Variables manquantes : {', '.join(missing)}")
+    values = account_values(tool, values)
 
     def fill(token: str) -> str:
         def sub(m: re.Match) -> str:
