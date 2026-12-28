@@ -7,6 +7,7 @@ import os
 import random
 import time
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -299,7 +300,7 @@ def test_un_dossier_illisible_n_arrete_pas_la_recherche(tmp_path, monkeypatch):
     (tmp_path / "ferme").mkdir()
     (tmp_path / "ferme" / "a.txt").write_text("password=Cache123!\n", encoding="utf-8")
     (tmp_path / "ouvert.txt").write_text("password=Trouve456!\n", encoding="utf-8")
-    real = os.lstat, os.stat
+    real = os.lstat, os.stat, Path.stat
 
     def refuse(which):
         def call(path, *a, **k):
@@ -309,6 +310,7 @@ def test_un_dossier_illisible_n_arrete_pas_la_recherche(tmp_path, monkeypatch):
         return call
     monkeypatch.setattr(os, "lstat", refuse(0))
     monkeypatch.setattr(os, "stat", refuse(1))
+    monkeypatch.setattr(Path, "stat", refuse(2))         # Python 3.10 : pathlib garde sa propre copie d'os.stat
     assert [h["secret"] for h in docsecrets.scan_path(tmp_path)] == ["Trouve456!"]
 
 
