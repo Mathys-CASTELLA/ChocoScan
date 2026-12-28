@@ -102,6 +102,12 @@ def test_chercher_les_secrets_dans_un_texte_colle(page, target, text, shown):
     assert not STRAY.search(secrets.inner_text())
 
 
+def test_un_port_mal_tape_est_nomme(page, target):
+    refused = "(port) => api(`/api/revshells?lhost=10.10.14.7&lport=${port}`).catch((e) => e.message)"
+    assert page.evaluate(refused, "44a4") == page.evaluate(refused, "") == "Valeur refusée : lport"
+    assert "Port" in page.evaluate(refused, "99999")
+
+
 @pytest.mark.parametrize("button, dialog", [
     ("#overview-btn", "#dlg-overview"), ("#sessions-btn", "#dlg-sessions"), ("#repeater-btn", "#dlg-repeater"),
     ("#codec-btn", "#dlg-codec"), ("#prefs-btn", "#dlg-prefs"), ("#remote-btn", "#dlg-remote")])

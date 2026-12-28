@@ -35,7 +35,7 @@ _WORD_PARTS = re.compile(r"^(?:word/(?:document|header\d*|footer\d*)|ppt/slides/
 _SHEET = re.compile(r"^xl/worksheets/sheet\d+\.xml$")
 _USER_HEAD = re.compile(r"(?i)^(?:user ?name|user|login|account|utilisateur|identifiant)s?$")
 _PASS_HEAD = re.compile(r"(?i)^(?:(?:default|temporary|initial) )?(?:password|passwd|pass|pwd|mot de passe)s?$")
-_SENTENCE = re.compile(r"(?i)\bpass(?:word|code)\b[ \t]+(?:is|set to)[ \t]*:?[ \t]*[\"']?([^\s\"'<>]{6,64})")
+_SENTENCE = re.compile(r"(?i)\b(?:pass(?:word|code)[ \t]+(?:is|set to)|mot de passe[ \t]+est)\b[ \t]*:?[ \t]*[\"']?([^\s\"'<>]{6,64})")
 
 
 def hostnames(text: str, domain: str = "") -> set[str]:
@@ -52,9 +52,16 @@ def pdftotext() -> str | None:
     return shutil.which("pdftotext")
 
 
+def _empty_cells(cell: re.Match) -> str:
+    repeated = re.search(r'number-columns-repeated="(\d{1,2})"', cell[1])
+    return "\t" * int(repeated[1] if repeated else 1)
+
+
 def _plain(xml: str) -> str:
     """Le texte d'un XML bureautique, une ligne par paragraphe, les cellules séparées par une tabulation."""
-    xml = re.sub(r"</(?:w:p|text:p)>\s*</(?:w:tc|table:table-cell)>", "\t", xml)
+    # Une cellule vide garde sa colonne ; Calc écrit « number-columns-repeated » pour celles qui se suivent
+    xml = re.sub(r"<table:table-cell\b([^<>]*)/>", _empty_cells, xml)
+    xml = re.sub(r"(?:</(?:w:p|text:p)>|<(?:w|text):p\b[^<>]*/>)\s*</(?:w:tc|table:table-cell)>", "\t", xml)
     xml = re.sub(r"</(?:w:p|w:tr|a:p|text:p|text:h|table:table-row)>", "\n", xml)
     return html.unescape(re.sub(r"<[^<>]*>", "", xml))
 
@@ -127,7 +134,12 @@ def _text(path: Path) -> str:
         return ""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16", errors="replace")
-    return "" if b"\x00" in data else data.decode("utf-8", errors="replace")
+    if b"\x00" in data:
+        return ""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:                      # Bloc-notes d'un Windows français : « é » sur un octet
+        return data.decode("cp1252", errors="replace")
 
 
 def _table_accounts(text: str):

@@ -254,6 +254,31 @@ def test_empty_cells_keep_the_columns_aligned(tmp_path):
     assert [(h["user"], h["secret"]) for h in docsecrets.scan_path(tmp_path)] == [("lea", "N0tes!2026")]
 
 
+@pytest.mark.parametrize("name, member, cell, empty, row", [
+    ("a.docx", "word/document.xml", "<w:tc><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:tc>",
+     "<w:tc><w:p/></w:tc>", "<w:tr>{}</w:tr>"),
+    ("a.ods", "content.xml", "<table:table-cell><text:p>{}</text:p></table:table-cell>",
+     '<table:table-cell table:style-name="ce1"/>', "<table:table-row>{}</table:table-row>"),
+], ids=["Word", "Calc"])
+def test_empty_cells_of_word_and_calc_tables(tmp_path, name, member, cell, empty, row):
+    rows = [["Username", "Service", "Site", "Password"], ["lea", "", "", "N0tes!2026"], ["tom", "vpn", "", "Vpn!2026"]]
+    xml = "".join(row.format("".join(cell.format(v) if v else empty for v in r)) for r in rows)
+    if name.endswith(".ods"):          # Calc regroupe les cellules vides qui se suivent
+        xml = xml.replace(empty * 2, '<table:table-cell table:number-columns-repeated="2"/>')
+    with zipfile.ZipFile(tmp_path / name, "w") as z:
+        z.writestr(member, xml)
+    assert [(h["user"], h["secret"]) for h in docsecrets.scan_path(tmp_path)] == [
+        ("lea", "N0tes!2026"), ("tom", "Vpn!2026")]
+
+
+def test_un_document_francais_donne_ses_comptes(tmp_path):
+    (tmp_path / "acces.txt").write_bytes("Identifiant : hélène\r\nMot de passe : Été2024!\r\n".encode("cp1252"))
+    (tmp_path / "note.txt").write_text("Le mot de passe est Noel#2026\nLe mot de passe est obligatoire\n", encoding="utf-8")
+    _docx(tmp_path / "vpn.docx", "Nom d’utilisateur\xa0: paul", "Mdp\xa0: Vpn!2026")      # Word : espace insécable
+    assert [(h["user"], h["secret"]) for h in docsecrets.scan_path(tmp_path)] == [
+        ("hélène", "Été2024!"), ("", "Noel#2026"), ("paul", "Vpn!2026")]
+
+
 def test_un_document_abime_n_arrete_pas_la_recherche(tmp_path):
     """Un .docx coupé ou corrompu parmi les fichiers d'un partage : les autres sont lus quand même."""
     buf = io.BytesIO()
