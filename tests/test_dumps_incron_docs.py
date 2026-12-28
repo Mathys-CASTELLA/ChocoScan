@@ -1,7 +1,10 @@
 """Hashes d'un dump de base, tâches incron, versions d'applis collées, identifiants dans les documents."""
 
 import argparse
+import io
 import json
+import os
+import random
 import time
 import zipfile
 
@@ -249,3 +252,36 @@ def test_empty_cells_keep_the_columns_aligned(tmp_path):
     with zipfile.ZipFile(tmp_path / "a.xlsx", "w") as z:
         z.writestr("xl/worksheets/sheet1.xml", sheet)
     assert [(h["user"], h["secret"]) for h in docsecrets.scan_path(tmp_path)] == [("lea", "N0tes!2026")]
+
+
+def test_un_document_abime_n_arrete_pas_la_recherche(tmp_path):
+    """Un .docx coupé ou corrompu parmi les fichiers d'un partage : les autres sont lus quand même."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("word/document.xml", "<w:p><w:t>Bonjour</w:t></w:p>" * 400)
+    good, rng = buf.getvalue(), random.Random(1)
+    for i in range(300):
+        raw = bytearray(good)
+        for _ in range(3):
+            raw[rng.randrange(len(raw))] = rng.randrange(256)
+        (tmp_path / f"{i:03}.docx").write_bytes(raw)
+    (tmp_path / "zz.txt").write_text("password=Trouve456!\n", encoding="utf-8")
+    assert [h["secret"] for h in docsecrets.scan_path(tmp_path)] == ["Trouve456!"]
+
+
+def test_un_dossier_illisible_n_arrete_pas_la_recherche(tmp_path, monkeypatch):
+    """Partage NFS monté : certains dossiers se listent sans qu'on puisse ouvrir ce qu'ils contiennent."""
+    (tmp_path / "ferme").mkdir()
+    (tmp_path / "ferme" / "a.txt").write_text("password=Cache123!\n", encoding="utf-8")
+    (tmp_path / "ouvert.txt").write_text("password=Trouve456!\n", encoding="utf-8")
+    real = os.lstat, os.stat
+
+    def refuse(which):
+        def call(path, *a, **k):
+            if "ferme" in str(path) and str(path).endswith(".txt"):
+                raise PermissionError(13, "Permission denied", str(path))
+            return real[which](path, *a, **k)
+        return call
+    monkeypatch.setattr(os, "lstat", refuse(0))
+    monkeypatch.setattr(os, "stat", refuse(1))
+    assert [h["secret"] for h in docsecrets.scan_path(tmp_path)] == ["Trouve456!"]

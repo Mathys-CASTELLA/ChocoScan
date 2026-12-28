@@ -121,8 +121,8 @@ def _text(path: Path) -> str:
                                   capture_output=True, timeout=30)
             return done.stdout[:MAX_FILE].decode("utf-8", errors="replace")
         data = path.read_bytes()[:MAX_FILE]
-    except (OSError, zipfile.BadZipFile, subprocess.TimeoutExpired, RuntimeError, NotImplementedError):
-        return ""                                          # RuntimeError : membre chiffré
+    except Exception:               # chiffré, coupé, corrompu, piégé : un fichier illisible n'arrête pas les autres
+        return ""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16", errors="replace")
     return "" if b"\x00" in data else data.decode("utf-8", errors="replace")
@@ -182,7 +182,11 @@ def _files(root: Path):
         dirs.sort()
         for name in sorted(names):
             path = Path(folder) / name
-            if not path.is_symlink() and path.is_file():   # un lien du partage pourrait viser ta machine
+            try:
+                readable = not path.is_symlink() and path.is_file()   # un lien du partage pourrait viser ta machine
+            except OSError:                                # NFS : dossier listé, mais interdit d'accès
+                continue
+            if readable:
                 yield path
 
 
