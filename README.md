@@ -793,6 +793,8 @@ chocoscan shell <job> --ws <cible> --cmd id   # une seule commande
 
 - **Mots de passe par défaut** : dans l'onglet **Workspace & rapport**, le bouton **🔑 Défaut** à côté d'un service essaie
   une courte liste de classiques (Tomcat, SSH, FTP, MySQL, PostgreSQL, MSSQL, VNC, Redis), sans force brute.
+- **Commandes d'un service** : le bouton **📋 Commandes**, sur chaque port du tableau de bord et de **Workspace &
+  rapport**, ouvre la checklist sur les cases qui parlent de ce service (mail, Telnet, Oracle, Memcached…), avec son IP.
 - **Pass-the-hash** : Evil-WinRM, PsExec et WmiExec acceptent un hash NTLM récolté.
 - **Scripts `vuln` de nmap** : une faille prouvée (MS17-010, vsftpd…) devient une CVE confirmée, avec
   son exploit proposé.

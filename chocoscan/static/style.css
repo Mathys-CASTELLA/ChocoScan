@@ -672,6 +672,7 @@ select.v-false { color: var(--bad); border-color: var(--bad); }
 .n-count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .8rem; }
 .n-items { list-style: none; margin: 0; padding: 0 .7rem .5rem; }
 .n-items li { display: flex; gap: .6rem; align-items: flex-start; padding: .45rem 0; border-top: 1px solid var(--line); }
+.n-items li.hit { box-shadow: inset 3px 0 0 var(--accent); padding-left: .6rem; }
 .n-items li > input { margin-top: .2rem; width: auto; }
 .n-items li.done > div > div:first-child { color: var(--muted); text-decoration: line-through; }
 .n-body { display: flex; gap: .5rem; align-items: flex-start; margin-top: .3rem; background: var(--bg); padding: .35rem .5rem; border-radius: var(--radius-sm); }

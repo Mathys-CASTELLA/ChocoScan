@@ -48,7 +48,7 @@ function workspaceBlock() {
     h("div", { class: "panel" }, h("h3", {}, `Services (${st.services.length})`),
       st.services.length ? h("table", {}, h("tr", {}, ["Hôte", "Port", "Service", "Version", ""].map((c) => h("th", {}, c))),
         st.services.map((s) => h("tr", {}, h("td", {}, s.host), h("td", {}, `${s.port}/${s.protocol}`),
-          h("td", {}, s.name), h("td", {}, `${s.product} ${s.version}`), h("td", {}, defaultCredsButton(s)))))
+          h("td", {}, s.name), h("td", {}, `${s.product} ${s.version}`), h("td", {}, defaultCredsButton(s), " ", guideButton(s)))))
         : h("p", { class: "muted" }, "Lance un scan Nmap pour remplir cette liste.")),
     st.urls.length ? h("div", { class: "panel" }, h("h3", {}, "URLs"),
       h("ul", {}, st.urls.map((u) => h("li", {}, h("a", { href: u, target: "_blank", rel: "noreferrer" }, u))))) : null,

@@ -55,6 +55,30 @@ def test_relevance_and_auto_done():
     assert out["sections"][0]["items"][0]["auto_done"] == ["ffuf-dirs"] and out["done"] == 1
 
 
+@pytest.mark.parametrize("port, name, section, item, usual", [
+    (25, "smtp", "Mail", "", 25), (2525, "smtp", "Mail", "", 25), (993, "ssl/imap", "Mail", "", 993),
+    (23, "telnet", "Accès distants", "Telnet", 23), (1521, "oracle-tns", "Bases de données", "Oracle, SID", 1521),
+    (11211, "memcached", "Bases de données", "Memcached", 11211), (2222, "ssh", "SSH", "", 22),
+    (9200, "http", "Bases de données", "Elasticsearch", 9200),         # une API, pas un site
+    (5000, "http", "Reconnaissance", "", 5000),                        # Flask, pas un registre Docker
+    (873, "rsync", "Divers", "rsync", 873), (31337, "Elite", "Divers", "Port inconnu", 31337),
+])
+def test_un_service_mene_a_ses_cases(port, name, section, item, usual):
+    doc = docs.load("checklist-machine")
+    st = State(name="b", target="10.0.0.1", services=[Service("10.0.0.1", port, name=name)])
+    out = docs.for_workspace(doc, st, set())
+    (found,) = out["services"]
+    sec = next(s for s in out["sections"] if s["id"] == found["section"])
+    labels = [it["label"] for it in sec["items"] if it["id"] in found["items"]]
+    assert sec["title"].startswith(section) and labels == ([item] if item else [])
+    assert found["usual"] == usual and sec["relevant"]
+
+
+def test_un_doc_perso_sans_rapport_ne_mene_nulle_part():
+    st = State(name="b", target="10.0.0.1", services=[Service("10.0.0.1", 25, name="smtp")])
+    assert docs.for_workspace(docs.parse("# Perso\n- [ ] Un truc\n") | {"id": "x"}, st, set())["services"] == []
+
+
 def test_builtin_checklist_loads():
     d = docs.load("checklist-machine")
     assert d["count"] > 150 and not d["custom"]

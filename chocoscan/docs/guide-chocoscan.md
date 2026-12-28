@@ -89,6 +89,7 @@ L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réut
 ## 9. Pense-bête et notes
 
 - [ ] Suivre la checklist de la box >> Ce même onglet, document « Pense-bête : checklist complète ». Les sections des services fermés sont masquées, les commandes ont $IP, $DOMAIN et $URL remplis, et les cases se cochent quand ChocoScan a lancé l'outil.
+- [ ] Partir d'un port ouvert >> Bouton « 📋 Commandes » sur chaque port (tableau de bord, Workspace & rapport) : la checklist s'ouvre sur les cases de ce service, commandes prêtes à copier.
 - [ ] Ajouter tes propres pense-bêtes >> Un fichier Markdown par document, même format que celui-ci. Un fichier du même nom qu'un document fourni le remplace. :: mkdir -p ~/.chocoscan/docs && cp mon-pense-bete.md ~/.chocoscan/docs/
 - [ ] Prendre des notes >> Onglet Workspace & rapport : notes libres, enregistrées automatiquement.
 
