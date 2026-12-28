@@ -30,7 +30,7 @@ from chocoscan.workspace import home_dir
 PROVIDERS = {
     "claude": {
         "label": "Claude (Anthropic)", "env": ["ANTHROPIC_API_KEY"],
-        "models": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+        "models": ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"],
         "default": "claude-opus-5-5", "key_url": "https://platform.claude.com/settings/keys",
     },
     "gemini": {
@@ -52,7 +52,8 @@ LOCAL_URL = "http://127.0.0.1:11434/v1"
 DEEPSEEK_URL = "https://api.deepseek.com"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta"
 # Modèles Claude qui acceptent fallbacks="default" (repli côté serveur si la demande est refusée)
-CLAUDE_FALLBACK = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"}
+CLAUDE_FALLBACK = {"claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-6", "claude-sonnet-5-5",
+                   "claude-fable-5-2", "claude-fable-5-1"}
 TIMEOUT = 300
 MAX_PROMPT = 40_000          # caractères envoyés au plus (le reste est coupé)
 MODEL_RE = re.compile(r"^[\w.:/-]{1,80}$")

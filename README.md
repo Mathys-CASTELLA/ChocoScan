@@ -28,7 +28,7 @@ les labs, le bug bounty et les missions autorisées.*
 - [Prise en main](#prise-en-main)
 - [L'interface](#linterface)
 - [Les phases, onglet par onglet](#les-phases-onglet-par-onglet)
-  - [OSINT](#osint--lorganisation-avant-la-première-requête) · [Recon](#recon) · [Énumération](#énumération) · [Active Directory](#active-directory) · [Recherche d'exploits et CVE](#recherche-dexploits-et-cve) · [Accès initial et shells](#accès-initial-et-shells) · [Pivot](#pivot) · [Post-exploitation](#post-exploitation) · [Wi-Fi](#wi-fi--du-scan-à-la-nouvelle-cible) · [Cloud](#cloud--aws-azure-et-microsoft-365)
+  - [OSINT](#osint--lorganisation-avant-la-première-requête) · [Recon](#recon) · [Énumération](#énumération) · [Repeater](#repeater-http) · [Active Directory](#active-directory) · [Recherche d'exploits et CVE](#recherche-dexploits-et-cve) · [Tests web guidés et quêtes](#tests-web-guidés-et-mode-quête) · [Accès initial et shells](#accès-initial-et-shells) · [Pivot](#pivot) · [Post-exploitation](#post-exploitation) · [Wi-Fi](#wi-fi--du-scan-à-la-nouvelle-cible) · [Cloud](#cloud--aws-azure-et-microsoft-365)
 - [Automatiser : playbooks et pilote automatique](#automatiser--playbooks-et-pilote-automatique)
 - [Modes CTF, réel et bug bounty](#modes-ctf-réel-et-bug-bounty)
 - [Bug bounty](#bug-bounty--recon-pistes-méthodo-et-rapports)
@@ -46,14 +46,14 @@ les labs, le bug bounty et les missions autorisées.*
 
 | | |
 |---|---|
-| 🖱️ **Un clic par outil** | **161 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
+| 🖱️ **Un clic par outil** | **Plus de 160 outils** prêts à l'emploi sur **10 phases**, avec leurs options en cases à cocher et l'aperçu de la commande exacte avant le lancement. |
 | 🔎 **OSINT** | Adresses et format des identifiants, géolocalisation et fournisseurs de l'infrastructure, ports déjà vus par Shodan, SPF/DMARC, secrets GitHub, métadonnées des documents, employés LinkedIn, puis génération de la liste d'utilisateurs. |
 | 🏰 **Active Directory** | Un onglet rangé dans l'ordre d'une attaque : sans compte, avec un compte, puis domaine compromis (kerbrute, AS-REP, spraying, BloodHound, Kerberoasting, ADCS, délégations, ACL, secretsdump). |
 | 📶 **Wi-Fi** et ☁️ **Cloud** | Du mode moniteur au cassage de la clé ; de la recon Microsoft 365 et des buckets publics à Prowler, Pacu, AzureHound et ROADrecon. |
 | 🐳 **Conteneurs** | API Docker, kubelet, API Kubernetes et etcd exposés en Énumération ; boutons d'évasion de conteneur dans le shell. |
 | ▶️ **Playbooks et pilote automatique** | 12 playbooks enchaînent les outils, et **Tout lancer** enchaîne les playbooks selon les ports trouvés, casse les hashes, tente un accès et une élévation (CTF), puis écrit un rapport. |
 | 🎯 **CVE sans faux positifs** | Recherchées en ligne sur le NVD pour la version exacte, triées par exploit public et exploitation connue (CISA KEV), avec un bouton **Vérifier**. |
-| 🔑 **Identifiants, hashes, utilisateurs** | Récoltés automatiquement, cassés en un clic avec le bon mode hashcat, réutilisés partout. |
+| 🔑 **Identifiants, hashes, utilisateurs** | Récoltés automatiquement (sortie des outils, fichiers d'un partage, profil Firefox), cassés en un clic avec le bon mode hashcat, réutilisés partout. |
 | 🐞 **Bug bounty** | Scope importé depuis la page du programme, débit et en-tête respectés, recon surveillée, pistes, comparateur deux comptes pour les IDOR, brouillons de rapport. |
 | 🤖 **Mode IA** | Claude, Gemini, DeepSeek ou un modèle local : prochaines actions, analyse d'un résultat, tri d'un linpeas, et un **pas à pas guidé** pour apprendre. Rien ne part sans ton clic. |
 | 🛡️ **Des garde-fous partout** | Un scope par cible, et un scope Wi-Fi, cloud et OSINT. Aucune commande ne passe par un shell. |
@@ -110,8 +110,9 @@ chocoscan update
 chocoscan                 # propose de fermer celui qui est encore ouvert, resté à l'ancienne version
 ```
 
-- **Installé avec `git clone`** : la commande fait `git pull` dans ton clone et réinstalle. Elle n'écrase jamais tes
-  propres changements (`--ff-only`). Si le `git pull` échoue, `chocoscan update --github` s'en passe.
+- **Installé avec `git clone`** : la commande fait `git pull` dans ton clone, puis réinstalle avec les nouvelles
+  dépendances s'il y en a, que tu aies utilisé `pipx`, `pip` ou `pip install -e .`. Elle n'écrase jamais tes propres
+  changements (`--ff-only`). Si le `git pull` échoue, `chocoscan update --github` s'en passe.
 - **Installé avec un ZIP, sous Windows, ou clone effacé depuis** : la version de GitHub est réinstallée directement.
   Windows ne remplace pas un programme ouvert : la commande à lancer après avoir fermé ChocoScan s'affiche.
 
@@ -141,7 +142,7 @@ et scans en cours s'arrêtent). Si c'est un autre programme, il te dit lequel et
 | `chocoscan update` | Installe la dernière version (voir [Mettre à jour](#mettre-à-jour)) |
 | `chocoscan --version` | Date et commit de la version installée |
 | `chocoscan tools` | Liste les outils, ceux qui sont installés, et comment installer les autres |
-| `chocoscan shell <job> --ws <cible>` | Ouvre un shell reçu dans le terminal (`--cmd` pour une seule commande) |
+| `chocoscan shell <job> --ws <cible>` | Utilise un shell reçu depuis ton terminal ou un script (voir [Accès initial et shells](#accès-initial-et-shells)) |
 | `chocoscan session sauver <cible> -m "nom"` | Sauvegarde une session (voir [💾 Sessions](#linterface)) ; aussi `liste`, `restaurer <cible> <id> [--vers nouvelle-cible]`, `importer fichier.zip` |
 
 Variables d'environnement utiles (toutes facultatives) :
@@ -149,6 +150,7 @@ Variables d'environnement utiles (toutes facultatives) :
 | Variable | À quoi elle sert |
 |---|---|
 | `CHOCOSCAN_HOME=/chemin` | Dossier des données (par défaut `~/.chocoscan`) |
+| `CHOCOSCAN_TOKEN=…`, `CHOCOSCAN_URL=…` | Jeton et adresse du ChocoScan ouvert, pour `chocoscan shell` (par défaut `http://127.0.0.1:8000`) |
 | `CHOCOSCAN_WSL_DISTRO=…` | Windows : distribution WSL où lancer les outils sans version Windows (par défaut `kali-linux`) |
 | `CHOCOSCAN_KEV_DAYS=92` | Fenêtre des CVE KEV récentes reliées aux technos Microsoft courantes (IIS, Exchange…), en jours |
 | `NVD_API_KEY=…` | Clé gratuite du NVD ([demande ici](https://nvd.nist.gov/developers/request-an-api-key)) : recherche de CVE environ 10 fois plus rapide |
@@ -323,14 +325,14 @@ secrets, hub de fichiers. ChocoScan retient les panneaux que tu laisses ouverts.
 | Onglet | Contenu |
 |---|---|
 | **Tableau de bord** | Carte de la cible (ports par type, CVE), avancement des phases, prochaines actions lançables |
-| **OSINT** | theHarvester, SPF/DMARC, trufflehog, géolocalisation de l'infrastructure, métadonnées, CrossLinked, SpiderFoot, holehe, whois, dnsrecon, Sherlock, dorks et sites OSINT |
-| **Recon** | nmap (rapide, tous les ports, UDP), WhatWeb, ffuf, gobuster, feroxbuster, nikto, subfinder, httpx, gau, katana, dnsx, captures d'écran |
-| **Énumération** | SMB (partages, et téléchargement de leur contenu dans loot/), NetExec, enum4linux-ng, NFS, SNMP, Docker, kubelet, Kubernetes, etcd, nmap Windows, transfert de zone DNS, FTP, MySQL, PostgreSQL, MSSQL, Redis, git-dumper ; en bug bounty : arjun, analyse JavaScript, Burp, comparateur A/B, pistes |
-| **Active Directory** | LDAP, rpcclient, kerbrute, AS-REP roasting, spraying, BloodHound CE, Kerberoasting, Certipy, délégations, bloodyAD, adidnsdump, ldapdomaindump, secretsdump, tickets Kerberos (getTGT), psexec / wmiexec / smbexec |
-| **Recherche d'exploits** | CVE du NVD, searchsploit, nmap `--script vuln`, nuclei, sqlmap, commix, dalfox, secret de JWT (hashcat), badsecrets, placard à CVE (PoC GitHub), exploits copiés |
-| **Accès initial** | Conseiller d'exploit (module Metasploit prêt à coller, Exploit-DB en un clic), adaptation guidée des PoC (RHOST/LHOST/port suggérés), reverse shells (⚡ Tout préparer), listener nc, client SSH (mot de passe ou clé), hydra SSH, NetExec, hashcat, Evil-WinRM |
+| **OSINT** | theHarvester, SPF/DMARC, trufflehog, géolocalisation de l'infrastructure, métadonnées, CrossLinked, noms lus sur une page du client, SpiderFoot, holehe, whois, dnsrecon, Sherlock, dorks et sites OSINT |
+| **Recon** | nmap (rapide, tous les ports, UDP), WhatWeb, WPScan, versions des applis web, ffuf, gobuster, feroxbuster, nikto, subfinder, httpx, gau, katana, dnsx, captures d'écran |
+| **Énumération** | SMB (partages, et téléchargement de leur contenu dans loot/), NetExec, enum4linux-ng, NFS, SNMP, rsync, Docker, kubelet, Kubernetes, etcd, nmap Windows, DNS (transfert de zone, noms inverses), FTP, MySQL, PostgreSQL, MSSQL, MongoDB, Redis, git-dumper ; pour le web : tests guidés, filtre d'upload, GraphQL, écoute SSRF, arjun, analyse JavaScript, Burp, comparateur A/B, pistes |
+| **Active Directory** | LDAP, rpcclient, kerbrute, AS-REP roasting, spraying, Responder, ntlmrelayx, BloodHound CE, Kerberoasting, Certipy, délégations, bloodyAD, adidnsdump, ldapdomaindump, secretsdump, horloge et tickets Kerberos (getTGT), psexec / wmiexec / smbexec |
+| **Recherche d'exploits** | CVE du NVD, « 🎯 Par où commencer » (module Metasploit prêt à coller, Exploit-DB en un clic, PoC adapté à la cible), searchsploit, nmap `--script vuln`, nuclei, sqlmap, commix, dalfox, secret de JWT (hashcat), badsecrets, placard à CVE (PoC GitHub), exploits copiés, atelier de scripts |
+| **Accès initial** | Reverse shells (⚡ Tout préparer), listener nc, client SSH (mot de passe ou clé), hydra SSH, NetExec, mots de passe par défaut, hashcat, john, fichiers protégés, Evil-WinRM, bureau à distance, déploiement sur Tomcat, secrets de l'environnement, fichiers rapatriés, profil Firefox |
 | **Pivot** | chisel, ligolo-ng, sshuttle, proxy SOCKS SSH, tunnels SSH `-L` et `-R`, relais socat |
-| **Post-exploitation** | Journal de quêtes (missions à valider après l'accès), triage PrivEsc, hub de transfert et rapatriement de fichiers, serveur pour linpeas/winPEAS/deepce/CDK, ChocoPrivesc, lecture de SAM/SYSTEM, cassage de `/etc/shadow`, WES-NG |
+| **Post-exploitation** | Journal de quêtes (missions à valider après l'accès), triage PrivEsc, hub de transfert, fichiers rapatriés et profil Firefox, serveur pour linpeas/winPEAS/deepce/CDK, ChocoPrivesc, lecture de SAM/SYSTEM, cassage de `/etc/shadow`, WES-NG |
 | **Wi-Fi** | airmon-ng, airodump-ng, wash, aireplay-ng, hcxdumptool, hcxpcapngtool, aircrack-ng, reaver, bully, nmcli |
 | **Cloud** | cloud-recon, cloud_enum, aws s3, Qui suis-je, Prowler, Pacu, AzureHound, ROADrecon |
 | **Identifiants** | Identifiants et hashes, utilisateurs récoltés, commandes de réutilisation |
@@ -401,7 +403,7 @@ recherche.
 cibles (fenêtre « + Nouvelle cible » ou onglet Workspace & rapport), ou indique par quelle cible on
 atteint une machine interne. « + Cible » dans l'onglet Pivot remplit les deux.
 
-- **Coffre partagé** (onglet Identifiants) : tous les identifiants de la mission, où ils ont été trouvés
+- **Coffre de la mission** (onglet Identifiants) : tous les identifiants de la mission, où ils ont été trouvés
   et où ils sont valides. **Utiliser ici** en copie un dans la cible ouverte, « pas testé ».
 - **Chemin d'attaque** (Vue d'ensemble) : qui mène à qui, par un pivot (trait plein) ou par un
   identifiant trouvé sur une machine et marqué valide sur une autre (pointillés). Un clic ouvre la cible.
@@ -535,7 +537,16 @@ où `scan rce` a marché devient `kubeletctl exec` avec son pod et son namespace
 
 <p align="center"><img src="docs/img/enumeration.png" width="820" alt="Énumération : playbook SMB / AD, outils, et utilisateurs trouvés par enum4linux-ng surlignés dans la console"><br><sub><i>Énumération : playbook SMB / AD, outils, et utilisateurs trouvés par enum4linux-ng surlignés dans la console</i></sub></p>
 
-En bug bounty, l'onglet regroupe aussi les outils de test manuel (voir [Bug bounty](#bug-bounty--recon-pistes-méthodo-et-rapports)).
+**SNMP et NFS.** La sortie de `snmpwalk` est résumée : système, comptes Windows, ports en écoute, autres réseaux, et
+surtout les mots de passe passés en argument d'un processus, rangés dans les identifiants. Chaque partage de
+`showmount` devient une quête avec la commande pour le monter.
+
+**MongoDB et rsync.** `mongo-noauth` teste l'accès sans identifiant et liste les bases ; `mongo-client` ouvre une
+session mongosh interactive. `rsync-list` liste les modules exposés par un démon rsync (port 873) et `rsync-grab`
+copie le contenu d'un module dans le dossier du job.
+
+L'onglet regroupe aussi les outils de test manuel du web (voir [Tests web guidés](#tests-web-guidés-et-mode-quête) et
+[Bug bounty](#bug-bounty--recon-pistes-méthodo-et-rapports)).
 
 #### Repeater HTTP
 
@@ -563,20 +574,23 @@ Le bouton **🧪 Décodeur** (en haut) traite Base64, PowerShell `-EncodedComman
 ViewState, hashes et timestamps, ainsi que le **mot de passe d'une session Roundcube** : colle le champ
 chiffré (ou la ligne de session entière, utilisateur compris) et la `des_key` de `config.inc.php`.
 
+**Atelier JWT.** Une fois un jeton décodé dans le Décodeur, trois boutons :
+
+- **Essayer alg=none** prépare les variantes (casse de l'algorithme, avec ou sans point final) qu'un serveur qui ne
+  vérifie pas l'algorithme accepte sans signature ;
+- **Préparer le cassage** donne la commande hashcat (`-m 16500`, pour HS256, HS384 et HS512) qui cherche le secret hors
+  ligne ;
+- **Forger un jeton** signe un nouveau contenu avec un secret connu : celui trouvé par hashcat, ou la clé publique du
+  serveur pour une confusion RS256 → HS256.
+
+Chaque jeton obtenu repart au Repeater, là où l'original a été trouvé (en-tête, cookie, corps ou URL).
+
 Même garde-fou que les autres outils : l'URL **et** l'en-tête `Host` (vhost) doivent être dans le
 scope et hors des exclusions, sinon la requête est refusée (403) avant de partir. Les redirections ne
 sont suivies que si tu coches l'option, et jamais hors scope. L'en-tête du programme (bug bounty) est
 ajouté à chaque envoi.
 
 <p align="center"><img src="docs/img/repeater.png" width="820" alt="Repeater HTTP : historique, requête modifiable et réponse avec recherche surlignée"><br><sub><i>Repeater HTTP : historique, requête modifiable et réponse avec recherche surlignée</i></sub></p>
-
-**SNMP et NFS.** La sortie de `snmpwalk` est résumée : système, comptes Windows, ports en écoute, autres réseaux, et
-surtout les mots de passe passés en argument d'un processus, rangés dans les identifiants. Chaque partage de
-`showmount` devient une quête avec la commande pour le monter.
-
-**MongoDB et rsync.** `mongo-noauth` teste l'accès sans identifiant et liste les bases ; `mongo-client` ouvre une
-session mongosh interactive. `rsync-list` liste les modules exposés par un démon rsync (port 873) et `rsync-grab`
-copie le contenu d'un module dans le dossier du job.
 
 ### Active Directory
 
@@ -701,6 +715,11 @@ de tentatives). Donne l'endpoint s'il est connu (`/graphql`), ou une URL de base
 pour essayer les chemins usuels. Détection seulement : rejouer une mutation trouvée se fait à la main
 dans le Repeater, où la quête générée pré-remplit déjà la requête.
 
+**Écoute SSRF / injections aveugles** (onglet Énumération) ouvre un serveur HTTP qui note chaque requête reçue
+(méthode, chemin, en-têtes, corps). En CTF ou en labo, l'IP de ton VPN (tun0) suffit, sans service externe comme Burp
+Collaborator ou interactsh : donne-la à la cible dans le paramètre testé (SSRF, webhook, import d'URL) ou dans une charge
+aveugle. Chaque requête apparaît dans les résultats dès qu'elle arrive, sans attendre l'arrêt du job.
+
 Les **quêtes** commencent dès l'énumération : paramètres à tester, dépôt `.git` exposé, page de
 connexion, partage SMB, identifiant à essayer, avec à chaque fois pourquoi. Le bouton
 **🗺️ Quêtes** en haut les coupe, cible par cible, pour faire une box sans aide. Les cinq meilleures pistes
@@ -745,14 +764,23 @@ Quand un shell tourne, des boutons sous la console envoient les commandes classi
   envoie chaque touche.
 
 Plusieurs shells peuvent tourner en parallèle : la barre **Shells** permet de passer de l'un à l'autre,
-de les nommer et de revoir leur historique. En terminal : `chocoscan shell <job> --ws <cible>`.
+de les nommer et de revoir leur historique.
+
+Un shell reçu s'utilise aussi depuis ton terminal ou un script, pendant que ChocoScan tourne :
+
+```bash
+export CHOCOSCAN_TOKEN=…                      # ce qui suit « #t= » dans l'URL affichée au lancement
+ls ~/.chocoscan/workspaces/<cible>/jobs/      # <job> est le nom du fichier .log du listener, sans « .log »
+chocoscan shell <job> --ws <cible>            # une invite ; « exit » détache sans fermer le shell
+chocoscan shell <job> --ws <cible> --cmd id   # une seule commande
+```
 
 <p align="center"><img src="docs/img/console-listener.png" width="820" alt="Listener netcat : shell reçu de la cible, id et sudo -l tapés dans la console, boutons PTY, linpeas, conteneur…"><br><sub><i>Listener netcat : shell reçu de la cible, id et sudo -l tapés dans la console, boutons PTY, linpeas, conteneur…</i></sub></p>
 
 **Autres raccourcis.**
 
-- Dans l'onglet **Services**, le bouton des **mots de passe par défaut** essaie une courte liste de
-  classiques (Tomcat, SSH, FTP, MySQL, PostgreSQL, MSSQL, VNC, Redis), sans force brute.
+- **Mots de passe par défaut** : dans l'onglet **Workspace & rapport**, le bouton **🔑 Défaut** à côté d'un service essaie
+  une courte liste de classiques (Tomcat, SSH, FTP, MySQL, PostgreSQL, MSSQL, VNC, Redis), sans force brute.
 - **Pass-the-hash** : Evil-WinRM, PsExec et WmiExec acceptent un hash NTLM récolté.
 - **Scripts `vuln` de nmap** : une faille prouvée (MS17-010, vsftpd…) devient une CVE confirmée, avec
   son exploit proposé.
@@ -799,21 +827,24 @@ récupère-les sur [PEASS-ng](https://github.com/peass-ng/PEASS-ng/releases). **
 linpeas/winPEAS avec GTFOBins et LOLBAS. Dans la console, « Importants » lit les couleurs de
 linpeas : les vecteurs à 95 % (rouge sur jaune) remontent en tête.
 
-**🗺️ Quêtes (après l'accès)** : un journal de missions à valider, façon RPG, pour ne jamais rester
-sans « prochaine action » une fois le shell obtenu. Une **ligne principale** donne le cap (prendre
-pied → user.txt → élever les privilèges → root.txt) et se coche toute seule quand le journal et les
-shells montrent que l'étape est faite. Chaque piste de la sonde PrivEsc devient une **quête
-secondaire** avec sa commande concrète — la commande GTFOBins pour un `sudo NOPASSWD` sous Linux,
-GodPotato/PrintSpoofer pour `SeImpersonatePrivilege`, `msiexec` pour `AlwaysInstallElevated` ou
-`reg save` pour `SeBackupPrivilege` sous Windows — que **▶ Shell** envoie dans le shell actif — tu
-valides toujours en cliquant. Les mots de passe
-trouvés deviennent des quêtes « rejouer sur les autres comptes », et la sonde repère aussi les
-services internes, les tâches cron root et, dans un conteneur, **par où en sortir** (socket Docker monté, conteneur privilégié, disque de l'hôte visible) — chaque issue devient une quête avec sa commande, sinon une piste d'orientation (variables d'environnement, passerelle de l'hôte). Tu coches ou masques
-les pistes secondaires à la main ; la progression est rappelée sur le tableau de bord. Deux boutons
-automatisent les actions répétitives : **🔑 Tester** rejoue un mot de passe trouvé sur les comptes
-de la machine (via `su`, dans le shell actif) et marque les identifiants qui marchent comme valides ;
-**🔌 Tunnel direct** monte un tunnel SSH SOCKS avec un identifiant déjà valide et l'active comme
-route, pour atteindre un service interne en un clic.
+**🗺️ Quêtes (après l'accès)** : un journal de missions à valider, façon RPG, pour ne jamais rester sans « prochaine
+action » une fois le shell obtenu.
+
+- La **ligne principale** donne le cap (prendre pied → user.txt → élever les privilèges → root.txt) et se coche toute
+  seule quand le journal et les shells montrent que l'étape est faite.
+- Chaque piste de la sonde PrivEsc devient une **quête secondaire** avec sa commande : celle de GTFOBins pour un
+  `sudo NOPASSWD` sous Linux ; sous Windows, GodPotato ou PrintSpoofer pour `SeImpersonatePrivilege`, `msiexec` pour
+  `AlwaysInstallElevated`, `reg save` pour `SeBackupPrivilege`. **▶ Shell** l'envoie dans le shell actif, et rien ne part
+  sans ton clic.
+- Un mot de passe trouvé devient une quête : le rejouer sur les autres comptes. **🔑 Tester** le fait avec `su` dans le
+  shell actif et marque les identifiants qui marchent comme valides.
+- **Dans un conteneur**, chaque façon d'en sortir a sa quête et sa commande (socket Docker monté, conteneur privilégié,
+  disque de l'hôte visible). S'il n'y en a pas, une piste d'orientation la remplace (variables d'environnement, passerelle
+  de l'hôte).
+- La sonde repère aussi les services internes et les tâches cron de root. **🔌 Tunnel direct** monte un tunnel SSH SOCKS
+  avec un identifiant déjà valide et l'active comme route, pour atteindre un service interne en un clic.
+
+Tu coches ou masques les pistes secondaires à la main ; la progression est rappelée sur le tableau de bord.
 
 Avant même d'avoir un shell, les quêtes couvrent aussi l'**entrée** : chaque CVE repérée par le
 lookup NVD (version qui colle) et chaque résultat `searchsploit` devient une piste priorisée. Sur
@@ -822,11 +853,17 @@ l'affiche pour que tu le lises ; **▶ Lancer** l'exécute avec la cible pré-re
 que tu aies vu le code, en restant dans le scope de la mission et sans passer par un shell.
 
 **Triage PrivEsc** : **🔍 Sonder le shell actif** lance des commandes de lecture dans le shell et en
-tire les pistes (sudo, SUID, capabilities, groupes, docker.sock, cron root, ports internes,
-fichiers et dossiers inscriptibles hors de ton compte, et conteneur sous Linux ; privilèges sous
-Windows). Tu peux aussi coller une sortie à la main.
-Sous Linux, un fichier que root utilise (crontab, unité systemd, script de démarrage, règle incron)
-et que ton compte peut modifier passe en tête des pistes, avec la commande pour voir qui l'appelle.
+tire les pistes. Tu peux aussi coller une sortie à la main.
+
+- **Linux** : sudo, SUID, capabilities, groupes, docker.sock, ports internes, conteneur, fichiers et dossiers
+  inscriptibles hors de ton compte. Un fichier que root utilise (crontab, unité systemd, script de démarrage, règle
+  incron) et que ton compte peut modifier passe en tête, avec la commande pour voir qui l'appelle.
+- **Root par ses tâches et ses programmes** : cron à risque (joker `*`, commande sans chemin complet, script relatif),
+  règles `incron`, processus lancés hors des dossiers système, programmes avec un débogueur ouvert (Node `--inspect`,
+  Java JDWP, debugpy, port de débogage de Chrome).
+- **Configuration** : variables que `sudo` laisse passer (`env_keep`, `SETENV`), partages NFS `no_root_squash`. Pour un
+  programme système autorisé par sudo, la commande proposée affiche sa version et son aide.
+- **Windows** : privilèges et groupes du compte.
 
 **📦 Hub de transfert de fichiers** : dépose tes outils, sers-les en HTTP ou en SMB, puis copie la
 commande de téléchargement adaptée à la cible ou envoie-la dans le shell actif.
@@ -835,66 +872,58 @@ commande de téléchargement adaptée à la cible ou envoie-la dans le shell act
 seule fois. Si rien ne prouve que c'en est un (un MD5 affiché par `cat`, par exemple), ChocoScan pose la question et
 **🏁 Enregistrer le flag** l'ajoute.
 
-**Secrets de l'environnement** (onglet Accès) aide à ramasser les secrets du process compromis
-une fois le shell obtenu, sans tout taper à la main : des boutons Linux/Windows donnent les
-commandes de lecture (variables d'environnement, `/proc/*/environ`, fichiers de config `.env`,
-`config.php`, `settings.py`… et les lignes de mot de passe des configs web, bases SQLite type
-`langflow.db`, profil Firefox (`logins.json`),
-historiques de shell) et, quand un shell tourne, « Lancer » les envoie directement dans la
-console. Colle ensuite la sortie dans « Analyser une sortie » : ChocoScan en extrait les secrets
-probables (clés d'API, jetons GitHub/JWT, clés AWS, URI avec identifiants, clés privées,
-affectations `NOM=valeur` parlantes — y compris une clé JSON entre guillemets, comme dans un
-`logins.json` ou un `config.json` collé entier), les affiche masqués et les enregistre d'un clic
-dans les Identifiants. Un champ `encrypted…` en base64 simple (profil Firefox sans clé maître,
-cas d'un conteneur sans protection) est décodé en texte lisible, jamais s'il redonne des octets
-non imprimables (vraie clé maître NSS). Un identifiant dont le nom finit par `password`/`pwd`
-est rangé comme **mot de passe** réutilisable (quête « rejouer sur les autres comptes »), pas
-seulement affiché. S'il existe un `…_USER` (ou `_USERNAME`, `_LOGIN`) unique du même préfixe, c'est lui
-qui est enregistré comme utilisateur, pas le nom de la variable. Les commandes ne font que lire et
-rien n'est envoyé dehors.
+**Secrets de l'environnement** (onglet Accès initial) aide à ramasser les secrets une fois le shell obtenu, sans tout
+taper à la main. Les commandes ne font que lire, et rien n'est envoyé dehors :
+
+1. choisis Linux ou Windows : chaque bouton a sa commande de lecture (variables d'environnement, `/proc/*/environ`,
+   fichiers `.env`, `config.php`, `settings.py`…, bases SQLite comme `langflow.db`, profil Firefox, historiques de shell) ;
+2. **Lancer** l'envoie dans le shell actif, ou **Copier** si le shell est ailleurs ;
+3. colle la sortie dans **Analyser une sortie** : les secrets probables s'affichent masqués, et **Enregistrer** les range
+   dans les Identifiants.
+
+Sont reconnus : clés d'API, jetons GitHub et JWT, clés AWS, URI avec identifiants, clés privées, et les affectations
+`NOM=valeur` ou clés JSON dont le nom parle. Un nom qui finit par `password` ou `pwd` donne un **mot de passe**
+réutilisable, avec le compte lu dans le `…_USER` (`_USERNAME`, `_LOGIN`) du même préfixe s'il n'y en a qu'un. Un champ
+`encrypted…` d'un profil Firefox n'est décodé que s'il redonne du texte lisible.
+
 Sont aussi lus, avec leur login quand il est là : les mots de passe d'un fichier PHP (`define`,
 `'password' =>`), d'un `Unattend.xml` (base64 décodé), d'une URL, et ceux passés en ligne de commande
 (`sshpass`, `mysql -p`, `curl -u`, `net user … /add`, `ConvertTo-SecureString`). Côté Windows, la sortie de
 `whoami /all` signale les groupes sensibles (Backup Operators, Server Operators, DnsAdmins, AD Recycle Bin…).
-Les **hashes** d'un dump de table (bcrypt, phpass, argon2…), de `/etc/shadow` ou d'un `htpasswd` sont enregistrés
-avec leur utilisateur, prêts à casser ; la commande « Comptes d'une base MySQL/MariaDB » affiche les tables à coller.
-Un MD5, SHA-1 ou SHA-256 sans préfixe est reconnu aussi, dans une ligne de table ou un `INSERT` qui nomme le compte.
-Une application nommée avec sa version (« Gitea Version: 1.21.0 » recopié d'un pied de page) peut aussi
-devenir une cible CVE.
-La même analyse reconnaît la version de **Docker, runc et containerd** (`docker --version`,
-`runc --version`, `containerd --version`) et des outils souvent derrière sudo ou un SUID (**sudo, pkexec,
-screen, needrestart, snapd**) : « Ajouter comme cible CVE » lance la recherche NVD dessus, alors qu'aucun
-scan de ports ne les voit.
-Les lignes de la table `user` de **Gitea/Forgejo** (commande « Comptes Gitea/Forgejo ») sont converties
-au format hashcat (`-m 10900`) : « Enregistrer » puis « Casser » dans les Identifiants.
-Autres aides : la version de Roundcube est lue dans sa page de connexion, Accès liste aussi les CVE sans
-exploit repéré (recherche de PoC sur GitHub), la sonde signale les processus root lancés hors des dossiers
-système (avec la commande pour lire leur script ou leur version), et un mot de passe enregistré s'ouvre
-en Basic Auth dans le Repeater.
-La sonde signale aussi les tâches cron de root à risque (joker `*`, commande sans chemin complet, script
-relatif), les règles `incron` de root, les variables que `sudo` laisse passer (`env_keep`, `SETENV`), les
-partages NFS `no_root_squash` et les programmes de root lancés avec un débogueur ouvert (Node `--inspect`,
-Java JDWP, debugpy, port de débogage de Chrome). Pour un programme système autorisé par sudo, la commande
-proposée affiche sa version et son aide.
 
-Les fichiers rapatriés d'un partage SMB sont fouillés automatiquement (texte, Word, Excel, PDF) : les mots de
-passe trouvés arrivent dans les Identifiants, et les noms d'hôte mentionnés dans la fenêtre **Noms d'hôte
-trouvés**. Pour un partage NFS monté ou un autre dossier : `chocoscan secrets /mnt/nfs` (il affiche les
-deux).
+La même analyse reconnaît aussi :
 
-**Rapatrier un fichier** (onglet Accès) fait revenir un fichier de la cible **par la console du
-shell**, sans ouvrir de port ni installer d'outil : indique son chemin (ex. `langflow.db`), le
-bouton donne la commande qui l'encode en base64 et « Lancer » l'envoie dans le shell reçu. La
-cible imprime le fichier entre deux marqueurs ; « Récupérer depuis la console » le décode et le
-range dans `loot/` du workspace (`base64` suffit côté Linux, PowerShell côté Windows). Pour des
-fichiers de quelques Mo au plus — la base64 transite à la vitesse de la console.
+- les **hashes** d'un dump de table (bcrypt, phpass, argon2…), de `/etc/shadow` ou d'un `htpasswd`, enregistrés avec leur
+  utilisateur et prêts à casser. Un MD5, SHA-1 ou SHA-256 sans préfixe est reconnu dans une ligne de table ou un `INSERT`
+  qui nomme le compte ; la commande « Comptes d'une base MySQL/MariaDB » affiche les tables à coller ;
+- les lignes de la table `user` de **Gitea/Forgejo** (commande « Comptes Gitea/Forgejo »), converties au format hashcat
+  (`-m 10900`) : **Enregistrer**, puis **Casser** dans les Identifiants ;
+- la version de **Docker, runc et containerd**, et des outils souvent derrière sudo ou un SUID (**sudo, pkexec, screen,
+  needrestart, snapd**) : « Ajouter comme cible CVE » lance la recherche NVD dessus, alors qu'aucun scan de ports ne les
+  voit. Une application nommée avec sa version (« Gitea Version: 1.21.0 » recopié d'un pied de page) marche aussi.
 
-**Déchiffrer un profil Firefox** (même onglet) : une fois `key4.db` + `logins.json` (profil récent) ou
+Et ailleurs, sans rien coller : la version de Roundcube est lue dans sa page de connexion, « 🎯 Par où commencer » (onglet
+Recherche d'exploits) liste aussi les CVE sans exploit repéré pour chercher un PoC sur GitHub, et un mot de passe
+enregistré s'ouvre en Basic Auth dans le Repeater.
+
+**Fichiers d'un partage.** Ceux que « SMB rapatrier les fichiers » télécharge sont fouillés tout seuls : texte, Word,
+Excel, PowerPoint, LibreOffice et PDF (ce dernier avec `pdftotext`, du paquet `poppler-utils`). Les mots de passe
+trouvés, en français comme en anglais, arrivent dans les Identifiants, et les noms d'hôte dans la fenêtre **Noms d'hôte
+trouvés**. Pour un partage NFS monté ou un autre dossier, `chocoscan secrets /mnt/nfs` affiche les deux. Il lit
+5 000 fichiers au plus et prévient s'il en reste.
+
+**Rapatrier un fichier** (onglets Accès initial et Post-exploitation) fait revenir un fichier de la cible
+**par la console du shell**, sans ouvrir de port ni installer d'outil : indique son chemin (ex. `langflow.db`),
+et **Lancer** envoie dans le shell la commande qui l'encode en base64. La cible l'imprime entre deux
+marqueurs ; **Récupérer depuis la console** le décode et le range dans `loot/` du workspace (`base64` suffit
+côté Linux, PowerShell côté Windows). Pour des fichiers de quelques Mo au plus : tout passe par la console.
+
+**Déchiffrer un profil Firefox** (mêmes onglets) : une fois `key4.db` + `logins.json` (profil récent) ou
 `key3.db` + `signons.sqlite` (vieux profil) rapatriés par le bouton ci-dessus, le panneau les repère tout
 seul par leur contenu (même renommés en double) et affiche les identifiants en clair, sans passer par un
-autre shell ni un outil externe comme `firefox_decrypt` — pur Python (`cryptography` pour le 3DES/AES-256
-du format NSS). Si le profil a un Primary Password : tape-le, ou lance « Casser avec une wordlist » (pur
-Python aussi, ne déchiffre que le petit bloc de vérification NSS, indépendant du nombre d'identifiants).
+autre shell ni un outil externe comme `firefox_decrypt`. Vérifié sur des profils écrits par la bibliothèque
+de Mozilla (NSS), aux formats de Firefox 75 à 144. Si le profil a un Primary Password : tape-le, ou lance
+« Casser avec une wordlist », qui utilise tous les cœurs du processeur et affiche son avancement.
 Les identifiants trouvés sont ajoutés tout seuls aux Identifiants.
 
 <div align="center"><img src="docs/img/console-linpeas.png" width="600" alt="Sortie linpeas filtrée sur les lignes importantes"></div>
@@ -945,21 +974,6 @@ le mauvais compte avec un profil oublié. En bug bounty, seuls les outils 🌐 r
 <td width="50%"><img src="docs/img/cloud.png" alt="Onglet Cloud : badges 🌐 sans identifiants et 🔑 profil ou session requis"><br><sub><i>Onglet Cloud : badges 🌐 sans identifiants et 🔑 profil ou session requis</i></sub></td>
 <td width="50%"><img src="docs/img/cloud-resultats.png" alt="Qui suis-je bloque le profil hors scope ; tenant Microsoft 365 et buckets ouverts"><br><sub><i>Qui suis-je bloque le profil hors scope ; tenant Microsoft 365 et buckets ouverts</i></sub></td>
 </tr></table>
-
-
-**Atelier JWT**, depuis le Décodeur (🧪 Décodeur du Repeater, ou le bouton de la barre du haut) : une fois un jeton
-décodé, trois actions. « Essayer alg=none » prépare les variantes (casse de l'algorithme, avec ou sans point final)
-qu'un serveur qui ne vérifie pas l'algorithme accepte sans signature. « Préparer le cassage » donne la commande
-hashcat (mode selon HS256/384/512) pour casser le secret hors ligne. « Forger un jeton » signe un nouveau payload avec
-un secret connu — le même cassé par hashcat, ou la clé publique du serveur pour une confusion RS256 → HS256. Chaque
-jeton obtenu repart au Repeater, remis exactement là où l'original a été trouvé (en-tête, cookie, corps ou URL).
-
-
-**Écoute SSRF / injections aveugles** (onglet Énumération, `ssrf-listener`) : ouvre un serveur HTTP qui note chaque
-requête reçue (méthode, chemin, en-têtes, corps). En CTF ou en labo, l'IP de ton VPN (tun0) suffit comme callback,
-sans service externe (Burp Collaborator, interactsh) : donne-la à la cible dans le paramètre testé (SSRF, webhook,
-import d'URL) ou dans une charge aveugle. Chaque requête reçue apparaît dans les résultats dès qu'elle arrive, sans
-attendre l'arrêt du job (l'écran se met à jour en une ou deux secondes).
 
 ---
 
@@ -1092,7 +1106,7 @@ Le bouton **🤖 Mode IA** s'ajoute au mode choisi, cible par cible.
 
 | IA | Modèle par défaut | Autres modèles proposés | Clé |
 |---|---|---|---|
-| Claude (Anthropic) | `claude-opus-5-5` | `claude-sonnet-5-5`, `claude-haiku-5-5` | [platform.claude.com](https://platform.claude.com/settings/keys), `ANTHROPIC_API_KEY` ou `ant auth login` |
+| Claude (Anthropic) | `claude-opus-5-5` | `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5` | [platform.claude.com](https://platform.claude.com/settings/keys), `ANTHROPIC_API_KEY` ou `ant auth login` |
 | Gemini (Google) | `gemini-3.8-flash` | `gemini-4-argon`, `gemini-3.5-flash-lite` | [aistudio.google.com](https://aistudio.google.com/apikey) ou `GEMINI_API_KEY` |
 | DeepSeek | `deepseek-flash` | `deepseek-v4-pro` | [platform.deepseek.com](https://platform.deepseek.com/api_keys) ou `DEEPSEEK_API_KEY` |
 | Modèle local | celui que tu as téléchargé | Ollama, LM Studio, llama.cpp (format OpenAI) | aucune : rien ne sort de ta machine |
@@ -1158,7 +1172,7 @@ dernier état. Chaque `CVE-…` et `EDB-…` devient un lien.
 
 <p align="center"><img src="docs/img/identifiants.png" width="820" alt="Identifiants : utilisateurs trouvés, hashes AS-REP et NTLM avec « Casser », et hashcat qui retrouve le mot de passe"><br><sub><i>Identifiants : utilisateurs trouvés, hashes AS-REP et NTLM avec « Casser », et hashcat qui retrouve le mot de passe</i></sub></p>
 
-**Pense-bête.** La checklist de machine (201 cases), la méthodo bug bounty et le guide
+**Pense-bête.** La checklist de machine (203 cases), la méthodo bug bounty et le guide
 d'utilisation, avec une progression par cible. `$IP`, `$DC`, `$DOMAIN`, `$URL`, `$WL` et
 `ATTACKER_IP` sont remplis, chaque commande se copie, les sections inutiles sont masquées (sans
 445, pas de SMB), et une case se coche quand l'outil correspondant a tourné.
@@ -1377,17 +1391,18 @@ ChocoScan lance des commandes sur ta machine, donc :
 
 ## Architecture
 
-Environ 36 000 lignes de Python et de JavaScript natif, 5 dépendances, aucune étape de build.
+Environ 37 000 lignes de Python et de JavaScript natif, moins de dix dépendances, aucune étape de build.
 
 ```
 chocoscan/
 ├── cli.py          chocoscan gui | tools | wordlists | session | shell, et les outils intégrés lancés comme des jobs
 ├── server.py       serveur FastAPI : jeton, démarrage, page unique
 ├── routes/         routes de l'API, un fichier par sujet (context.py : ce qu'ils partagent)
-├── tools.yaml      registre des 161 outils : phases, options, modes, playbooks
+├── tools.yaml      registre des outils fournis : phases, options, modes, playbooks
 ├── install.yaml    comment installer chaque binaire (apt, pipx, go, GitHub, winget)
 ├── registry.py     outils fournis + tools.d, construction des commandes (sans shell)
 ├── filecache.py    fichiers YAML relus seulement quand ils changent
+├── explain.py, explain.yaml   « Que fait cette commande ? » : chaque drapeau et chaque valeur en clair
 ├── update.py, version.py   chocoscan update (depuis le clone ou GitHub), commit et date de la version installée
 ├── winsupport.py   Windows : outils sans version Windows lancés dans Kali (WSL2)
 ├── wordlists.py    wordlists connues : où elles sont, téléchargement, valeur par défaut
@@ -1405,14 +1420,17 @@ chocoscan/
 ├── webapps.py      applis web avec version (WhatWeb, httpx, chocoscan webver) pour leurs CVE
 ├── checks.yaml     commandes de vérification des CVE connues
 ├── exploits.py     script de vérification, copie des exploits Exploit-DB
+├── access.py       « Par où commencer » : exploit candidat, bloc msfconsole, valeurs à adapter dans un PoC
 ├── placard.py      placard à CVE : recherche et rangement de PoC GitHub
 ├── hashes.py       type de hash et mode hashcat
+├── logins.py, defaultcreds.py   où un identifiant marche (NetExec) ; mots de passe par défaut
 ├── osint.py        scope OSINT, identifiants, SPF/DMARC, infrastructure, métadonnées
 ├── osinttools.py   chocoscan osint-mail | osint-ip | osint-meta
 ├── cloud.py        scope cloud, « Qui suis-je », buckets, tenants
 ├── cloudtools.py   chocoscan cloud-recon | cloud-whoami | cloud-pacu
 ├── wifi.py         scope Wi-Fi, réseaux, captures (wifitools.py : chocoscan wifi-pmkid)
 ├── webtools.py     chocoscan js | burp
+├── webprobe.py, webupload.py, graphql.py, ssrf.py   chocoscan webprobe | upload-probe | graphql-probe | ssrf-listen
 ├── manualtests.py  chocoscan ab | leads
 ├── repeater.py     Repeater HTTP : envoi manuel dans le scope, historique
 ├── scopeimport.py  import du scope d'un programme de bug bounty
@@ -1428,8 +1446,9 @@ chocoscan/
 ├── shells.py       shells reçus : sessions, historique, ports
 ├── pivot.py        tunnels, routage des outils, carte du réseau interne
 ├── postexploit.py, loot.py        secrets, triage PrivEsc, flags ; fichiers rapatriés
-├── quests.py                      quêtes après l'accès : pistes PrivEsc → missions à valider
+├── quests.py, adpaths.py          quêtes : pistes PrivEsc, et droits exploitables dans l'Active Directory
 ├── smbtools.py     chocoscan smb-grab : rapatrie les fichiers d'un partage SMB dans loot/
+├── docsecrets.py, gpp.py   mots de passe des fichiers d'un partage (chocoscan secrets), et ceux des GPP
 ├── filehub.py      hub de transfert de fichiers (HTTP, SMB)
 ├── kerberos.py     tickets .ccache
 ├── kerberos_clock.py  écart d'horloge avec le DC (NTP) et correction libfaketime (chocoscan clock-check)
@@ -1449,7 +1468,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # environ 1 400 tests (aussi lancés sous Windows par GitHub Actions)
+pytest                    # environ 1 500 tests (aussi lancés sous Windows par GitHub Actions)
 ```
 
 **Un bug d'interface ne passe plus inaperçu.** Une erreur JavaScript non rattrapée (bouton qui

@@ -39,7 +39,12 @@ def test_crack_command_refuses_a_non_hmac_algorithm():
     rs_token = f"{_b64({'alg': 'RS256', 'typ': 'JWT'})}." + make_token().split(".", 1)[1]
     with pytest.raises(ValueError, match="RS256"):
         codec.jwt_crack_command(rs_token)
-    cmd = codec.jwt_crack_command(make_token())
+
+
+@pytest.mark.parametrize("alg", ["HS256", "HS384", "HS512"])
+def test_crack_command_uses_the_only_jwt_mode_of_hashcat(alg):
+    """16600 et 16700 existent, mais ce sont Electrum et FileVault : hashcat y refuse un JWT."""
+    cmd = codec.jwt_crack_command(make_token(alg=alg))
     assert cmd["mode"] == 16500 and "hashcat -m 16500 jwt.txt" in cmd["cmd"]
 
 
