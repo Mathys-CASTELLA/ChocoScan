@@ -30,6 +30,25 @@ def test_busy_port_stops_before_opening_the_browser(monkeypatch, capsys):
         assert f"--port {port + 1}" in capsys.readouterr().out.replace("\n", "")
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="ailleurs, Python n'ouvre jamais un navigateur en mode texte")
+@pytest.mark.parametrize("env, opens", [({}, False), ({"DISPLAY": ":0"}, True), ({"WAYLAND_DISPLAY": "wayland-0"}, True),
+                                        ({"BROWSER": "wslview"}, True)])
+def test_no_text_browser_over_ssh(monkeypatch, env, opens):
+    """Sans écran, Python lançait lynx, et le serveur ne démarrait qu'une fois lynx quitté."""
+    for name in ("DISPLAY", "WAYLAND_DISPLAY", "BROWSER"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    opened, served = [], []
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: served.append(kw["port"]))
+    cli.main(["gui", "--port", str(port)])
+    assert served == [port] and bool(opened) is opens
+
+
 def test_free_port_and_unknown_host():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

@@ -101,6 +101,12 @@ def gui_url(host: str, port: int, token: str) -> str:
     return f"http://{shown}:{port}/#t={token}"
 
 
+def can_open_browser() -> bool:
+    """Sans écran (en SSH), Python lance lynx ou w3m : l'interface n'y marche pas, et le serveur attendrait
+    qu'on le quitte pour démarrer."""
+    return sys.platform != "linux" or any(os.environ.get(v) for v in ("DISPLAY", "WAYLAND_DISPLAY", "BROWSER"))
+
+
 def cmd_gui(args) -> None:
     import uvicorn
 
@@ -123,9 +129,10 @@ def cmd_gui(args) -> None:
     token = secrets.token_urlsafe(24)
     url = gui_url(args.host, args.port, token)
     console.print(f"[bold #5b8bd6]ChocoScan {version.label()}[/] → [link={url}]{url}[/link]")
-    if not args.no_browser:
+    app = create_app(token, host=args.host, port=args.port)
+    if not args.no_browser and can_open_browser():
         webbrowser.open(url)
-    uvicorn.run(create_app(token, host=args.host, port=args.port), host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 
 def cmd_tools(args) -> None:

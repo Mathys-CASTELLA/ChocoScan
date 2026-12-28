@@ -16,6 +16,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse
+from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 
 from chocoscan import __version__, routes
@@ -32,6 +33,37 @@ STATIC = Path(__file__).with_name("static")
 REVALIDATE = {"Cache-Control": "no-cache"}
 # Windows et Python < 3.13 ne connaissent pas ce type : les images partiraient en « octet-stream »
 mimetypes.add_type("image/webp", ".webp")
+
+
+def _whole(value):
+    """La même valeur, un demi-caractère remplacé par « � »."""
+    if isinstance(value, str):
+        return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    if isinstance(value, list):
+        return [_whole(v) for v in value]
+    if isinstance(value, dict):
+        return {_whole(k): _whole(v) for k, v in value.items()}
+    return value
+
+
+class CleanRequest(Request):
+    """Un emoji coupé en deux par l'interface (`slice`) ne s'écrit dans aucun fichier : il donnerait une erreur 500."""
+
+    async def json(self):
+        fresh = not hasattr(self, "_json")
+        data = await super().json()
+        if fresh and b"\\ud" in (await self.body()).lower():       # JSON.stringify n'écrit ainsi que ces demi-caractères
+            data = self._json = _whole(data)
+        return data
+
+
+class CleanRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def clean(request: Request):
+            return await handler(CleanRequest(request.scope, request.receive))
+        return clean
 
 
 class Static(StaticFiles):
@@ -59,6 +91,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
 
     app = FastAPI(title="ChocoScan", version=__version__, lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
+    app.router.route_class = CleanRoute
     app.state.token = token
     app.state.jobs = jobs
     app.state.remote = remote

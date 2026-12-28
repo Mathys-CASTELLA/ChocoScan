@@ -27,6 +27,23 @@ def test_scope_parse_huge_csv_field():
         assert r.status_code == 200, r.text
 
 
+def test_un_emoji_coupe_en_deux_ne_donne_pas_d_erreur():
+    # « 🎄 ».slice(0, 1) dans le navigateur : un demi-caractère que l'UTF-8 refuse, et qui bloquait ensuite la page des erreurs
+    ws = Workspace("box")
+    ws.create("10.10.11.5")
+    half = '"\\ud83c"'
+    with client() as c:
+        def send(method, url, body):
+            return c.request(method, url, headers={**H, "Content-Type": "application/json"}, content=body.encode())
+        assert send("POST", "/api/client-errors", f'{{"message": {half}, "source": "x"}}').status_code == 200
+        assert c.get("/api/client-errors", headers=H).json()["errors"][-1]["message"] == "\ufffd"
+        assert send("POST", "/api/workspaces/box/users", f'{{"names": ["lea", "a{half[1:]}]}}').status_code < 500
+        assert send("PUT", "/api/workspaces/box/lesson", f'{{"text": {half}}}').status_code == 200
+        r = send("POST", "/api/workspaces/box/creds", '{"user": "\\ud83c\\udf84", "secret": "a\\\\ud83c"}')
+        assert r.status_code < 300, r.text                                     # un emoji entier et un « \ud » tapé restent tels quels
+    assert [(x.user, x.secret) for x in ws.load().creds] == [("🎄", "a\\ud83c")]
+
+
 def test_job_log_bad_ids_are_404():
     Workspace("box").create("10.10.11.5")
     with client() as c:
