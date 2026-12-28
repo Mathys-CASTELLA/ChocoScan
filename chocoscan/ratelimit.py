@@ -162,7 +162,7 @@ LIMITERS = {
     "dnsx": _dnsx, "arjun": _arjun, "sqlmap": _sqlmap, "hydra": _hydra, "kerbrute": _kerbrute,
 }
 BUILTINS = {"webver", "js", "burp", "ab", "leads", "webprobe", "upload-probe", "graphql-probe",
-            "default-creds-http"}
+            "default-creds-http", "site-words"}
 MIN_RATE = {"feroxbuster": 1, "dnsx": 1}       # pas plus lent qu'une requête par seconde
 # Outil perso au binaire inconnu : options usuelles, si elles sont dans ses réglages de vitesse
 KNOWN_FLAGS = {"-rl", "-rate", "--rate-limit", "--max-rate", "--delay"}

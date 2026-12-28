@@ -372,6 +372,8 @@ def main(argv: list[str] | None = None) -> None:
     cloudtools.add_parsers(sub)            # chocoscan cloud-recon / cloud-whoami / cloud-pacu
     from chocoscan import osinttools
     osinttools.add_parsers(sub)            # chocoscan osint-mail (MX / SPF / DMARC)
+    from chocoscan import sitewords
+    sitewords.add_parsers(sub)             # chocoscan site-words (mots propres au site, pour la wordlist sur mesure)
     from chocoscan import cracktools
     cracktools.add_parsers(sub)            # chocoscan crack-file / crack-hash (ssh2john, zip2john, keepass2john + john)
     from chocoscan import kerberos_clock
