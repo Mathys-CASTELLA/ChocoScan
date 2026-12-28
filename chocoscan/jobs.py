@@ -454,13 +454,19 @@ class JobManager:
         final = job.status if job.status == "cancelled" else "done" if job.returncode == 0 else "failed"
         self._procs.pop(job.id, None)
 
+        await self._settle(ws, tool, job, log_path, out_base, final)
+        # (l'événement « fini » est levé par _pump, après le parseur : l'étape suivante voit les résultats)
+
+    async def _settle(self, ws, tool, job, log_path: Path, out_base: Path, final: str) -> None:
+        """Range les résultats d'un job fini, puis l'annonce."""
         # Dans un thread : sur une grosse fiche, l'analyse figerait l'interface et les autres consoles
         try:
             found, counts = await asyncio.to_thread(self._analyse, ws, tool, job, log_path, out_base)
         finally:
             job.status = final      # « terminé » ne s'annonce qu'une fois les résultats rangés
         # Recherche des CVE du NVD : après nmap, ou quand une appli web (Langflow, Grafana…) a une version
-        if self.after_scan is not None and (tool.parser == "nmap" or counts.get("webapps")):
+        if self.after_scan is not None and (
+                tool.parser == "nmap" or counts.get("webapps") or tool.parser == "import" and counts.get("services")):
             try:
                 self.after_scan(ws)
             except Exception:
@@ -472,7 +478,22 @@ class JobManager:
             pass                           # le journal ne doit jamais bloquer la fin d'un job
         self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
-        # (l'événement « fini » est levé par _pump, après le parseur : l'étape suivante voit les résultats)
+
+    async def import_result(self, ws: Workspace, text: str, filename: str = "") -> Job:
+        """Un résultat obtenu ailleurs devient un job terminé, lu comme les autres (voir importer.py)."""
+        from chocoscan import importer
+        kinds = await asyncio.to_thread(importer.detect, text)
+        tool = importer.tool_for(kinds)
+        out_base = self.new_out_base(ws, tool)
+        now = time.time()
+        job = Job(id=out_base.name, workspace=ws.name, tool=tool.id, tool_name=tool.name, returncode=0,
+                  argv=importer.command(text, kinds, filename), started=now, ended=now)
+        log_path = Path(f"{out_base}.log")
+        first = f"$ {job.command}\n"                    # déjà en tête d'un texte copié avec sa commande
+        log_path.write_text(first + text.removeprefix(first), encoding="utf-8")
+        self.jobs[job.id] = job
+        await self._settle(ws, tool, job, log_path, out_base, "done")
+        return job
 
     async def _note(self, ws, default, write):
         """Écrit dans le journal pendant que le shell tourne. Un souci de journal ne coupe jamais la console."""
@@ -545,6 +566,7 @@ class JobManager:
                     counts["logins"] = logins.merge(st, result.logins) if result.logins else []
                     counts["users"] = merge_users(st, result.users)
                     counts["hosts"] = merge_hostnames(st, result.hostnames)
+                    counts["services"] = len(result.services)
                     counts["webapps"] = merge_webapps(st, result.webapps) if result.webapps else 0
                     counts["subs"] = merge_subdomains(st, result.subdomains)
                     for cap in result.captures:     # une capture par site : la plus récente
@@ -630,6 +652,11 @@ class JobManager:
                 elif tool.parser in ("snmp", "showmount", "mongo", "rsync", "docker", "kubelet", "k8s", "etcd"):
                     job.parsed = (f"{len(result.findings)} résultat(s)" if result.findings else "rien à relever") + (
                         f", {counts['creds']} identifiant(s)" if counts["creds"] else "")
+                elif tool.parser == "import":
+                    n = {"service(s)": len(result.services), "résultat(s)": len(result.findings),
+                         "utilisateur(s)": counts["users"], "identifiant(s)": counts["creds"],
+                         "accès": len(counts["logins"]), "nom(s) d'hôte": counts["hosts"]}
+                    job.parsed = ", ".join(f"{v} {k}" for k, v in n.items() if v) or "rien de nouveau"
                 elif tool.parser == "pistes":
                     n = sum(f.severity in ("medium", "high") for f in result.findings)
                     job.parsed = (f"{n} piste(s)" if n else "rien de caché trouvé") + (

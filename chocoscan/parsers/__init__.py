@@ -52,7 +52,7 @@ def get_parser(name: str):
                                    hashes, hydra, johncrack, nmap, osint, pistes, responder, searchsploit, secretsdump,
                                    users, webapps, wifi, wpscan)
     from chocoscan.parsers import defaultcreds
-    from chocoscan import logins
+    from chocoscan import importer, logins
     return {**ad.PARSERS, **netenum.PARSERS, **bounty.PARSERS, **wifi.PARSERS, **cloud.PARSERS, **osint.PARSERS, **webenum.PARSERS, "nmap": nmap.parse, "ffuf": ffuf.parse, "searchsploit": searchsploit.parse,
             "cvecheck": cvecheck.parse, "hashes": hashes.parse, "secretsdump": secretsdump.parse,
             "hashcat": hashcat.parse, "users": users.parse, "whatweb": webapps.parse_whatweb,
@@ -61,4 +61,4 @@ def get_parser(name: str):
             "responder": responder.parse,
             "wpscan": wpscan.parse, "dns": dns.parse, "gpp": gpp.parse, "pistes": pistes.parse, "hydra": hydra.parse,
             "logins": lambda base, console, state: ParseResult(logins=logins.parse(console)),
-            "defaultcreds": defaultcreds.parse}[name]
+            "defaultcreds": defaultcreds.parse, importer.TOOL_ID: importer.parse}[name]

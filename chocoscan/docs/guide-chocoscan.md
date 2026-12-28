@@ -47,6 +47,7 @@ La console à droite affiche la sortie en direct, en couleurs. Clique sur un job
 
 - [ ] Filtrer >> Texte simple, ou /regex/ (ex. /\b(200|301)\b/). « Inverser » cache ce qui correspond, « Copier » copie les lignes affichées.
 - [ ] Garder l'essentiel >> « Importants » ne montre que les lignes utiles de l'outil (ports ouverts, [+], VULNERABLE, mots de passe…). Sur linpeas/winPEAS : les vecteurs à 95 % (rouge sur jaune) d'abord, puis les lignes rouges.
+- [ ] Importer un résultat >> Une commande lancée dans ton propre terminal ? « 📥 Importer », au-dessus des jobs : colle sa sortie ou dépose son fichier. L'outil est reconnu, tu relis, puis « Ranger dans la fiche ». {auto: import}
 - [ ] Trier les résultats >> Les tableaux de résultats (ffuf, searchsploit, CVE…) se trient par colonne et se filtrent par source et par statut.
 - [ ] Vérifier une CVE >> Les CVE sont recherchées sur le NVD après chaque scan, pour la version exacte ; seules celles avec un exploit public ou exploitées (🔥) sont « probables ». « Vérifier » lance une preuve sans danger : la CVE passe en « confirmé » ou « écarté ». Le lien ouvre la fiche NVD.
 - [ ] Rejouer une requête >> Le Repeater HTTP (bouton « 🔁 Repeater ») envoie une requête à la main, dans le scope, et garde chaque envoi dans un historique rejouable. « Coller une requête brute » importe une requête copiée depuis Burp ou le navigateur.

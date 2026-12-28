@@ -10,13 +10,13 @@ import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from chocoscan import (cloud, defaultcreds, explain, fuzzext, osint, pivot as pivot_mod, ratelimit, shells as shells_mod, wifi,
+from chocoscan import (cloud, defaultcreds, explain, fuzzext, importer, osint, pivot as pivot_mod, ratelimit, shells as shells_mod, wifi,
                        wordlists)
-from chocoscan.jobs import clean_log, job_env, StopRefused
+from chocoscan.jobs import clean_log, job_env, StopRefused, strip_ansi
 from chocoscan.registry import AUTO_VARS, build_argv, load_registry, mode_args, quiet, selected_options, Tool
 from chocoscan.revshells import detect_lhost
 from chocoscan.routes.context import Context
@@ -289,6 +289,29 @@ def register(app: FastAPI, ctx: Context) -> None:
         except StopRefused as e:
             raise HTTPException(409, str(e))
         return {"ok": True}
+
+    @app.post("/api/workspaces/{name}/import", dependencies=[api])
+    async def import_result(name: str, request: Request, preview: bool = False, filename: str = ""):
+        """Résultat obtenu hors de ChocoScan : fichier d'un outil ou sortie de terminal. `preview` : dit ce qui
+        est reconnu, sans rien ranger."""
+        ws = ws_or_404(name)
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > importer.MAX_IMPORT:
+                raise HTTPException(413, f"Trop gros ({importer.MAX_IMPORT // 1024 ** 2} Mo au plus)")
+        utf16 = data[:2] in (b"\xff\xfe", b"\xfe\xff")                 # « > fichier.txt » dans PowerShell
+        text = strip_ansi(bytes(data).decode("utf-16" if utf16 else "utf-8-sig", errors="replace"))
+        text = text.replace("\r\n", "\n").replace("\r", "\n")             # barre de progression réécrite sur place
+        if not text.strip() or "\x00" in text:
+            raise HTTPException(400, "Fichier vide ou binaire : il faut un fichier texte, XML ou JSON")
+        found = await asyncio.to_thread(importer.preview, text, ws.load())
+        if preview:
+            return found
+        if not found["found"]:
+            raise HTTPException(400, "Rien à ranger dans ce texte")
+        job = await jobs.import_result(ws, text, re.sub(r"[^\w. -]", "_", filename)[:80])
+        return {**found, "job": job.to_dict()}
 
     # Utilisé par d'autres fichiers de routes
     ctx.docs_dir = docs_dir

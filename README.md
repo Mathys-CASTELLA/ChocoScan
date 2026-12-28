@@ -316,6 +316,14 @@ page du programme dans **📥 Importer le scope**, puis lance « Recon bug bount
 À gauche, les **onglets** ; à droite, la liste des **jobs** et la **console** du job sélectionné.
 Trop de jobs ? **✕** en masque un (même en cours : il continue), **Masquer les terminés** vide la liste
 d'un coup, et **Voir les masqués** les retrouve. Rien n'est supprimé.
+
+**📥 Importer un résultat.** Une commande lancée dans ton propre terminal, ou un fichier reçu d'un coéquipier ? Le bouton
+**📥 Importer**, au-dessus des jobs, lit une sortie collée ou un fichier déposé (10 Mo au plus). ChocoScan reconnaît nmap
+(`-oX`, `-oN`, `-oG` ou le terminal), ffuf, gobuster, feroxbuster, nikto, WhatWeb, WPScan, nuclei, httpx, NetExec, hydra,
+kerbrute, enum4linux-ng, secretsdump, Responder, les hashes Kerberos, dig, SNMP et showmount, même plusieurs à la suite dans le même texte.
+Il montre d'abord ce qu'il a trouvé ; **Ranger dans la fiche** en fait un job comme les autres : ports, pages, utilisateurs et mots de
+passe vont dans la fiche, et la recherche de CVE part toute seule. Une machine hors du scope de la cible est laissée de côté.
+
 Chaque onglet a sa pose de Noctali shiny.
 
 Pour rester lisible, un onglet montre d'abord ce qui sert tout de suite. Le reste est replié et s'ouvre
@@ -1480,6 +1488,7 @@ chocoscan/
 ├── osint.py        scope OSINT, identifiants, SPF/DMARC, infrastructure, métadonnées
 ├── osinttools.py   chocoscan osint-mail | osint-ip | osint-meta
 ├── sitewords.py    mots propres au site de la cible, pour la wordlist sur mesure (chocoscan site-words)
+├── importer.py     résultat obtenu ailleurs (fichier ou terminal collé) : outil reconnu, rangé comme un job
 ├── cloud.py        scope cloud, « Qui suis-je », buckets, tenants
 ├── cloudtools.py   chocoscan cloud-recon | cloud-whoami | cloud-pacu
 ├── wifi.py         scope Wi-Fi, réseaux, captures (wifitools.py : chocoscan wifi-pmkid)

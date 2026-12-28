@@ -19,6 +19,7 @@ function renderJobs() {
   if (!masked.length) JOBS.showHidden = false;
   const shown = JOBS.showHidden ? S.jobs : S.jobs.filter((j) => !j.hidden);
   $("#jobs-tools").replaceChildren(...[
+    S.ws ? h("button", { class: "ghost small", title: "Ranger le résultat d'une commande lancée ailleurs : fichier ou sortie de terminal", onclick: importDialog }, "📥 Importer") : null,
     ended.length ? h("button", { class: "ghost small", title: "Retire de la liste tous les jobs finis. Leur sortie et leurs résultats sont gardés.",
       onclick: () => hideJobs(ended.map((j) => j.id)) }, `Masquer les terminés (${ended.length})`) : null,
     masked.length ? h("button", { class: "ghost small", onclick: () => { JOBS.showHidden = !JOBS.showHidden; renderJobs(); } },
