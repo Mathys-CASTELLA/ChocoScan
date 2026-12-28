@@ -172,7 +172,7 @@ function render({ keep = false } = {}) {
   if (pbs.length) $("#phase-actions").append(h("div", { class: "pb-grid" }, pbs.map(playbookCard)));
   if (pbs.length && QUIET.has(S.state.mode))
     $("#phase-actions").append(h("p", { class: "muted small" }, `${MODE_BTN[S.state.mode]} : les playbooks tournent lentement et sautent les outils bruyants (nmap vuln, nikto, hydra…).`));
-  if (S.phase === "exploits") $("#extra").append(findingsBlock(["manuel", "nuclei", "cve", "searchsploit", "nmap"]), accessPlanPanel(), exploitsPanel(),
+  if (S.phase === "exploits") $("#extra").append(findingsBlock(["manuel", "nuclei", "dalfox", "cve", "searchsploit", "nmap"]), accessPlanPanel(), exploitsPanel(),
     foldPanel("placard", "🗄️ Placard à CVE", "Chercher un PoC sur GitHub, ou ranger le tien", placardPanel),
     foldPanel("scripts", "🧪 Atelier Scripts / PoC", "Écrire, modifier et lancer un script", scriptsBlock));
   const nCve = S.state.findings.filter((f) => f.source === "cve" && (f.confidence === "probable" || f.confidence === "confirmé")).length;

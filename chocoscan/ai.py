@@ -323,7 +323,7 @@ def context(st, dash: dict | None = None) -> str:
     return "\n".join(L)
 
 
-SOURCE_RANK = {"manuel": 0, "ab": 0, "verif": 0, "takeover": 1, "cve": 1, "js": 2, "nuclei": 2, "arjun": 3,
+SOURCE_RANK = {"manuel": 0, "ab": 0, "verif": 0, "takeover": 1, "cve": 1, "js": 2, "nuclei": 2, "dalfox": 1, "arjun": 3,
                "searchsploit": 3, "urls": 4, "nmap": 5, "nikto": 5,
                "ffuf": 6, "gobuster": 6, "feroxbuster": 6, "httpx": 7}
 SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}

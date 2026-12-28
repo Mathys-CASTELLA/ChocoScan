@@ -91,7 +91,7 @@ function cveDetails(f) {
 const EDB_RE = /exploit-db\.com\/(?:exploits|download)\/(\d{1,7})|\bEDB-(\d{1,7})\b/g;
 const edbIds = (f) => [...new Set([...`${f.exploit || ""} ${f.url || ""} ${f.detail || ""}`.matchAll(EDB_RE)].map((m) => m[1] || m[2]))];
 
-const BOUNTY_SOURCES = new Set(["manuel", "nuclei", "urls", "arjun", "takeover", "js", "ab", "verif", "upload", "graphql"]);
+const BOUNTY_SOURCES = new Set(["manuel", "nuclei", "dalfox", "urls", "arjun", "takeover", "js", "ab", "verif", "upload", "graphql"]);
 
 // ── Preuves liées ───────────────────────────────────────────────────────────
 
