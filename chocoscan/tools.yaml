@@ -377,6 +377,20 @@ tools:
       - '^\[\+\]'
       - '^\[!\]'
 
+  - id: site-words
+    name: Mots du site de la cible
+    phase: osint
+    cmd: chocoscan site-words --dir {ws_dir} {options} {mode} {header}
+    help: "Lit quelques pages des sites de la cible et garde les mots qui leur sont propres (projet, produit, équipe), sans les mots courants. Ils se mettent ensuite d'un clic dans « Mots-clés → mots de passe »."
+    options:
+      - {id: insecure, label: "Ignorer les certificats invalides (-k)", args: "-k", default: true}
+      - {id: more, label: "Lire jusqu'à 50 pages par site (--pages 50)", args: "--pages 50"}
+    modes:
+      ctf: "--delay 0"
+      reel: "--delay 1"
+    highlight:
+      - '^\[\+\]'
+
   - id: osint-crosslinked
     name: Employés sur LinkedIn (CrossLinked)
     phase: osint

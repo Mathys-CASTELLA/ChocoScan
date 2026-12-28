@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from chocoscan import osint
+from chocoscan import osint, sitewords
 from chocoscan.routes.context import Context
 
 
@@ -39,7 +39,7 @@ def register(app: FastAPI, ctx: Context) -> None:
                 "mail": list(st.osint_mail.values()), "formats": osint.FORMATS,
                 "infra": sorted(st.osint_infra.values(), key=lambda h: (h.get("private", False), h.get("country", ""), h.get("ip", ""))),
                 "countries": osint.country_summary({k: v for k, v in st.osint_infra.items() if not v.get("private")}),
-                "names": st.osint_names, "meta": st.osint_meta, "docs_dir": ctx.docs_dir(ws),
+                "names": st.osint_names, "site_words": sitewords.read_words(ws), "meta": st.osint_meta, "docs_dir": ctx.docs_dir(ws),
                 "defaults": {**ctx.osint_defaults(st), "docs_dir": ctx.docs_dir(ws)}}
 
     @app.post("/api/workspaces/{name}/osint/users", dependencies=[api])

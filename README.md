@@ -461,7 +461,8 @@ cible compte aussi.
 
 Les panneaux de l'onglet : **Noms → identifiants** (colle ou récupère les noms trouvés, choisis le
 format, les logins sans accents partent dans la liste d'utilisateurs de l'AD), **Mots-clés → mots
-de passe** (nom de la box/société, employés trouvés : des mots de passe candidats, capitalisé,
+de passe** (nom de la box/société, employés trouvés, et d'un clic les mots propres au site de la cible, lus par
+`chocoscan site-words`, ou les utilisateurs déjà trouvés : des mots de passe candidats, capitalisé,
 `+123`, `+année en cours`, proposés ensuite dans le sélecteur de wordlist des outils de spray comme
 NetExec ou hydra), **Infrastructure** (drapeaux, résumé par pays, lien carte, IP derrière un CDN
 signalée), **Messagerie**, **Métadonnées**, **Google dorks** et **Sites OSINT** (bgp.he.net,
@@ -1478,6 +1479,7 @@ chocoscan/
 ├── logins.py, defaultcreds.py   où un identifiant marche (NetExec, hydra) ; mots de passe par défaut
 ├── osint.py        scope OSINT, identifiants, SPF/DMARC, infrastructure, métadonnées
 ├── osinttools.py   chocoscan osint-mail | osint-ip | osint-meta
+├── sitewords.py    mots propres au site de la cible, pour la wordlist sur mesure (chocoscan site-words)
 ├── cloud.py        scope cloud, « Qui suis-je », buckets, tenants
 ├── cloudtools.py   chocoscan cloud-recon | cloud-whoami | cloud-pacu
 ├── wifi.py         scope Wi-Fi, réseaux, captures (wifitools.py : chocoscan wifi-pmkid)

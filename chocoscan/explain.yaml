@@ -140,6 +140,7 @@ chocoscan:
   "osint-ip": "pays, fournisseur et ports publics des adresses IP"
   "osint-meta": "lit les métadonnées des documents (auteurs, logiciels)"
   "names-scrape": "relève les noms de personnes sur une page"
+  "site-words": "relève les mots propres aux sites de la cible, pour la wordlist sur mesure"
   "webver": "lit la version des applis web trouvées, pour chercher leurs CVE"
   "js": "analyse les fichiers JavaScript du site (routes, secrets)"
   "burp": "envoie les URLs connues dans Burp"

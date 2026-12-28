@@ -73,12 +73,28 @@ function osintUsersPanel(o) {
     ta, h("div", { class: "row" }, h("label", {}, "Format ", sel), h("button", { class: "small", onclick: go }, "Générer et ajouter")));
 }
 
+// Comptes créés par le système : ils ne disent rien de la cible
+const SYSTEM_USERS = new Set(["administrator", "administrateur", "admin", "guest", "krbtgt", "defaultaccount", "root", "anonymous", "nobody", "www", "data", "daemon", "user", "test"]);
+
+// « svc_backup », « jean.dupont » -> backup, jean, dupont
+function userWords() {
+  const all = [...(S.state.users || []).map((u) => u.name), ...(S.state.creds || []).map((c) => c.user)];
+  const parts = all.flatMap((u) => String(u || "").split("@")[0].split("\\").pop().toLowerCase().split(/[^\p{L}\p{N}]+/u));
+  return [...new Set(parts)].filter((w) => w.length >= 4 && !SYSTEM_USERS.has(w) && !/^\d+$/.test(w));
+}
+
 function osintPasswordsPanel(o) {
   const kw = h("textarea", { rows: 2, placeholder: "nom de la box ou de la société, projet…" });
   kw.value = [S.state.name, S.state.domain].filter(Boolean).join("\n");
   const names = h("textarea", { rows: 3, placeholder: "Jean Dupont\nMarie-Claire Martin" });
   const found = o.names || [];
   const fill = () => { names.value = found.map((n) => n.name).join("\n"); };
+  const site = o.site_words || [], people = userWords();
+  // Complète ce qui est déjà écrit, sans doublon ni dépasser ce que le serveur accepte
+  const add = (words) => {
+    const lines = kw.value.split("\n").map((x) => x.trim()).filter(Boolean);
+    kw.value = [...new Set([...lines, ...words])].slice(0, 200).join("\n"); kw.rows = 8;
+  };
   const go = async () => {
     const keywords = kw.value.split("\n").map((x) => x.trim()).filter(Boolean);
     const list = names.value.split("\n").map((x) => x.trim()).filter(Boolean);
@@ -89,8 +105,11 @@ function osintPasswordsPanel(o) {
     } catch (e) { toast(e.message, true); }
   };
   return h("div", { class: "panel" }, h("h3", {}, "Mots-clés → mots de passe"),
-    found.length ? h("div", { class: "row left" },
-      h("button", { class: "small ghost", onclick: fill }, "Mettre les noms trouvés")) : null,
+    h("div", { class: "row left wrap" },
+      S.state.urls.length ? h("button", { class: "small ghost", onclick: () => wifiRun("site-words") }, site.length ? "Relire le site" : "Lire les mots du site") : null,
+      site.length ? h("button", { class: "small ghost", onclick: () => add(site) }, `Mettre les ${site.length} mots du site`) : null,
+      people.length ? h("button", { class: "small ghost", onclick: () => add(people) }, `Mettre les utilisateurs trouvés (${people.length})`) : null,
+      found.length ? h("button", { class: "small ghost", onclick: fill }, "Mettre les noms trouvés") : null),
     h("p", { class: "muted small" }, "Nom de la box/société, projet, employés trouvés : ChocoScan en tire des mots de passe candidats (capitalisé, +123, +année…), proposés ensuite dans le sélecteur de wordlist des outils de spray (nxc, hydra). Une proposition, pas des identifiants confirmés."),
     h("label", {}, "Mots-clés", kw), h("label", {}, "Noms (optionnel)", names),
     h("div", { class: "row" }, h("button", { class: "small", onclick: go }, "Générer"),
