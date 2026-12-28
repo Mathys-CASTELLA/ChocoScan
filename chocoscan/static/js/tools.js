@@ -12,6 +12,7 @@ function toolCard(t) {
     t.via_wsl ? h("span", { class: "badge", title: "Pas de version Windows : ChocoScan le lance dans Kali (WSL2)" }, "via Kali") : null].filter(Boolean);
   return h("div", { class: "card tool" + (t.installed ? "" : " missing") },
     h("div", { class: "card-head" }, h("strong", {}, t.name),
+      t.custom ? null : h("button", { class: "ghost small", title: "À quoi sert cet outil, quand l'utiliser et quoi lire", "aria-label": `Guide : ${t.name}`, onclick: () => guideDialog(t) }, "?"),
       t.custom ? h("button", { class: "ghost small", title: "Modifier", onclick: () => toolDialog(t) }, "✎") : null,
       t.custom ? h("button", { class: "ghost small", title: "Supprimer", onclick: () => deleteTool(t) }, "✕") : null,
       t.installed || !(t.install_methods || []).length
