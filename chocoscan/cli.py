@@ -382,6 +382,8 @@ def main(argv: list[str] | None = None) -> None:
     rsynctools.add_parsers(sub)            # chocoscan rsync-grab (copie un module rsync dans loot/)
     from chocoscan import docsecrets
     docsecrets.add_parsers(sub)            # chocoscan secrets (mots de passe dans un dossier : texte, Word, PDF…)
+    from chocoscan import filescan
+    filescan.add_parsers(sub)              # chocoscan file-scan (capture, image, programme, archive : lu, jamais exécuté)
     from chocoscan import ssrf
     ssrf.add_parsers(sub)                  # chocoscan ssrf-listen (écoute SSRF / injections aveugles)
     from chocoscan import defaultcreds

@@ -168,10 +168,13 @@ def _printable(data: bytes) -> bool:
 
 def find_flags(data: bytes) -> list[str]:
     """Flags en clair, ou cachés par un encodage simple : UTF-16, base64, hexadécimal, ROT13, texte à l'envers."""
-    found = [m[0] for m in FLAG.finditer(data)]
+    def search(text: bytes) -> list[bytes]:
+        return [f for f in FLAG.findall(text) if not f.startswith(b"rm{")]      # « \rm{…} » en LaTeX
+
+    found = search(data)
     small = data[:20 * 1024 * 1024]
     for m in _FLAG_16.finditer(small):
-        found += FLAG.findall(m[0][::2])
+        found += search(m[0][::2])
     for m in _B64.finditer(small[:5 * 1024 * 1024]):
         raw = m[0].rstrip(b"=").replace(b"-", b"+").replace(b"_", b"/")
         for _ in range(3):                                       # base64 de base64
@@ -180,12 +183,12 @@ def find_flags(data: bytes) -> list[str]:
             except (binascii.Error, ValueError):
                 break
             if b"{" in raw:
-                found += FLAG.findall(raw)
+                found += search(raw)
             raw = raw.strip().rstrip(b"=")
     for m in _HEX.finditer(small[:5 * 1024 * 1024]):
-        found += FLAG.findall(binascii.unhexlify(m[0]))
+        found += search(binascii.unhexlify(m[0]))
     if b"{" in small and b"}" in small:
-        found += FLAG.findall(small[::-1])
+        found += search(small[::-1])
         turned = codecs.encode(small.decode("latin-1"), "rot13").encode("latin-1")
         found += [f for f in FLAG.findall(turned) if not f.lower().startswith(b"rm{")]      # « ez{ » : trop courant en ROT13
     return list(dict.fromkeys(f.decode("latin-1") for f in found))
@@ -200,7 +203,7 @@ _WANTED = [
     ("chemin", re.compile(r"^(?:/home/|/root/|/etc/|/opt/|/var/|/tmp/|C:\\Users\\)[\w./\\\-]{3,}")),
 ]
 _NOISE = re.compile(r"(?i)w3\.org|schemas\.|xmlns|gnu\.org|openssl|\.debug|GCC|_ZN|crtstuff|bugs\.|mozilla\.org/MPL|digicert|verisign|"
-                    r"microsoft\.com|sectigo|apache\.org")
+                    r"microsoft\.com|sectigo|apache\.org|dynamic.string|string.token")
 
 
 def interesting_strings(data: bytes, limit: int = 12) -> dict[str, list[str]]:
@@ -219,7 +222,8 @@ def interesting_strings(data: bytes, limit: int = 12) -> dict[str, list[str]]:
 
 def text_secrets(rep: Report, text: str) -> None:
     for user, secret, kind in docsecrets.scan_text(text)[:docsecrets.MAX_HITS]:
-        rep.secret(user, secret, kind)
+        if not re.match(r"[)\]};,]", secret):                     # suite d'une ligne de code, pas une valeur
+            rep.secret(user, secret, kind)
     rep.hosts |= docsecrets.hostnames(text)
 
 

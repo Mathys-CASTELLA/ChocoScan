@@ -933,6 +933,21 @@ et **Lancer** envoie dans le shell la commande qui l'encode en base64. La cible 
 marqueurs ; **Récupérer depuis la console** le décode et le range dans `loot/` du workspace (`base64` suffit
 côté Linux, PowerShell côté Windows). Pour des fichiers de quelques Mo au plus : tout passe par la console.
 
+**Analyser un fichier.** Au même endroit, dépose un fichier de ta machine (capture, image ou programme d'un challenge
+Root-Me ou HTB) ou prends un fichier déjà rapatrié, puis clique sur **Analyser**. ChocoScan reconnaît son type par son
+contenu et le lit sans jamais l'exécuter :
+
+| Fichier | Ce qui en sort |
+|---|---|
+| Capture réseau (`.pcap`, `.pcapng`) | mots de passe en clair (FTP, Telnet, HTTP, POP3, IMAP, SMTP, SNMP), hashes NetNTLM, fichiers transférés en HTTP et FTP, noms DNS |
+| Image ou son | métadonnées, données ajoutées après la fin, texte ou fichier dans les bits faibles (PNG 8 bits, BMP), hauteur truquée d'un PNG, fichier caché par `steghide` sans mot de passe |
+| Programme (ELF, PE) | NX, PIE, canari, RELRO, ASLR, DEP, fonctions dangereuses, chaînes intéressantes, UPX, PyInstaller, .NET |
+| Archive, base SQLite, document, texte | contenu, mots de passe et hashes |
+
+Les flags sont cherchés partout, même en base64, en hexadécimal, en ROT13 ou à l'envers. Les identifiants vont dans
+**Identifiants**, les fichiers extraits dans `loot/extraits/`. Pour une image de disque, une copie de mémoire ou un APK,
+il te donne la commande de l'outil adapté. Le trafic chiffré (HTTPS, SSH) n'est pas déchiffré.
+
 **Déchiffrer un profil Firefox** (mêmes onglets) : une fois `key4.db` + `logins.json` (profil récent) ou
 `key3.db` + `signons.sqlite` (vieux profil) rapatriés par le bouton ci-dessus, le panneau les repère tout
 seul par leur contenu (même renommés en double) et affiche les identifiants en clair, sans passer par un
@@ -1490,6 +1505,7 @@ chocoscan/
 ├── filecrack.py, cracktools.py  cassage de fichiers protégés : détection, ssh2john/zip2john/keepass2john/
 │                   office2john/pdf2john/luks2john/veracrypt2john (--kind) + john
 │                   (chocoscan crack-file | crack-hash | firefox-crack)
+├── filescan.py, pcap.py  analyse d'un fichier sans l'exécuter : capture, image, programme, archive (chocoscan file-scan)
 ├── nsscrypt.py     déchiffrement d'un profil Firefox (key4.db/key3.db) en pur Python, sans firefox_decrypt
 ├── kdbx.py         ouverture d'une base KeePass (.kdbx, KDBX 3.1 et 4) une fois son mot de passe maître connu
 ├── chromedecrypt.py  déchiffrement Chrome/Chromium/Edge/Brave (Login Data), cas Linux sans trousseau

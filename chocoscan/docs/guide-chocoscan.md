@@ -63,6 +63,7 @@ L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réut
 - [ ] Récolter les utilisateurs >> kerbrute, rpcclient, nxc --users / --rid-brute et enum4linux-ng remplissent « Utilisateurs trouvés ». Les descriptions qui parlent de mot de passe sont signalées en jaune. {auto: rpcclient,kerbrute-users,nxc-users,enum4linux}
 - [ ] Utiliser users.txt >> Toujours à jour, et utilisé par défaut par l'AS-REP roasting et les sprays. Bouton « Copier le chemin » pour tes propres commandes.
 - [ ] Casser un hash >> Les hashes AS-REP, Kerberoast et NTLM (secretsdump) arrivent tout seuls. « Casser » lance hashcat avec le bon mode, et le mot de passe trouvé devient un nouvel identifiant. {auto: hashcat}
+- [ ] Analyser un fichier >> Accès initial, « Rapatrier un fichier » : dépose une capture, une image ou un programme, puis « Analyser ». Mots de passe, flags et fichiers cachés remontent tout seuls. {auto: file-scan}
 - [ ] Réutiliser partout >> Le playbook « Réutiliser les identifiants » (Accès initial) teste l'identifiant sur chaque service ouvert avec nxc. {auto: nxc-auth}
 
 ## 7. Shells

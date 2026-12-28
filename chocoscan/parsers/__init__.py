@@ -49,7 +49,7 @@ def output(console: str) -> str:
 def get_parser(name: str):
     from chocoscan.parsers import ad, badsecrets, netenum, webenum
     from chocoscan.parsers import (bounty, cloud, cvecheck, dns, ffuf, filecrack, firefoxcrack, gpp, hashcat,
-                                   hashes, hydra, johncrack, nmap, osint, responder, searchsploit, secretsdump,
+                                   hashes, hydra, johncrack, nmap, osint, pistes, responder, searchsploit, secretsdump,
                                    users, webapps, wifi, wpscan)
     from chocoscan.parsers import defaultcreds
     from chocoscan import logins
@@ -59,6 +59,6 @@ def get_parser(name: str):
             "webver": webapps.parse_webver, "badsecrets": badsecrets.parse,
             "filecrack": filecrack.parse, "johncrack": johncrack.parse, "firefoxcrack": firefoxcrack.parse,
             "responder": responder.parse,
-            "wpscan": wpscan.parse, "dns": dns.parse, "gpp": gpp.parse, "hydra": hydra.parse,
+            "wpscan": wpscan.parse, "dns": dns.parse, "gpp": gpp.parse, "pistes": pistes.parse, "hydra": hydra.parse,
             "logins": lambda base, console, state: ParseResult(logins=logins.parse(console)),
             "defaultcreds": defaultcreds.parse}[name]

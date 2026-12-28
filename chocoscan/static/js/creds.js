@@ -70,6 +70,12 @@ function crackLoot(f) {
   if (!tool.installed) toast("john n'est pas installé : la commande reste copiable", true);
   runDialog(tool, { loot_file: f.path });
 }
+
+function scanLoot(f) {
+  const tool = S.reg.tools.find((t) => t.id === "file-scan");
+  if (!tool) return toast("Outil file-scan introuvable", true);
+  runDialog(tool, { loot_file: f.path });
+}
 const CR = { edit: null, show: new Set() };
 
 async function saveCred(body) {

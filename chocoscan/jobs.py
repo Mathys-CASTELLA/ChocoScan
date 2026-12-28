@@ -630,6 +630,10 @@ class JobManager:
                 elif tool.parser in ("snmp", "showmount", "mongo", "rsync", "docker", "kubelet", "k8s", "etcd"):
                     job.parsed = (f"{len(result.findings)} résultat(s)" if result.findings else "rien à relever") + (
                         f", {counts['creds']} identifiant(s)" if counts["creds"] else "")
+                elif tool.parser == "pistes":
+                    n = sum(f.severity in ("medium", "high") for f in result.findings)
+                    job.parsed = (f"{n} piste(s)" if n else "rien de caché trouvé") + (
+                        f", {counts['creds']} nouvel(s) identifiant(s)" if counts["creds"] else "")
                 elif tool.parser == "logins":
                     opened = counts["logins"]
                     job.parsed = ("ça marche : " + ", ".join(opened[:5]) if opened else

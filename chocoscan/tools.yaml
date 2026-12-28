@@ -1886,6 +1886,16 @@ tools:
       - 'Status\.+: Cracked'
       - 'Recovered\.+: [1-9]'
 
+  - id: file-scan
+    name: Analyser un fichier
+    phase: access
+    rate: free
+    cmd: chocoscan file-scan --file {loot_file} --dir {ws_dir}
+    parser: pistes
+    help: "Dit ce qu'est un fichier et ce qu'il cache, sans l'exécuter. Capture réseau : mots de passe en clair, hashes, fichiers transférés. Image ou son : métadonnées, données ajoutées, bits faibles, steghide sans mot de passe. Programme : protections, fonctions dangereuses, chaînes. Archive, base, document : contenu et mots de passe. Le plus simple : bouton « Analyser » dans Rapatrier un fichier."
+    highlight:
+      - '^\[\+\]'
+
   - id: crack-file
     name: Casser un fichier protégé (John)
     phase: access

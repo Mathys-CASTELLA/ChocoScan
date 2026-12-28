@@ -21,13 +21,16 @@ from __future__ import annotations
 
 import base64
 import binascii
+import io
 import re
+import shutil
 from pathlib import Path
 
 from chocoscan.jobs import strip_ansi
 from chocoscan.workspace import file_shown_as, shown_name
 
 MAX_FILE = 16 * 1024 * 1024         # fichier décodé : au-delà, la console n'est pas le bon canal
+MAX_UPLOAD = 300 * 1024 * 1024      # fichier déposé depuis le navigateur
 MAX_TEXT = 64 * 1024 * 1024         # texte de console analysé d'un coup
 MAX_PATH = 1024
 
@@ -119,8 +122,7 @@ def loot_dir(ws) -> Path:
     return d
 
 
-def save(ws, name: str, data: bytes) -> Path:
-    """Écrit le fichier dans `loot/` du workspace, sans écraser un fichier déjà là."""
+def _free_path(ws, name: str) -> Path:
     d = loot_dir(ws)
     base = safe_name(name)
     target = d / base
@@ -130,7 +132,18 @@ def save(ws, name: str, data: bytes) -> Path:
             target = d / f"{stem}-{i}{suffix}"
             if not target.exists():
                 break
-    target.write_bytes(data)
+    return target
+
+
+def save(ws, name: str, data: bytes) -> Path:
+    """Écrit le fichier dans `loot/` du workspace, sans écraser un fichier déjà là."""
+    return save_stream(ws, name, io.BytesIO(data))
+
+
+def save_stream(ws, name: str, source) -> Path:
+    target = _free_path(ws, name)
+    with open(target, "wb") as f:
+        shutil.copyfileobj(source, f)
     target.chmod(0o600)              # butin : lisible seulement par toi
     return target
 

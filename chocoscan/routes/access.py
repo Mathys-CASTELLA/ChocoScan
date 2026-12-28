@@ -1,11 +1,13 @@
 """Accès initial : reverse shells, fichiers rapatriés."""
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
+import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -172,6 +174,23 @@ def register(app: FastAPI, ctx: Context) -> None:
     @app.get("/api/workspaces/{name}/loot", dependencies=[api])
     def loot_list(name: str):
         return {"files": loot_mod.listing(ws_or_404(name))}
+
+    @app.post("/api/workspaces/{name}/loot/upload", dependencies=[api], status_code=201)
+    async def loot_upload(name: str, request: Request, filename: str = Query(...)):
+        """Fichier déposé depuis ton navigateur (capture, image de challenge…) : rangé dans loot/."""
+        ws = ws_or_404(name)
+        with tempfile.TemporaryFile() as tmp:                # une grosse capture ne tient pas forcément en mémoire
+            size = 0
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > loot_mod.MAX_UPLOAD:
+                    raise HTTPException(413, f"Fichier trop lourd ({loot_mod.MAX_UPLOAD // 1024 ** 2} Mo au plus)")
+                tmp.write(chunk)
+            if not size:
+                raise HTTPException(400, "Fichier vide")
+            tmp.seek(0)
+            p = await asyncio.to_thread(loot_mod.save_stream, ws, filename, tmp)
+        return {"name": p.name, "size": size, "path": str(p)}
 
     @app.get("/api/workspaces/{name}/loot/file", dependencies=[api])
     def loot_file(name: str, file: str):
