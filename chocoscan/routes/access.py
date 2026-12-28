@@ -246,7 +246,7 @@ def register(app: FastAPI, ctx: Context) -> None:
 
     @app.post("/api/workspaces/{name}/keepass/open", dependencies=[api])
     def keepass_open(name: str, body: KeepassOpen):
-        """Ouvre une base .kdbx (KDBX4 seulement) déjà dans le butin et liste ses identifiants.
+        """Ouvre une base .kdbx (KDBX 3.1 ou 4) déjà dans le butin et liste ses identifiants.
         401 : mot de passe maître requis ou incorrect."""
         ws = ws_or_404(name)
         if len(body.password) > 1000:

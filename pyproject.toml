@@ -17,7 +17,7 @@ dependencies = [
   "rich>=13.0",
   # Déchiffrement NSS (profils Firefox rapatriés) : 3DES-CBC / AES-256-CBC, absents de la stdlib.
   "cryptography>=42",
-  # Ouverture des bases KeePass (.kdbx KDBX4) : KDF Argon2d/Argon2id, absent de cryptography.
+  # Ouverture des bases KeePass (.kdbx, KDBX 4) : KDF Argon2d/Argon2id, absent de cryptography.
   "argon2-cffi>=23.1",
 ]
 

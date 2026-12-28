@@ -403,9 +403,9 @@ function keepassBlock() {
 
   load();
   return h("div", { class: "panel" }, h("h3", {}, "Ouvrir une base KeePass"),
-    h("p", { class: "hint small" }, "Ouvre directement ici une base KeePass (.kdbx, format KDBX4) rapatriée dans le butin, une fois son "
+    h("p", { class: "hint small" }, "Ouvre directement ici une base KeePass (.kdbx, formats 3.1 et 4) rapatriée dans le butin, une fois son "
       + "mot de passe maître connu ou cassé : plus besoin de réinstaller KeePass. Identifiants trouvés ajoutés tout seuls. "
-      + "KDBX3.1 (vieux format), fichier de clé/compte Windows et flux Salsa20 ne sont pas gérés."),
+      + "Fichier de clé, compte Windows et chiffrement Twofish ne sont pas gérés."),
     body);
 }
 

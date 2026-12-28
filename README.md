@@ -908,9 +908,10 @@ Les identifiants trouvés sont ajoutés tout seuls aux Identifiants.
 **Ouvrir une base KeePass** (même onglet) : une fois un `.kdbx` rapatrié et son mot de passe maître
 connu ou cassé (bouton **Casser** dans Butin, `keepass2john` + john), le panneau l'ouvre directement et
 liste titre/utilisateur/mot de passe/URL de chaque entrée — pur Python (`cryptography` pour AES/ChaCha20,
-`argon2-cffi` pour le KDF Argon2d/Argon2id). Limité au format **KDBX4** (celui par défaut depuis KeePass
-2.35+) avec mot de passe maître seul : KDBX3.1 (vieux format), fichier de clé/compte Windows et flux
-interne Salsa20 ne sont pas gérés (réenregistre la base en KDBX4 avec KeePass/KeePassXC si besoin).
+`argon2-cffi` pour le KDF Argon2d/Argon2id). Les formats **KDBX 4** et **3.1** (celui que KeePass 2 écrit
+encore tant que la base ne demande pas Argon2) sont lus, avec le mot de passe maître seul : fichier de clé,
+compte Windows et chiffrement Twofish ne sont pas gérés. Les anciens mots de passe gardés par la base sont
+listés aussi, « (ancien) » au bout du titre.
 Les identifiants trouvés sont ajoutés tout seuls aux Identifiants.
 
 **Déchiffrer des mots de passe Chrome/Chromium/Edge/Brave** (même onglet) : une fois le fichier
@@ -1463,7 +1464,7 @@ chocoscan/
 │                   office2john/pdf2john/luks2john/veracrypt2john (--kind) + john
 │                   (chocoscan crack-file | crack-hash | firefox-crack)
 ├── nsscrypt.py     déchiffrement d'un profil Firefox (key4.db/key3.db) en pur Python, sans firefox_decrypt
-├── kdbx.py         ouverture d'une base KeePass (.kdbx, KDBX4) une fois son mot de passe maître connu
+├── kdbx.py         ouverture d'une base KeePass (.kdbx, KDBX 3.1 et 4) une fois son mot de passe maître connu
 ├── chromedecrypt.py  déchiffrement Chrome/Chromium/Edge/Brave (Login Data), cas Linux sans trousseau
 ├── codec.py        décodeur / encodeur
 ├── fuzzext.py      extensions de fuzzing selon la techno

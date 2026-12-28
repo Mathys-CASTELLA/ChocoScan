@@ -1,5 +1,5 @@
-"""Construit une vraie base KDBX4 de bout en bout (sans KeePass), pour valider kdbx.py par
-aller-retour : même approche que firefox_fixtures.py pour nsscrypt.py."""
+"""Construit une base KDBX4 de bout en bout (sans KeePass), pour essayer beaucoup de contenus.
+Elle réemploie kdbx.py : seules les vraies bases de fixtures/keepass.json prouvent le format."""
 from __future__ import annotations
 
 import gzip
@@ -115,4 +115,4 @@ def build_kdbx4(path: Path, password: str, entries: list[dict], *, kdf: str = "a
     header_hmac_key = kdbx._hmac_block_key(hmac_base, 0xFFFFFFFFFFFFFFFF)
     header_hmac = hmac_mod.new(header_hmac_key, raw_header, hashlib.sha256).digest()
 
-    path.write_bytes(raw_header + header_hmac + blocks)
+    path.write_bytes(raw_header + hashlib.sha256(raw_header).digest() + header_hmac + blocks)
