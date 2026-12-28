@@ -22,6 +22,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from chocoscan import filecrack
@@ -181,8 +182,17 @@ def cmd_firefox_crack(args) -> None:
     if kind not in ("key4", "key3"):
         sys.exit(f"{path.name} n'est pas reconnu comme key4.db ou key3.db")
     print(f"$ type détecté : {'key4.db (profil récent)' if kind == 'key4' else 'key3.db (vieux profil)'}", flush=True)
+    start = last = time.monotonic()
+
+    def progress(done: int) -> None:
+        nonlocal last
+        now = time.monotonic()
+        if now - last >= 10:
+            last = now
+            print(f"  {done} mots essayés ({done / (now - start):.0f}/s)", flush=True)
+
     try:
-        found = nsscrypt.crack_wordlist(path, wordlist)
+        found = nsscrypt.crack_wordlist(path, wordlist, progress)
     except nsscrypt.UnrecognizedProfile as e:
         sys.exit(str(e))
     if found is None:

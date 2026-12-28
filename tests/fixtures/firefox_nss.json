@@ -1,0 +1,96 @@
+{
+ "origine": "Fichiers écrits par la bibliothèque NSS de Mozilla (NSS_InitReadWrite + PK11SDR_Encrypt), pas par ChocoScan. Compressés (zlib) puis codés en base85. Identifiants inventés.",
+ "profils": {
+  "firefox-75": {
+   "nss": "3.98",
+   "password": "",
+   "key": [
+    "key4.db",
+    "c-rmVZ)_8F7zgm*_0MhHSW70P0-0Qi1O^kXch_rY7NIMh4CXfK78oGqx)!Y47_4QYDA>i!KnRIQ!V8TNfkX%|Ob}v(7!@Vqg~XVs`0oXYFEEOV7#Ri=@19%vZ4R;*zJdAu<ofiv-|v3Uo^hkub;<Sd6;0WEM%vKZ*JI=*l}%=Xz!pmqW6WhfJd6{E$BG0tJ{McizpKJG#7fKRSotr$v*kz2jq;gg-<H*t9b*6h003}L=`JbpS5*mx`FSJNo$1NsjU`6jC_b0Q67gtTTxyHfH^rsms5Cd5mRb{yk3|z5((-tR)ZW~<qCGCPG)u9T=7y%mSeulHw>Cv%@fyke&9o<IKPlA<OGSUIN?_Sd>CCp=mTq%2X>85+(tfg7KN&1$o_bOA`vbxnI-s-5$fh^ta;<&Yej}eL8E&qzc}aYgM3Ytv`~YdL5tNnc#cryxl4^7tsZ2LNL>yIvCdbrJs~cRRe?~w^+HG%5J(cOq^F!RDY79@`rjuZG%qjY(6~CKoF1Iz)$B%K1Dr3)%sS*iRzmyP4{DFY5x0g;CpXQlk)M*=8VEhvot#3)R)kubHKFsrGDCR@8avHEkg4R&P+KpJd5!$s5iD*^`SwXi#*a{IV)LOx?Ldp!aR7$oZRg@Kq_SexUhA8S3!xSSFYbhEOQxrR?F}ppxKgtz5r^*UdR;aQ<l@+S2P-TTGD^yvfwJNPuX{}0YRa&dltWL8!&FVC(+p|<zr^;bEGGa&icckxEk?q`Ct5DCXY{wu)Yh0rdjYhQL5tX7wF+|b&DjL<-sJ=$$Aw+9Kv^FH$BlcR85)AUxK8eH{?aYK!O%07m6`ra*)p#1>sm{|dPb0TdoiEe*GMz8e`7(XPvf5i|nD-Da7SnmZI`3EK{p!45o%gHres$ij&iggfTAms_P4Tpor)i#Mc)H<MN<TDqn&R!Gtaj2NLr$k;xmtCI{zn6MdST@MgOfp?JI$BxQtLIm!n%<6o?+$&00000003}T8i)$dx~6!&m25y8Ju`*XcnR||R#`b_WpV01a0EWTW<I$D;RstT7haZoM9;jzrGwWi1b2nJUXJqJNwVgWe&5-;Gc@<BvvXdpxhQsRQ_nf(?+b6A{$qBRc<TJk`yX-$f<utxGO^TN=J3cfM9=!cr9#H(66U$Qr=Jw})SZ0f#=$vLH}5~|k`Df~Ot?I2)zw&Y`<o5%Bkj+*pa1ki?T0@+c<So**}r|%XErx=Xmrm46D-W^*xUqjKq#|@eM8JQgr6q>000000Dy_6#Od-_Z(-Qi|2LVr0RR910002M1mtuw53c_K000000090k*Z((|xd8wG00000z(gZDD?LZpYWw>CXJ&2y00000001xn+~=(E{QHi8*8Tq--glU9l^Fm4000000PZ4%fWy6LppxaX8<Sm`XOgm_1k=g}H97o|gh9FRg1naBf8Q&&jJX~Ei=Vi6oVl^=%#N<c{y#gG9WVcS=CS49C8g698^77I;Ni8mxgGzA+$CuZCl3EQ<Kk<(4qQ9D<%{#z7F_;&(i3lV9Q<qD^)>Zt`UVTL1$UJ;FlDom%RSxOmp=Nz$E)|dy|24kUSZ*eoE&cLoh26v<9%wt%6Gd$;pt6#=k3n!*6Ze<yKrTnm~T9_{!r_oD}D09ZR37wz{&UI<NXIpTWdQXnCAS<HF?RU?^k#)B;Hz=fB)@EyH8YFfB$#*zGS{X%m4rY000000QZn8=OW>b?~XXiomHOV`x5^E)&g84"
+   ],
+   "logins": [
+    "logins.json",
+    "c-obcQES356ovna^jUPR4u{}FQ&WvjsnyNZv4>c%O@=0260KGI@2kuSV{GVsJBNEYhmU)(1ndl1Sj|$cT(VX&;X)VU^<eRnX%{Aw+6cOaLR!q2R5z<tE{viAOl2;26=vpEu?Hend1_$sq(OZj4B7<aAaQ>W&U`l_eK{j+8xP$q#-7WT9XqSFr2^!>&nNdj^}{@zCau<wfPiY9NwxS2kk<zUk0fZ=co^~sAupMc?r@Dmw&GC?sHYgAALpP+o}T*K$8zb6!ubP5!VS<XINVT^sLqSix9bkxAk?O4{G8U+ogYm%`+g3+*|H)2;c*M_he_O{9&|^n06uUW*$J0p7-bjW7Y=WQ-h$Fxiqo?kKLI%&vfT"
+   ],
+   "attendu": [
+    {
+     "hostname": "https://intranet.box.htb",
+     "user": "alice",
+     "password": "Été2024!"
+    },
+    {
+     "hostname": "https://gitea.box.htb",
+     "user": "bob@box.htb",
+     "password": "x"
+    }
+   ]
+  },
+  "firefox-75-mdp": {
+   "nss": "3.98",
+   "password": "choco123",
+   "key": [
+    "key4.db",
+    "c-rmVe{2(F7zgn8+OAtS*WyGP#KMgbp*Zn+*IrvCz}6KR&i!HwFdgOk11ak^SvwF+l+8G%iRerWBs$|CU}Pl5kZ4c?Awd%jL}DWND<K-iAfiUI$V`aw?zxqBbCCVvKQO<aT%SJozV|+R#*JpzCD%2Lwdq_++|<?Gq2)w{&0vDSR)`{F%%(pajI)o8<q2$RHnwEjv!$+4R#d!{mHg^DQF5?EE16gPP4Uv=VFmyI001|YOktth;}LrA&S~*Xsw0)ts<oV!e=dqNMJt=5Vsm9xZB)#Uii^@ov7xEvp~|N9;)BukVoP03V@p)5uM;Enbt`LYBF$n`w4t^#60H#R-%LAv=9BEbx5(~}cm$U2Or{>sZq4YUF|8-pMf<UQ{g^MGIjZb-x4T?;m<~v^Yw2WXHrvph-lpYJg=5Xt)Ky2<i8N`nzz+}?X+BBzt|*`yYpF&?i>EUD5c`B0G&!k;;$3O8yXTY(F|+NS_?A>6#}6r(P-ATR8lCvO5v$!jJOACJv)P_hH$TQUp^P~@sY=M_-Q6S<y35OjJzaFl_%zQf6HeRs0#l#3%BuRN<_b}h^oM@lG+BQrMot69h|d@b8M`54H$=O}AtApJ0!C1c5Hv!_2w@{=Mu_VnOr<0<QbkFoXnq|(#Q;T>Vvu5pVwj>vF-|c-jhXG4{ZTHPIaQXavP_j_sw`7wnJUXvS*FSgtyO5PLTeRTtI%4NW>uP1X;!6K)tsfuDpd~Bks&kEzaxFWvSjAQTA6xQBs2Ob8smN%@zaQZY($~xrx>7Ud=)>{_fvg8oreIe4ba+vWR93?b+XULQ}ZMeV>FQpD1Id{E|qzz@YK)K08dq(26-B~nyP%6%9p8pnaY=`<CcZ5ra|6AFkejN{i?iQmG`UiepTMD%KKG$zbfxnPs2RbcpB$vf~QHIrg*yPYDzyeW*X=1#Eo{60ZmHACCRH;?CuB3ulK^p{|Co>Jh$pE-$ll2c&TwA@BD!28vp<R0002Mji|3m*lC;Tbe6F`b>hrSR^cSf$yiz0q?P%p|G+YTdrE(@3Bm!^D)qi3b=n<^`&ac}E)@z&B~7a0ySGRIo4EF?vUzP+mVNutT!&RCUHI;uZ$7p4{y*o>8g%ThI&t#QZi{8%42vL2#r7g|oy8%|u{$>QuM$#Lo3PmCY;1jf+q$7GZQAn}X2tt$V)oXLL+ji_$Dcg5@1Bdf4eiI$Zyfq$^UM98_6#~hduxv9-Q7Mqv1x$`2Bx>HZ-PD`6dS{?QRW)O4-^0Z00000z;sh+wK<IUFwE=!D@@-200000003YbvRat~*Z%+j000000RNZk|G${N0RR910002MbYr)cIS#N^^ZNf1(>DMB000000GI}DvsO6%eMdm!{{I%|Vdh$^2LJ#70001h8%FPZOTqHKnJk-rG}fNl5tC$D4hGdgZ0rLGeNu0))W&bW@01!Q-Hm_eiX*Qa*gt%wb7ZczYs2?Xi|79c|Nh~!)ysxH`(?@d&mF(k-T24lHnD79L1X(9r`EhMv}^F~P1a|ss~24q&;1~rPI!j5Zp>`%y-O(Y`1@u(re(9+ySkIJ-+J%!qwie)apQt>XX3f<T531E+9vh(P4%e(3w~}rmM+<G{_NjJhX+~)Ud)`ia4A?n7<%N(NP{$T@{XxLHK6^spVliKts|#L?kfx*x6L@1I6Qo4z<cHk>D1n@_pE-+`1`-bb(XnC^Z)<=0000005=hjb-8fe_eU%xR*xh9#>78cPGaZ"
+   ],
+   "logins": [
+    "logins.json",
+    "c-obcUr)j?6ve*^*(-!Ofdol-=%B+gz^Z_V@nL_Ou5q?=w{Aniceg|&F-8OT?VQ}3bMnjGT9Q?o#8$7?YSgS$aUsEor>!OSren-RftJB5Gtx@5&Y)-8Lh3w_OgBSSH4`0LW{=4z-(;G_3t;*8!E{J4rX2kqTzcq{_-aj(BATHx!h_+PGqRWZUR;5Tl7~(UrF0pOG4J<(1keDWRC)XrpiU1Up6A1W>eNqNcgPdo>6Y0TND$iP%rDwbYkmltZ?b)VXV<75P+b0jf(y-p6F8hv6V;=|&E$F^d0=X;y{eqLGw(x?jn~F7nm{M|hsPPfX}DTN6y~?xfdNh{d{+;r7w<3V2>i(5+314hAe7uc%kC4S*0P}"
+   ],
+   "attendu": [
+    {
+     "hostname": "https://intranet.box.htb",
+     "user": "alice",
+     "password": "Été2024!"
+    },
+    {
+     "hostname": "https://gitea.box.htb",
+     "user": "bob@box.htb",
+     "password": "x"
+    }
+   ]
+  },
+  "firefox-144-mdp": {
+   "nss": "3.118, une clé 3DES puis une clé AES",
+   "password": "choco123",
+   "key": [
+    "key4.db",
+    "c-rlqd2kd}9>-sIPdd{fnF%p4vN+NKj|3w0G5uy{*)`^v=qQpfB8L==JqOglgg|BhwPaxeW?fU3mIB^NMJ+_F@`S>otO8HUgTK7W11$uLQb2L74XYq_|2p9%fSdBKRs4M_{q5hoe)+xkdy`3bQa#s9o07?=<@xO$ZDwB9Njc#-a+xd>LPYD32*WPB29!B6G$NV!(7k2eqr~lAOG>EsRq2SdSy~{CbFX!OPY?t_5Cr+tk}WRw`TbmBLf%Yd({1Uz*<|L;{<FI=7O9^ek*C);Oo_<-wQ_YPCAY?+SJ%g8%U4Ba%hyhgPP;ZDw@j5ATc$Qoi8fA`W0BS=^^K8Q+4>EqO?6IM%_O(zYxHv@vpAK$A-6PZ)yB<b`F1GB`~An&eoJZ)MW3&Vn*$w^i_A=FaW2=|ky&o$)5U$kMW;4JX35ZKhrl|>)uyUwHJ25EkD1^jYbMfJ)<qoT0~$~Bq1QCKMBnHtF7AZAEU_@1%(E^<gM9QgpCJ;prcn@mqxxr)$>o-%J6IprAU96yX<kBVO?L@b?5nEc*2f`bteIK-ptKEiFm&ST8(L!1Yh_ch4l8e_W*xe91ne?Y+O?`(9kPodyBLC^-7RGI3mLXhTY|QPYzf<9+LEv(X-OFTDUO0$MFZ7Aoo{J?QqUl12s8|8f+j$d5S<gF6C~K0V}oZ6JZs=t1J4?G*1)p{o;C2S!&n{0>M&M^u{w;U&`P0|LMw$<>a>Dq3Z8?|GYCC{&=ZzTg>}<l?waD*cB=;Q2NVkpCedeV%(TCe22;~uY8p&U)13MMr~yhrgP>{9`Jg6f0yGJlvef{e2KY1}?+~62;ps|W2%t`6P7Ul1NLB!n6@X*~V44A#W&rkw0b>mqYbZ{QJ(fZZg&Nvd696?pDQFNh1R4f4K@*@!&=hDI)SfAY#iX!~6qb;x;70{ND)>>sj|zTN@S}ns75u2+2UeTHYExKk3ad?FwJEGNh1I68+7z}Bh3!OPwJEGNh1I68+7vQEAtMwv8->kAVY5-#Y!o&d)xp0G{&jdkDS+KQnKtx*ZVWIrX6nogFw<ZrWoD3>p_3+M!zdd@*)Yn6(E-E4C(R&>A=vMXvUn+rm$G;%i<h!^DT|k~cqxn5GQ-R?nVDc_l9?%HrkOeaqzSKa$4szr5_UK#!&FiUMXAww(RX>(uf3tMpS*FE*@E@9>$cx}%dCSh-Az18EkO_jK@bE%5Cr+dutw$!O|D9hr-G2q8K*Q>l3EWyJcLwKoI19$zv=&vd%ZH#I=MLRadMqf=usAn()g|`x_ZmFqB6x)8d$MZF<kPO;-v7;ZLv`M<rD9#-u~#GC-dDsN~nB-bmH?3hrI16p1-)9=VYZsbUWjCNf|9l*LPjPr3Du^-sP$5>iK5VtqZ>z_QAnhds<zJr!#U1uO3}>XzznhEN?#6`To*NZ`rnT<BH?Sx2J7ve&PEcpO~lQ4~{7v{?pEx?;gJ4bt~F2M+Z-WBb*JfreJ+p6*6a4a%)OCmLmGwQbc}NDVi}LMRyIAB6H<vt!15?-(x=car2nbu@?`}w)4aLzU#Q|wiCA)Cw2^-qDa>x4|gueuG%u9?$x4oE_v?F`#vqXBl_+7J)<%Y?|-`G((Nye>nfcneer4e$i<UZuCSsT@jp`n=_s+U|GnQ5?@>z-1VIo4K@bE%5Cl0Ja0@QZzPrR13ogmNhv8iR_Y&_hOArJ>5ClOG1VIo4Ih$|^gyRK)NO=8^AP9mW2!bF8f*^mE>;EIf`(H~C1VIo4K@bE%5Cl0pC>AR0M;7p+P$5}o=lcIc;yq{yf*=TjAP9mW2!bGgBr1hk?$n3>@#hG&(y5j9^Z$jiBg8w|v!M+C0{}q~1VIo4K@jBZp)gh`s_U#Ixy*w2qV$b%B@{Mv#R$gxKF?283I$~@dwRV`X+7;>_H}PXpB?#G_n3QT_pZLU`s=5=-xvSA^`cp!>P>~)Z~EI)o6qzx`vJB~o~2aJeQV#&=DLy#A6vTqhXq?NjIBwX-x_~2GrX(klU<3zSpG~w(%%x~ym`X@mg7~C_nI2ke*N4-{=e@Wf8{Yb`o`YlzB%I_%~cH<q|kln@LKV3`I6`X_o5qn`Kvo7kJ`WGg3{sAt{uCx>AMRJT#-N9IdX}a%dKedNZsi_aM8b(RBc>6*7sA>jIFP|(RAOO>@x?)weDV15!?RbxyyG*FaPtM%q4G!KRa*I&HoXVLg!GQ8nC)Hx<#&k$-nOYW$u-qocE7eNB(ltE41VO&0qC?B+Q$9=g^-TuwmOfe?4dKYrR*k8u|FJxvp~0o0}HiHsQ(<&o@1_>w%Bl<L$ry3*K$S`-Arb>x3W(f*=TjAP9mW$nOZhP{;l1Egaztt?b?jKTPmT{WmRs0m8mmp8"
+   ],
+   "logins": [
+    "logins.json",
+    "c-obcU2lRg6o&tb;Z~!=Eiszxf<g(12#U_ZvI~JiQP(0ZpT_?_%-qGcm~Fj#Pfqf@eR56$K^50SVbZzpb%X<r6T;f?auSluP;7^oGETN{sEq>VJY|!?ph!?&^?h3PG53Xb36UVHQ;xzlL)quHspt^evGnu7Qk7iYpq`G4U@nyblxN}*(R}GCHUJWqy!8WgwN+!qkB?sf_Li}dX5j~b{v81KW-eDGR;&U5g>YF(0~^);!Q>?lVrS7TuAo(&UiypYUgzpzc*6rhdGxymXx?n8E!?TAd%Cn)D?ozB_V1q2y;HT-g2JfV;Ls7fV?zS~psB{1VKg3rNX3?;Jlh(Y-&XT4C<s(tS{A!ZFC1;-M1Dk<mfDsX$@OeEHi)Xu>yq!Isoy+V-!;9qxj-39D7hTc`5j*^yXg"
+   ],
+   "attendu": [
+    {
+     "hostname": "https://vieux.box.htb",
+     "user": "dave",
+     "password": "ancien3des"
+    },
+    {
+     "hostname": "https://neuf.box.htb",
+     "user": "carol",
+     "password": "Neuf-144!"
+    }
+   ]
+  },
+  "firefox-57-mdp": {
+   "nss": "3.98, base dbm",
+   "password": "choco123",
+   "key": [
+    "key3.db",
+    "c-rmQPe_w-7zgm@_r7zD-1bYFNf3xwrdy*oFN0W^6J{!ODHoxRUN`CAiyOYqRc4W(i}d2b1erUnh;n+7pz_ckLx|{Lu$x_iB?-Bcz6mj>?vNJ`9(IuL2fjRCcrL%|?;(A$Ohf{aZh`1fwvv&E(RRp?D?)CHTXSngy3Ib?+4qyS3AyB*fe`=z000000PI3ff4Rng^Vj?pAL9erWB>pF00000AU~F@{U*)obbGatsw*X*hZ3UKd0h##%Zgo<m2T0(jys};A9q69MY*<TH4^NX-`$N<p>^=W;F^gU3z&F|$8E{fY-DC~`tmu~k(r>Zs^LJF-|oB7;kzw*I=a-Gflh(ayp3PV2DcCZ000000DwIaiIMbZSgO?j|1p=2>MZ5axyA<jWBI*w)%2pJ>`%?d*cX8@-L>?$`uNk+q2<<Kds)ec@#MkhO@}L_*ucZEztB@#B>sBi2n~C~>nr9J-<fpgYpS&Bn0c|KMttUa`Ta@n$o-QMQ?;$`RO*2;5j}C<Gi7mqI&e>M>Jw+z-p;$4wVf|y|8Q#o00000007wcHUM@q*8u"
+   ],
+   "logins": [
+    "signons.sqlite",
+    "c-rmQO-sWt7zgll2;#xFlP4kG6m%*w-@uo&%SPRcv+Km}BH0$VYP)o8x)*PXAHs`Yz)xu_9nL9;_vc3fPyWpla!spOMO$)wCw!MlyoZ*MqM&n(5kjeCjw#WcnOgrPh0<@Y^YP||cN7f(000000002s56@L)c4ci%dFe^kaJVZTZynLLyTMnL(hN#WicO*xDgMgwy4}Kh*`#@D;EJJ_h+*LZwKj1_1hUIqj!k-FMoTF@gEPlX*738r8a7;8){J73g#q{DmYmI<R+4!v2nND$O=i5?^hciLty<DBomY~kByWfIM5{US`1s13SlTYve9oe-?_rSzGCF@M9iOaqShqd>F__%H@%c7iJVVg{0000000000!0(<;m1T7BS*<>8p}Dw<e<B=jZ})8;4tLTGF-&)4qm<Ptt+dHcbdV#KUJ!M?({Gl^ph-2o?_G#mCewe+spS5!PId?CzE;bVlao?b{No%~>mAjHmm#-QRqN5~dfv%fYKA@NLBTmFm9HN@04?&hS^"
+   ],
+   "attendu": [
+    {
+     "hostname": "http://vieux0.box.htb",
+     "user": "erin0",
+     "password": "Firefox-57-0"
+    }
+   ]
+  }
+ }
+}

@@ -18,19 +18,28 @@ certificats et à leur confiance) : ChocoScan ne les lit pas, et n'en a pas beso
 from __future__ import annotations
 
 import base64
-import binascii
 import json
+import os
 import sqlite3
-import warnings
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
-from hashlib import pbkdf2_hmac, sha1
+from hashlib import pbkdf2_hmac, sha1, sha384
 from hmac import new as hmac_new
+from itertools import islice
 from pathlib import Path
+from typing import Callable
 
 from cryptography.hazmat.primitives import padding
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.ciphers import Cipher, modes
+from cryptography.hazmat.primitives.ciphers.algorithms import AES
+try:
+    from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
+except ImportError:                       # cryptography 42 : pas encore déplacé
+    from cryptography.hazmat.primitives.ciphers.algorithms import TripleDES
 
 MAX_FILE = 64 * 1024 * 1024
+CRACK_BATCH = 512                         # mots essayés entre deux points d'avancement
 # Identifiant fixe (CKA_ID) de la « clé de déballage » maîtresse NSS, le même depuis key3.db
 CKA_ID = bytes.fromhex("f8000000000000000000000000000001")
 # Valeur en clair connue de l'entrée « password-check » : la retrouver confirme le mot de passe
@@ -42,7 +51,11 @@ OID_PBE_SHA1_3DES = bytes.fromhex("2a864886f70d010c050103")   # pbeWithSha1AndTr
 OID_PBES2 = bytes.fromhex("2a864886f70d01050d")                # pkcs5 PBES2
 OID_PBKDF2 = bytes.fromhex("2a864886f70d01050c")                # pkcs5 PBKDF2
 OID_AES256_CBC = bytes.fromhex("60864801650304012a")            # aes256-CBC
+OID_DES_EDE3_CBC = bytes.fromhex("2a864886f70d0307")             # des-ede3-cbc (identifiants, avant Firefox 144)
 OID_PKCS1 = bytes.fromhex("2a864886f70d010101")                  # pkcs-1 (key3.db : clé planquée dans un faux PKCS#1)
+
+# Ce qui chiffre chaque identifiant : (taille de la clé, algorithme, bourrage en bits)
+LOGIN_CIPHERS = {OID_DES_EDE3_CBC: (24, TripleDES, 64), OID_AES256_CBC: (32, AES, 128)}
 
 BSD_HASH_MAGIC = 0x00061561   # Berkeley DB 1.85, access method "hash" (key3.db, cert8.db)
 
@@ -60,6 +73,17 @@ class WrongPassword(ValueError):
 
 class UnrecognizedProfile(ValueError):
     """Fichier(s) pas reconnus comme un profil Firefox/NSS exploitable."""
+
+
+@contextmanager
+def _reading(path: Path):
+    """Le fichier vient de la cible : abîmé, il donne `UnrecognizedProfile`, jamais une erreur interne."""
+    try:
+        yield
+    except (WrongPassword, UnrecognizedProfile):
+        raise
+    except (ValueError, IndexError, KeyError, TypeError, AttributeError, OverflowError, sqlite3.Error, OSError) as e:
+        raise UnrecognizedProfile(f"{path.name} est abîmé ou incomplet ({e})") from e
 
 
 # ── DER minimal : SEQUENCE / OCTET STRING / INTEGER / OID / NULL ─────────────────────────────
@@ -122,10 +146,16 @@ def parse_der(data: bytes) -> Der:
 
 # ── Dérivation de clé NSS (PBE) ───────────────────────────────────────────────────────────────
 
+def _password_hash(global_salt: bytes, password: bytes) -> bytes:
+    """Départ de toutes les dérivations. Le sel global dit quel hachage NSS a pris : SHA-384 pour les
+    48 octets que ses versions récentes écrivent avec un Primary Password, SHA-1 sinon."""
+    return (sha384 if len(global_salt) == 48 else sha1)(global_salt + password).digest()
+
+
 def _derive_3des(global_salt: bytes, password: bytes, entry_salt: bytes) -> tuple[bytes, bytes]:
     """Clé (24 octets) et IV (8 octets) de pbeWithSha1AndTripleDES-CBC : la recette maison NSS,
     pas un PBE PKCS#12 standard (voir drh-consultancy.demon.co.uk/key3.html)."""
-    hp = sha1(global_salt + password).digest()
+    hp = _password_hash(global_salt, password)
     pes = entry_salt[:20] if len(entry_salt) >= 20 else entry_salt + b"\x00" * (20 - len(entry_salt))
     chp = sha1(hp + entry_salt).digest()
     k1 = hmac_new(chp, pes + entry_salt, sha1).digest()
@@ -137,20 +167,14 @@ def _derive_3des(global_salt: bytes, password: bytes, entry_salt: bytes) -> tupl
 
 def _decrypt_3des(global_salt: bytes, password: bytes, entry_salt: bytes, ciphertext: bytes) -> bytes:
     key, iv = _derive_3des(global_salt, password, entry_salt)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")   # 3DES : dépréciée par `cryptography`, toujours correcte pour du vieux NSS
-        cipher = Cipher(algorithms.TripleDES(key), modes.CBC(iv))
-    dec = cipher.decryptor()
+    dec = Cipher(TripleDES(key), modes.CBC(iv)).decryptor()
     return dec.update(ciphertext) + dec.finalize()
 
 
 def _encrypt_3des(global_salt: bytes, password: bytes, entry_salt: bytes, plaintext: bytes) -> bytes:
     """Sens inverse de `_decrypt_3des` : sert aux tests (construire un profil synthétique)."""
     key, iv = _derive_3des(global_salt, password, entry_salt)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        cipher = Cipher(algorithms.TripleDES(key), modes.CBC(iv))
-    enc = cipher.encryptor()
+    enc = Cipher(TripleDES(key), modes.CBC(iv)).encryptor()
     return enc.update(plaintext) + enc.finalize()
 
 
@@ -167,18 +191,16 @@ def _decrypt_pbes2_aes(kdf_params: Der, enc_scheme: Der, password: bytes, global
     # NSS colle les 2 octets d'en-tête DER (tag 0x04 OCTETSTRING, longueur 0x0e) devant l'IV
     # stocké (14 octets) : un détail d'implémentation NSS repris tel quel (voir le lien ci-dessus).
     iv = b"\x04\x0e" + enc_scheme[1].octets()
-    k = sha1(global_salt + password).digest()
-    key = pbkdf2_hmac("sha256", k, entry_salt, iterations, dklen=key_len)
-    cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
-    dec = cipher.decryptor()
+    key = pbkdf2_hmac("sha256", _password_hash(global_salt, password), entry_salt, iterations, dklen=key_len)
+    dec = Cipher(AES(key), modes.CBC(iv)).decryptor()
     return dec.update(ciphertext) + dec.finalize()
 
 
 def _decrypt_pbe(der: Der, password: bytes, global_salt: bytes) -> bytes:
     """
     der = SEQUENCE { SEQUENCE { OID algo ; paramètres... } ; OCTETSTRING chiffré }
-    Déchiffre un bloc protégé par le Primary Password : « password-check », ou la clé maîtresse.
-    Ne retire pas le bourrage PKCS#7 (les appelants ne gardent qu'une longueur de clé connue).
+    Déchiffre un bloc protégé par le Primary Password : « password-check », ou une clé maîtresse
+    (encore suivie de son bourrage PKCS#7).
     """
     algo_id = der[0][0].octets()
     ciphertext = der[1].octets()
@@ -198,32 +220,32 @@ def _decrypt_pbe(der: Der, password: bytes, global_salt: bytes) -> bytes:
 
 # ── key4.db (SQLite, Firefox ≥ 58) ───────────────────────────────────────────────────────────
 
-def _key4_master_key(conn: sqlite3.Connection, password: bytes) -> bytes:
+def _key4_check_blob(conn: sqlite3.Connection) -> tuple[bytes, Der]:
+    """(sel global, bloc « password-check » chiffré) d'un key4.db."""
     row = conn.execute("SELECT item1, item2 FROM metaData WHERE id = 'password'").fetchone()
     if row is None:
         raise UnrecognizedProfile("key4.db : pas de ligne « password » dans metaData")
-    global_salt, item2 = row
-    if _decrypt_pbe(parse_der(item2), password, global_salt) != CHECK_PLAINTEXT:
+    return row[0], parse_der(row[1])
+
+
+def _key4_master_keys(conn: sqlite3.Connection, password: bytes) -> dict[int, bytes]:
+    """Les clés qui chiffrent les identifiants, par taille : 24 octets (3DES) ou 32 (AES-256).
+
+    La taille ne dépend pas de l'algorithme qui les emballe : de Firefox 75 à 143, une clé 3DES est
+    emballée en AES. Firefox 144 en ajoute une deuxième, AES, sous le même CKA_ID.
+    """
+    global_salt, check = _key4_check_blob(conn)
+    if _decrypt_pbe(check, password, global_salt) != CHECK_PLAINTEXT:
         raise WrongPassword("mot de passe principal incorrect (ou absent) pour ce profil")
-    row = conn.execute("SELECT a11 FROM nssPrivate WHERE a102 = ?", (CKA_ID,)).fetchone()
-    if row is None or row[0] is None:
+    keys = {}
+    for (blob,) in conn.execute("SELECT a11 FROM nssPrivate WHERE a102 = ?", (CKA_ID,)):
+        if blob:
+            padded = _decrypt_pbe(parse_der(blob), password, global_salt)
+            key = padded[:-padded[-1]]
+            keys[len(key)] = key
+    if not keys:
         raise UnrecognizedProfile("key4.db : aucun mot de passe enregistré dans ce profil")
-    der = parse_der(row[0])
-    algo_id = der[0][0].octets()
-    key = _decrypt_pbe(der, password, global_salt)
-    return key[:24] if algo_id == OID_PBE_SHA1_3DES else key[:32]
-
-
-def _key4_check_password(conn: sqlite3.Connection, password: bytes) -> bool:
-    row = conn.execute("SELECT item1, item2 FROM metaData WHERE id = 'password'").fetchone()
-    if row is None:
-        raise UnrecognizedProfile("key4.db : pas de ligne « password » dans metaData")
-    global_salt, item2 = row
-    der = parse_der(item2)
-    try:
-        return _decrypt_pbe(der, password, global_salt) == CHECK_PLAINTEXT
-    except (ValueError, IndexError):
-        return False
+    return keys
 
 
 # ── key3.db (Berkeley DB 1.85 « hash », Firefox < 58) ────────────────────────────────────────
@@ -286,14 +308,6 @@ def _legacy_check_blob(db: dict[bytes, bytes]) -> tuple[bytes, bytes, bytes]:
     return db[b"global-salt"], entry_salt, encrypted
 
 
-def _legacy_check_password(db: dict[bytes, bytes], password: bytes) -> bool:
-    global_salt, entry_salt, encrypted = _legacy_check_blob(db)
-    try:
-        return _decrypt_3des(global_salt, password, entry_salt, encrypted) == CHECK_PLAINTEXT
-    except (ValueError, IndexError, KeyError):
-        return False
-
-
 def _legacy_master_key(db: dict[bytes, bytes], password: bytes) -> bytes:
     global_salt, entry_salt, encrypted = _legacy_check_blob(db)
     if _decrypt_3des(global_salt, password, entry_salt, encrypted) != CHECK_PLAINTEXT:
@@ -331,7 +345,8 @@ def classify(path: Path) -> str | None:
     try:
         if not path.is_file() or path.stat().st_size > MAX_FILE:
             return None
-        head = path.read_bytes()[:16]
+        with path.open("rb") as f:
+            head = f.read(16)
     except OSError:
         return None
     if head == b"SQLite format 3\x00":
@@ -351,6 +366,8 @@ def classify(path: Path) -> str | None:
         return None
     if len(head) >= 4 and int.from_bytes(head[:4], "big") == BSD_HASH_MAGIC:
         return "key3"
+    if not head.lstrip().startswith(b"{"):          # le butin peut être gros : ne lire en entier que du JSON
+        return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError):
@@ -360,59 +377,50 @@ def classify(path: Path) -> str | None:
 
 # ── Primary Password ──────────────────────────────────────────────────────────────────────────
 
+def _checker(key_path: Path) -> Callable[[str], bool]:
+    """Fonction qui dit si un Primary Password est le bon : ne déchiffre que le petit bloc de
+    vérification (rapide, sans toucher aux identifiants)."""
+    kind = classify(key_path)
+    with _reading(key_path):
+        if kind == "key4":
+            conn = sqlite3.connect(str(key_path))
+            try:
+                global_salt, check = _key4_check_blob(conn)
+            finally:
+                conn.close()
+
+            def decrypt(password: bytes) -> bytes:
+                return _decrypt_pbe(check, password, global_salt)
+        elif kind == "key3":
+            global_salt, entry_salt, encrypted = _legacy_check_blob(_read_legacy_db(key_path))
+
+            def decrypt(password: bytes) -> bytes:
+                return _decrypt_3des(global_salt, password, entry_salt, encrypted)
+        else:
+            raise UnrecognizedProfile("fichier non reconnu comme key3.db ou key4.db")
+        decrypt(b"")                              # un fichier abîmé se voit tout de suite, pas après la wordlist
+    return lambda password: decrypt(password.encode("utf-8")) == CHECK_PLAINTEXT
+
+
 def check_password(key_path: Path, password: str) -> bool:
-    """Essaie un Primary Password : ne déchiffre que le petit bloc de vérification (rapide,
-    sans toucher aux identifiants). True si c'est le bon mot de passe."""
-    kind = classify(key_path)
-    pw = password.encode("utf-8")
-    if kind == "key4":
-        conn = sqlite3.connect(str(key_path))
-        try:
-            return _key4_check_password(conn, pw)
-        finally:
-            conn.close()
-    if kind == "key3":
-        return _legacy_check_password(_read_legacy_db(key_path), pw)
-    raise UnrecognizedProfile("fichier non reconnu comme key3.db ou key4.db")
+    """Essaie un Primary Password. True si c'est le bon."""
+    return _checker(key_path)(password)
 
 
-def crack_wordlist(key_path: Path, wordlist: Path) -> str | None:
+def crack_wordlist(key_path: Path, wordlist: Path, progress: Callable[[int], None] = lambda done: None) -> str | None:
     """Essaie chaque ligne de la wordlist comme Primary Password ; renvoie le premier qui marche,
-    None si aucun. Ne déchiffre que le bloc de vérification : indépendant du nombre d'identifiants
-    du profil."""
-    kind = classify(key_path)
-    if kind == "key4":
-        conn = sqlite3.connect(str(key_path))
-        try:
-            row = conn.execute("SELECT item1, item2 FROM metaData WHERE id = 'password'").fetchone()
-        finally:
-            conn.close()
-        if row is None:
-            raise UnrecognizedProfile("key4.db : pas de ligne « password » dans metaData")
-        global_salt, item2 = row
-        der = parse_der(item2)
-
-        def _try(pw: bytes) -> bool:
-            try:
-                return _decrypt_pbe(der, pw, global_salt) == CHECK_PLAINTEXT
-            except (ValueError, IndexError):
-                return False
-    elif kind == "key3":
-        global_salt, entry_salt, encrypted = _legacy_check_blob(_read_legacy_db(key_path))
-
-        def _try(pw: bytes) -> bool:
-            try:
-                return _decrypt_3des(global_salt, pw, entry_salt, encrypted) == CHECK_PLAINTEXT
-            except (ValueError, IndexError):
-                return False
-    else:
-        raise UnrecognizedProfile("fichier non reconnu comme key3.db ou key4.db")
-
-    with wordlist.open("r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            candidate = line.rstrip("\r\n")
-            if candidate and _try(candidate.encode("utf-8")):
-                return candidate
+    None si aucun. `progress` reçoit de temps en temps le nombre de lignes déjà essayées."""
+    check = _checker(key_path)
+    done = 0
+    # PBKDF2 (key4.db) laisse la place aux autres threads : la vitesse suit le nombre de cœurs
+    with wordlist.open("r", encoding="utf-8", errors="ignore") as f, ThreadPoolExecutor(os.cpu_count()) as pool:
+        while lines := list(islice(f, CRACK_BATCH)):
+            words = [w for line in lines if (w := line.rstrip("\r\n"))]
+            for word, found in zip(words, pool.map(check, words), strict=True):
+                if found:
+                    return word
+            done += len(lines)
+            progress(done)
     return None
 
 
@@ -421,7 +429,8 @@ def crack_wordlist(key_path: Path, wordlist: Path) -> str | None:
 def _login_entries(path: Path, kind: str) -> list[dict]:
     if kind == "logins_json":
         data = json.loads(path.read_text(encoding="utf-8"))
-        return [r for r in data.get("logins", []) if "encryptedUsername" in r and "encryptedPassword" in r]
+        # sans ces champs : un identifiant supprimé, dont Firefox Sync ne garde que la trace
+        return [r for r in data["logins"] if isinstance(r, dict) and {"encryptedUsername", "encryptedPassword"} <= r.keys()]
     if kind == "signons_sqlite":
         conn = sqlite3.connect(str(path))
         try:
@@ -435,27 +444,25 @@ def _login_entries(path: Path, kind: str) -> list[dict]:
     raise UnrecognizedProfile("fichier d'identifiants non reconnu (logins.json / signons.sqlite attendus)")
 
 
-def _decode_login_field(b64_value: str, master_key: bytes) -> bytes:
+def _decode_login_field(b64_value: str, keys: dict[int, bytes]) -> str:
     """
     DER : SEQUENCE { OCTETSTRING id_clé ; SEQUENCE { OID algo ; OCTETSTRING iv } ; OCTETSTRING chiffré }
+    L'algorithme est celui de l'entrée, pas celui du profil : après une mise à jour de Firefox, les deux
+    se côtoient dans le même fichier.
     """
     der = parse_der(base64.b64decode(b64_value, validate=True))
-    key_id = der[0].octets()
-    if key_id != CKA_ID:
+    if der[0].octets() != CKA_ID:
         raise ValueError("identifiant de clé inattendu dans cette entrée (profil corrompu ?)")
-    iv = der[1][1].octets()
-    ciphertext = der[2].octets()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")   # 3DES : dépréciée par `cryptography`, toujours correcte pour du vieux NSS
-        if len(master_key) == 24:
-            cipher = Cipher(algorithms.TripleDES(master_key), modes.CBC(iv))
-            unpadder = padding.PKCS7(64).unpadder()
-        else:
-            cipher = Cipher(algorithms.AES(master_key), modes.CBC(iv))
-            unpadder = padding.PKCS7(128).unpadder()
-        dec = cipher.decryptor()
-        padded = dec.update(ciphertext) + dec.finalize()
-    return unpadder.update(padded) + unpadder.finalize()
+    algo = der[1][0].octets()
+    if algo not in LOGIN_CIPHERS:
+        raise ValueError(f"chiffrement non géré ({algo.hex()})")
+    size, algorithm, block_bits = LOGIN_CIPHERS[algo]
+    if size not in keys:
+        raise ValueError(f"la clé {algorithm.name} de ce profil manque dans le fichier clé")
+    dec = Cipher(algorithm(keys[size]), modes.CBC(der[1][1].octets())).decryptor()
+    unpadder = padding.PKCS7(block_bits).unpadder()
+    padded = dec.update(der[2].octets()) + dec.finalize()
+    return (unpadder.update(padded) + unpadder.finalize()).decode("utf-8", "replace")
 
 
 def decrypt_profile(key_path: Path, logins_path: Path, password: str = "") -> list[dict]:
@@ -472,17 +479,21 @@ def decrypt_profile(key_path: Path, logins_path: Path, password: str = "") -> li
     if logins_kind not in ("logins_json", "signons_sqlite"):
         raise UnrecognizedProfile(f"{logins_path.name} n'est pas un logins.json/signons.sqlite reconnu")
     pw = password.encode("utf-8")
-    if key_kind == "key4":
-        conn = sqlite3.connect(str(key_path))
-        try:
-            master_key = _key4_master_key(conn, pw)
-        finally:
-            conn.close()
-    else:
-        master_key = _legacy_master_key(_read_legacy_db(key_path), pw)
+    with _reading(key_path):
+        if key_kind == "key4":
+            conn = sqlite3.connect(str(key_path))
+            try:
+                keys = _key4_master_keys(conn, pw)
+            finally:
+                conn.close()
+        else:
+            key = _legacy_master_key(_read_legacy_db(key_path), pw)
+            keys = {len(key): key}
+    with _reading(logins_path):
+        entries = _login_entries(logins_path, logins_kind)
 
     out: list[dict] = []
-    for entry in _login_entries(logins_path, logins_kind):
+    for entry in entries:
         hostname = str(entry.get("hostname") or "")
         try:
             enc_type = int(entry.get("encType") if entry.get("encType") is not None else 1)
@@ -490,9 +501,9 @@ def decrypt_profile(key_path: Path, logins_path: Path, password: str = "") -> li
                 user = base64.b64decode(entry["encryptedUsername"], validate=True).decode("utf-8", "replace")
                 secret = base64.b64decode(entry["encryptedPassword"], validate=True).decode("utf-8", "replace")
             else:                             # ENCTYPE_SDR : le format NSS habituel
-                user = _decode_login_field(entry["encryptedUsername"], master_key).decode("utf-8", "replace")
-                secret = _decode_login_field(entry["encryptedPassword"], master_key).decode("utf-8", "replace")
-        except (ValueError, KeyError, IndexError, TypeError, binascii.Error) as e:
+                user = _decode_login_field(entry["encryptedUsername"], keys)
+                secret = _decode_login_field(entry["encryptedPassword"], keys)
+        except (ValueError, IndexError, TypeError) as e:
             out.append({"hostname": hostname, "error": f"identifiant illisible ({e})"})
             continue
         out.append({"hostname": hostname, "user": user, "password": secret})
