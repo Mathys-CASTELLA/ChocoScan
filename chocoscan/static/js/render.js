@@ -217,13 +217,17 @@ function render({ keep = false } = {}) {
     foldPanel("revshell", "Reverse shells", "Payload, listener et commande à coller", revshellBlock, true),
     foldPanel("secrets", "Secrets de l'environnement", "Variables, fichiers de config et bases SQLite, après un shell", secretsBlock),
     foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock),
-    foldPanel("firefox", "Déchiffrer un profil Firefox", "key4.db/logins.json ou key3.db/signons.sqlite, depuis le butin", firefoxBlock));
+    foldPanel("firefox", "Déchiffrer un profil Firefox", "key4.db/logins.json ou key3.db/signons.sqlite, depuis le butin", firefoxBlock),
+    foldPanel("keepass", "Ouvrir une base KeePass", "Un .kdbx dont le mot de passe maître est connu ou cassé", keepassBlock),
+    foldPanel("chrome", "Déchiffrer des mots de passe Chrome", "Login Data, cas Linux sans trousseau de bureau", chromeBlock));
   if (S.phase === "post") $("#phase-actions").append(privescSearch());
   if (S.phase === "post") $("#extra").append(...(questsOn() ? [questsBlock()] : []), carnetBlock({ privesc: true }),
     foldPanel("privesc", "🪜 Triage PrivEsc (Linux & Windows)", "Classer la sortie de sudo -l, linpeas, winPEAS…", privescTriageBlock, true),
     foldPanel("filehub", "📦 Hub de transfert de fichiers", "Servir tes outils à la cible en HTTP ou SMB", fileHubBlock),
     foldPanel("loot", "Rapatrier un fichier", "De la cible vers ta machine, par la console", lootBlock),
-    foldPanel("firefox", "Déchiffrer un profil Firefox", "key4.db/logins.json ou key3.db/signons.sqlite, depuis le butin", firefoxBlock));
+    foldPanel("firefox", "Déchiffrer un profil Firefox", "key4.db/logins.json ou key3.db/signons.sqlite, depuis le butin", firefoxBlock),
+    foldPanel("keepass", "Ouvrir une base KeePass", "Un .kdbx dont le mot de passe maître est connu ou cassé", keepassBlock),
+    foldPanel("chrome", "Déchiffrer des mots de passe Chrome", "Login Data, cas Linux sans trousseau de bureau", chromeBlock));
   if (S.phase === "enum" && questsOn()) $("#extra").append(questsBlock());
   if (S.phase === "pivot") {
     $("#phase-actions").append(pivotSearch());

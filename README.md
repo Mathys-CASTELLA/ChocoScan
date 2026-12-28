@@ -714,12 +714,17 @@ Générateur de reverse shells (IP `tun0` détectée), **listener netcat** inté
 NetExec pour tester un identifiant sur SMB, WinRM, LDAP, MSSQL, RDP, SSH ou FTP, hashcat, john,
 Evil-WinRM et xfreerdp.
 
-**Casser un fichier protégé.** Dans l'onglet **Butin**, le bouton **Casser** sur une clé SSH, une
-archive `.zip` ou une base KeePass (`.kdbx`) rapatriée détecte le type, enchaîne le bon convertisseur
-(`ssh2john`, `zip2john`, `keepass2john`) puis john avec la wordlist : le mot de passe trouvé est
-ajouté tout seul aux identifiants. Et dans l'onglet **Identifiants**, le bouton **Casser** sur un
-hash bascule tout seul sur john quand hashcat n'a pas de mode pour ce format (yescrypt des
-`/etc/shadow` Linux récents, par exemple).
+**Casser un fichier protégé.** Dans **Rapatrier un fichier** (onglets Accès initial et
+Post-exploitation), le bouton **Casser** sur une clé SSH, une
+archive `.zip`, une base KeePass (`.kdbx`), un document Office (`.doc`/`.docx`/`.xls`/`.xlsx`/`.ppt`/`.pptx`
+protégé par mot de passe), un PDF ou un volume LUKS rapatrié détecte le type, enchaîne le bon
+convertisseur (`ssh2john`, `zip2john`, `keepass2john`, `office2john`, `pdf2john`, `luks2john`) puis
+john avec la wordlist : le mot de passe trouvé est ajouté tout seul aux identifiants. VeraCrypt n'est
+pas détecté automatiquement (le volume est conçu pour ressembler à des données aléatoires, déni
+plausible oblige) : le champ **Forcer le type** du dialogue de lancement permet de le préciser à la
+main (utile aussi pour corriger un fichier mal détecté). Et dans l'onglet **Identifiants**, le bouton
+**Casser** sur un hash bascule tout seul sur john quand hashcat n'a pas de mode pour ce format
+(yescrypt des `/etc/shadow` Linux récents, par exemple).
 
 **Choisir et adapter l'exploit.** Sur une CVE, le bouton **🎯 Adapter l'exploit** rassemble les
 exploits candidats repérés dans les champs déjà remplis (checks.yaml, références « Exploit » du NVD) :
@@ -855,7 +860,10 @@ qui est enregistré comme utilisateur, pas le nom de la variable. Les commandes 
 rien n'est envoyé dehors.
 Sont aussi lus, avec leur login quand il est là : les mots de passe d'un fichier PHP (`define`,
 `'password' =>`), d'un `Unattend.xml` (base64 décodé), d'une URL, et ceux passés en ligne de commande
-(`sshpass`, `mysql -p`, `curl -u`, `net user … /add`, `ConvertTo-SecureString`). Côté Windows, la sortie de
+(`sshpass`, `mysql -p`, `curl -u`, `net user … /add`, `ConvertTo-SecureString`). Une commande dédiée
+affiche en clair le SSID et le mot de passe de chaque **profil Wi-Fi mémorisé** sur un host Windows déjà
+compromis (`netsh wlan show profile … key=clear`, droits admin requis) : fiable en anglais seulement
+(netsh traduit ses libellés selon la langue de Windows). Côté Windows, la sortie de
 `whoami /all` signale les groupes sensibles (Backup Operators, Server Operators, DnsAdmins, AD Recycle Bin…).
 Les **hashes** d'un dump de table (bcrypt, phpass, argon2…), de `/etc/shadow` ou d'un `htpasswd` sont enregistrés
 avec leur utilisateur, prêts à casser ; la commande « Comptes d'une base MySQL/MariaDB » affiche les tables à coller.
@@ -897,6 +905,25 @@ autre shell ni un outil externe comme `firefox_decrypt` — pur Python (`cryptog
 du format NSS). Si le profil a un Primary Password : tape-le, ou lance « Casser avec une wordlist » (pur
 Python aussi, ne déchiffre que le petit bloc de vérification NSS, indépendant du nombre d'identifiants).
 Les identifiants trouvés sont ajoutés tout seuls aux Identifiants.
+
+**Ouvrir une base KeePass** (même onglet) : une fois un `.kdbx` rapatrié et son mot de passe maître
+connu ou cassé (bouton **Casser** dans **Rapatrier un fichier**, `keepass2john` + john), le panneau l'ouvre directement et
+liste titre/utilisateur/mot de passe/URL de chaque entrée — pur Python (`cryptography` pour AES/ChaCha20,
+`argon2-cffi` pour le KDF Argon2d/Argon2id). Les formats **KDBX 4** et **3.1** (celui que KeePass 2 écrit
+encore tant que la base ne demande pas Argon2) sont lus, avec le mot de passe maître seul : fichier de clé,
+compte Windows et chiffrement Twofish ne sont pas gérés. Les anciens mots de passe gardés par la base sont
+listés aussi, « (ancien) » au bout du titre.
+Les identifiants trouvés sont ajoutés tout seuls aux Identifiants.
+
+**Déchiffrer des mots de passe Chrome/Chromium/Edge/Brave** (même onglet) : une fois le fichier
+`Login Data` (SQLite, dossier `Default/` du profil) rapatrié, le panneau le déchiffre sans aucun mot de
+passe à fournir — mais seulement si le navigateur tournait sous **Linux sans trousseau de bureau
+déverrouillé** (serveur, conteneur, VM minimale : le cas fréquent d'une machine HTB/CTF), le seul où
+Chromium retombe sur une clé fixe et documentée publiquement plutôt que sur une clé liée à la session.
+Windows (DPAPI), macOS (Keychain) et Linux avec un trousseau libsecret/KWallet déverrouillé ne sont pas
+gérés : il faut alors un accès direct à la machine cible (SharpChrome/Mimikatz existent déjà pour
+Windows), une architecture différente de celle de ChocoScan. Les entrées hors de ce cas sont signalées
+avec une erreur au lieu d'être ajoutées ; les autres sont ajoutées tout seuls aux Identifiants.
 
 <div align="center"><img src="docs/img/console-linpeas.png" width="600" alt="Sortie linpeas filtrée sur les lignes importantes"></div>
 
@@ -1434,9 +1461,12 @@ chocoscan/
 ├── filehub.py      hub de transfert de fichiers (HTTP, SMB)
 ├── kerberos.py     tickets .ccache
 ├── kerberos_clock.py  écart d'horloge avec le DC (NTP) et correction libfaketime (chocoscan clock-check)
-├── filecrack.py, cracktools.py  cassage de fichiers protégés : détection, ssh2john/zip2john/keepass2john + john
+├── filecrack.py, cracktools.py  cassage de fichiers protégés : détection, ssh2john/zip2john/keepass2john/
+│                   office2john/pdf2john/luks2john/veracrypt2john (--kind) + john
 │                   (chocoscan crack-file | crack-hash | firefox-crack)
 ├── nsscrypt.py     déchiffrement d'un profil Firefox (key4.db/key3.db) en pur Python, sans firefox_decrypt
+├── kdbx.py         ouverture d'une base KeePass (.kdbx, KDBX 3.1 et 4) une fois son mot de passe maître connu
+├── chromedecrypt.py  déchiffrement Chrome/Chromium/Edge/Brave (Login Data), cas Linux sans trousseau
 ├── codec.py        décodeur / encodeur
 ├── fuzzext.py      extensions de fuzzing selon la techno
 ├── parsers/        nmap, ffuf, webenum (gobuster, feroxbuster, nikto), searchsploit, hashes, secretsdump, hashcat, users, bounty,

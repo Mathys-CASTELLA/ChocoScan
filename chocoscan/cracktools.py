@@ -2,10 +2,13 @@
 Outils intégrés de cassage de mots de passe avec John the Ripper.
 
 « chocoscan crack-file » : il n'existe pas de commande unique pour casser un
-fichier protégé (clé SSH, .zip, base KeePass). Il faut d'abord extraire un hash
-avec le bon convertisseur *2john (ssh2john, zip2john, keepass2john), l'écrire
-dans un fichier, puis lancer john dessus. ChocoScan fait ces étapes en un clic,
-sans shell, depuis le butin (loot/) du workspace.
+fichier protégé (clé SSH, .zip, base KeePass, document Office/PDF, volume LUKS).
+Il faut d'abord extraire un hash avec le bon convertisseur *2john (ssh2john,
+zip2john, keepass2john, office2john, pdf2john, luks2john…), l'écrire dans un
+fichier, puis lancer john dessus. ChocoScan fait ces étapes en un clic, sans
+shell, depuis le butin (loot/) du workspace. Le type est détecté par le contenu
+du fichier ; `--kind` force un type (nécessaire pour VeraCrypt, indétectable par
+nature — voir `filecrack.py`).
 
 « chocoscan crack-hash » : un complément à hashcat pour les formats qu'il ne
 gère pas (yescrypt...), ou simplement pour essayer john en plus sur un fichier
@@ -34,10 +37,11 @@ NO_PASSWORD = ("0 password hash", "password hashes cracked", "no password hashes
 
 
 def add_parsers(sub) -> None:
-    p = sub.add_parser("crack-file", help="Casse un fichier protégé (clé SSH, .zip, base KeePass) avec john")
+    p = sub.add_parser("crack-file", help="Casse un fichier protégé (clé SSH, .zip, KeePass, Office, PDF, LUKS…) avec john")
     p.add_argument("--file", required=True, help="Fichier protégé (butin du workspace)")
     p.add_argument("--wordlist", required=True)
     p.add_argument("--rules", default="", help="Règles john (ex. best64)")
+    p.add_argument("--kind", default="", help="Force le type au lieu de le détecter (ex. veracrypt, indétectable par nature)")
     p.set_defaults(func=cmd_crack_file)
 
     p2 = sub.add_parser("crack-hash", help="Lance john sur un fichier de hashes (formats que hashcat ne gère pas)")
@@ -95,10 +99,18 @@ def cmd_crack_file(args) -> None:
     if not path.is_file():
         sys.exit(f"Fichier introuvable : {args.file}")
 
-    kind = filecrack.detect_kind(path)
-    if kind is None:
-        sys.exit("Type de fichier non reconnu (clé privée SSH, archive .zip ou base KeePass .kdbx attendues)")
-    print(f"$ type détecté : {filecrack.label(kind)}", flush=True)
+    forced = (getattr(args, "kind", "") or "").strip().lower()
+    if forced:
+        if forced not in filecrack.KINDS:
+            sys.exit(f"Type inconnu : {forced} (attendu : {', '.join(filecrack.KINDS)})")
+        kind = forced
+        print(f"$ type forcé : {filecrack.label(kind)}", flush=True)
+    else:
+        kind = filecrack.detect_kind(path)
+        if kind is None:
+            sys.exit("Type de fichier non reconnu (clé SSH, .zip, KeePass, Office, PDF, LUKS attendus — "
+                      "sinon force le type avec --kind, ex. veracrypt)")
+        print(f"$ type détecté : {filecrack.label(kind)}", flush=True)
 
     path_env = extra_path()
     converter = filecrack.find_converter(kind, path_env)
