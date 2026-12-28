@@ -129,7 +129,8 @@ function renderDashboard(d) {
             p.cves.length || p.cves_verify ? h("div", { class: "port-cves" }, p.cves.map((x) =>
               h("a", { href: x.url, target: "_blank", rel: "noreferrer", class: `conf ${CONF_CLASS[x.confidence]}`,
                 title: x.kev ? "Exploitée dans la nature (CISA KEV)" : "" }, x.cve + (x.kev ? " 🔥" : ""))),
-              p.cves_verify ? h("span", { class: "muted small" }, `+${p.cves_verify} à vérifier`) : null) : null))))));
+              p.cves_verify ? h("span", { class: "muted small" }, `+${p.cves_verify} à vérifier`) : null) : null,
+            guideButton(p, host.host)))))));
   }) : [h("p", { class: "muted" }, "Aucun service découvert. Lance la Recon complète pour remplir la carte.")];
 
   const hasEntry = !b && (S.state.findings || []).some((f) => f.source === "cve" || f.source === "searchsploit");

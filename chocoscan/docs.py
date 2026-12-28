@@ -37,6 +37,25 @@ TAG_RE = re.compile(r"\s*\{(ports|web|windows|auto)(?::\s*([^}]*))?\}")
 ITEM_RE = re.compile(r"^\s*[-*]\s+\[( |x|X)\]\s+(.*)$")
 
 
+# Service -> cases qui en parlent : (port habituel, mot du libellé, noms donnés par nmap). Le port
+# habituel retrouve la section d'un service déplacé (SSH sur 2222) ; sans mot, toute la section compte.
+SERVICES = (
+    (21, "", {"ftp", "ftps", "ftp-data"}), (22, "", {"ssh"}), (25, "", {"smtp", "smtps", "submission"}),
+    (110, "", {"pop3", "pop3s"}), (143, "", {"imap", "imaps"}), (23, "Telnet", {"telnet", "telnets"}),
+    (53, "", {"domain"}), (69, "TFTP", {"tftp"}), (111, "", {"rpcbind"}), (137, "NetBIOS", {"netbios-ns"}),
+    (161, "", {"snmp"}), (389, "", {"ldap", "ldapssl", "globalcatldap", "globalcatldapssl"}),
+    (445, "", {"microsoft-ds", "netbios-ssn"}), (623, "IPMI", {"asf-rmcp"}), (873, "rsync", {"rsync"}),
+    (1433, "MSSQL", {"ms-sql-s", "ms-sql2000"}), (1521, "Oracle", {"oracle", "oracle-tns"}), (2049, "", {"nfs", "nfs_acl"}),
+    (2375, "Docker", {"docker"}), (3306, "MySQL", {"mysql"}), (3389, "RDP", {"ms-wbt-server"}),
+    (5000, "Registry", set()), (5432, "PostgreSQL", {"postgresql"}), (5900, "VNC", {"vnc"}), (5985, "WinRM", {"wsman"}),
+    (6379, "Redis", {"redis"}), (6443, "Kubernetes", {"kubernetes"}), (9200, "Elasticsearch", {"elasticsearch"}),
+    (11211, "Memcached", {"memcached", "memcache"}), (27017, "MongoDB", {"mongodb", "mongod"}),
+)
+HTTP_APIS = {2375, 2376, 5985, 5986, 6443, 9200, 10250}     # du HTTP, mais pas un site à explorer
+SAME_AS = {2376: 2375, 5986: 5985, 10250: 6443}
+UNKNOWN = "Port inconnu"
+
+
 def user_docs_dir() -> Path:
     return home_dir() / "docs"
 
@@ -135,11 +154,50 @@ def load(doc_id: str) -> dict:
     return doc
 
 
+def _usual(svc) -> tuple[int, str]:
+    """(port habituel, mot du libellé) d'un service, d'après son nom, sinon d'après son port."""
+    name = svc.name.lower().removeprefix("ssl/").rstrip("?")
+    port = SAME_AS.get(svc.port, svc.port)
+    row = next((r for r in SERVICES if name in r[2]), None) or next((r for r in SERVICES if r[0] == port), None)
+    return (row[0], row[1]) if row else (svc.port, "")
+
+
+def guide(doc: dict, svc) -> dict | None:
+    """Où un doc parle d'un service : `{section, items, usual}` (les cases qui le nomment, et son port
+    habituel, celui des commandes). Un service dont rien ne parle renvoie à la case « Port inconnu »."""
+    from chocoscan.parsers.nmap import is_http
+
+    sections = [s for s in doc["sections"] if s["items"]]
+    usual, word = _usual(svc)
+
+    def found(sec: dict, items: list[str]) -> dict:
+        return {"section": sec["id"], "items": items, "usual": svc.port if svc.port in sec["ports"] else usual}
+
+    def named(word: str, among: list[dict]) -> dict | None:
+        for sec in among:
+            items = [it["id"] for it in sec["items"] if word.lower() in it["label"].lower()]
+            if items:
+                return found(sec, items)
+        return None
+
+    if is_http(svc) and svc.port not in HTTP_APIS and "registry" not in svc.product.lower():
+        usual = svc.port
+        sec = next((s for s in sections if s["web"]), None)
+        return found(sec, []) if sec else None
+    about = [s for s in sections if {svc.port, usual} & set(s["ports"])]
+    if word and (hit := named(word, about) or named(word, sections)):
+        return hit
+    if about:
+        return found(about[0], [])
+    usual = svc.port
+    return named(UNKNOWN, sections)
+
+
 def for_workspace(doc: dict, state, done_tools: set[str]) -> dict:
     """Ajoute à un doc : cases cochées, cases faites par ChocoScan, sections pertinentes."""
     from chocoscan.parsers.nmap import is_http
 
-    ports = {s.port for s in state.services}
+    ports = {p for s in state.services for p in (s.port, _usual(s)[0])}
     has_web = any(is_http(s) for s in state.services) or bool(state.urls)
     linux = linux_only(state)
     checked = set(state.checklist.get(doc["id"], []))
@@ -156,6 +214,8 @@ def for_workspace(doc: dict, state, done_tools: set[str]) -> dict:
         for it in sec["items"]:
             it["checked"] = it["id"] in checked
             it["auto_done"] = [t for t in it["auto"] if t in done_tools]
+    doc["services"] = [{"host": s.host, "port": s.port, "protocol": s.protocol, "name": s.name, **found}
+                       for s in state.services if (found := guide(doc, s))]
     total = [it for s in doc["sections"] for it in s["items"]]
     doc["done"] = sum(1 for it in total if it["checked"] or it["auto_done"])
     return doc
