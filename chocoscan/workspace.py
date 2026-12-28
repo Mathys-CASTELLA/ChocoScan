@@ -793,6 +793,8 @@ FUZZ_SOURCES = ("ffuf", "gobuster", "feroxbuster")
 def _finding_key(f: Finding) -> tuple:
     if f.source in FUZZ_SOURCES:
         return ("fuzz", f.title, f.url)
+    if f.source == "dalfox":            # la preuve porte un marqueur aléatoire, différent à chaque scan
+        return ("dalfox", f.title)
     # Hôte et port : sur un réseau, « http-vuln-x sur le port 80 » peut toucher plusieurs machines
     return (f.source, f.title, f.url, f.host, f.port)
 

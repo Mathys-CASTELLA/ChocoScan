@@ -1689,6 +1689,7 @@ tools:
     options:
       - {id: lowplus, label: "Sévérité low et plus (-s low,medium,high,critical)", args: "-s low,medium,high,critical", default: true, group: sev}
       - {id: highplus, label: "Seulement high et critical", args: "-s high,critical", group: sev}
+      - {id: info, label: "Tout, « info » compris : en-têtes manquants, cookies, CORS (-s info,…)", args: "-s info,low,medium,high,critical", group: sev}
       - {id: safe, label: "Exclure DoS, fuzzing et brute force", args: "-etags dos,fuzz,intrusive,bruteforce", default: true}
       - {id: auto, label: "Modèles choisis selon les technos (-as)", args: "-as"}
       - {id: nooast, label: "Sans serveur OAST externe (-ni)", args: "-ni"}
@@ -1744,7 +1745,8 @@ tools:
     needs: dalfox
     cmd: dalfox scan {url} {header}
     noisy: true
-    help: "Cherche les XSS dans les paramètres d'une URL."
+    parser: dalfox
+    help: "Cherche les XSS dans les paramètres d'une URL (ex. http://box.htb/search?q=test). Les XSS trouvées vont dans la fiche : « confirmée » quand Dalfox a vu le code s'insérer dans la page, sinon « à vérifier » dans le Repeater ou le navigateur."
     highlight:
       - '(?i)\[(V|R|POC)\]|vuln'
 

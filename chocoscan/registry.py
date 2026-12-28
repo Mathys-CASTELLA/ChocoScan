@@ -50,7 +50,7 @@ PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashc
            "abcompare", "leadcheck", "webprobe", "airodump", "hcxcapture", "wpahash", "wifikey",
            "cloudrecon", "cloudenum", "cloudident", "prowler", "harvester", "osintmail", "holehe", "trufflehog",
            "osintip", "osintmeta", "crosslinked", "whatweb", "webver", "badsecrets",
-           "gobuster", "feroxbuster", "nikto", "filecrack", "johncrack", "firefoxcrack", "responder", "wpscan", "dns", "gpp",
+           "gobuster", "feroxbuster", "nikto", "dalfox", "filecrack", "johncrack", "firefoxcrack", "responder", "wpscan", "dns", "gpp",
            "hydra", "defaultcreds", "bloodhound", "writable", "certipy", "delegation", "snmp", "showmount", "mongo",
            "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd", "logins", "upload", "graphql", "pistes"}
 

@@ -1,11 +1,11 @@
-"""Parseurs gobuster dir, feroxbuster et nikto : leur console devient des résultats, comme pour ffuf."""
+"""Parseurs gobuster dir, feroxbuster, nikto et dalfox : leur console devient des résultats, comme pour ffuf."""
 
 from __future__ import annotations
 
 import re
 import shlex
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import parse_qsl, urljoin, urlsplit
 
 from chocoscan.parsers import ParseResult
 from chocoscan.workspace import Finding
@@ -19,6 +19,13 @@ NIKTO_RE = re.compile(r"^\+ (?:\[\d+\]\s+)?(?:OSVDB-\d+:\s+)?(?:[A-Z]+\s+(?=/))?
 # Lignes de service de Nikto : ni une faille, ni une piste
 NIKTO_INFO = re.compile(r"(?i)^(target |start time|end time|server:|error:|ssl info|no cgi directories|root page |"
                         r"scan terminated|\d+ (host|item|request)|no web server|platform:|your nikto|multiple ips)")
+
+
+# [POC][V][GET][inHTML] http://box/search?q=%3Csvg…   (V : vérifiée, A : lue dans le JavaScript, R : reflétée)
+DALFOX_RE = re.compile(r"^\[POC\]\[([VAR])\]\[([A-Z]+)\](?:\[[^\]]*\])?\s+(https?://\S+)")
+DALFOX_MORE = re.compile(r"^\S+\s+(Issue|Payload): (.*)$")          # les branches sous la ligne [POC]
+DALFOX_KINDS = {"V": ("high", "XSS confirmée"), "A": ("medium", "XSS DOM à vérifier"),
+                "R": ("low", "XSS possible (valeur reflétée)")}
 
 
 def lines(console: str) -> list[str]:
@@ -80,4 +87,26 @@ def parse_nikto(base: Path, console: str, state) -> ParseResult:
     return res
 
 
-PARSERS = {"gobuster": parse_gobuster, "feroxbuster": parse_feroxbuster, "nikto": parse_nikto}
+def parse_dalfox(base: Path, console: str, state) -> ParseResult:
+    res, hits = ParseResult(), []
+    for line in lines(console):
+        if m := DALFOX_RE.match(line):
+            hits.append((*m.groups(), {}))
+        elif hits and (more := DALFOX_MORE.match(line)):
+            hits[-1][3].setdefault(more.group(1), more.group(2))
+    for kind, method, url, more in hits:
+        try:
+            parts = urlsplit(url)
+        except ValueError:
+            continue
+        payload = more.get("Payload", "")
+        param = next((k for k, v in parse_qsl(parts.query, keep_blank_values=True) if payload and payload in v), "")
+        severity, what = DALFOX_KINDS[kind]
+        where = f"{parts.netloc}{parts.path or '/'}"
+        detail = [method, more.get("Issue", ""), f"payload : {payload}" if payload else ""]
+        res.findings.append(Finding(source="dalfox", severity=severity, url=url, detail=" · ".join(filter(None, detail)),
+                                    title=f"{what} : « {param} » sur {where}" if param else f"{what} : {where}"))
+    return res
+
+
+PARSERS = {"gobuster": parse_gobuster, "feroxbuster": parse_feroxbuster, "nikto": parse_nikto, "dalfox": parse_dalfox}

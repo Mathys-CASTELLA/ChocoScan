@@ -30,6 +30,10 @@ JOB_ID_RE = re.compile(r"^[\w.-]{1,120}$")      # « 20261214-0758-nmap-quick-ab
 # Outils qui ne s'arrêtent pas tout seuls : leurs résultats sont lus pendant qu'ils tournent
 LIVE_PARSERS = {"ssrf"}
 LIVE_EVERY = 1.5        # secondes entre deux lectures : une cible qui boucle ne fige pas l'interface
+# Quand leur entrée est un tube, ces outils y lisent d'autres cibles jusqu'à sa fermeture : laissée ouverte, Katana,
+# Httpx, Subfinder et Dnsx ne finissent jamais, et Nuclei attend 3 minutes avant de commencer. Les autres la gardent
+# ouverte : on y écrit depuis la console, et ntlmrelayx s'arrête si elle se ferme.
+READS_STDIN_TARGETS = frozenset({"katana", "httpx", "httpx-toolkit", "subfinder", "dnsx", "nuclei", "dalfox"})
 # Les outils gardent leurs couleurs (la console de l'interface les affiche),
 # mais les parseurs reçoivent toujours du texte brut.
 COLOR_ENV = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "CLICOLOR_FORCE": "1", "PY_COLORS": "1"}
@@ -231,6 +235,7 @@ class JobManager:
                "PYTHONIOENCODING": "utf-8", **COLOR_ENV, **(extra_env or {})}
         master_fd: int | None = None
         slave_fd: int | None = None
+        closed = Path((tool.cmd.split() or [""])[0]).stem in READS_STDIN_TARGETS
         try:
             if want_pty:
                 import fcntl as _fcntl
@@ -262,7 +267,7 @@ class JobManager:
             else:
                 proc = await asyncio.create_subprocess_exec(
                     *argv,
-                    stdin=asyncio.subprocess.PIPE,
+                    stdin=asyncio.subprocess.DEVNULL if closed else asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.STDOUT,
                     **GROUP,                  # groupe de processus -> arrêt propre
@@ -462,6 +467,8 @@ class JobManager:
         # Dans un thread : sur une grosse fiche, l'analyse figerait l'interface et les autres consoles
         try:
             found, counts = await asyncio.to_thread(self._analyse, ws, tool, job, log_path, out_base)
+            if counts.get("found_exit") and final == "failed":
+                final = "done"
         finally:
             job.status = final      # « terminé » ne s'annonce qu'une fois les résultats rangés
         # Recherche des CVE du NVD : après nmap, ou quand une appli web (Langflow, Grafana…) a une version
@@ -641,6 +648,12 @@ class JobManager:
                     job.parsed = (f"{len(sev)} résultat(s) à vérifier à la main" + "".join(
                         f", {sev.count(x)} {x}" for x in ("high", "medium", "low") if x in sev)) if sev \
                         else "rien de suspect"
+                elif tool.parser == "dalfox":
+                    n, sure = len(result.findings), sum(f.severity == "high" for f in result.findings)
+                    job.parsed = f"{n} XSS : " + ", ".join(filter(None, (
+                        f"{sure} confirmée{'s' if sure > 1 else ''}" if sure else "",
+                        f"{n - sure} à vérifier" if n > sure else ""))) if n else "aucune XSS trouvée"
+                    counts["found_exit"] = bool(n) and job.returncode == 1     # Dalfox sort en 1 quand il trouve
                 elif tool.parser == "bloodhound":
                     bh = result.ad.get("bh")
                     job.parsed = (f"{len(bh['nodes'])} objets AD lus : voir les quêtes" if bh
@@ -740,7 +753,7 @@ class JobManager:
                                   + (f", {counts['hosts']} nom(s) d'hôte" if counts["hosts"] else ""))
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
                 job.parsed = f"échec du parseur : {exc}"
-        if job.returncode != 0 and job.status != "cancelled":
+        if job.returncode != 0 and job.status != "cancelled" and not counts.get("found_exit"):
             try:
                 raw_console = log_path.read_text(encoding="utf-8", errors="replace")
                 hint, excerpt = extract_failure_hint(raw_console)
