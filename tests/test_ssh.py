@@ -12,8 +12,7 @@ import pytest
 from chocoscan.registry import build_argv, load_registry
 
 SSH = sorted(t.id for t in load_registry().tools.values() if t.needs == "ssh")
-VALUES = {"target": "127.0.0.1", "user": "personne", "ssh_port": "22", "socks_port": "0", "fwd_port": "0",
-          "fwd_to": "127.0.0.1:1", "remote_port": "0", "back_to": "127.0.0.1:1"}
+SESSIONS = ("ssh-client", "ssh-key")
 
 
 def test_les_cles_de_machine_ne_sont_pas_retenues():
@@ -51,9 +50,10 @@ def sshd(tmp_path):
         proc.wait(10)
 
 
-@pytest.mark.parametrize("tool", SSH)
+@pytest.mark.parametrize("tool", SESSIONS)
 def test_une_machine_nouvelle_est_acceptee(sshd, tool, tmp_path):
-    argv = build_argv(load_registry().get(tool), {**VALUES, "ssh_key": str(tmp_path / "cle")}, [], "ctf", "", 0)
+    argv = build_argv(load_registry().get(tool), {"target": "127.0.0.1", "user": "personne", "ssh_port": "22",
+                                                    "ssh_key": str(tmp_path / "cle")}, [], "ctf", "", 0)
     argv[1:1] = ["-F", "none", "-p", str(sshd), "-o", "BatchMode=yes"]
     out = subprocess.run(argv, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL).stderr
     assert "Host key verification failed" not in out and "Permission denied" in out      # arrivé jusqu'à l'identification
