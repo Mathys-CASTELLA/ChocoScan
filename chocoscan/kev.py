@@ -29,6 +29,7 @@ import urllib.request
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date, timedelta
 
+from chocoscan import filecache
 from chocoscan.workspace import Service, home_dir
 
 SOURCES = (
@@ -232,6 +233,6 @@ def fetch(force: bool = False) -> list[KevEntry]:
         tmp = f.with_name(f.name + ".tmp")
         tmp.write_text(json.dumps({"fetched": time.time(), "version": str(data.get("catalogVersion", "")),
                                    "entries": [asdict(e) for e in entries]}), encoding="utf-8")
-        tmp.replace(f)
+        filecache.swap(tmp, f)
         return entries
     raise KevError(" ; ".join(errors) or "catalogue KEV introuvable")

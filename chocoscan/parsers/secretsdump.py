@@ -9,7 +9,7 @@ from chocoscan.hashes import EMPTY_NT, new_cred
 from chocoscan.parsers import ParseResult
 
 # DOMAINE\user:RID:LM:NT:::   ou   user:RID:LM:NT:::
-LINE = re.compile(r"^(?:[^\\\s:]+\\)?([^:\s]+):(\d+):([0-9a-fA-F]{32}):([0-9a-fA-F]{32}):::", re.M)
+LINE = re.compile(r"^(?:[^\\:\n]+\\)?([^\\:\n]+):(\d+):([0-9a-fA-F]{32}):([0-9a-fA-F]{32}):::", re.M)
 
 
 def parse(base: Path, console: str, state) -> ParseResult:

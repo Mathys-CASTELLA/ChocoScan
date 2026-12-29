@@ -98,9 +98,12 @@ def key(proto: str, host: str, target: str) -> str:
 def merge(state, logins: list[Login]) -> list[str]:
     """Note où chaque identifiant marche ; renvoie les accès ouverts (« john (ssh) »)."""
     opened: list[str] = []
+    owners: dict[str, list[Cred]] = {}
+    for c in state.creds:
+        owners.setdefault(account(c.user), []).append(c)
     for lg in logins:
         # Le secret le plus long d'abord : « abc » ne doit pas prendre la ligne de « abc def »
-        matches = [(c, t) for c in state.creds if (t := _tail(lg, c)) is not None]
+        matches = [(c, t) for c in owners.get(account(lg.user), ()) if (t := _tail(lg, c)) is not None]
         matches.sort(key=lambda m: -len(m[0].secret))
         if matches:
             cred, tail = matches[0]
@@ -112,6 +115,7 @@ def merge(state, logins: list[Login]) -> list[str]:
             cred = Cred(id=uuid.uuid4().hex[:8], user=lg.user.split("\\")[-1], secret=secret,
                         kind=NTLM if lg.by_hash else PASSWORD, source="NetExec")
             state.creds.append(cred)
+            owners.setdefault(account(cred.user), []).append(cred)
         else:
             continue
         result = status(lg, tail)

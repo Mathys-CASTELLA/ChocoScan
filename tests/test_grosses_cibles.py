@@ -1,18 +1,24 @@
 """Grosses cibles : seuls les nouveaux résultats repartent, et rien n'est relu sans raison."""
+import asyncio
 import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import asdict
 
 import pytest
 from fastapi.testclient import TestClient
 
-from chocoscan import filecache
+from chocoscan import filecache, hashes, logins
 from chocoscan import workspace as workspace_mod
+from chocoscan.hashes import new_cred
+from chocoscan.jobs import JobManager, trim
+from chocoscan.parsers import get_parser
+from chocoscan.registry import Tool
 from chocoscan.server import create_app
-from chocoscan.workspace import Cred, Finding, Service, Workspace
+from chocoscan.workspace import Cred, Finding, merge_results, Service, State, Workspace
 
 from ui_source import JS
 
@@ -221,3 +227,57 @@ def test_cache_depends_remplace_l_entree(tmp_path):
     for dep in ("a", "a", "b", "a"):
         filecache.cached("grosses-cibles-test", [f], lambda: built.append(dep), depends=dep)
     assert built == ["a", "b", "a"]
+
+
+# ── Gros résultats : le rangement reste linéaire, et la fiche reste légère ─────
+
+def chrono(fn):
+    t = time.perf_counter()
+    out = fn()
+    return time.perf_counter() - t, out
+
+
+def test_un_ntds_casse_par_hashcat_se_lit_vite(tmp_path):
+    st = State("box", "10.10.11.5")
+    hashes.merge_creds(st, [new_cred(user=f"u{i}", secret=f"{i:032x}", kind="hash NTLM") for i in range(20_000)])
+    (tmp_path / "j.cracked").write_text("\n".join(f"{i:032x}:mdp:{i}" for i in range(20_000)))
+    duree, lu = chrono(lambda: get_parser("hashcat")(tmp_path / "j", "", st).cracked)
+    assert len(lu) == 20_000 and (f"{7:032x}", "mdp:7") in lu
+    assert duree < 2, "chaque ligne est comparée à tous les hashes (9 s)"
+
+
+def test_un_spray_sur_un_grand_reseau_se_range_vite():
+    st = State("box", "10.10.11.5")
+    sortie = "\n".join(f"SMB 10.1.{i // 250}.{i % 250} 445 PC{i} [+] corp\\u{i}:mdp{i}" for i in range(6_000))
+    duree, ouverts = chrono(lambda: logins.merge(st, logins.parse(sortie)))
+    assert len(ouverts) == len(st.creds) == 6_000 and st.creds[-1].valid
+    assert duree < 2, "chaque ligne est comparée à tous les identifiants (6 s)"
+    # Relancé : les mêmes identifiants sont reconnus, rien ne se dédouble
+    assert logins.merge(st, logins.parse(sortie)) == [] and len(st.creds) == 6_000
+
+
+def test_beaucoup_d_urls_se_rangent_vite():
+    st = State("box", "ex.com")
+    urls = [f"http://h{i}.ex.com" for i in range(40_000)]
+    duree, _ = chrono(lambda: merge_results(st, urls=[*urls, *urls]))
+    assert st.urls == urls and duree < 2, "chaque URL est cherchée dans toute la liste (6 s)"
+
+
+def test_un_site_qui_repond_a_tout_ne_noie_pas_la_fiche():
+    """100 000 « pages » : la fiche pesait 62 Mo, et le moindre clic prenait une à trois secondes."""
+    async def go():
+        ws, jm = Workspace("box"), JobManager()
+        ws.create("10.10.11.5")
+        outil = Tool(id="o", name="Outil", phase="recon", cmd="python3", parser="gobuster")
+        script = "for i in range(12000): print(f'/p{i}                (Status: 200) [Size: {i}]')"
+        job = await jm.start(ws, outil, [sys.executable, "-c", script], jm.new_out_base(ws, outil))
+        return ws, await asyncio.wait_for(jm.wait(job.id), 60)
+    ws, job = asyncio.run(go())
+    assert len(ws.load().findings) == 5_000
+    assert job.parsed.startswith("12000 résultat(s), 5000 gardés") and "filtr" in job.parsed
+
+
+def test_les_resultats_graves_passent_avant_quand_il_faut_choisir():
+    trouves = [Finding(source="nikto", title=str(i), severity="high" if i == 11_999 else "") for i in range(12_000)]
+    assert trim(trouves) == 7_000 and len(trouves) == 5_000 and trouves[0].title == "11999" and trouves[1].title == "0"
+    assert trim(trouves) == 0

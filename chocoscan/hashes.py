@@ -89,13 +89,13 @@ def match_cracked(lines: list[str], creds: list[Cred]) -> list[tuple[str, str]]:
         wpa = _wpa_prefix(h)
         if wpa:
             prefixes[wpa] = h
-    ordered = sorted(prefixes, key=len, reverse=True)
+    lengths = sorted({len(p) for p in prefixes}, reverse=True)       # peu de longueurs, même pour 20 000 hashes
     out = []
     for line in lines:
         low = line.lower()
-        for pref in ordered:
-            if low.startswith(pref + ":"):
-                out.append((prefixes[pref], line[len(pref) + 1:]))
+        for n in lengths:
+            if low[n:n + 1] == ":" and low[:n] in prefixes:
+                out.append((prefixes[low[:n]], line[n + 1:]))
                 break
     return out
 

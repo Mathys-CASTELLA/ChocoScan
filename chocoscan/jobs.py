@@ -21,7 +21,7 @@ import uuid
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from chocoscan import adpaths, cloud, cves, hashes, journal, logins, osint, proofs, shells, wifi
+from chocoscan import adpaths, cloud, cves, filecache, hashes, journal, logins, osint, proofs, shells, wifi
 from chocoscan.parsers import ParseResult, get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import (DISK_FULL, Workspace, disk_full, host_in_scope, merge_hostnames, merge_results,
@@ -215,6 +215,21 @@ EXEC_WINDOW = 8192          # fin de sortie où chercher le marqueur d'une comma
 SECRET_PARSERS = {"hashes": "aucun hash trouvé", "secretsdump": "aucun hash trouvé", "responder": "aucun hash reçu",
                   **dict.fromkeys(("hashcat", "johncrack", "filecrack", "firefoxcrack", "hydra", "defaultcreds", "gpp"),
                                   "aucun mot de passe trouvé")}
+
+
+# Un site qui répond à tout donne une « page » par mot de la liste. Avec 100 000 résultats, la fiche pesait 62 Mo et chaque
+# clic prenait une à trois secondes.
+MAX_FINDINGS = 5000
+SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
+
+def trim(findings: list) -> int:
+    """Garde les MAX_FINDINGS résultats les plus graves d'un job ; renvoie combien sont laissés de côté."""
+    extra = max(0, len(findings) - MAX_FINDINGS)
+    if extra:
+        findings.sort(key=lambda f: SEVERITY_RANK.get(f.severity, 4))
+        del findings[MAX_FINDINGS:]
+    return extra
 
 
 def summary(*counts: tuple[int, str]) -> str:
@@ -601,6 +616,7 @@ class JobManager:
             try:
                 result = get_parser(tool.parser)(out_base, console, ws.load())
                 problem = result.problem
+                extra = trim(result.findings)
                 nothing = replace(result, problem="") == ParseResult()
                 for f in result.findings:            # chaque résultat garde le job qui l'a trouvé
                     f.job = job.id
@@ -807,6 +823,11 @@ class JobManager:
                                          (len(result.findings), "résultat(s)"), (counts["cve"], "CVE"),
                                          (counts["hosts"], "nom(s) d'hôte")) or (
                         "aucun port ouvert" if tool.parser == "nmap" else "aucun résultat")
+                if extra:
+                    n = len(result.findings)
+                    job.parsed = f"{n + extra} résultat(s), {n} gardés" + (
+                        " : le site répond à presque tout, relance en filtrant la taille ou le code de ces fausses pages"
+                        if tool.parser in ("ffuf", "gobuster", "feroxbuster") else " (les plus graves)")
                 if tool.parser == "hashcat" and job.returncode == 1:
                     counts["found_exit"] = True                       # liste épuisée : une fin normale
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
@@ -1018,7 +1039,7 @@ class JobManager:
         path = ws.jobs_dir / f"{job.id}.job.json"
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(job.to_dict(), indent=2), encoding="utf-8")
-        tmp.replace(path)
+        filecache.swap(tmp, path)
 
     def list_jobs(self, ws: Workspace) -> list[dict]:
         out = []
@@ -1075,7 +1096,7 @@ class JobManager:
                 d["hidden"] = hidden
                 tmp = path.with_name(path.name + ".tmp")
                 tmp.write_text(json.dumps(d, indent=2), encoding="utf-8")
-                tmp.replace(path)
+                filecache.swap(tmp, path)
                 self._disk_cache.pop(str(path), None)
             count += 1
         return count

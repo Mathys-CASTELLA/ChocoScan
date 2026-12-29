@@ -1,5 +1,5 @@
 """
-Fichiers relus seulement quand ils changent.
+Fichiers relus seulement quand ils changent, et remplacés d'un coup.
 
 tools.yaml fait près de 90 Ko : le lire et le valider prend environ 100 ms, et presque chaque
 clic de l'interface en a besoin. On garde donc le résultat tant qu'aucun fichier n'a bougé.
@@ -7,6 +7,7 @@ clic de l'interface en a besoin. On garde donc le résultat tant qu'aucun fichie
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -19,6 +20,22 @@ _Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 # n'est pas gardé en cache.
 FRESH_NS = 2_000_000_000
 _cache: dict[Any, tuple[tuple, Any]] = {}
+WINDOWS = os.name == "nt"
+
+
+def patient(action: Callable[[], Any]) -> Any:
+    """Windows refuse d'ouvrir ou de remplacer un fichier dont un autre fil se sert : on réessaie pendant une seconde."""
+    for wait in (0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4) if WINDOWS else ():
+        try:
+            return action()
+        except PermissionError:
+            time.sleep(wait)
+    return action()
+
+
+def swap(tmp: Path, path: Path) -> None:
+    """`tmp` prend la place de `path` : qui lit `path` à cet instant voit l'ancien ou le nouveau, jamais une moitié."""
+    patient(lambda: os.replace(tmp, path))
 
 
 def parse_yaml(text: str) -> Any:

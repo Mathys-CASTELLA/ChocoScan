@@ -35,6 +35,8 @@ import socket
 import time
 from typing import Any, Callable, Iterable
 
+from chocoscan import filecache
+
 # Outils dont le job est un shell interactif (l'interface a la même liste).
 WINDOWS_SHELL_TOOLS = ("evil-winrm", "evil-winrm-hash", "impacket-psexec", "impacket-psexec-hash",
                        "impacket-wmiexec", "impacket-wmiexec-hash", "impacket-smbexec")
@@ -330,11 +332,11 @@ def save_meta(ws, meta: dict) -> dict:
         with lock:
             tmp = path.with_name(path.name + ".tmp")
             tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(path)
+            filecache.swap(tmp, path)
     else:
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
+        filecache.swap(tmp, path)
     return meta
 
 

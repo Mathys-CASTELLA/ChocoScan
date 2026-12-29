@@ -98,3 +98,14 @@ def test_hashfile_endpoint_and_real_job(isolated_home, monkeypatch):
         # pas de mode pour un mot de passe
         pw = next(x for x in creds if x.kind == "mot de passe")
         assert c.post(f"/api/workspaces/box/creds/{pw.id}/hashfile", headers=H, json={}).status_code == 400
+
+
+def test_secretsdump_garde_les_comptes_dont_le_nom_a_un_espace():
+    """« Jean Dupont » est un nom de compte Windows permis : son hash disparaissait sans un mot."""
+    nt = "0123456789abcdef0123456789abcdef"
+    sortie = "\n".join(["[*] Dumping Domain Credentials (domain\\uid:rid:lmhash:nthash)"] + [
+        f"{nom}:{rid}:aad3b435b51404eeaad3b435b51404ee:{nt}:::" for nom, rid in (
+            ("Administrator", 500), ("corp.htb\\Jean Dupont", 1105), ("Compte de Léa", 1106), ("corp.htb\\DC01$", 1000))])
+    creds = get_parser("secretsdump")(Path("x"), sortie, None).creds
+    assert [c.user for c in creds] == ["Administrator", "Jean Dupont", "Compte de Léa", "DC01$"]
+    assert {c.secret for c in creds} == {nt}

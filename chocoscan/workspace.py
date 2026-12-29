@@ -8,6 +8,7 @@ Workspace = un dossier par cible :
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import ipaddress
@@ -478,7 +479,7 @@ class Workspace:
         return state
 
     def load(self) -> State:
-        return State.from_dict(json.loads(self.state_file.read_text(encoding="utf-8")))
+        return State.from_dict(json.loads(filecache.patient(lambda: self.state_file.read_text(encoding="utf-8"))))
 
     @property
     def users_file(self) -> Path:
@@ -585,17 +586,32 @@ class Workspace:
     def save(self, state: State) -> None:
         tmp = self.state_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(state.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.state_file)
+        filecache.swap(tmp, self.state_file)
         # users.txt toujours à jour : prêt pour AS-REP roasting, kerbrute, sprays…
         names = all_users(state)
         if names or self.users_file.exists():
-            self.users_file.write_text("\n".join(names) + ("\n" if names else ""), encoding="utf-8")
+            self._save_list(self.users_file, names)
         # Listes prêtes pour httpx -l et nuclei -l (toujours dans le scope)
         hosts = [state.target, state.domain, *(h.name for h in state.hostnames), *state.subdomains]
         hosts = [h for h in dict.fromkeys(hosts) if h and host_in_scope(h, state.scope, state.exclude)]
-        self.subdomains_file.write_text("\n".join(hosts) + ("\n" if hosts else ""), encoding="utf-8")
-        urls = [u for u in state.urls if host_in_scope(url_host(u) or "", state.scope, state.exclude)]
-        self.urls_file.write_text("\n".join(urls) + ("\n" if urls else ""), encoding="utf-8")
+        self._save_list(self.subdomains_file, hosts)
+        self._save_list(self.urls_file, [u for u in state.urls
+                                         if host_in_scope(url_host(u) or "", state.scope, state.exclude)])
+
+    @staticmethod
+    def _save_list(path: Path, lines: list[str]) -> None:
+        """Liste donnée aux outils : réécrite seulement si elle change, et d'un coup, car un outil peut être en train de la lire."""
+        text = "\n".join(lines) + ("\n" if lines else "")
+        with contextlib.suppress(OSError, ValueError):
+            if path.read_text(encoding="utf-8") == text:
+                return
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        try:
+            filecache.swap(tmp, path)
+        except PermissionError:                  # Windows : un outil garde la liste ouverte
+            tmp.unlink(missing_ok=True)
+            path.write_text(text, encoding="utf-8")
 
     def update(self, fn) -> State:
         """Modifie l'état de façon atomique : fn(state) -> None."""
@@ -828,9 +844,8 @@ def merge_results(state: State, services=(), urls=(), findings=()) -> None:
             state.services.append(svc)
     state.services.sort(key=lambda s: (s.host, s.protocol, s.port))
 
-    for url in urls:
-        if url not in state.urls:
-            state.urls.append(url)
+    known_urls = set(state.urls)
+    state.urls += [u for u in dict.fromkeys(urls) if u not in known_urls]
 
     seen = {_finding_key(f): f for f in state.findings}
     for f in findings:
