@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from chocoscan import pivot
 from chocoscan.server import create_app
-from chocoscan.workspace import Workspace
+from chocoscan.workspace import Cred, Workspace
 
 TOKEN = "test-token"
 H = {"X-Token": TOKEN}
@@ -126,9 +126,9 @@ def test_tunnel_socks_debout_et_actif(ws):
         assert view["active"] == "t1" and view["up"] == 1
         assert view["socks"] == {"host": "127.0.0.1", "port": s.port}
         assert view["route_tools"] is False              # pas encore demandé
-        assert pivot.active_socks(ws, jobs) is None
+        assert pivot.active_socks(ws, lambda _: jobs) is None
         pivot.set_route_tools(ws, jobs, True)
-        assert pivot.active_socks(ws, jobs) == {"host": "127.0.0.1", "port": s.port}
+        assert pivot.active_socks(ws, lambda _: jobs) == {"host": "127.0.0.1", "port": s.port}
     finally:
         s.close()
 
@@ -152,7 +152,7 @@ def test_tunnel_tombe_le_routage_suit(ws):
         view = pivot.tunnels(ws, jobs)
         assert view["up"] == 0 and view["active"] == "" and view["route_tools"] is False
         assert view["route_requested"] is True           # le réglage reste, mais il ne s'applique plus
-        assert pivot.active_socks(ws, jobs) is None
+        assert pivot.active_socks(ws, lambda _: jobs) is None
     finally:
         s.close()
 
@@ -462,6 +462,9 @@ class HttpOverSocks:
                 conn.recv(16)
                 conn.sendall(b"\x05\x00")
                 head = conn.recv(5)                       # VER CMD RSV ATYP LEN
+                if len(head) < 5:                         # simple sonde : le tunnel est-il debout ?
+                    conn.close()
+                    continue
                 name = conn.recv(head[4]).decode()
                 port = int.from_bytes(conn.recv(2), "big")
                 self.asked.append((name, port))
@@ -515,3 +518,111 @@ def test_repeater_dit_quand_le_tunnel_est_mort(ws):
     entry = repeater.send(st, "GET", "http://172.17.0.1/", socks={"host": "127.0.0.1", "port": free})
     assert entry["response"]["status"] == 0
     assert "SOCKS" in entry["response"]["error"]
+
+
+# ── Machine interne : le tunnel de la machine par laquelle on y entre ─────────
+
+def tunnel(jid, port):
+    return job(jid, tool="ssh-socks", argv=["ssh", "-D", str(port), "-N", "u@h"])
+
+
+@pytest.fixture
+def reseau(client, monkeypatch):
+    """« web » est l'entrée ; « sql » s'atteint en passant par elle, et « dc » en passant par « sql ».
+    Renvoie les jobs de chaque cible, à remplir."""
+    jobs: dict[str, list] = {}
+    monkeypatch.setattr("chocoscan.jobs.JobManager.list_jobs", lambda self, ws: jobs.get(ws.name, []))
+    monkeypatch.setattr("shutil.which", lambda n, **kw: "/usr/bin/proxychains4" if n == "proxychains4" else _which(n, **kw))
+    for name, target, via in (("web", "10.10.11.5", ""), ("sql", "172.16.1.20", "web"), ("dc", "172.16.2.10", "sql")):
+        r = client.post("/api/workspaces", headers=H, json={"name": name, "target": target, "via": via})
+        assert r.status_code == 201, r.text
+    return jobs
+
+
+def scan(client, name):
+    r = client.post(f"/api/workspaces/{name}/jobs", headers=H, json={"tool": "nmap-quick", "preview": True})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_cible_interne_sort_par_le_tunnel_de_sa_machine_de_passage(client, reseau):
+    s = FakeSocks()
+    reseau["web"] = [tunnel("t1", s.port)]
+    try:
+        cmd = scan(client, "sql")["command"]
+        assert cmd.startswith("proxychains4 -q -f ") and "172.16.1.20" in cmd
+        assert f"socks5 127.0.0.1 {s.port}" in (Workspace("sql").dir / "proxychains.conf").read_text(encoding="utf-8")
+        # l'entrée, elle, se joint en direct tant que son propre routage n'est pas coché
+        assert not scan(client, "web")["command"].startswith("proxychains4")
+
+        view = client.get("/api/workspaces/sql/pivot", headers=H).json()
+        assert view["owner"] == view["via"] == "web" and view["route_tools"] and view["route_requested"]
+        assert [(t["id"], t["workspace"], t["active"]) for t in view["tunnels"]] == [("t1", "web", True)]
+
+        off = client.post("/api/workspaces/sql/pivot/route", headers=H, json={"on": False}).json()
+        assert off["owner"] == "web" and off["route_tools"] is off["route_requested"] is False
+        assert not scan(client, "sql")["command"].startswith("proxychains4")
+        client.post("/api/workspaces/sql/pivot/route", headers=H, json={"on": True})
+        assert scan(client, "sql")["command"].startswith("proxychains4")
+    finally:
+        s.close()
+
+
+def test_le_tunnel_le_plus_proche_passe_avant(client, reseau):
+    loin, pres = FakeSocks(), FakeSocks()
+    owner = lambda: (lambda v: (v["owner"], v["socks"]["port"]))(client.get("/api/workspaces/dc/pivot", headers=H).json())
+    try:
+        reseau["web"] = [tunnel("t1", loin.port)]
+        assert owner() == ("web", loin.port)              # « sql » n'a pas de tunnel : on remonte d'un cran
+        reseau["sql"] = [tunnel("t2", pres.port)]
+        assert owner() == ("sql", pres.port)
+        reseau["dc"] = [tunnel("t3", loin.port)]
+        assert owner() == ("dc", loin.port)               # le sien d'abord
+    finally:
+        loin.close(), pres.close()
+
+
+def test_cible_interne_sans_tunnel_la_fenetre_le_dit(client, reseau):
+    direct = lambda name: [w for w in scan(client, name)["warnings"] if "en direct" in w]
+    assert len(direct("sql")) == 1 and "« web »" in direct("sql")[0]
+    assert direct("web") == []
+    client.post("/api/workspaces/web/pivot/route", headers=H, json={"on": True})
+    assert len(direct("web")) == 1                        # routage coché, mais plus de tunnel
+    client.post("/api/workspaces/sql/pivot/route", headers=H, json={"on": False})
+    assert direct("sql") == []                            # choix assumé : rien à redire
+
+
+@pytest.mark.parametrize("route", ["playbooks/recon-complete", "autopilot"])
+def test_playbook_sur_une_cible_interne_sans_tunnel_previent(client, reseau, monkeypatch, route):
+    monkeypatch.setattr("chocoscan.registry.Tool.installed", property(lambda self: False))      # rien n'est lancé
+    note = lambda name: [ln for ln in client.post(f"/api/workspaces/{name}/{route}", headers=H).json()["log"]
+                         if "en direct" in ln]
+    [line] = note("sql")
+    assert "« web »" in line
+    assert note("web") == []
+
+
+def test_repeater_d_une_cible_interne(client, reseau):
+    proxy = HttpOverSocks(b"base interne")
+    reseau["web"] = [tunnel("t1", proxy.port)]
+    try:
+        r = client.post("/api/workspaces/sql/repeater/send", headers=H,
+                        json={"method": "GET", "url": "http://172.16.1.20/"})
+        assert r.status_code == 200, r.text
+        assert "base interne" in r.json()["response"]["body"] and ("172.16.1.20", 80) in proxy.asked
+    finally:
+        proxy.close()
+
+
+def test_monter_un_tunnel_depuis_la_cible_interne_reste_possible(client, reseau, monkeypatch):
+    """Le tunnel de l'entrée ne remplace pas celui qu'on veut monter pour aller plus loin."""
+    monkeypatch.setattr("chocoscan.registry.Tool.installed", property(lambda self: False))      # rien n'est lancé
+    s = FakeSocks()
+    reseau["web"] = [tunnel("t1", s.port)]
+    Workspace("sql").update(lambda st: st.creds.append(
+        Cred(id="c1", user="bob", secret="s3cret", kind="mot de passe", valid=True)))
+    try:
+        r = client.post("/api/workspaces/sql/quests/tunnel", headers=H, json={"cred_id": "c1"})
+        assert "ssh n'est pas installé" in r.text              # on a bien voulu le lancer
+    finally:
+        s.close()

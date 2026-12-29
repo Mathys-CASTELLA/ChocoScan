@@ -36,7 +36,7 @@ def register(app: FastAPI, ctx: Context) -> None:
 
     # ── Pivot réseau : tunnel, routage des outils, carte de l'interne ─────────
     def pivot_view(ws) -> dict:
-        return pivot_mod.tunnels(ws, jobs.list_jobs(ws))
+        return pivot_mod.view(ws, jobs.list_jobs)
 
     @app.get("/api/workspaces/{name}/pivot", dependencies=[api])
     def pivot_state(name: str):
@@ -58,7 +58,8 @@ def register(app: FastAPI, ctx: Context) -> None:
     def pivot_route(name: str, body: PivotRoute):
         """Fait sortir scan, Repeater et vérification des CVE par le tunnel (ou coupe ça)."""
         ws = ws_or_404(name)
-        return pivot_mod.set_route_tools(ws, jobs.list_jobs(ws), body.on)
+        pivot_mod.set_route_tools(ws, jobs.list_jobs(ws), body.on)
+        return pivot_view(ws)
 
     @app.post("/api/workspaces/{name}/pivot/port", dependencies=[api])
     def pivot_port(name: str, body: PivotPort):

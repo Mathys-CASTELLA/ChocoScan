@@ -168,7 +168,7 @@ def register(app: FastAPI, ctx: Context) -> None:
         cred = next((c for c in st.creds if c.id == body.cred_id), None)
         if cred is None or not cred.valid or cred.kind != "mot de passe" or not cred.user:
             raise HTTPException(400, "Choisis un mot de passe déjà valide, avec un utilisateur")
-        existing = ctx.pivot_view(ws)
+        existing = pivot_mod.tunnels(ws, jobs.list_jobs(ws))       # le sien : celui d'une autre machine n'y change rien
         if existing["socks"] and existing["route_tools"]:
             return {"ok": True, "already": True, **existing["socks"]}
         tool = load_registry().get("ssh-socks")

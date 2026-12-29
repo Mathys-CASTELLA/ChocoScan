@@ -23,25 +23,29 @@ function pivotBlock() {
 }
 
 function tunnelsPanel(v, reload) {
+  // Machine interne sans tunnel à elle : la liste montre aussi ceux de la machine par laquelle on l'atteint
   const rows = v.tunnels.map((t) => {
+    const at = `/api/workspaces/${t.workspace}/pivot`, elsewhere = t.workspace !== S.ws;
     const port = h("input", { value: t.socks_port || "", size: 6, placeholder: "1080" });
     return h("tr", { class: t.active ? "active-row" : "" },
       h("td", {}, h("span", { class: `dot ${t.up ? "up" : "down"}` }), " ", t.label,
+        elsewhere ? h("span", { class: "muted small" }, ` de « ${t.workspace} » `) : null,
         t.active ? h("span", { class: "badge ok" }, "utilisé") : null),
       h("td", { class: "muted small" }, t.kind === "tun" ? "interface (routes)" : "proxy SOCKS"),
       h("td", {}, t.kind === "tun" ? h("span", { class: "muted small" }, "—")
         : h("span", { class: "row left" }, port,
             h("button", { class: "ghost small", title: "Enregistrer le port SOCKS de ce tunnel",
               onclick: async () => {
-                try { await api(`/api/workspaces/${S.ws}/pivot/port`, { method: "POST", body: { job: t.id, port: Number(port.value) } }); reload(); }
+                try { await api(`${at}/port`, { method: "POST", body: { job: t.id, port: Number(port.value) } }); reload(); }
                 catch (e) { toast(e.message, true); } } }, "OK"))),
       h("td", { class: "muted small", title: t.command },
         t.up ? (t.probed ? "debout (SOCKS testé)" : "job en cours") : (t.running ? "job en cours, SOCKS muet" : t.status)),
       h("td", {}, t.up && !t.active
         ? h("button", { class: "small", onclick: async () => {
-            try { await api(`/api/workspaces/${S.ws}/pivot/active`, { method: "POST", body: { job: t.id } }); reload(); }
+            try { await api(`${at}/active`, { method: "POST", body: { job: t.id } }); reload(); }
             catch (e) { toast(e.message, true); } } }, "Utiliser")
-        : h("button", { class: "ghost small", onclick: () => selectJob(t.id) }, "Console")));
+        : elsewhere ? h("button", { class: "ghost small", onclick: () => loadWorkspaces(t.workspace) }, `Ouvrir « ${t.workspace} »`)
+          : h("button", { class: "ghost small", onclick: () => selectJob(t.id) }, "Console")));
   });
 
   const route = h("input", { type: "checkbox", checked: v.route_requested });
@@ -58,7 +62,9 @@ function tunnelsPanel(v, reload) {
     v.tunnels.length
       ? h("table", { class: "creds" }, h("thead", {}, h("tr", {}, ...["Tunnel", "Type", "Port SOCKS", "État", ""].map((x) => h("th", {}, x)))),
           h("tbody", {}, ...rows))
-      : h("p", { class: "muted" }, "Aucun tunnel lancé pour l'instant."),
+      : h("p", { class: "muted" }, v.via
+        ? `Aucun tunnel lancé. Cette machine s'atteint en passant par « ${v.via} » : monte-le depuis l'onglet Pivot de « ${v.via} », et il servira ici aussi.`
+        : "Aucun tunnel lancé pour l'instant."),
     h("label", { class: "chk" }, route,
       h("span", {}, "Router scan, Repeater et vérification des CVE à travers le tunnel")),
     h("p", { class: "muted small" },
@@ -68,7 +74,8 @@ function tunnelsPanel(v, reload) {
           : `Actif : les outils sont préfixés par proxychains sur 127.0.0.1:${(v.socks || {}).port}. `
             + "Les scans en paquets bruts (-sS, -sU) ne passent pas par un SOCKS : ils sont ramenés à -sT -Pn.")
         : v.route_requested ? "Demandé, mais aucun tunnel n'est debout : les outils partent en direct."
-        : "Coupé : les outils partent en direct depuis ta machine."),
+        : "Coupé : les outils partent en direct depuis ta machine.",
+      v.route_tools && v.owner !== S.ws ? ` C'est le tunnel de « ${v.owner} », par laquelle on atteint cette machine.` : null),
     v.route_requested && v.kind !== "tun" && !v.proxychains
       ? h("p", { class: "error" }, "proxychains n'est pas installé (apt install proxychains4) : impossible de router les outils.")
       : null,

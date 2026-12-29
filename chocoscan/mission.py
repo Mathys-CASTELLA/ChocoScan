@@ -44,6 +44,21 @@ def load_all() -> dict[str, State]:
     return out
 
 
+def way_in(ws: Workspace) -> list[Workspace]:
+    """Machines par lesquelles on passe pour atteindre cette cible (`State.via`), la plus proche d'abord."""
+    out, seen, cur = [], {ws.name}, ws
+    while True:
+        try:
+            via = filecache.cached(("fiche", str(cur.state_file)), [cur.state_file], cur.load).via
+            cur = Workspace(via, root=ws.dir.parent)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):       # plus de machine de passage
+            return out
+        if via in seen or not cur.exists():
+            return out
+        seen.add(via)
+        out.append(cur)
+
+
 def members(states: dict[str, State], mission: str) -> dict[str, State]:
     return {n: st for n, st in states.items() if mission and st.mission == mission}
 
