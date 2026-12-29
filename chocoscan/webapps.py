@@ -268,6 +268,23 @@ RCVERSION_RE = re.compile(r'"rcversion"\s*:\s*(\d{5,6})\b')
 # FreePBX suffixe ses feuilles de style de « ?load_version=16.0.1.2 », connexion comprise
 FREEPBX_RE = re.compile(r"load_version=(\d+(?:\.\d+){1,3})")
 MALTRAIL_RE = re.compile(r'Powered by <b>(Maltrail)</b>[^<]*<span class="ver">v?(\d+(?:\.\d+)+)</span>', re.I | re.S)
+# TeamCity répond 401 sans page à la racine ; sa version est au bas de la page de connexion :
+# « <span class="vWord">Version</span> 2023.11.3 (build 147512) »
+TEAMCITY_RE = re.compile(r"\bVersion(?:\s|&nbsp;|<[^<>]{0,80}>){1,10}(\d{1,4}(?:\.\d{1,3}){1,3})\s{0,5}\(build\s{1,5}\d{3,8}")
+
+
+def _teamcity(fetch, root: str, headers: dict, page: str, home: str) -> str:
+    if ("teamcity-node-id" not in headers and "teamcity" not in home
+            and 'realm="teamcity"' not in headers.get("www-authenticate", "").lower()):
+        return ""
+    m = TEAMCITY_RE.search(page)
+    if not m:
+        try:
+            status, _, body = fetch(root + "/login.html")
+        except ConnectionError:
+            return ""
+        m = TEAMCITY_RE.search(body.decode("utf-8", errors="replace")) if status == 200 else None
+    return m.group(1) if m else ""
 
 
 # Next.js n'écrit pas sa version dans ses en-têtes mais dans ses scripts :
@@ -427,6 +444,8 @@ def probe(fetch, url: str) -> list[dict]:
     m = MALTRAIL_RE.search(text)
     if m:
         add(m.group(1), m.group(2), "pied de page")
+    if version := _teamcity(fetch, root, headers, text, home):
+        add("TeamCity", version, "page de connexion")
     if "_next/static/" in text:
         version = _nextjs(fetch, root, text)
         if version:

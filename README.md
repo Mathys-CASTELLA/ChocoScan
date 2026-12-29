@@ -189,13 +189,13 @@ httpx installé avec Go. De même, gau s'appelle `getallurls` dans le paquet Kal
 
 ffuf, gobuster, feroxbuster, kerbrute, AS-REP roasting, hydra, hashcat et aircrack-ng ont besoin
 d'une wordlist. Kali les a dans `/usr/share/seclists` et `/usr/share/wordlists` ; une autre
-distribution ou Windows n'en a souvent aucune. ChocoScan connaît 16 listes et télécharge celles qui
+distribution ou Windows n'en a souvent aucune. ChocoScan connaît 18 listes et télécharge celles qui
 manquent dans `~/.chocoscan/wordlists`, **sans sudo** :
 
 | Type | Listes |
 |---|---|
 | Répertoires web | **raft-medium-directories** (par défaut), common.txt, raft-small-words, raft-large-directories, directory-list-2.3-medium |
-| Sous-domaines et vhosts | **subdomains-top1million-5000** (par défaut), 20000, 110000 |
+| Sous-domaines et vhosts | **subdomains-top1million-5000** (par défaut), 20000, 110000, **noms composés** (`dev-portal`, `api-staging`… fabriqués par ChocoScan, toujours là), n0kovo_subdomains (3 millions de noms) |
 | Utilisateurs | **xato-net-10-million-usernames** (par défaut), jsmith (format AD le plus courant, idéal pour kerbrute), names.txt, top-usernames-shortlist |
 | Mots de passe | **rockyou.txt** (par défaut), rockyou-75, 10k-most-common, top-passwords-shortlist |
 
@@ -586,6 +586,9 @@ Modifie un paramètre et renvoie : chaque envoi est gardé dans l'**historique**
 Le bouton **🧪 Décodeur** (en haut) traite Base64, PowerShell `-EncodedCommand`, URL, hexadécimal, JWT,
 ViewState, hashes et timestamps, ainsi que le **mot de passe d'une session Roundcube** : colle le champ
 chiffré (ou la ligne de session entière, utilisateur compris) et la `des_key` de `config.inc.php`.
+**Mot de passe TeamCity** relit une valeur `zxx…`, ou tout le fichier qui la contient : TeamCity ne fait que
+[brouiller](https://www.jetbrains.com/help/teamcity/security-notes.html) les mots de passe de sa configuration avec une
+clé fixe, sauf si l'administrateur a mis la sienne. Un fichier rapatrié ou une sortie collée sont relus tout seuls.
 
 **Atelier JWT.** Une fois un jeton décodé dans le Décodeur, trois boutons :
 
@@ -612,8 +615,10 @@ Rangé dans l'ordre d'une attaque, avec un rappel en haut de l'onglet :
 1. **Sans compte** : contextes LDAP (trouve le domaine), rpcclient en session nulle, NetExec
    utilisateurs (`--rid-brute`), kerbrute, AS-REP roasting, password spraying.
 2. **Avec un compte** (prérempli depuis Identifiants) : NetExec LDAP, BloodHound CE, Kerberoasting,
-   Certipy (ADCS), délégations, bloodyAD (objets modifiables), adidnsdump, ldapdomaindump.
-3. **Domaine compromis** : secretsdump.
+   Certipy (ADCS), délégations, bloodyAD (objets modifiables), adidnsdump, ldapdomaindump. Certipy auth
+   ajoute tout seul le hash NT qu'il obtient aux identifiants (prêt pour secretsdump ou evil-winrm `-H`).
+3. **Domaine compromis** : secretsdump, par mot de passe ou par hash (DCSync avec le hash d'un
+   compte à droits DCSync, un DC$ ou celui rendu par certipy auth).
 
 Le panneau **🎫 Tickets Kerberos** réunit les `.ccache` obtenus par les outils ou importés. Le ticket
 activé est transmis (`KRB5CCNAME`) à tous les outils lancés sur la cible.
@@ -637,6 +642,11 @@ droits root (ports privilégiés, sockets bruts) et sont marqués **bruyant**.
 <p align="center"><img src="docs/img/active-directory.png" width="820" alt="Active Directory : le playbook dans l'ordre d'une attaque, et kerbrute qui valide 7 comptes"><br><sub><i>Active Directory : le playbook dans l'ordre d'une attaque, et kerbrute qui valide 7 comptes</i></sub></p>
 
 <p align="center"><img src="docs/img/tableau-de-bord-ad.png" width="820" alt="Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré"><br><sub><i>Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré</i></sub></p>
+
+**Certighost (CVE-2026-54121).** Dès que Certipy voit une autorité de certification, ChocoScan signale
+Certighost **à vérifier** : une AD CS non corrigée (avant juillet 2026) laisse un compte ordinaire se
+faire passer pour un DC via l'enrôlement « chase », puis DCSync. Certipy ne la détecte pas ; ChocoScan
+rappelle quoi vérifier (MachineAccountQuota > 0, modèle Machine enrôlable).
 
 **Chemins d'attaque.** Les sorties de BloodHound (le zip collecté), de `bloodyAD get writable`, de Certipy et de
 findDelegation sont lues et croisées avec les comptes dont tu as un identifiant. Chaque droit exploitable devient une
@@ -1056,7 +1066,7 @@ le mauvais compte avec un profil oublié. En bug bounty, seuls les outils 🌐 r
 | Playbook | Phase | Étapes |
 |---|---|---|
 | **Recon complète** | Recon | nmap → reverse DNS (port 53) → WhatWeb, ffuf, versions des applis web, WPScan et nuclei → ffuf vhosts (si domaine) → searchsploit |
-| **Vhosts (domaine détecté)** | Recon | ffuf vhosts → transfert de zone DNS |
+| **Vhosts (domaine détecté)** | Recon | ffuf vhosts → ffuf vhosts (noms composés) → transfert de zone DNS |
 | **Énumération conteneurs** | Énumération | API Docker, API Kubernetes et etcd, chacune si son port est ouvert |
 | **Recon approfondie** | Recon | nmap tous les ports → nmap `--script vuln` |
 | **Recon bug bounty** | Recon | subfinder → httpx → gau → katana (pas de scan de ports ni de vulnérabilités) |
@@ -1529,6 +1539,7 @@ chocoscan/
 ├── quests.py, adpaths.py          quêtes : pistes PrivEsc, et droits exploitables dans l'Active Directory
 ├── smbtools.py, rsynctools.py   chocoscan smb-grab | rsync-grab : rapatrient un partage SMB ou un module rsync dans loot/
 ├── docsecrets.py, gpp.py   mots de passe des fichiers d'un partage (chocoscan secrets), et ceux des GPP
+├── teamcity.py     mots de passe de la configuration de TeamCity (« zxx… »)
 ├── filehub.py      hub de transfert de fichiers (HTTP, SMB)
 ├── kerberos.py     tickets .ccache
 ├── kerberos_clock.py  écart d'horloge avec le DC (NTP) et correction libfaketime (chocoscan clock-check)

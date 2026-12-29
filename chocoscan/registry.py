@@ -51,7 +51,7 @@ PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashc
            "cloudrecon", "cloudenum", "cloudident", "prowler", "harvester", "osintmail", "holehe", "trufflehog",
            "osintip", "osintmeta", "crosslinked", "whatweb", "webver", "badsecrets",
            "gobuster", "feroxbuster", "nikto", "dalfox", "filecrack", "johncrack", "firefoxcrack", "responder", "wpscan", "dns", "gpp",
-           "hydra", "defaultcreds", "bloodhound", "writable", "certipy", "delegation", "snmp", "showmount", "mongo",
+           "hydra", "defaultcreds", "bloodhound", "writable", "certipy", "certipy-auth", "delegation", "snmp", "showmount", "mongo",
            "rsync", "ssrf", "docker", "kubelet", "k8s", "etcd", "logins", "upload", "graphql", "pistes"}
 
 # Variables fournies par ChocoScan lui-même, jamais saisies par l'utilisateur.

@@ -26,7 +26,7 @@ def register(app: FastAPI, ctx: Context) -> None:
     # ── Playbooks ─────────────────────────────────────────────────────────────
     async def launch(ws: Workspace, tool, overrides: dict[str, str], options: list[str] | None = None):
         """Lance un outil pour un playbook (mêmes contrôles de scope qu'un clic)."""
-        values = ctx.resolve_values(ws, RunRequest(tool=tool.id, values=overrides))
+        values = ctx.resolve_values(ws, RunRequest(tool=tool.id, values=wordlists.resolve_defaults(overrides)))
         out_base = jobs.new_out_base(ws, tool)
         ctx.set_out(values, out_base)
         st = ws.load()

@@ -298,7 +298,7 @@ def test_certipy_findings_and_commands(tmp_path):
     res = _parse("certipy", tmp_path, CERTIPY)
     assert [(h["esc"], h["template"], h["ca"]) for h in res.ad["adcs"]] == [
         ("ESC8", "", "corp-DC01-CA"), ("ESC1", "UserSAN", "corp-DC01-CA")]
-    assert [f.title for f in res.findings] == ["ESC8 : corp-DC01-CA", "ESC1 : UserSAN"]
+    assert [f.title for f in res.findings if not f.cve] == ["ESC8 : corp-DC01-CA", "ESC1 : UserSAN"]
     res.ad["adcs"][1]["who"] = "john"
     quests = adpaths.quests(_state(("john", "pw", "mot de passe")), res.ad)
     esc1 = next(q for q in quests if "ESC1" in q["title"])

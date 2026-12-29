@@ -76,8 +76,9 @@ def register(app: FastAPI, ctx: Context) -> None:
     # ── Quêtes : missions à valider après l'accès initial ────────────────────────
     def quests_view(ws) -> dict:
         st = ws.load()
-        sessions = shells_mod.sessions(ws, jobs.list_jobs(ws))["sessions"]
-        return quests_mod.build(st, sessions, adpaths.load(ws.dir))
+        listed = jobs.list_jobs(ws)
+        return quests_mod.build(st, shells_mod.sessions(ws, listed)["sessions"], adpaths.load(ws.dir),
+                                quests_mod.vhost_lists(listed))
 
     @app.get("/api/workspaces/{name}/quests", dependencies=[api])
     def get_quests(name: str):

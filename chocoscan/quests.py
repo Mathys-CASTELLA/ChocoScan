@@ -17,7 +17,7 @@ import re
 import shlex
 from urllib.parse import parse_qsl, urlsplit
 
-from chocoscan import adpaths, logins, versions
+from chocoscan import adpaths, logins, versions, wordlists
 from chocoscan.postexploit import GTFOBINS_REF, section
 from chocoscan.postexploit import _gtfo_key as gtfo_key
 from chocoscan.workspace import State
@@ -537,7 +537,37 @@ def _enum(qid: str, severity: str, title: str, why: str, *, tool: str = "", valu
     return q
 
 
-def _enum_quests(state: State, sig: dict) -> list[dict]:
+def vhost_lists(jobs: list[dict]) -> set[str]:
+    """Les listes de noms que ffuf-vhosts a déjà passées en entier (nom du fichier)."""
+    out = set()
+    for job in jobs:
+        argv = job.get("argv") or []
+        if job.get("tool") == "ffuf-vhosts" and job.get("status") == "done" and "-w" in argv[:-1]:
+            out.add(re.split(r"[\\/]", argv[argv.index("-w") + 1])[-1])
+    return out
+
+
+def _vhost_quest(domain: str, tried: set[str]) -> dict | None:
+    """Une liste après l'autre : la courte, les noms composés, puis la très grande."""
+    compound, huge = wordlists.BY_ID["noms-composes"], wordlists.BY_ID["n0kovo"]
+    common = {e["file"] for e in wordlists.CATALOG if e["kind"] == "vhosts"} - {compound["file"], huge["file"]}
+
+    def step(suffix: str, severity: str, title: str, why: str, entry: dict | None = None) -> dict:
+        path = entry and (wordlists.locate(entry) or str(wordlists.local_dir() / entry["file"]))
+        return _enum(f"vhosts:{domain}{suffix}", severity, f"{title} de {domain}", why, tool="ffuf-vhosts",
+                     values={"wordlist_vhosts": path} if path else None)
+    if not tried & common:
+        return step("", "medium", "Chercher des sous-domaines", "Une box cache souvent une deuxième application sur un autre nom.")
+    if compound["file"] not in tried:
+        return step(":composes", "medium", "Essayer des noms composés",
+                    "La liste courte n'a rien donné. Elle connaît « dev » et « portal », pas « dev-portal ».", compound)
+    if huge["file"] not in tried:
+        return step(":n0kovo", "low", "Passer une très grande liste de sous-domaines",
+                    "3 millions de noms : c'est long, donc à lancer pendant que tu cherches ailleurs.", huge)
+    return None
+
+
+def _enum_quests(state: State, sig: dict, vhosts_tried: set[str]) -> list[dict]:
     if sig["shell"] or sig["probed"] or sig["user_flag"] or sig["root_flag"]:
         return []                                       # déjà dedans : place à l'élévation
     services, findings = state.services or [], state.findings or []
@@ -602,8 +632,8 @@ def _enum_quests(state: State, sig: dict) -> list[dict]:
                              "La page d'accueil ne montre pas tout : panneaux d'admin, sauvegardes, API.",
                              tool="ffuf-dirs", values={"url": url.rstrip("/")}))
     if state.domain and state.urls and not any("vhost" in (h.source or "") for h in state.hostnames):
-        out.append(_enum(f"vhosts:{state.domain}", "low", f"Chercher des sous-domaines de {state.domain}",
-                         "Une box cache souvent une deuxième application sur un autre nom.", tool="ffuf-vhosts"))
+        if q := _vhost_quest(state.domain, vhosts_tried):
+            out.append(q)
     if ports & {139, 445}:
         out.append(_enum("smb", "medium", "Regarder les partages SMB sans identifiant",
                          "Un partage lisible livre souvent le premier mot de passe.", tool="smb-grab",
@@ -733,13 +763,14 @@ def _access_quests(state: State) -> list[dict]:
 
 # ── Assemblage ───────────────────────────────────────────────────────────────
 
-def build(state: State, sessions: list[dict] | None = None, ad: dict | None = None) -> dict:
+def build(state: State, sessions: list[dict] | None = None, ad: dict | None = None,
+          vhosts_tried: set[str] | frozenset = frozenset()) -> dict:
     sig = _signals(state, sessions or [])
     done, hidden = set(state.quest_done or []), set(state.quest_hidden or [])
     quests = _main_line(sig)
     ad_quests = [] if sig["root_flag"] else adpaths.quests(state, ad or {})
     access = [] if sig["root_flag"] else _access_quests(state)
-    for q in ad_quests + access + _enum_quests(state, sig) + _side_quests(state) + _entry_quests(state, sig):
+    for q in ad_quests + access + _enum_quests(state, sig, vhosts_tried) + _side_quests(state) + _entry_quests(state, sig):
         if q["id"] in hidden:
             continue
         if q["id"] in done:

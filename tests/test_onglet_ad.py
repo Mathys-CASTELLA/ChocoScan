@@ -12,7 +12,7 @@ AD_ORDER = ["ldap-base", "rpcclient", "nxc-users", "clock-check", "kerbrute-user
             "responder", "ntlmrelayx", "nxc-spray",
             "nxc-ldap", "bloodhound", "kerberoast", "certipy-find", "find-delegation", "bloodyad-writable",
             "bloodyad-add-member", "bloodyad-dcsync",
-            "adidnsdump", "ldapdomaindump", "secretsdump",
+            "adidnsdump", "ldapdomaindump", "secretsdump", "secretsdump-hash",
             "get-tgt", "certipy-req", "certipy-auth", "impacket-psexec", "impacket-psexec-hash",
             "impacket-wmiexec", "impacket-wmiexec-hash", "impacket-smbexec"]
 

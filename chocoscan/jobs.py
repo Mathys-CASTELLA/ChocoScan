@@ -658,7 +658,13 @@ class JobManager:
                     bh = result.ad.get("bh")
                     job.parsed = (f"{len(bh['nodes'])} objets AD lus : voir les quêtes" if bh
                                   else "zip BloodHound non lu")
-                elif tool.parser in ("writable", "certipy", "delegation"):
+                elif tool.parser == "certipy-auth":
+                    n = len(result.creds)
+                    job.parsed = f"{n} hash NT récupéré : voir Identifiants" if n else "aucun hash NT (authentification échouée ?)"
+                elif tool.parser == "certipy":
+                    n = len(result.ad.get("adcs") or [])
+                    job.parsed = f"{n} résultat(s) : voir les quêtes" if n else "rien à exploiter"
+                elif tool.parser in ("writable", "delegation"):
                     n = len(result.findings)
                     job.parsed = f"{n} résultat(s) : voir les quêtes" if n else "rien à exploiter"
                 elif tool.parser == "ssrf":

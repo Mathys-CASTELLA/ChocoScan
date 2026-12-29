@@ -17,7 +17,7 @@ import urllib.parse
 import hashlib
 import hmac
 
-from chocoscan import hashes, nsscrypt, wordlists
+from chocoscan import hashes, nsscrypt, teamcity, wordlists
 
 MAX_INPUT = 256 * 1024
 PRINTABLE_RUN_RE = re.compile(rb"[\x20-\x7e]{4,}")
@@ -266,6 +266,12 @@ def transform(op: str, text: str, secret: str = "", payload: str = "", alg: str 
         return {"op": op, **res}
     if op == "roundcube":
         return {"op": op, **roundcube_decrypt(raw, secret)}
+    if op == "teamcity":
+        found = teamcity.accounts(raw)
+        if not found:
+            raise ValueError("Mot de passe illisible : ce serveur a une clé personnalisée, ou la valeur est tronquée"
+                             if "zxx" in raw else "Colle une valeur « zxx… », ou le fichier de TeamCity qui la contient")
+        return {"op": op, "output": "\n".join(f"{user} : {secret}" if user else secret for user, secret in found), "notes": []}
     if op == "hash":
         mode, label = hashes.detect(raw.strip())
         note = f"Mode hashcat : -m {mode}" if mode is not None else "Aucun mode hashcat identifié"

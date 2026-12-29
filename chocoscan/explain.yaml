@@ -426,6 +426,8 @@ ldapdomaindump:
 impacket-secretsdump:
   "": "extrait les hashes de mots de passe"
   "{domain}/{user}:{password}@{target}": "compte administrateur et machine visée"
+  "{domain}/{user}@{target}": "compte administrateur et machine visée"
+  "-hashes =": "le hash NTLM à la place du mot de passe (DCSync sans le casser)"
   "-sam =": "la ruche SAM rapatriée (comptes locaux)"
   "-system =": "la ruche SYSTEM rapatriée, qui contient la clé pour lire SAM"
   "LOCAL": "lit des fichiers sur ta machine, sans contacter la cible"

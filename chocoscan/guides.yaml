@@ -298,7 +298,7 @@
   quand: "En CTF, ou en mission avec l'accord du client : ces deux outils changent le domaine."
   lire: "La ligne de confirmation. Un refus veut dire que le droit n'était pas là."
   apres: "Note l'heure et le changement, et remets tout comme avant à la fin."
-- outils: [secretsdump]
+- outils: [secretsdump, secretsdump-hash]
   but: "Montrer ce qu'un compte administrateur permet de lire : les hashes des autres comptes."
   quand: "Avec un compte déjà administrateur de la machine ou du domaine."
   lire: "Les comptes, un par ligne. Le même hash sur plusieurs machines montre un mot de passe local réutilisé."

@@ -18,7 +18,7 @@ import zipfile
 from itertools import islice
 from pathlib import Path
 
-from chocoscan import postexploit
+from chocoscan import postexploit, teamcity
 
 MAX_FILE = 5 * 1024 * 1024
 MAX_FILES = 5000                          # une quinzaine de secondes de lecture
@@ -180,6 +180,9 @@ def scan_text(text: str) -> list[tuple[str, str, str]]:
             seen.add(secret)
             out.append((user, secret, kind))
 
+    for user, secret in teamcity.accounts(text):            # relu en clair : c'est une valeur, même si elle commence par $
+        seen.add(secret)
+        out.append((user, secret, "mot de passe"))
     for user, secret in _table_accounts(text):
         add(user, secret)
     for c in postexploit.findings_to_creds(postexploit.scan_secrets(text)):
