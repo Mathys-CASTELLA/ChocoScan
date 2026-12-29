@@ -99,7 +99,7 @@ _IPV4_RE = re.compile(r"(?:\d{1,3}\.){3}\d{1,3}")
 # Le compte et la machine : « www-data@box:/var/www$ », « [bob@web ~]$ », puis `id` et `whoami`
 _PROMPT_RE = re.compile(r"^(?:\([^)\n]{1,40}\) ?)?\[?([A-Za-z_][\w.-]*@[A-Za-z0-9][\w.-]*)[: ][^\n$#]{0,200}[$#]", re.M)
 _UID_RE = re.compile(r"\buid=\d+\(([^)\s]+)\)")
-_WHOAMI_RE = re.compile(r"\bwhoami[ \t]*\n\s*(?!whoami\b)([\w.$-]+(?: [\w.$-]+)*(?:\\[\w.$ -]+)?)[ \t]*$", re.M | re.I)
+_WHOAMI_RE = re.compile(r"\bwhoami[ \t]*\n\s*(?!whoami\b)([\w.$-]+(?: [\w.$-]+)*(?:\\[\w.$-]+(?: [\w.$-]+)*)?)[ \t]*$", re.M | re.I)
 # Un interpréteur de commandes répond, sans dire qui on est
 _ANSWERS_RE = re.compile(r"no job control in this shell|Microsoft Windows \[|^PS [A-Za-z]:\\|^[A-Za-z]:\\[^\n<>|]*>"
                          r"|^[^\n<>{}]{0,80}[$#] \Z", re.M)

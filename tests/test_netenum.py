@@ -59,6 +59,12 @@ def test_snmp_with_symbolic_names():
     assert not get_parser("snmp")(None, "Timeout: No Response from 10.10.11.5\n", _state()).findings
 
 
+def test_a_damaged_line_does_not_lose_the_others():
+    broken = "TCP-MIB::tcpConnState.0.0.0.0.\ufffd0.0.0.0.0.0 = INTEGER: listen(2)\n"
+    res = get_parser("snmp")(None, broken + SYMBOLIC, _state())
+    assert "Ports TCP en écoute : 80" in [f.title for f in res.findings]
+
+
 def test_nfs_exports_become_mount_quests():
     st = _state()
     res = get_parser("showmount")(None, SHOWMOUNT, st)

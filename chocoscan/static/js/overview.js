@@ -30,6 +30,7 @@ function ovCard(i) {
   const badges = [
     i.flags.user ? h("span", { class: "badge ok" }, "🏁 user") : null,
     i.flags.root ? h("span", { class: "badge ok" }, "🏁 root") : null,
+    i.flags.total > Boolean(i.flags.user) + Boolean(i.flags.root) ? h("span", { class: "badge ok" }, `🏁 ${i.flags.total} flag(s)`) : null,
     c.high ? h("span", { class: "badge noisy" }, `${c.high} critique(s)`) : null,
     i.bounty && i.bounty.idor ? h("span", { class: "badge noisy" }, `${i.bounty.idor} IDOR`) : null,
     i.bounty && i.bounty.sent ? h("span", { class: "badge" }, `${i.bounty.sent} rapport(s)${i.bounty.paid ? ` · ${i.bounty.paid} €` : ""}`) : null,

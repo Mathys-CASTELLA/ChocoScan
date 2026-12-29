@@ -11,6 +11,7 @@ import re
 import zipfile
 from pathlib import Path
 
+from chocoscan import kev
 from chocoscan.parsers import ParseResult
 from chocoscan.hashes import new_cred
 from chocoscan.workspace import Finding
@@ -229,7 +230,8 @@ def _certighost(ca: str, state) -> Finding:
     """CVE-2026-54121 : une AC non corrigée laisse n'importe quel compte usurper un DC via l'enrôlement
     « chase ». Certipy ne le voit pas ; à vérifier à la main (le drapeau n'est pas dans la sortie `find`)."""
     return Finding(
-        source="adcs", severity="high", confidence="à vérifier", kev=True, checkable=False,
+        source="adcs", severity="high", confidence="à vérifier", checkable=False,
+        kev=any(e.cve == "CVE-2026-54121" for e in kev.cached() or []),     # le rapport le dit : lu dans le catalogue
         cve="CVE-2026-54121", host=getattr(state, "target", ""), target=ca,
         title=f"Certighost (CVE-2026-54121) à vérifier sur {ca}",
         detail=("Une AD CS non corrigée (avant juillet 2026) avec le drapeau de repli « chase » "

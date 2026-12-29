@@ -109,7 +109,7 @@ def find_header(text: str) -> str:
 
 
 RATE_RE = re.compile(
-    r"(?<!\d)(\d{1,9}(?:[.,]\d{1,9})?)\s*(?:requests?|requ[êe]tes?|reqs?|rps|hits?|calls?|appels?)?\s*"
+    r"(?<!\d)(\d{1,9}(?:[.,]\d{1,9})?)\s*(?:(?:requests?|requ[êe]tes?|reqs?|rps|hits?|calls?|appels?)\s*)?"
     r"(?:/|per|par|an?|each|chaque|every)\s*(second|seconde|sec|s|minute|min|m)\b", re.I)
 RATE_HINT = re.compile(r"(?i)rate|req|rps|débit|limit")
 RPS_RE = re.compile(r"(?<!\d)(\d{1,9}(?:[.,]\d{1,9})?)\s*rps\b", re.I)

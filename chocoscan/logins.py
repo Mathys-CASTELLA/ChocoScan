@@ -16,10 +16,11 @@ from chocoscan.workspace import Cred
 
 # protocole  hôte  port  nom  [+] domaine\utilisateur:secret (Pwn3d!)
 # [^\S\n] : des blancs sans retour à la ligne (avec \s, des milliers de lignes vides figeaient la lecture)
-_LINE = re.compile(r"^[^\S\n]*(SMB|WINRM|LDAPS?|MSSQL|RDP|SSH|FTP|WMI)[^\S\n]+(\S+)[^\S\n]+\d+[^\S\n]+.*?\[([+-])\] "
+_LINE = re.compile(r"^[^\S\n]*(SMB|WINRM|LDAPS?|MSSQL|RDP|SSH|FTP|WMI)[^\S\n]+(\S+)[^\S\n]+\d+[^\S\n].*?\[([+-])\] "
                    r"([^:\n\[]*):(.*)$", re.M)
-# Ce que NetExec ajoute après le secret quand il réussit
-_TAIL = re.compile(r"(?:\s+\((?:Guest|Pwn3d!)\))*(?:\s+(?:With UAC - )?(?:Linux|Windows|Network Devices)?(?: - Shell access!)?)?"
+# Ce que NetExec ajoute après le secret quand il réussit (une suite de blancs n'est essayée que depuis son début)
+_TAIL = re.compile(r"(?<!\s)(?:\s+\((?:Guest|Pwn3d!)\))*"
+                   r"(?:\s+(?=\S| - )(?:With UAC - )?(?:Linux|Windows|Network Devices)?(?: - Shell access!)?)?"
                    r"(?:\s+- Anonymous Login!)?\s*$")
 _TO_CHANGE = re.compile(r"PASSWORD_(?:EXPIRED|MUST_CHANGE)")
 _GOOD_SECRET = re.compile(r"LOGON_TYPE_NOT_GRANTED|INVALID_(?:LOGON_HOURS|WORKSTATION)"

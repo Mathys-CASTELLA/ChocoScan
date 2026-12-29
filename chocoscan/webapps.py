@@ -212,7 +212,7 @@ def _from_plugins(url: str, plugins: list[tuple[str, list[str]]]) -> list[WebApp
                 out += from_banner(url, v, "whatweb")
         elif low == "metagenerator":
             for v in values:
-                m = re.match(r"^(.*?)[\s/]+v?(\d+(?:\.\d+)+\S*)", v.strip())
+                m = re.match(r"^(.*?)[\s/]+v?(\d+(?:\.\d+)+\S*)", v.strip()[:300])
                 if m:
                     app = make(url, m.group(1), m.group(2), "whatweb")
                     out += [app] if app else []
@@ -416,7 +416,7 @@ def probe(fetch, url: str) -> list[dict]:
             found.append({"url": root, "name": name, "version": clean_version(version), "evidence": evidence})
 
     for h in ("server", "x-powered-by"):
-        for name, ver in BANNER_RE.findall(headers.get(h, "")):
+        for name, ver in BANNER_RE.findall(headers.get(h, "")[:500]):
             add(name.strip(), ver, f"en-tête {h.title()}")
     if headers.get("x-jenkins"):
         add("Jenkins", headers["x-jenkins"], "en-tête X-Jenkins")
