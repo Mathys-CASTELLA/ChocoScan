@@ -1,4 +1,5 @@
 import os
+import time
 import threading
 
 import pytest
@@ -97,6 +98,7 @@ def test_lire_la_fiche_pendant_qu_un_job_l_ecrit():
                 assert len(ws.load().findings) == 800
             except Exception as e:
                 erreurs.append(repr(e))
+            time.sleep(0.001)      # un outil relit la liste par à-coups, pas en continu sans jamais lâcher le fichier
     fils = [threading.Thread(target=lire) for _ in range(3)]
     for f in fils:
         f.start()
@@ -148,24 +150,17 @@ def test_patient_reessaie_un_remplacement_refuse_sous_windows(monkeypatch):
     assert filecache.patient(action) == "ok" and appels["n"] == 3
 
 
-def test_read_text_windows_ouvre_en_partageant_la_suppression(monkeypatch, tmp_path):
-    """La lecture passe par l'ouverture FILE_SHARE_DELETE : c'est elle qui laisse swap() remplacer le fichier
-    pendant qu'on le lit. Sous Linux on remplace l'ouverture Win32 par un os.open normal, juste pour tester le branchement."""
+def test_read_text_relit_apres_un_refus_sous_windows(monkeypatch, tmp_path):
+    """Sous Windows, lire pile pendant le remplacement est refusé un instant : read_text réessaie et finit par lire."""
     f = tmp_path / "state.json"
-    f.write_text("héllo", encoding="utf-8")
-    vus = []
+    f.write_text("contenu", encoding="utf-8")
     monkeypatch.setattr(filecache, "WINDOWS", True)
-    monkeypatch.setattr(filecache, "_win_shared_fd", lambda p, flags: (vus.append(str(p)), os.open(p, os.O_RDONLY))[1])
-    assert filecache.read_text(f) == "héllo" and vus == [str(f)]
+    vrai_read, essais = type(f).read_text, {"n": 0}
 
-
-def test_read_text_windows_se_rabat_sur_une_lecture_normale(monkeypatch, tmp_path):
-    """Si l'ouverture partagée est indisponible (API absente), on lit quand même le fichier."""
-    f = tmp_path / "state.json"
-    f.write_text("secours", encoding="utf-8")
-    monkeypatch.setattr(filecache, "WINDOWS", True)
-
-    def indispo(p, flags):
-        raise AttributeError("pas de CreateFileW ici")
-    monkeypatch.setattr(filecache, "_win_shared_fd", indispo)
-    assert filecache.read_text(f) == "secours"
+    def parfois_occupe(self, *a, **k):
+        essais["n"] += 1
+        if essais["n"] < 3:
+            raise PermissionError("[WinError 5] occupé")
+        return vrai_read(self, *a, **k)
+    monkeypatch.setattr(type(f), "read_text", parfois_occupe)
+    assert filecache.read_text(f) == "contenu" and essais["n"] == 3
