@@ -34,7 +34,7 @@ def lancer(monkeypatch):
     ("evil-winrm-hash", ["hash"]), ("hashcat", ["hash_mode", "hashfile"]), ("ssh-key", ["ssh_key"]),
     ("certipy-req", ["domain", "ca_name", "template"]), ("aircrack", ["capture"]), ("responder", ["net_iface"]),
     ("secretsdump-local", ["sam_file", "system_file"]),
-    ("kerbrute-users", ["domain"]), ("ffuf-vhosts", ["domain"]), ("upload-probe", ["form_url", "field"])])
+    ("kerbrute-users", ["domain"]), ("ffuf-vhosts", ["domain"]), ("rsync-grab", ["module"]), ("upload-probe", ["form_url", "field"])])
 def test_un_champ_indispensable_vide_est_signale(lancer, tool, vides):
     # « evil-winrm -H '' » se lançait, et l'outil répondait par une erreur en anglais
     champs = dict.fromkeys([*vides, "upload_dir", "fields"], "")
@@ -44,7 +44,7 @@ def test_un_champ_indispensable_vide_est_signale(lancer, tool, vides):
 
 
 @pytest.mark.parametrize("tool, vides", [
-    ("nxc-smb", ["user", "password"]), ("smb-grab", ["share", "user", "password"]), ("rsync-grab", ["module"]), ("k8s-api", ["k8s_token"]),
+    ("nxc-smb", ["user", "password"]), ("smb-grab", ["share", "user", "password"]), ("k8s-api", ["k8s_token"]),
     ("web-probe", ["page", "data"]), ("crack-file", ["kind"]), ("impacket-psexec", ["domain"])])
 def test_les_champs_facultatifs_peuvent_rester_vides(lancer, tool, vides):
     # Session anonyme, tous les partages, compte local d'une machine hors domaine…
@@ -54,3 +54,11 @@ def test_les_champs_facultatifs_peuvent_rester_vides(lancer, tool, vides):
 def test_le_dossier_des_documents_est_rempli_sans_passer_par_l_onglet_osint(lancer):
     # Fenêtre ouverte par Ctrl+K : le champ est encore vide, la commande partait avec « --dir '' »
     assert "documents" in lancer("osint-meta", docs_dir="").json()["command"]
+
+
+def test_un_outil_qui_lit_les_urls_attend_d_en_connaitre(lancer):
+    # nuclei partait sur une liste vide et finissait par « 0 résultat » : rien n'avait été testé
+    r = lancer("nuclei")
+    assert r.status_code == 400 and "Aucune URL" in r.json()["detail"]
+    Workspace("box").update(lambda st: st.urls.append("http://10.10.10.3"))
+    assert lancer("nuclei").json()["empty"] == []

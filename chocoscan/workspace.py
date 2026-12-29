@@ -591,8 +591,8 @@ class Workspace:
         if names or self.users_file.exists():
             self.users_file.write_text("\n".join(names) + ("\n" if names else ""), encoding="utf-8")
         # Listes prêtes pour httpx -l et nuclei -l (toujours dans le scope)
-        hosts = ([] if _is_ip(state.target) else [state.target]) + state.subdomains
-        hosts = [h for h in dict.fromkeys(hosts) if host_in_scope(h, state.scope, state.exclude)]
+        hosts = [state.target, state.domain, *(h.name for h in state.hostnames), *state.subdomains]
+        hosts = [h for h in dict.fromkeys(hosts) if h and host_in_scope(h, state.scope, state.exclude)]
         self.subdomains_file.write_text("\n".join(hosts) + ("\n" if hosts else ""), encoding="utf-8")
         urls = [u for u in state.urls if host_in_scope(url_host(u) or "", state.scope, state.exclude)]
         self.urls_file.write_text("\n".join(urls) + ("\n" if urls else ""), encoding="utf-8")

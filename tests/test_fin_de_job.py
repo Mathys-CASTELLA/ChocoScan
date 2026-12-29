@@ -144,3 +144,29 @@ def test_outil_absent_ne_laisse_pas_de_job(isolated_home):
             await jm.start(ws, OUTIL, ["outil-qui-n-existe-pas"], jm.new_out_base(ws, OUTIL))
         return jm.list_jobs(ws), jm.busy("box")
     assert asyncio.run(go()) == ([], False)
+
+
+HYDRA_OK = "[22][ssh] host: 10.10.10.10   login: bob   password: chocolat"
+SAM = "Administrator:500:aad3b435b51404eeaad3b435b51404ee:0123456789abcdef0123456789abcdef:::"
+
+
+@pytest.mark.parametrize("parser, sortie, resume", [
+    ("hydra", HYDRA_OK, "1 identifiant(s) ajouté(s)"),              # « 1 hash(es) » pour un mot de passe en clair
+    ("hydra", "0 valid password found", "aucun mot de passe trouvé"),
+    ("secretsdump", SAM, "1 hash(es) ajouté(s) aux identifiants"),
+    ("secretsdump", "[-] rpc_s_access_denied", "aucun hash trouvé"),
+    ("dns", "box.htb. 600 IN NS ns1.box.htb.", "2 nom(s) d'hôte"),   # sans « 0 service(s), 0 URL(s), 0 résultat(s) » devant
+    ("ffuf", "rien", "aucun résultat")])
+def test_le_resume_dit_ce_que_le_job_a_trouve(parser, sortie, resume):
+    async def go():
+        ws, jm = Workspace("box"), JobManager()
+        ws.create("10.10.10.10")
+        outil, fins = Tool(id="o", name="Outil", phase="enum", cmd="python3", parser=parser), []
+        for _ in range(2):
+            job = await jm.start(ws, outil, [sys.executable, "-c", f"print({sortie!r})"], jm.new_out_base(ws, outil))
+            fins.append((await asyncio.wait_for(jm.wait(job.id), 20)).parsed)
+        return fins
+    premier, second = asyncio.run(go())
+    assert resume in premier and not premier.startswith("0 ")
+    if "ajouté" in resume:
+        assert second == "rien de nouveau dans les identifiants"         # relancé : déjà connu, ce n'est pas un échec

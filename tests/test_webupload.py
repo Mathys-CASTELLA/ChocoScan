@@ -33,13 +33,11 @@ class Upload(BaseHTTPRequestHandler):
             return
         self.send_response(200)
         self.end_headers()
-        # « Exécute » le PHP (le marqueur n'apparaît que si le serveur interprète le fichier) ;
-        # sinon il est servi tel quel, sans le marqueur.
+        # « Exécute » le PHP, ou rend le code source tel quel, comme nginx pour une extension qu'il ne connaît pas
         if self.path.endswith((".php", ".php.jpg")):
-            m = re.search(rb'echo "([^"]+)"', content)
-            self.wfile.write(m.group(1))
-        else:
-            self.wfile.write(b"static file, not executed")
+            shown = re.search(rb'echo ([^;]+);', content).group(1)
+            content = b"".join(re.findall(rb'"([^"]*)"', shown))
+        self.wfile.write(content)
 
     def do_POST(self):
         length = int(self.headers["Content-Length"])
@@ -79,7 +77,7 @@ def test_only_the_executed_variants_are_reported(base):
     hits = webupload.probe(op, base + "/upload", "file", "", {}, 0.0)
     names = {h["filename"] for h in hits}
     assert "shell.php" in names and "shell.php.jpg" in names
-    assert "shell.phtml" not in names                        # le faux serveur ne sert que .php/.php.jpg
+    assert "shell.phtml" not in names                        # le code source s'affiche : accepté, mais pas exécuté
     assert all(h["url"].endswith(h["filename"]) for h in hits)
 
 

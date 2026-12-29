@@ -169,4 +169,4 @@ def test_job_summary_counts_only_its_own_cves(monkeypatch):
         job = await jm.start(ws, tool, [sys.executable, "-c", script], jm.new_out_base(ws, tool))
         return await asyncio.wait_for(jm.wait(job.id), 20)
     second = asyncio.run(again())
-    assert second.parsed.startswith("0 service(s)") and "CVE" not in second.parsed   # rien de nouveau
+    assert second.parsed == "1 résultat(s)"                       # sans CVE : rien de nouveau

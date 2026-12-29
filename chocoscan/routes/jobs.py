@@ -184,6 +184,8 @@ def register(app: FastAPI, ctx: Context) -> None:
         empty = empty_fields(tool, values)
         if empty and not req.preview:
             raise HTTPException(400, f"À remplir : {', '.join(empty)}")
+        if "urls_file" in tool.variables and not ws.urls_file.read_text(encoding="utf-8").strip():
+            raise HTTPException(400, "Aucune URL connue pour l'instant : lance d'abord un scan de ports (Nmap)")
         if "http_port" in tool.variables:
             # Le port voulu (défaut ou saisi) peut déjà être pris, souvent par l'interface
             # elle-même (chocoscan gui) ou un autre serveur déjà lancé : on bascule sur le

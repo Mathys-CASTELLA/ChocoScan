@@ -191,6 +191,24 @@ EXIT_MAX = 5.0
 EXEC_WINDOW = 8192          # fin de sortie où chercher le marqueur d'une commande de shell
 
 
+# Outils qui ne cherchent que des mots de passe ou des hashes : ce que dit leur résumé quand il n'y en a pas
+SECRET_PARSERS = {"hashes": "aucun hash trouvé", "secretsdump": "aucun hash trouvé", "responder": "aucun hash reçu",
+                  **dict.fromkeys(("hashcat", "johncrack", "filecrack", "firefoxcrack", "hydra", "defaultcreds", "gpp"),
+                                  "aucun mot de passe trouvé")}
+
+
+def summary(*counts: tuple[int, str]) -> str:
+    """« 3 service(s), 1 URL(s) » : seulement ce qui n'est pas à zéro."""
+    return ", ".join(f"{n} {what}" for n, what in counts if n)
+
+
+def secrets_summary(parser: str, result, counts: dict) -> str:
+    kind = "hash(es)" if all("hash" in c.kind for c in result.creds) else "identifiant(s)"
+    text = summary((counts["cracked"], "mot(s) de passe trouvé(s)"), (counts["creds"], f"{kind} ajouté(s) aux identifiants"))
+    known = "rien de nouveau dans les identifiants" if result.creds or result.cracked else SECRET_PARSERS.get(parser, "")
+    return ", ".join(filter(None, (text or known, summary((counts["users"], "utilisateur(s)"), (counts["hosts"], "nom(s) d'hôte")))))
+
+
 class JobManager:
     def __init__(self) -> None:
         self.jobs: dict[str, Job] = {}
@@ -753,14 +771,12 @@ class JobManager:
                 elif tool.parser == "wifikey":
                     job.parsed = (f"clé trouvée : {result.creds[0].secret}" if result.creds
                                   else "pas encore de clé")
-                elif result.creds or result.cracked or tool.parser in ("hashes", "secretsdump", "hashcat"):
-                    job.parsed = (f"{counts['cracked']} mot(s) de passe trouvé(s)" if tool.parser == "hashcat"
-                                  else f"{counts['creds']} hash(es) ajouté(s) aux identifiants")
+                elif result.creds or result.cracked or (tool.parser in SECRET_PARSERS and not result.findings):
+                    job.parsed = secrets_summary(tool.parser, result, counts)
                 else:
-                    job.parsed = (f"{len(result.services)} service(s), {len(result.urls)} URL(s), "
-                                  f"{len(result.findings)} résultat(s)"
-                                  + (f", {counts['cve']} CVE" if counts.get("cve") else "")
-                                  + (f", {counts['hosts']} nom(s) d'hôte" if counts["hosts"] else ""))
+                    job.parsed = summary((len(result.services), "service(s)"), (len(result.urls), "URL(s)"),
+                                         (len(result.findings), "résultat(s)"), (counts["cve"], "CVE"),
+                                         (counts["hosts"], "nom(s) d'hôte")) or "aucun résultat"
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
                 job.parsed = DISK_FULL if disk_full(exc) else f"échec du parseur : {exc}"
         if job.returncode != 0 and job.status != "cancelled" and not counts.get("found_exit"):

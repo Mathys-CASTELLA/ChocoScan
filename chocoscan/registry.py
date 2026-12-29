@@ -60,7 +60,7 @@ AUTO_VARS = {"out", "out_dir", "out_name", "subdomains_file", "urls_file", "ws_d
              "defaultcreds_ssh", "defaultcreds_ftp", "defaultcreds_mysql", "defaultcreds_postgres",
              "defaultcreds_mssql", "defaultcreds_vnc", "defaultcreds_redis"}
 # Champs sans lesquels la commande n'a pas de sens. Les autres peuvent rester vides : session anonyme, tous les partages…
-REQUIRED = {"target", "url", "form_url", "field", "query", "net_iface", "wordlist_dirs", "wordlist_vhosts", "wordlist_users", "wordlist_passwords",
+REQUIRED = {"target", "url", "form_url", "field", "module", "query", "net_iface", "wordlist_dirs", "wordlist_vhosts", "wordlist_users", "wordlist_passwords",
             "hash", "hash_mode", "hashfile", "jwt", "ssh_key", "loot_file", "sam_file", "system_file", "shadow_file",
             "systeminfo_file", "peas_file", "war_path", "capture", "ca_name", "template", "pfx_file", "ad_group", "ad_member"}
 

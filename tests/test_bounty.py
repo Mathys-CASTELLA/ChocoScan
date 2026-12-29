@@ -13,7 +13,7 @@ from chocoscan.parsers import bounty
 from chocoscan.registry import build_argv, load_registry
 from chocoscan.report import bounty_report
 from chocoscan.server import create_app
-from chocoscan.workspace import (Finding, State, Workspace, check_scope, host_in_scope, merge_subdomains,
+from chocoscan.workspace import (Finding, HostName, State, Workspace, check_scope, host_in_scope, merge_subdomains,
                                  validate_header, validate_scope_entry)
 
 H = {"X-Token": "t"}
@@ -145,6 +145,21 @@ def test_merge_subdomains_and_lists_written():
     assert ws.add_endpoints(["https://ex.com/a", "https://ex.com/a", "https://ex.com/b"]) == 2
     assert ws.add_endpoints(["https://ex.com/b", "https://ex.com/c"]) == 1
     assert ws.endpoints() == ["https://ex.com/a", "https://ex.com/b", "https://ex.com/c"]
+
+
+def test_httpx_recoit_la_box_son_domaine_et_ses_vhosts():
+    # Cible donnée par son IP, comme sur HTB : la liste restait vide, httpx « réussissait » sans rien interroger
+    ws = Workspace("box")
+    ws.create("10.10.11.5")
+    assert ws.subdomains_file.read_text().split() == ["10.10.11.5"]
+
+    def nmap(st):
+        st.domain = "box.htb"
+        st.scope.append("box.htb")
+        st.hostnames += [HostName("box.htb", "10.10.11.5", kind="domain"), HostName("dev.box.htb", "10.10.11.5"),
+                         HostName("ailleurs.org", "10.10.11.5")]
+    ws.update(nmap)
+    assert ws.subdomains_file.read_text().split() == ["10.10.11.5", "box.htb", "dev.box.htb"]      # dans le scope seulement
 
 
 # ── Rapport et tableau de bord ────────────────────────────────────────────────
