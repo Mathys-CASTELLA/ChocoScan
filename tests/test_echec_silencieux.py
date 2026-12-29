@@ -192,3 +192,13 @@ def test_kubectl_sans_jeton_se_presente_en_anonyme():
     assert "--username=anonyme" in argv and not any(a.startswith("--token") for a in argv)
     argv = build_argv(outil, {**valeurs, "k8s_token": "eyJ"})
     assert "--token=eyJ" in argv and not any(a.startswith("--username") for a in argv)
+
+
+def test_erreur_au_milieu_d_une_session_meme_sans_pty_reel_windows(monkeypatch):
+    """Sur le CI Windows, un outil interactif tourne sans vrai PTY (job.pty=False) : l'erreur de session
+    repassait pour un échec. C'est l'interactivité de l'outil (tool.pty) qui compte, pas le PTY alloué."""
+    import chocoscan.jobs as jobs_mod
+    monkeypatch.setattr(jobs_mod, "WINDOWS", True)
+    fini = job(None, IMPACKET + "[-] SMB SessionError: code: 0xc0000034 - STATUS_OBJECT_NAME_NOT_FOUND\nC:\\>exit\n", pty=True)
+    assert fini.pty is False                                   # comme sur Windows : aucun PTY alloué
+    assert (fini.status, fini.parsed) == ("done", "")

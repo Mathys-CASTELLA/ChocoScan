@@ -834,7 +834,7 @@ class JobManager:
                 job.parsed = DISK_FULL if disk_full(exc) else f"échec du parseur : {exc}"
         if job.status == "cancelled" or counts.get("found_exit") or tool.parser == "import":
             return found, counts
-        why = problem or (quiet_error(console) if nothing and not job.pty else "")
+        why = problem or (quiet_error(console) if nothing and not tool.pty else "")
         if job.returncode or why:
             hint, excerpt = extract_failure_hint(console)
             job.diagnostic = excerpt if job.returncode else why
