@@ -767,6 +767,8 @@ def merge_hostnames(state: State, names) -> int:
             added += 1
         elif n.kind == "domain" and cur.kind != "domain":
             cur.kind, cur.source = "domain", n.source
+        elif n.source.startswith("redirection") and n.source not in cur.source.split(", "):
+            cur.source += f", {n.source}"        # nom déjà connu (LDAP…) : le port qui y renvoie compte aussi
     return added
 
 

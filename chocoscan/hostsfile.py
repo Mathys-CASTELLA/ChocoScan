@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
 
-from chocoscan.workspace import State, home_dir, host_in_scope
+from chocoscan.workspace import HostName, State, home_dir, host_in_scope
 
 WINDOWS = os.name == "nt"
 HOSTS_PATH = Path(r"C:\Windows\System32\drivers\etc\hosts") if WINDOWS else Path("/etc/hosts")
@@ -166,6 +167,11 @@ def apply(state: State, password: str | None = None, *, auto: bool = False) -> l
         except OSError as e:
             raise HostsError(f"Écriture de {path} impossible : {e.strerror or e}")
         return list(wanted)
+
+
+def redirect_ports(host: HostName) -> set[int]:
+    """Les ports de l'IP dont le site renvoie vers ce nom (vu par nmap)."""
+    return {int(port) for port in re.findall(r"redirection HTTP port (\d+)", host.source)}
 
 
 def best_domain(state: State) -> str:

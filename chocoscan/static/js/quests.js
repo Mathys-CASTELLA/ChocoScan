@@ -75,8 +75,8 @@ function questsBlock() {
   const runPoc = async (path, argsInput, btn) => {
     btn.disabled = true; btn.textContent = "Lancement…";
     try {
-      await api(`/api/workspaces/${S.ws}/quests/exploit`, { method: "POST", body: { path, args: argsInput.value } });
-      toast("PoC lancé — regarde la console du job");
+      const job = await launchScript(`/api/workspaces/${S.ws}/quests/exploit`, { path, args: argsInput.value }, () => argsInput);
+      if (job) toast("PoC lancé — regarde la console du job");
     } catch (e) { toast(e.message, true); }
     finally { btn.disabled = false; btn.textContent = "▶ Lancer"; }
   };
