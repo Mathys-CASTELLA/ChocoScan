@@ -517,7 +517,7 @@ ssh:
   "": "connexion chiffrée à une machine"
   "-tt": "force un vrai terminal"
   "-o StrictHostKeyChecking=no": "accepte la clé du serveur sans demander (normal en CTF, risqué ailleurs)"
-  "-o UserKnownHostsFile=none": "n'enregistre pas la clé du serveur"
+  "-o UserKnownHostsFile=/dev/null": "n'enregistre pas la clé du serveur"
   "-p =": "le port"
   "-i =": "la clé privée utilisée"
   "-D =": "ouvre un proxy SOCKS local qui sort par la machine distante"

@@ -1846,7 +1846,7 @@ tools:
     rate: free
     needs: ssh
     pty: true
-    cmd: ssh -tt -o StrictHostKeyChecking=no -o UserKnownHostsFile=none -p {ssh_port} {options} {user}@{target}
+    cmd: ssh -tt -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p {ssh_port} {options} {user}@{target}
     help: Ouvre une session SSH interactive (PTY) dans la console ChocoScan. Saisis le mot de passe directement dans la console.
     options:
       - {id: pwonly, label: "Forcer l'auth par mot de passe (-o PubkeyAuthentication=no)", args: "-o PubkeyAuthentication=no"}
@@ -1861,7 +1861,7 @@ tools:
     rate: free
     needs: ssh
     pty: true
-    cmd: ssh -tt -i {ssh_key} -o StrictHostKeyChecking=no -o UserKnownHostsFile=none -p {ssh_port} {options} {user}@{target}
+    cmd: ssh -tt -i {ssh_key} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p {ssh_port} {options} {user}@{target}
     help: Connexion SSH interactive par clé privée (chmod 600 automatique depuis l'onglet Identifiants, bouton « SSH »).
     options:
       - {id: identonly, label: "N'essayer que cette clé (-o IdentitiesOnly=yes)", args: "-o IdentitiesOnly=yes", default: true}
@@ -2239,7 +2239,7 @@ tools:
     phase: pivot
     needs: ssh
     pty: true
-    cmd: ssh -D {socks_port} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=none {user}@{target}
+    cmd: ssh -D {socks_port} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null {user}@{target}
     help: >-
       Proxy SOCKS dynamique via un accès SSH à la cible : un SOCKS écoute sur 127.0.0.1:{socks_port},
       à mettre dans proxychains (socks5 127.0.0.1 {socks_port}). Le mot de passe se tape dans la console du job.
@@ -2256,7 +2256,7 @@ tools:
     phase: pivot
     needs: ssh
     pty: true
-    cmd: ssh -L {fwd_port}:{fwd_to} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=none {user}@{target}
+    cmd: ssh -L {fwd_port}:{fwd_to} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null {user}@{target}
     help: "Un service que seule la cible voit (ex : 127.0.0.1:80 chez elle) devient accessible sur ton port local. Le mot de passe se tape dans la console du job."
 
   - id: ssh-remote
@@ -2264,7 +2264,7 @@ tools:
     phase: pivot
     needs: ssh
     pty: true
-    cmd: ssh -R {remote_port}:{back_to} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=none {user}@{target}
+    cmd: ssh -R {remote_port}:{back_to} -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null {user}@{target}
     help: "Ouvre un port sur la cible qui revient vers toi : pour une machine interne qui ne peut pas te joindre directement (reverse shell, téléchargement)."
 
   # ── Post-exploitation ──────────────────────────────────────────────────────
