@@ -1,6 +1,5 @@
 """Pivot réseau : état du tunnel, routage des outils, carte du réseau interne."""
 
-import shlex
 import socket
 import threading
 
@@ -578,7 +577,7 @@ def test_le_tunnel_le_plus_proche_passe_avant(client, reseau):
         reseau["sql"] = [tunnel("t2", pres.port)]
         assert owner() == ("sql", pres.port)
         reseau["dc"] = [tunnel("t3", loin.port)]
-        assert owner() == ("sql", pres.port)              # le sien mène derrière elle, pas à elle
+        assert owner() == ("dc", loin.port)               # le sien d'abord
     finally:
         loin.close(), pres.close()
 
@@ -625,118 +624,5 @@ def test_monter_un_tunnel_depuis_la_cible_interne_reste_possible(client, reseau,
     try:
         r = client.post("/api/workspaces/sql/quests/tunnel", headers=H, json={"cred_id": "c1"})
         assert "ssh n'est pas installé" in r.text              # on a bien voulu le lancer
-    finally:
-        s.close()
-
-
-# ── Deux tunnels de suite : un réseau derrière un autre réseau ────────────────
-
-def lancer(client, name, tool, **values):
-    r = client.post(f"/api/workspaces/{name}/jobs", headers=H, json={"tool": tool, "values": values, "preview": True})
-    assert r.status_code == 200, r.text
-    return shlex.split(r.json()["command"]), r.json()["warnings"]
-
-
-def conf_port(name):
-    return int((Workspace(name).dir / "proxychains.conf").read_text(encoding="utf-8").split()[-1])
-
-
-def test_le_deuxieme_tunnel_sort_par_le_premier(client, reseau):
-    """« sql » ne répond pas en direct : la connexion qui y monte un tunnel passe par celui de « web »."""
-    s = FakeSocks()
-    reseau["web"] = [tunnel("t1", s.port)]
-    try:
-        cmd, _ = lancer(client, "sql", "ssh-socks", user="bob", socks_port=str(s.port))
-        assert cmd[0] == "proxychains4" and "bob@172.16.1.20" in cmd and conf_port("sql") == s.port
-        assert int(cmd[cmd.index("-D") + 1]) != s.port    # le port local du premier est pris : il en faut un autre
-        # la machine d'entrée se joint sans intermédiaire, même quand ses outils sortent par son tunnel
-        client.post("/api/workspaces/web/pivot/route", headers=H, json={"on": True})
-        cmd, notes = lancer(client, "web", "ssh-socks", user="bob")
-        assert cmd[0] == "ssh" and not [n for n in notes if "direct" in n]
-    finally:
-        s.close()
-
-
-def test_jamais_par_le_tunnel_de_la_machine_elle_meme(client, reseau):
-    """Remplacer le tunnel de « sql » ne peut pas passer par celui qu'on remplace."""
-    premier, second = FakeSocks(), FakeSocks()
-    reseau["web"], reseau["sql"] = [tunnel("t1", premier.port)], [tunnel("t2", second.port)]
-    try:
-        client.post("/api/workspaces/sql/pivot/active", headers=H, json={"job": "t2"})
-        cmd, _ = lancer(client, "sql", "ssh-socks", user="bob")
-        assert cmd[0] == "proxychains4" and conf_port("sql") == premier.port
-    finally:
-        premier.close(), second.close()
-
-
-def test_deuxieme_tunnel_sans_le_premier_la_fenetre_le_dit(client, reseau):
-    cmd, notes = lancer(client, "sql", "ssh-socks", user="bob")
-    assert cmd[0] == "ssh" and any("« web »" in n and "aucun tunnel" in n for n in notes)
-
-
-def test_un_outil_qui_attend_la_machine_n_est_pas_route(client, reseau):
-    """chisel et ligolo écoutent chez toi : c'est la machine qui doit te joindre, et « web » est entre vous."""
-    s = FakeSocks()
-    reseau["web"] = [tunnel("t1", s.port)]
-    try:
-        for tool in ("chisel-server", "ligolo-proxy"):
-            cmd, notes = lancer(client, "sql", tool)
-            assert not cmd[0].startswith("proxychains") and any("« web »" in n and "SSH -D" in n for n in notes)
-            assert not [n for n in lancer(client, "web", tool)[1] if "SSH -D" in n]
-    finally:
-        s.close()
-
-
-def test_apres_le_deuxieme_tunnel_chacun_prend_le_bon(client, reseau):
-    premier, second = FakeSocks(), FakeSocks()
-    reseau["web"], reseau["sql"] = [tunnel("t1", premier.port)], [tunnel("t2", second.port)]
-    see = lambda n: client.get(f"/api/workspaces/{n}/pivot", headers=H).json()
-    used = lambda n: [t["id"] for t in see(n)["tunnels"] if t["active"]]
-    try:
-        assert see("dc")["socks"]["port"] == second.port and see("dc")["route_tools"]
-        # « sql » se joint toujours par « web » : son propre tunnel mène derrière elle
-        assert see("sql")["socks"]["port"] == premier.port and see("sql")["route_tools"] and used("sql") == ["t1"]
-        assert scan(client, "sql")["command"].startswith("proxychains4") and conf_port("sql") == premier.port
-
-        # « Utiliser » sur l'un ou l'autre, depuis la fiche de « sql »
-        pick = lambda **body: client.post("/api/workspaces/sql/pivot/active", headers=H, json=body)
-        assert pick(job="t2").status_code == 200
-        assert see("sql")["owner"] == "sql" and see("sql")["route_tools"] and used("sql") == ["t2"]
-        assert pick(job="t1", workspace="web").status_code == 200
-        assert see("sql")["owner"] == "web" and used("sql") == ["t1"]
-        assert pick(job="t1", workspace="dc").status_code == 404      # pas une machine de passage
-        assert pick(job="zz", workspace="web").status_code == 404
-    finally:
-        premier.close(), second.close()
-
-
-def test_premier_tunnel_tombe_le_sien_sert_encore(client, reseau):
-    """Un tunnel monté dans l'autre sens (chisel) ne dépend pas de celui de « web »."""
-    s = FakeSocks()
-    reseau["sql"] = [tunnel("t2", s.port)]
-    try:
-        assert scan(client, "sql")["command"].startswith("proxychains4") and conf_port("sql") == s.port
-        client.post("/api/workspaces/sql/pivot/route", headers=H, json={"on": False})
-        assert not scan(client, "sql")["command"].startswith("proxychains4")
-    finally:
-        s.close()
-
-
-def test_tunnel_rapide_d_une_machine_interne(client, reseau, monkeypatch):
-    """La quête « monter un tunnel » d'une machine interne passe aussi par le premier tunnel."""
-    asked = []
-
-    async def start(self, ws, tool, argv, *a, **kw):
-        asked.append(argv)
-        raise RuntimeError("rien n'est lancé pendant le test")
-    monkeypatch.setattr("chocoscan.jobs.JobManager.start", start)
-    monkeypatch.setattr("chocoscan.registry.Tool.installed", property(lambda self: True))
-    s = FakeSocks()
-    reseau["web"] = [tunnel("t1", s.port)]
-    Workspace("sql").update(lambda st: st.creds.append(
-        Cred(id="c1", user="bob", secret="s3cret", kind="mot de passe", valid=True)))
-    try:
-        assert client.post("/api/workspaces/sql/quests/tunnel", headers=H, json={"cred_id": "c1"}).status_code == 400
-        assert asked[0][0] == "proxychains4" and "bob@172.16.1.20" in asked[0]
     finally:
         s.close()

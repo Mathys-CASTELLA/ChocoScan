@@ -39,7 +39,11 @@ def register(app: FastAPI, ctx: Context) -> None:
             wordlists.check_or_refuse({k: values.get(k, "") for k in tool.variables})
         options = fuzzext.auto_options(tool, st, values.get("url", ""), options)
         argv = build_argv(tool, values, options, st.mode, st.header, st.rate_limit)
-        argv, _notes = pivot_mod.way_out(ws, tool, argv, jobs.list_jobs, which=shutil.which)
+        if pivot_mod.should_route(tool.id, tool.phase):
+            pv = ctx.pivot_view(ws)
+            if pv["route_tools"]:
+                argv, _notes = pivot_mod.through_tunnel(
+                    ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
         return await jobs.start(ws, tool, argv, out_base, extra_env=job_env(ws, tool))
 
     runner = PlaybookRunner(jobs, launch, ctx.rate_turn)

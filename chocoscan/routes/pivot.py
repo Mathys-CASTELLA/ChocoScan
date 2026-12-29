@@ -12,7 +12,6 @@ from chocoscan.routes.context import Context
 
 class PivotSelect(BaseModel):
     job: str = ""                         # tunnel par lequel sortent les outils (vide = aucun)
-    workspace: str = ""                   # la machine de passage qui le tient (vide = cette cible)
 
 
 class PivotRoute(BaseModel):
@@ -51,7 +50,7 @@ def register(app: FastAPI, ctx: Context) -> None:
     def pivot_select(name: str, body: PivotSelect):
         ws = ws_or_404(name)
         try:
-            return pivot_mod.choose(ws, jobs.list_jobs, body.job, body.workspace)
+            return pivot_mod.set_active(ws, jobs.list_jobs(ws), body.job)
         except ValueError as e:
             raise HTTPException(404, str(e))
 
