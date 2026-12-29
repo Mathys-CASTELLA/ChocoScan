@@ -336,10 +336,10 @@ secrets, hub de fichiers. ChocoScan retient les panneaux que tu laisses ouverts.
 | **Tableau de bord** | Carte de la cible (ports par type, CVE), avancement des phases, prochaines actions lançables |
 | **OSINT** | theHarvester, SPF/DMARC, trufflehog, géolocalisation de l'infrastructure, métadonnées, CrossLinked, noms lus sur une page du client, SpiderFoot, holehe, whois, dnsrecon, Sherlock, dorks et sites OSINT |
 | **Recon** | nmap (rapide, tous les ports, UDP), WhatWeb, WPScan, versions des applis web, ffuf, gobuster, feroxbuster, nikto, subfinder, httpx, gau, katana, dnsx, captures d'écran |
-| **Énumération** | SMB (partages, et téléchargement de leur contenu dans loot/), NetExec, enum4linux-ng, NFS, SNMP, rsync, Docker, kubelet, Kubernetes, etcd, nmap Windows, DNS (transfert de zone, noms inverses), FTP, MySQL, PostgreSQL, MSSQL, MongoDB, Redis, git-dumper ; pour le web : tests guidés, filtre d'upload, GraphQL, écoute SSRF, arjun, analyse JavaScript, Burp, comparateur A/B, pistes |
+| **Énumération** | SMB (partages, et téléchargement de leur contenu dans loot/), NetExec, enum4linux-ng, NFS, SNMP, rsync, Docker, kubelet, Kubernetes, etcd, nmap Windows, DNS (transfert de zone, noms inverses), FTP, MySQL, PostgreSQL, MSSQL, MongoDB, Redis, git-dumper, serveur mail (swaks) ; pour le web : tests guidés, filtre d'upload, GraphQL, écoute SSRF, arjun, analyse JavaScript, Burp, comparateur A/B, pistes |
 | **Active Directory** | LDAP, rpcclient, kerbrute, AS-REP roasting, spraying, Responder, ntlmrelayx, BloodHound CE, Kerberoasting, Certipy, délégations, bloodyAD, adidnsdump, ldapdomaindump, secretsdump, horloge et tickets Kerberos (getTGT), psexec / wmiexec / smbexec |
 | **Recherche d'exploits** | CVE du NVD, « 🎯 Par où commencer » (module Metasploit prêt à coller, Exploit-DB en un clic, PoC adapté à la cible), searchsploit, nmap `--script vuln`, nuclei, sqlmap, commix, dalfox, secret de JWT (hashcat), badsecrets, placard à CVE (PoC GitHub), exploits copiés, atelier de scripts |
-| **Accès initial** | Reverse shells (⚡ Tout préparer), listener nc, client SSH (mot de passe ou clé), hydra SSH, NetExec, mots de passe par défaut, hashcat, john, fichiers protégés, Evil-WinRM, bureau à distance, déploiement sur Tomcat, secrets de l'environnement, fichiers rapatriés, profil Firefox |
+| **Accès initial** | Reverse shells (⚡ Tout préparer), listener nc, client SSH (mot de passe ou clé), envoi d'un e-mail à une adresse de la cible (swaks), hydra SSH, NetExec, mots de passe par défaut, hashcat, john, fichiers protégés, Evil-WinRM, bureau à distance, déploiement sur Tomcat, secrets de l'environnement, fichiers rapatriés, profil Firefox |
 | **Pivot** | chisel, ligolo-ng, sshuttle, proxy SOCKS SSH, tunnels SSH `-L` et `-R`, relais socat |
 | **Post-exploitation** | Journal de quêtes (missions à valider après l'accès), triage PrivEsc, hub de transfert, fichiers rapatriés et profil Firefox, serveur pour linpeas/winPEAS/deepce/CDK, ChocoPrivesc, lecture de SAM/SYSTEM, cassage de `/etc/shadow`, WES-NG |
 | **Wi-Fi** | airmon-ng, airodump-ng, wash, aireplay-ng, hcxdumptool, hcxpcapngtool, aircrack-ng, reaver, bully, nmcli |
@@ -421,6 +421,13 @@ atteint une machine interne. « + Cible » dans l'onglet Pivot remplit les deux.
   identifiant trouvé sur une machine et marqué valide sur une autre (pointillés). Un clic ouvre la cible.
 
 Rien n'est partagé entre deux missions, et le scope de chaque cible reste le sien.
+
+**🖥 Une cible par machine.** Pour un réseau entier (Pro Lab, mission interne), crée une cible sur le réseau,
+`10.10.110.0/24`, et scanne-la. Le tableau de bord propose alors **Créer une cible par machine** : coche celles que
+tu veux. Chacune reçoit ses ports, ses URLs, ses résultats et ses noms d'hôte, avec les règles du réseau (mode,
+exclusions, débit), dans la même mission et par le même tunnel. Une machine qui a déjà sa cible n'est pas recréée,
+et la cible du réseau garde tout. Dans l'onglet Pivot, **Tout ajouter** fait pareil avec les hôtes trouvés par
+« Rechercher un pivot ».
 
 <p align="center"><img src="docs/img/mission.png" width="820" alt="Chemin d'attaque d'une mission : du serveur web au contrôleur de domaine, par pivot et par identifiants réutilisés"><br><sub><i>Chemin d'attaque d'une mission : du serveur web au contrôleur de domaine, par pivot et par identifiants réutilisés</i></sub></p>
 
@@ -770,6 +777,12 @@ bord les montre toutes, les autres onglets seulement celles qui les concernent.
 Générateur de reverse shells (IP `tun0` détectée), **listener netcat** intégré, hydra SSH,
 NetExec pour tester un identifiant sur SMB, WinRM, LDAP, MSSQL, RDP, SSH ou FTP, hashcat, john,
 Evil-WinRM et xfreerdp.
+
+**✉️ Parler à un serveur mail.** Quand 25, 465 ou 587 est ouvert, **Interroger le serveur mail** (onglet Énumération)
+demande à swaks le nom du serveur, ce qu'il propose et si une adresse existe, sans envoyer de message. **Envoyer un
+e-mail** (onglet Accès initial) écrit à une adresse de la cible, avec ou sans fichier : c'est l'étape des labs où un
+utilisateur simulé lit ses messages. Le destinataire doit être dans le scope, car un serveur mal réglé relaierait
+sinon le message sur Internet. Sur une vraie mission, il faut que le client l'ait autorisé par écrit.
 
 **Casser un fichier protégé.** Dans **Rapatrier un fichier** (onglets Accès initial et
 Post-exploitation), le bouton **Casser** sur une clé SSH, une
@@ -1463,6 +1476,8 @@ ChocoScan lance des commandes sur ta machine, donc :
 - **cloud** : scope de comptes, et « Qui suis-je » obligatoire avant tout outil authentifié ;
 - **OSINT** : seulement l'organisation, ses adresses professionnelles et son infrastructure, jamais
   les comptes ou l'IP d'une personne ; holehe et CrossLinked masqués en bug bounty ;
+- **e-mail** : un seul destinataire à la fois, et seulement dans le scope de la cible ; masqué en bug bounty, confirmation
+  demandée en mode réel ;
 - la sortie des outils et les réponses de l'IA ne sont jamais interprétées comme du HTML, et un
   lien de résultat n'est cliquable que s'il est en `http(s)` ;
 - une page ou une sortie **piégée** par la cible (ligne interminable, balises jamais fermées, archive abîmée) ne fige pas
@@ -1505,6 +1520,7 @@ chocoscan/
 ├── dashboard.py    carte de la cible, avancement, prochaines actions
 ├── overview.py     vue d'ensemble de toutes les cibles
 ├── mission.py      mission : coffre d'identifiants commun, chemin d'attaque
+├── machines.py     une cible par machine après un scan de réseau
 ├── ratelimit.py    débit max du bug bounty : options de chaque outil, outils non limitables
 ├── nvd.py, cves.py recherche NVD (CPE, cache, débit) et comparaison des versions
 ├── versions.py     nom et version à croire dans ce que dit nmap, et nom du logiciel sur Exploit-DB

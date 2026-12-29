@@ -204,7 +204,7 @@ def register(app: FastAPI, ctx: Context) -> None:
                 wifi.check_values(set(tool.variables), values, st)
             if tool.phase == "cloud" or tool.access:
                 cloud.check_values(tool, values, st, mode)
-            if tool.phase == "osint" or tool.nobounty:
+            if tool.phase == "osint" or tool.nobounty or "mail_to" in tool.variables:
                 osint.check_values(tool, values, st, mode)
             options = fuzzext.auto_options(tool, st, values.get("url", ""), req.options)
             rate = max_rate(st, mode)

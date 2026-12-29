@@ -5,8 +5,9 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, SecretStr
 
-from chocoscan import (cloud, dashboard, hostsfile, journal as journal_mod, mission as mission_mod, osint, overview as
-                       overview_mod, pivot as pivot_mod, proofs as proofs_mod, sessions, shells as shells_mod, wifi)
+from chocoscan import (cloud, dashboard, hostsfile, journal as journal_mod, machines, mission as mission_mod, osint,
+                       overview as overview_mod, pivot as pivot_mod, proofs as proofs_mod, sessions, shells as shells_mod,
+                       wifi)
 from chocoscan.jobs import strip_ansi
 from chocoscan.registry import load_registry, MODES
 from chocoscan.report import to_markdown
@@ -34,6 +35,10 @@ class MissionBody(BaseModel):
 
 class MissionCreds(BaseModel):
     refs: list[tuple[str, str]]           # (cible, id de l'identifiant)
+
+
+class Machines(BaseModel):
+    ips: list[str]
 
 
 class HostsScope(BaseModel):
@@ -117,6 +122,19 @@ def register(app: FastAPI, ctx: Context) -> None:
             node["shell"] = shells_mod.live_shell(other, listing, strip_ansi)
             node["tunnel"] = pivot_mod.tunnels(other, listing)["up"] > 0
         return data
+
+    @app.get("/api/workspaces/{name}/machines", dependencies=[api])
+    def get_machines(name: str):
+        """Machines trouvées par un scan de réseau, ou vues depuis celle-ci : de quoi en faire des cibles."""
+        return {"items": machines.found(ws_or_404(name))}
+
+    @app.post("/api/workspaces/{name}/machines", dependencies=[api], status_code=201)
+    def create_machines(name: str, body: Machines):
+        ws = ws_or_404(name)
+        try:
+            return {"created": machines.create(ws, body.ips[:2000])}
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.get("/api/workspaces/{name}/mission", dependencies=[api])
     def get_mission(name: str):

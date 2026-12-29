@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from chocoscan import carnet, dashboard, docs as docs_mod, journal as journal_mod, webtools
+from chocoscan import carnet, dashboard, docs as docs_mod, journal as journal_mod, machines, webtools
 from chocoscan.registry import load_registry
 from chocoscan.report import writeup
 from chocoscan.revshells import detect_lhost
@@ -182,4 +182,5 @@ def register(app: FastAPI, ctx: Context) -> None:
         ctx.settle_lookup(name, st)
         news = ws.news_in_scope(st, limit=1) if st.mode == "bounty" else None
         js_count = len(webtools.js_targets(ws, st, 100_000)) if st.mode == "bounty" else 0
-        return dashboard.build(st, jobs.list_jobs(ws), ctx.runner.list(name), load_registry(), news, js_count)
+        return dashboard.build(st, jobs.list_jobs(ws), ctx.runner.list(name), load_registry(), news, js_count,
+                               machines.without_target(ws, st))

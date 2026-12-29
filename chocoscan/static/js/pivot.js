@@ -146,12 +146,17 @@ function mapView(m) {
     h("td", {}, h("code", {}, s.subnet)),
     h("td", {}, h("span", { class: `badge${s.kind === "conteneur" ? " warn" : ""}` }, s.kind)),
     h("td", { class: "muted small" }, (s.reachable ? "Déjà joignable depuis ta machine. " : "À atteindre par le tunnel. ") + (s.note || "")));
+  const all = h("span");                       // « Tout ajouter (5) », quand plusieurs hôtes n'ont pas encore leur cible
+  api(`/api/workspaces/${S.ws}/machines`).then(({ items }) => {
+    const n = items.filter((x) => !x.target).length;
+    if (n > 1) all.replaceChildren(h("button", { class: "ghost small", onclick: machinesDialog }, `Tout ajouter (${n})`));
+  }).catch(() => {});
   return [
     h("p", { class: "hint small" }, m.summary || ""),
     m.container ? h("p", { class: "hint warn-text" },
       "Shell dans un conteneur : la passerelle par défaut est l'hôte (souvent 172.17.0.1). "
       + "C'est presque toujours la vraie cible, et elle n'est joignable que par ce shell.") : null,
-    m.targets && m.targets.length ? h("div", {}, h("h4", {}, "Cibles repérées"),
+    m.targets && m.targets.length ? h("div", {}, h("h4", {}, "Cibles repérées ", all),
       h("table", { class: "creds" }, h("tbody", {}, ...m.targets.slice(0, 60).map(target)))) : null,
     m.subnets && m.subnets.length ? h("div", {}, h("h4", {}, "Sous-réseaux"),
       h("table", { class: "creds" }, h("tbody", {}, ...m.subnets.map(subnet)))) : null,

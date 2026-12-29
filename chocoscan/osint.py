@@ -17,12 +17,15 @@ import json
 import re
 import time
 import unicodedata
+from pathlib import Path
 
 COMPANY_RE = re.compile(r"^[\w][\w &.,'-]{1,79}$")
 MAX_HOSTS = 64
 DOMAIN_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 ORG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$")
 EMAIL_RE = re.compile(r"^[a-z0-9._%+'-]{1,64}@((?:[a-z0-9-]{1,63}\.)+[a-z]{2,63})$")
+# Une seule adresse, qui peut être locale à la machine (root@localhost), et que swaks ne prend pas pour une option
+MAILBOX_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._%+'-]{0,63}@([A-Za-z0-9][A-Za-z0-9.-]{0,252})")
 MAX_SCOPE = 30
 MAX_EMAILS = 2000
 MAX_NAMES = 2000
@@ -195,6 +198,29 @@ def check_values(tool, values: dict, state, mode: str = "") -> None:
             raise ValueError("Adresse e-mail invalide")
         if not email_allowed(state, e):
             raise PermissionError(f"{e} : seulement les adresses professionnelles d'un domaine du scope")
+    if "mail_to" in tool_vars:
+        check_mail(tool, values, state)
+
+
+def check_mail(tool, values: dict, state) -> None:
+    """Un e-mail ne part que vers la cible : un serveur mal réglé le relaierait à n'importe qui sur Internet."""
+    given = {v: str(values.get(v, "") or "") for v in tool.variables}
+    for var, what in (("mail_to", "Destinataire"), ("mail_from", "Expéditeur")):
+        if var in given and not MAILBOX_RE.fullmatch(given[var]):
+            raise ValueError(f"{what} invalide : une seule adresse, comme bob@{state.domain or 'box.htb'}")
+    for var, what in (("mail_subject", "L'objet"), ("mail_body", "Le message")):
+        if given.get(var, "").startswith("-"):
+            raise ValueError(f"{what} ne peut pas commencer par « - » : swaks y lirait une option")
+    port = given.get("smtp_port", "25")
+    if not (port.isdecimal() and 0 < int(port) < 65536):
+        raise ValueError("Port SMTP : un numéro de 1 à 65535")
+    domain = MAILBOX_RE.fullmatch(given["mail_to"]).group(1).lower() if "mail_to" in given else "localhost"
+    if "--quit-after" not in tool.cmd and domain != "localhost" and not domain_allowed(state, domain):
+        raise PermissionError(f"{domain} n'est pas dans le scope : un e-mail ne part que vers la cible. "
+                              "Si ce domaine est bien le sien, ajoute-le au scope (onglet Workspace & rapport)")
+    if "mail_file" in given and not tool.via_wsl:           # Kali (WSL) : ses fichiers sont invisibles d'ici
+        if not Path(given["mail_file"]).expanduser().is_file():
+            raise ValueError(f"Fichier à joindre introuvable : {given['mail_file'] or 'indique son chemin sur ta machine'}")
 
 
 # ── Adresses et identifiants ──────────────────────────────────────────────────

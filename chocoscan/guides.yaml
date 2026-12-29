@@ -206,6 +206,11 @@
   quand: "Quand 53 est ouvert en TCP. Commence par le nom inverse si tu ne connais pas encore le domaine."
   lire: "Une longue liste : le transfert est permis. « Transfer failed » : il est refusé, et c'est le cas normal."
   apres: "Chaque nom est un site à visiter. Ajoute-les à /etc/hosts."
+- outils: [swaks-check]
+  but: "Savoir ce qu'un serveur mail accepte, et si une adresse existe chez lui."
+  quand: "Quand 25, 465 ou 587 est ouvert. Compare une adresse qui existe sûrement (root) et une inventée."
+  lire: "« 250 » après RCPT TO : adresse acceptée, « 550 » : inconnue. Si les deux sont acceptées, le serveur ne trahit rien. Le nom après « 220 » est souvent celui de la machine."
+  apres: "Ajoute le nom à /etc/hosts et les adresses acceptées à tes utilisateurs. « 250 AUTH » : essaie aussi les identifiants que tu as."
 - outils: [ftp-client]
   but: "Parcourir un serveur de fichiers FTP."
   quand: "Quand 21 est ouvert. Essaie d'abord « anonymous », que nmap signale souvent."
@@ -352,6 +357,11 @@
   quand: "Dès qu'un identifiant ou une clé marche. Toujours préférable à un reverse shell."
   lire: "« Permission denied (publickey) » : ce serveur n'accepte que les clés."
   apres: "Lis user.txt, puis lance la sonde de l'onglet Post-exploitation."
+- outils: [swaks-send, swaks-attach]
+  but: "Écrire à une adresse de la cible, comme le ferait un logiciel de messagerie."
+  quand: "Dans un lab dont l'énoncé prévoit un utilisateur qui lit ses messages, ou dans une mission qui l'autorise par écrit. Jamais à une vraie personne sans cet accord."
+  lire: "« 250 … queued » : le serveur a pris le message, pas encore que quelqu'un l'a lu. « 550 » : adresse inconnue ou relais refusé."
+  apres: "Dans un lab, un script joue l'utilisateur et passe toutes les quelques minutes : laisse tes serveurs ouverts et attends."
 - outils: [hydra-ssh, defaultcreds-tomcat, defaultcreds-ssh, defaultcreds-ftp, defaultcreds-mysql, defaultcreds-postgres, defaultcreds-mssql, defaultcreds-vnc, defaultcreds-redis]
   but: "Vérifier si un service garde un mot de passe d'usine ou très courant."
   quand: "La petite liste par défaut d'abord, elle prend quelques secondes. hydra ensuite, avec un compte dont tu es sûr."

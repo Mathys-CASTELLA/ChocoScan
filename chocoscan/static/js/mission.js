@@ -108,6 +108,47 @@ function missionPanel() {
   return h("div", { class: "panel" }, h("h3", {}, "🔗 Mission"), box);
 }
 
+// Une cible par machine : celles d'un réseau scanné, et les hôtes vus depuis la cible ouverte (machines.py)
+async function machinesDialog() {
+  const ws = S.ws, dlg = $("#dlg-exploit"), body = $("#xpl-body");
+  let items;
+  try { items = (await api(`/api/workspaces/${ws}/machines`)).items; } catch (e) { toast(e.message, true); return; }
+  if (S.ws !== ws) return;
+  const left = items.filter((m) => !m.target), picked = new Set(left.map((m) => m.ip));
+  const many = (n) => `${n} cible${n > 1 ? "s" : ""}`;
+  const go = h("button", { onclick: async () => {
+    go.disabled = true;
+    try {
+      const r = await api(`/api/workspaces/${ws}/machines`, { method: "POST", body: { ips: [...picked] } });
+      toast(`${many(r.created.length)} créée${r.created.length > 1 ? "s" : ""}`);
+      if (S.ws !== ws) return;
+      const list = await api("/api/workspaces");
+      $("#ws-select").replaceChildren(...list.map((n) => h("option", { value: n, selected: n === ws }, n)));
+      await refreshState();
+      if (dlg.open) await machinesDialog();
+    } catch (e) { toast(e.message, true); go.disabled = false; }
+  } });
+  const count = () => { go.textContent = picked.size ? `Créer ${many(picked.size)}` : "Rien de coché"; go.disabled = !picked.size; };
+  const open = (name) => { dlg.close(); S.phase = "dashboard"; return loadWorkspaces(name); };
+  const row = (m) => h("tr", {},
+    h("td", {}, m.target ? "✓" : h("input", { type: "checkbox", checked: true, "aria-label": `Créer une cible pour ${m.ip}`,
+      onchange: (e) => { e.target.checked ? picked.add(m.ip) : picked.delete(m.ip); count(); } })),
+    h("td", {}, h("code", {}, m.ip)),
+    h("td", { class: "small" }, m.why),
+    h("td", { class: "small" }, m.name),
+    h("td", {}, m.target ? h("button", { class: "ghost small", onclick: () => open(m.target) }, "Ouvrir") : null));
+  count();
+  $("#xpl-title").textContent = "Une cible par machine";
+  body.replaceChildren(...[
+    h("p", { class: "hint small" }, "Chaque machine cochée devient une cible avec ses propres ports, URLs, résultats et noms d'hôte. "
+      + "Elles partagent la même mission, donc le même coffre d'identifiants. La cible ouverte garde tout."),
+    items.length ? h("div", { class: "res-wrap" }, h("table", { class: "creds" },
+      h("tr", {}, ["", "Machine", "Trouvé", "Cible", ""].map((x) => h("th", {}, x))), items.map(row)))
+      : h("p", { class: "muted" }, "Aucune autre machine trouvée pour l'instant."),
+    left.length ? h("div", { class: "row left" }, go) : null].filter(Boolean));
+  if (!dlg.open) dlg.showModal();
+}
+
 function vaultPanel() {
   const ws = S.ws;
   const box = h("div", {}, h("p", { class: "muted" }, "Chargement…"));

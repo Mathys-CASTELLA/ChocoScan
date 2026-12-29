@@ -98,7 +98,8 @@ Une case par test. Quand toutes les cases d'une phase sont cochées, la machine 
 
 ### Mail (25, 110, 143, 465, 587, 993, 995) {ports: 25,110,143,465,587,993,995}
 
-- [ ] Bannière et commandes supportées :: nmap -p25 --script smtp-commands $IP ; nc -nv $IP 25
+- [ ] Bannière et commandes supportées :: nmap -p25 --script smtp-commands $IP ; nc -nv $IP 25 {auto: swaks-check}
+- [ ] Une adresse existe-t-elle ? (aucun e-mail ne part) :: swaks --server $IP --to root@localhost --quit-after RCPT {auto: swaks-check}
 - [ ] Utilisateurs valides :: smtp-user-enum -M RCPT -U users.txt -t $IP
 - [ ] Relais ouvert :: nmap -p25 --script smtp-open-relay $IP
 - [ ] Boîtes mail avec des identifiants connus :: nc -nv $IP 110 puis USER x, PASS y, LIST, RETR

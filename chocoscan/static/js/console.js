@@ -87,13 +87,19 @@ const isPlain = (st) => st.fg == null && st.bg == null && !st.bold && !st.dim &&
 const isRed = (c) => c === 1 || c === 9;
 const isYellow = (c) => c === 3 || c === 11;
 
+// Fin du texte d'une ligne : les \r du bout ramènent le curseur sans rien effacer (« \r\r\n » d'un terminal)
+function textEnd(line) {
+  let end = line.length;
+  while (end && line[end - 1] === "\r") end -= 1;
+  return end;
+}
+
 // Une ligne brute -> { plain, segs: [[texte, style]], level } ; level 2 = rouge sur
 // jaune (linpeas « 95 % »), 1 = rouge gras (piste intéressante chez linpeas/winPEAS).
 function parseLine(raw, st) {
   let line = raw.replace(OTHER_ESC, "");
-  if (line.endsWith("\r")) line = line.slice(0, -1);
-  const cr = line.lastIndexOf("\r");                 // barre de progression : seule la dernière version compte
-  if (cr >= 0) line = line.slice(cr + 1);
+  const end = textEnd(line);
+  line = line.slice(line.lastIndexOf("\r", end - 1) + 1, end);      // barre de progression : seule la dernière version compte
   const segs = []; let last = 0, level = 0, m;
   SGR_RE.lastIndex = 0;
   const push = (t) => {
@@ -137,8 +143,9 @@ function consoleFeed(data) {
   const parts = (C.tail + data).split("\n");
   C.tail = parts.pop();
   // Barre de progression (ffuf…) réécrite des milliers de fois par \r : seule la dernière version sert
-  const cr = C.tail.length > 1 ? C.tail.lastIndexOf("\r", C.tail.length - 2) : -1;
-  if (cr >= 0) C.tail = C.tail.slice(cr + 1);
+  const end = textEnd(C.tail);
+  if (end < C.tail.length) C.tail = C.tail.slice(0, end) + "\r";
+  if (end) C.tail = C.tail.slice(C.tail.lastIndexOf("\r", end - 1) + 1);
   for (const raw of parts) {
     const r = parseLine(raw, C.st); C.st = r.st; C.lines.push(r.line);
     if (r.line.level === 2) C.hot++;

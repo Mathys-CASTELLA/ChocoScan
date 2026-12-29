@@ -725,6 +725,11 @@ def _enum_quests(state: State, sig: dict, vhosts_tried: set[str]) -> list[dict]:
     if 21 in ports:
         out.append(_enum("ftp", "low", "Essayer la connexion FTP anonyme",
                          "Utilisateur « anonymous », n'importe quel mot de passe.", tool="ftp-client"))
+    if ports & {25, 465, 587}:
+        port = next(p for p in (25, 587, 465) if p in ports)
+        out.append(_enum("smtp", "low", "Interroger le serveur mail",
+                         "Il donne souvent le nom de la machine, et dit parfois si une adresse existe. Aucun e-mail ne part.",
+                         tool="swaks-check", values={"smtp_port": str(port)}))
     if any(c.secret and c.kind in (logins.PASSWORD, logins.NTLM) and c.valid is None and not c.access for c in state.creds):
         out.append(_enum("creds", "high", "Essayer les identifiants trouvés",
                          "Un mot de passe trouvé quelque part sert souvent ailleurs : SSH, SMB, WinRM, page web.",

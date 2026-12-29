@@ -50,7 +50,8 @@ def job_phase(job: dict, registry) -> str | None:
 
 
 def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None = None,
-          js_count: int = 0) -> dict:
+          js_count: int = 0, machines: int = 0) -> dict:
+    """`machines` : celles d'un réseau scanné qui n'ont pas encore leur cible."""
     cves = [f for f in state.findings if f.source == "cve"]
     reliable = [f for f in cves if f.confidence in (CONFIRMED, PROBABLE)]
 
@@ -107,6 +108,11 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
     ports = {s.port for s in state.services}
     busy = any(r.get("status") == "running" for r in runs)
 
+    if machines:
+        actions.append({"label": "Créer une cible par machine",
+                        "why": f"{machines} machines du réseau n'ont pas encore leur cible" if machines > 1
+                        else "1 machine du réseau n'a pas encore sa cible",
+                        "kind": "machines", "target": ""})
     if state.hostnames:
         etc = hostsfile.check(state)
         dom = etc["domain"]
