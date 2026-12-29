@@ -184,8 +184,10 @@ def register(app: FastAPI, ctx: Context) -> None:
         empty = empty_fields(tool, values)
         if empty and not req.preview:
             raise HTTPException(400, f"À remplir : {', '.join(empty)}")
-        if "urls_file" in tool.variables and not ws.urls_file.read_text(encoding="utf-8").strip():
-            raise HTTPException(400, "Aucune URL connue pour l'instant : lance d'abord un scan de ports (Nmap)")
+        no_urls = (["Aucune URL connue pour l'instant : lance d'abord un scan de ports (Nmap)"]
+                   if "urls_file" in tool.variables and not ws.urls_file.read_text(encoding="utf-8").strip() else [])
+        if no_urls and not req.preview:
+            raise HTTPException(400, no_urls[0])
         if "http_port" in tool.variables:
             # Le port voulu (défaut ou saisi) peut déjà être pris, souvent par l'interface
             # elle-même (chocoscan gui) ou un autre serveur déjà lancé : on bascule sur le
@@ -235,7 +237,7 @@ def register(app: FastAPI, ctx: Context) -> None:
                 parts.insert(0, {"part": argv[0], "text": "fait passer l'outil par ton pivot"})
             return {"command": shlex.join(argv), "installed": tool.installed, "explain": parts, "empty": empty,
                     # outil lancé dans Kali (WSL) : ses listes sont dans Kali, on ne peut pas les vérifier d'ici
-                    "warnings": ([] if tool.via_wsl else wordlists.check_values(
+                    "warnings": no_urls + ([] if tool.via_wsl else wordlists.check_values(
                         {k: values.get(k, "") for k in tool.variables}) + peas_warnings(tool, values))
                     + pivot_notes + ratelimit.notes(tool, picked, rate),
                     "too_fast": too_fast,          # la fenêtre demande confirmation

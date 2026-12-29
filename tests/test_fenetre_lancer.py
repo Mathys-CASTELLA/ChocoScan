@@ -58,7 +58,8 @@ def test_le_dossier_des_documents_est_rempli_sans_passer_par_l_onglet_osint(lanc
 
 def test_un_outil_qui_lit_les_urls_attend_d_en_connaitre(lancer):
     # nuclei partait sur une liste vide et finissait par « 0 résultat » : rien n'avait été testé
-    r = lancer("nuclei")
+    r = lancer("nuclei", preview=False)
     assert r.status_code == 400 and "Aucune URL" in r.json()["detail"]
+    assert any("Aucune URL" in w for w in lancer("nuclei").json()["warnings"])       # la fenêtre montre la commande, et prévient
     Workspace("box").update(lambda st: st.urls.append("http://10.10.10.3"))
-    assert lancer("nuclei").json()["empty"] == []
+    assert lancer("nuclei").json()["warnings"] == []
