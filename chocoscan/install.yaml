@@ -113,6 +113,7 @@ spiderfoot: {apt: spiderfoot, web: "https://github.com/smicallef/spiderfoot#inst
 
 # Protocoles / Services courants & AD avancés
 ftp: {apt: ftp}
+swaks: {apt: swaks, git: "https://github.com/jetmore/swaks"}
 mysql: {apt: default-mysql-client}
 psql: {apt: postgresql-client}
 redis-cli: {apt: redis-tools}

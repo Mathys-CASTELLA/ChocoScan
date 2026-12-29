@@ -20,7 +20,9 @@ const LABELS = { hash_mode: "Mode hashcat (-m)", hashfile: "Fichier de hashes", 
   xl_format: "Format des comptes (CrossLinked)", loot_file: "Fichier (chemin sur ta machine)", page: "Page précise, avec ses paramètres (facultatif)", data: "Corps POST de la page (facultatif)",
   kind: "Forcer le type (vide = détecter automatiquement ; nécessaire pour veracrypt)",
   net_iface: "Interface réseau (eth0, tun0…)", hash: "Hash NTLM (pass-the-hash : LM:NT, ou juste NT)",
-  ad_group: "Groupe (ex. Exchange Windows Permissions)", ad_member: "Membre (utilisateur ou ordinateur)" };
+  ad_group: "Groupe (ex. Exchange Windows Permissions)", ad_member: "Membre (utilisateur ou ordinateur)",
+  smtp_port: "Port SMTP", mail_to: "Destinataire (une adresse de la cible)", mail_from: "Expéditeur", mail_subject: "Objet",
+  mail_body: "Message (\\n pour aller à la ligne)", mail_file: "Fichier à joindre (chemin sur ta machine)" };
 
 function defaultValue(v, tool = null) {
   const st = S.state;
@@ -39,6 +41,10 @@ function defaultValue(v, tool = null) {
   if (v === "email") {           // une adresse de personne (prenom.nom) plutôt que contact@
     const all = st.osint_emails || [];
     return (all.find((e) => /[._-]/.test(e.email.split("@")[0])) || all[0] || {}).email || "";
+  }
+  if (v === "mail_to") {         // une adresse trouvée, sinon un utilisateur connu chez lui
+    const known = (st.osint_emails || [])[0], who = (st.users || [])[0];
+    return known ? known.email : `${who ? who.name : "root"}@${st.domain || "localhost"}`;
   }
   if (v === "user" || v === "password") {     // le meilleur identifiant de l'onglet Identifiants
     const pw = st.creds.filter((c) => c.kind === "mot de passe" && c.user);

@@ -33,7 +33,7 @@ def register(app: FastAPI, ctx: Context) -> None:
         check_scope({k: values.get(k, "") for k in tool.variables}, st.scope, st.exclude)
         if tool.phase == "cloud" or tool.access:
             cloud.check_values(tool, values, st, st.mode)
-        if tool.phase == "osint" or tool.nobounty:
+        if tool.phase == "osint" or tool.nobounty or "mail_to" in tool.variables:
             osint.check_values(tool, values, st, st.mode)
         if not tool.via_wsl:
             wordlists.check_or_refuse({k: values.get(k, "") for k in tool.variables})

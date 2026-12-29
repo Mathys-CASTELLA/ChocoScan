@@ -36,6 +36,8 @@
 #   {cloud_domain}  domaine du client (contoso.com)          {cloud_keyword} mot-clé des buckets (contoso)
 #   {cloud_tenant}  tenant Entra ID (GUID ou contoso.onmicrosoft.com)   {bucket} nom d'un bucket S3
 #   {docker_port} {k8s_port} {k8s_token}  API Docker / Kubernetes exposées (onglet Énumération)
+#   {smtp_port} {mail_to} {mail_from} {mail_subject} {mail_body} {mail_file}  serveur mail (swaks). Sauf si la
+#                     commande s'arrête avant l'envoi (--quit-after), {mail_to} doit être dans le scope
 #   {osint_domain} domaine de l'organisation   {github_org} organisation GitHub   {email} adresse pro (OSINT)
 #   {pseudo} pseudo à chercher   {jwt} jeton à casser   {sam_file} {system_file} {shadow_file} {systeminfo_file}
 #   fichiers rapatriés (pré-remplis s'ils sont dans loot/)
@@ -65,6 +67,12 @@
 defaults:
   xl_format: "{first}.{last}"
   ssh_port: "22"
+  smtp_port: "25"
+  mail_to: ""
+  mail_from: test@example.com
+  mail_subject: Test
+  mail_body: Ceci est un test.
+  mail_file: ""
   ftp_port: "21"
   db_port: "3306"
   pg_port: "5432"
@@ -1114,6 +1122,21 @@ tools:
     highlight:
       - '\sIN\s+(PTR|CNAME)\s'
 
+  - id: swaks-check
+    name: Interroger le serveur mail (swaks)
+    phase: enum
+    rate: free
+    nobounty: true
+    needs: swaks
+    cmd: swaks --server {target} --port {smtp_port} --to {mail_to} --from {mail_from} --quit-after RCPT {options}
+    help: "Se présente au serveur mail et lui demande s'il connaît une adresse, puis raccroche : aucun e-mail ne part. Montre aussi son nom et ce qu'il propose (STARTTLS, AUTH)."
+    options:
+      - {id: tls, label: "Passer en chiffré, souvent exigé sur 587 (-tls)", args: "-tls", group: tls}
+      - {id: tlsc, label: "TLS dès la connexion, pour le port 465 (--tls-on-connect)", args: "--tls-on-connect", group: tls}
+    highlight:
+      - '^<\*\* '
+      - '^<[-~]\s+(220|250[ -](AUTH|STARTTLS|VRFY)|250 2\.1\.5)'
+
   - id: ftp-client
     name: Client FTP interactif
     phase: enum
@@ -1846,6 +1869,37 @@ tools:
       - {id: verbose, label: "Sortie détaillée (-v)", args: "-v"}
     highlight:
       - 'Permission denied|Welcome to|Last login'
+
+  - id: swaks-send
+    name: Envoyer un e-mail (swaks)
+    phase: access
+    rate: free
+    nobounty: true
+    noisy: true
+    needs: swaks
+    pty: true
+    cmd: swaks --server {target} --port {smtp_port} --to {mail_to} --from {mail_from} --h-Subject {mail_subject} --body {mail_body} {options}
+    help: Écrit à une adresse de la cible en passant par son serveur mail. Pour un lab dont un utilisateur simulé lit ses messages, ou une mission qui l'autorise par écrit. Une adresse hors du scope est refusée.
+    options: &swaks_options
+      - {id: tls, label: "Passer en chiffré, souvent exigé sur 587 (-tls)", args: "-tls", group: tls}
+      - {id: tlsc, label: "TLS dès la connexion, pour le port 465 (--tls-on-connect)", args: "--tls-on-connect", group: tls}
+      - {id: auth, label: "S'identifier d'abord : le compte se tape dans la console (--auth)", args: "--auth --protect-prompt --auth-hide-password"}
+    highlight: &swaks_highlight
+      - '^<\*\* '
+      - 'queued|Authentication successful'
+
+  - id: swaks-attach
+    name: Envoyer un e-mail avec un fichier (swaks)
+    phase: access
+    rate: free
+    nobounty: true
+    noisy: true
+    needs: swaks
+    pty: true
+    cmd: swaks --server {target} --port {smtp_port} --to {mail_to} --from {mail_from} --h-Subject {mail_subject} --body {mail_body} {options} --attach @{mail_file}
+    help: Comme « Envoyer un e-mail », avec un fichier de ta machine en pièce jointe. Mêmes règles, lab ou mission qui l'autorise, et jamais hors du scope.
+    options: *swaks_options
+    highlight: *swaks_highlight
 
   - id: hydra-ssh
     name: Hydra SSH

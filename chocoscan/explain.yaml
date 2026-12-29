@@ -283,6 +283,17 @@ etcdctl:
   "--prefix": "toutes les clés qui commencent ainsi"
   "--keys-only": "les noms des clés, sans leur contenu"
 
+swaks:
+  "": "parle directement à un serveur mail et montre toute la conversation"
+  "--server =": "le serveur mail à qui parler"
+  "--port =": "son port : 25 entre serveurs, 587 pour les utilisateurs, 465 en TLS direct"
+  "--to =": "l'adresse du destinataire"
+  "--from =": "l'adresse d'expéditeur annoncée au serveur"
+  "--quit-after RCPT": "raccroche dès que le serveur a accepté ou refusé le destinataire : aucun message ne part"
+  "--h-Subject =": "l'objet du message"
+  "--body =": "le texte du message (\\n va à la ligne, @fichier prend le texte d'un fichier)"
+  "--attach =": "le fichier joint, lu sur ta machine (@ veut dire « prends ce fichier »)"
+
 dig:
   "": "interroge un serveur DNS"
   "@{target}": "le serveur DNS interrogé"
