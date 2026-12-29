@@ -62,7 +62,7 @@ def test_chaque_outil_hydra_construit_la_bonne_commande(tool_id, kind, port_var,
     assert tool is not None and tool.needs == "hydra" and tool.phase == "access"
     argv = build_argv(tool, {"target": "10.10.10.95", port_var: port,
                               f"defaultcreds_{kind}": "/tmp/combo.txt", "options": ""})
-    assert argv == ["hydra", "-P" if kind in ("vnc", "redis") else "-C", "/tmp/combo.txt", "-s", port, "-t", "4", f"{service}://10.10.10.95"]
+    assert argv == ["hydra", "-I", "-P" if kind in ("vnc", "redis") else "-C", "/tmp/combo.txt", "-s", port, "-t", "4", f"{service}://10.10.10.95"]
 
 
 def test_hydra_parser_extrait_les_identifiants_trouves():

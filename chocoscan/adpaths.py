@@ -18,10 +18,11 @@ fait apparaître les droits de ce compte sans relancer la collecte. Rien n'est l
 from __future__ import annotations
 
 import json
-import os
 import re
 from collections import deque
 from pathlib import Path
+
+from chocoscan import filecache
 
 FILE = "adgraph.json"
 MAX_QUESTS = 15
@@ -86,7 +87,7 @@ def merge(ws_dir: Path, found: dict) -> None:
         data["writable"] = {**data.get("writable", {}), **found["writable"]}
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, path)
+    filecache.swap(tmp, path)
     _CACHE.pop(str(path), None)
 
 

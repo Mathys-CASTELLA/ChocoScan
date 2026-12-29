@@ -252,7 +252,7 @@ KINDS = (
     Kind("logins", "NetExec", "access",
          _has(r"^[^\S\n]*(?:SMB|WINRM|LDAPS?|MSSQL|RDP|SSH|FTP|WMI)[^\S\n]+\S+[^\S\n]+\d+[^\S\n].*?\[[+-]\] [^:\n\[]*:"), binary="nxc"),
     Kind("hashes", "hashes Kerberos (impacket)", "ad", _has(_KRB), binary="impacket-GetUserSPNs"),
-    Kind("secretsdump", "secretsdump", "ad", _has(r"^(?:[^\\\s:]+\\)?[^:\s]+:\d+:[0-9a-fA-F]{32}:[0-9a-fA-F]{32}:::"),
+    Kind("secretsdump", "secretsdump", "ad", _has(r"^(?:[^\\:\n]+\\)?[^\\:\n]+:\d+:[0-9a-fA-F]{32}:[0-9a-fA-F]{32}:::"),
          binary="impacket-secretsdump"),
     Kind("responder", "hashes NetNTLMv2 (Responder)", "ad",
          _has(r"(?<![^\s:])[^\s:]+::[^\s:]*:[0-9a-fA-F]{16}:[0-9a-fA-F]{32}:[0-9a-fA-F]+")),
@@ -343,7 +343,10 @@ def read(text: str, base: Path, state):
         got = get_parser(kind.parser or kind.id)(base, _console(kind, text, state), state)
         for f in fields(ParseResult):
             old, new = getattr(res, f.name), getattr(got, f.name)
-            old.update(new) if isinstance(old, dict) else old.extend(new)
+            if isinstance(old, dict):
+                old.update(new)
+            elif isinstance(old, list):
+                old.extend(new)
     if not kinds:                                   # texte quelconque : mots de passe et noms d'hôte qu'il contient
         res.creds = [new_cred(user=u, secret=s, kind=k, source="résultat importé")
                      for u, s, k in docsecrets.scan_text(text)]

@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass, field, fields
 
-from chocoscan import versions
+from chocoscan import filecache, versions
 from chocoscan.workspace import Service, home_dir
 
 API = "https://services.nvd.nist.gov/rest/json/cves/2.0"
@@ -298,7 +298,7 @@ def _atomic_write(path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(payload), encoding="utf-8")
-    tmp.replace(path)
+    filecache.swap(tmp, path)
 
 
 def cached(vendor: str, product: str, max_age: float | None = None) -> list[NvdCve] | None:

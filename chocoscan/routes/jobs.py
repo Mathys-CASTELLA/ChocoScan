@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from chocoscan import (cloud, defaultcreds, explain, fuzzext, importer, osint, pivot as pivot_mod, ratelimit, shells as shells_mod, wifi,
                        wordlists)
 from chocoscan.jobs import clean_log, job_env, StopRefused, strip_ansi
-from chocoscan.registry import AUTO_VARS, build_argv, load_registry, mode_args, quiet, selected_options, Tool
+from chocoscan.registry import AUTO_VARS, build_argv, empty_fields, load_registry, mode_args, quiet, selected_options, Tool
 from chocoscan.revshells import detect_lhost
 from chocoscan.routes.context import Context
 from chocoscan.workspace import all_users, check_scope, Workspace
@@ -40,6 +40,8 @@ class RunRequest(BaseModel):
 # Variables « fichier rapatrié de la cible » : noms cherchés dans loot/
 LOOT_FILES = {"sam_file": ("sam.save", "SAM", "sam"), "system_file": ("system.save", "SYSTEM", "system"),
               "shadow_file": ("shadow", "shadow.txt"), "systeminfo_file": ("systeminfo.txt",)}
+# Champs qu'une fenêtre ouverte sans passer par l'onglet OSINT envoie vides : la valeur de ChocoScan reste
+FILLED = {*LOOT_FILES, "docs_dir", "osint_hosts", "company"}
 
 
 def register(app: FastAPI, ctx: Context) -> None:
@@ -73,7 +75,7 @@ def register(app: FastAPI, ctx: Context) -> None:
         for var, names in LOOT_FILES.items():          # fichiers rapatriés de la cible : déjà remplis
             ctx[var] = next((str(ws.dir / "loot" / n) for n in names if (ws.dir / "loot" / n).is_file()), "")
         ctx.update({k: v for k, v in req.values.items()
-                    if v is not None and k not in AUTO_VARS and (v or k not in LOOT_FILES)})
+                    if v is not None and k not in AUTO_VARS and (v or k not in FILLED)})
         # Un spray sur la wordlist géante par défaut verrouillerait des comptes au hasard
         generic = wordlists.entry_for_path(ctx.get("wordlist_users", ""))
         if req.tool == "nxc-spray" and (ctx.get("wordlist_users") == load_registry().defaults.get("wordlist_users")
@@ -179,9 +181,15 @@ def register(app: FastAPI, ctx: Context) -> None:
         except KeyError as e:
             raise HTTPException(404, str(e))
         values = resolve_values(ws, req)
-        empty = [LOOT_FILES[v][0] for v in tool.variables if v in LOOT_FILES and not values[v]]
+        empty = empty_fields(tool, values)
         if empty and not req.preview:
-            raise HTTPException(400, f"Indique le chemin du fichier : {', '.join(empty)} (rapatrié de la cible)")
+            files = [LOOT_FILES[v][0] for v in empty if v in LOOT_FILES]
+            raise HTTPException(400, f"Indique le chemin du fichier : {', '.join(files)} (rapatrié de la cible)" if files
+                                else f"À remplir : {', '.join(empty)}")
+        no_urls = (["Aucune URL connue pour l'instant : lance d'abord un scan de ports (Nmap)"]
+                   if "urls_file" in tool.variables and not ws.urls_file.read_text(encoding="utf-8").strip() else [])
+        if no_urls and not req.preview:
+            raise HTTPException(400, no_urls[0])
         if "http_port" in tool.variables:
             # Le port voulu (défaut ou saisi) peut déjà être pris, souvent par l'interface
             # elle-même (chocoscan gui) ou un autre serveur déjà lancé : on bascule sur le
@@ -229,9 +237,9 @@ def register(app: FastAPI, ctx: Context) -> None:
             parts = explain.explain(tool, values, options, mode, st.header, rate)
             if argv and "proxychains" in argv[0]:
                 parts.insert(0, {"part": argv[0], "text": "fait passer l'outil par ton pivot"})
-            return {"command": shlex.join(argv), "installed": tool.installed, "explain": parts,
+            return {"command": shlex.join(argv), "installed": tool.installed, "explain": parts, "empty": empty,
                     # outil lancé dans Kali (WSL) : ses listes sont dans Kali, on ne peut pas les vérifier d'ici
-                    "warnings": ([] if tool.via_wsl else wordlists.check_values(
+                    "warnings": no_urls + ([] if tool.via_wsl else wordlists.check_values(
                         {k: values.get(k, "") for k in tool.variables}) + peas_warnings(tool, values))
                     + pivot_notes + ratelimit.notes(tool, picked, rate),
                     "too_fast": too_fast,          # la fenêtre demande confirmation

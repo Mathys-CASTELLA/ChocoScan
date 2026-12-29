@@ -39,6 +39,7 @@
 #   {smtp_port} {mail_to} {mail_from} {mail_subject} {mail_body} {mail_file}  serveur mail (swaks). Sauf si la
 #                     commande s'arrête avant l'envoi (--quit-after), {mail_to} doit être dans le scope
 #   {osint_domain} domaine de l'organisation   {github_org} organisation GitHub   {email} adresse pro (OSINT)
+#   {form_url} page d'envoi de fichier   {field} {fields} ses champs   {upload_dir} dossier probable des fichiers envoyés
 #   {pseudo} pseudo à chercher   {jwt} jeton à casser   {sam_file} {system_file} {shadow_file} {systeminfo_file}
 #   fichiers rapatriés (pré-remplis s'ils sont dans loot/)
 #   {osint_hosts} IP et noms du client à géolocaliser   {docs_dir} dossier des documents publiés
@@ -73,6 +74,7 @@ defaults:
   mail_subject: Test
   mail_body: Ceci est un test.
   mail_file: ""
+  field: file    # upload-probe : nom du champ fichier du formulaire
   ftp_port: "21"
   db_port: "3306"
   pg_port: "5432"
@@ -753,7 +755,7 @@ tools:
     help: Parcourt le site comme un navigateur et liste ses URLs, y compris celles trouvées dans le JavaScript. Reste sur le domaine racine.
     options:
       - {id: js, label: "Analyser le JavaScript (-jc)", args: "-jc", default: true}
-      - {id: known, label: "robots.txt et sitemap.xml (-kf)", args: "-kf robotstxt,sitemapxml"}
+      - {id: known, label: "robots.txt et sitemap.xml (-kf)", args: "-kf all"}
       - {id: deep, label: "Profondeur 5 (-d 5)", args: "-d 5"}
       - {id: static, label: "Ignorer images, polices et CSS", args: "-ef png,jpg,jpeg,gif,svg,ico,woff,woff2,ttf,eot,css", default: true}
     modes:
@@ -866,7 +868,7 @@ tools:
     cmd: chocoscan webprobe --dir {ws_dir} --page {page} --data {data} {options} {mode} {header} -o {out}.json
     parser: webprobe
     noisy: true
-    help: "Sur chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI), injection de commandes (avec variante ${IFS} si les espaces sont filtrés), injection de code Python (eval/exec direct, sans passer par un shell), XXE (paramètre XML brut ou en base64, ex. BountyHunter). Détection seulement ; l'exploitation se fait à la main dans le Repeater. « page » : une URL précise avec ses paramètres (vide = toutes celles connues). « data » : corps d'un formulaire POST (ex. ip=127.0.0.1)."
+    help: "Sur chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI), injection de commandes (avec variante ${IFS} si les espaces sont filtrés), injection de code Python (eval/exec direct, sans passer par un shell), XXE (paramètre XML brut ou en base64, ex. BountyHunter). Détection seulement ; l'exploitation se fait à la main dans le Repeater. Sans page précise : toutes celles connues."
     highlight:
       - '^\[\d+/\d+\] !!'
     options:
@@ -880,10 +882,10 @@ tools:
   - id: upload-probe
     name: Contourner un filtre d'upload
     phase: enum
-    cmd: chocoscan upload-probe --dir {ws_dir} --page {page} --field {field} --upload-dir {upload_dir} --fields {fields} {options} {mode} {header} -o {out}.json
+    cmd: chocoscan upload-probe --dir {ws_dir} --page {form_url} --field {field} --upload-dir {upload_dir} --fields {fields} {options} {mode} {header} -o {out}.json
     parser: upload
     noisy: true
-    help: "Dépose un script qui n'affiche qu'un jeton, en variant extension (.phtml, .phar, .pht, double extension), casse et Content-Type, avec ou sans en-tête GIF89a. Devine ensuite où le fichier a pu atterrir (dossiers usuels, ou nom vu dans la réponse) et vérifie que le jeton s'y lit : un upload simplement accepté sans confirmation ne compte pas. « page » : URL du formulaire. « field » : nom du champ fichier. « upload_dir » : dossier probable si connu (ex. uploads/). « fields » : autres champs du formulaire (a=1&b=2)."
+    help: "Dépose un script qui n'affiche qu'un jeton, en variant extension (.phtml, .phar, .pht, double extension), casse et Content-Type, avec ou sans en-tête GIF89a. Devine ensuite où le fichier a pu atterrir (dossiers usuels, ou nom vu dans la réponse) et vérifie que le jeton s'y lit : un upload simplement accepté sans confirmation ne compte pas."
     highlight:
       - '^!!'
     options:
@@ -895,7 +897,7 @@ tools:
     cmd: chocoscan graphql-probe --dir {ws_dir} --url {url} {options} {mode} {header} -o {out}.json
     parser: graphql
     noisy: true
-    help: "Introspection (le schéma complet : requêtes, mutations et leurs arguments, en une seule requête) et batching (plusieurs requêtes dans un seul POST, pour contourner une limite de tentatives). Détection seulement ; rejouer une mutation trouvée se fait à la main dans le Repeater. « url » : l'endpoint s'il est connu (/graphql), sinon une URL de base avec l'option deviner."
+    help: "Introspection (le schéma complet : requêtes, mutations et leurs arguments, en une seule requête) et batching (plusieurs requêtes dans un seul POST, pour contourner une limite de tentatives). Détection seulement ; rejouer une mutation trouvée se fait à la main dans le Repeater. URL : l'endpoint s'il est connu (/graphql), sinon une URL de base avec l'option deviner."
     highlight:
       - '^!!'
     options:
@@ -943,7 +945,7 @@ tools:
     needs: smbclient
     cmd: chocoscan smb-grab --target {target} --dir {ws_dir} --share {share} --user {user} --password {password} {options}
     parser: gpp
-    help: "Télécharge les fichiers lisibles d'un partage dans loot/smb/ (plafond de taille, descend dans les sous-dossiers). Laisse « share » vide pour tous les partages lisibles, et user/password vides pour une session nulle. C'est souvent là qu'on trouve le premier identifiant (web.config, script de sauvegarde, .kdbx…). Les Groups.xml/ScheduledTasks.xml de SYSVOL (cpassword GPP) sont déchiffrés automatiquement, et les mots de passe écrits dans les fichiers (texte, Word, Excel, PDF) sont ajoutés aux Identifiants. Les noms d'hôte qu'ils mentionnent (.htb, .thm, domaine de la cible…) rejoignent la liste des noms trouvés."
+    help: "Télécharge les fichiers lisibles d'un partage dans loot/smb/ (plafond de taille, descend dans les sous-dossiers). Laisse le partage vide pour tous les lire, et le compte vide pour une session nulle. C'est souvent là qu'on trouve le premier identifiant (web.config, script de sauvegarde, .kdbx…). Les Groups.xml/ScheduledTasks.xml de SYSVOL (cpassword GPP) sont déchiffrés automatiquement, et les mots de passe écrits dans les fichiers (texte, Word, Excel, PDF) sont ajoutés aux Identifiants. Les noms d'hôte qu'ils mentionnent (.htb, .thm, domaine de la cible…) rejoignent la liste des noms trouvés."
     options:
       - {id: guest, label: "Session invité (guest)", args: "--guest"}
       - {id: norecurse, label: "Ne pas descendre dans les sous-dossiers", args: "--no-recurse"}
@@ -1159,7 +1161,7 @@ tools:
     help: Client MySQL/MariaDB interactif (port 3306). Saisis le mot de passe dans la console si -p est coché.
     options:
       - {id: pass, label: "Demander le mot de passe (-p)", args: "-p", default: true}
-      - {id: nossl, label: "Ignorer TLS (--skip-ssl)", args: "--skip-ssl"}
+      - {id: nossl, label: "Ignorer TLS (--loose-skip-ssl)", args: "--loose-skip-ssl"}
       - {id: dbs, label: "Lister les bases (-e 'SHOW DATABASES;')", args: "-e 'SHOW DATABASES;'"}
 
   - id: psql-client
@@ -2092,7 +2094,7 @@ tools:
     name: Mots de passe par défaut (SSH)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_ssh} -s {ssh_port} {options} {mode} ssh://{target}
+    cmd: hydra -I -C {defaultcreds_ssh} -s {ssh_port} {options} {mode} ssh://{target}
     parser: hydra
     help: "Essaie une petite liste d'identifiants par défaut (root:root, root:toor, admin:admin, pi:raspberry…) sur ce port SSH."
     modes:
@@ -2105,7 +2107,7 @@ tools:
     name: Mots de passe par défaut (FTP)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_ftp} -s {ftp_port} {options} {mode} ftp://{target}
+    cmd: hydra -I -C {defaultcreds_ftp} -s {ftp_port} {options} {mode} ftp://{target}
     parser: hydra
     help: "Essaie anonymous:anonymous, ftp:ftp, admin:admin, root:root sur ce port FTP."
     modes:
@@ -2118,7 +2120,7 @@ tools:
     name: Mots de passe par défaut (MySQL)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_mysql} -s {db_port} {options} {mode} mysql://{target}
+    cmd: hydra -I -C {defaultcreds_mysql} -s {db_port} {options} {mode} mysql://{target}
     parser: hydra
     help: "Essaie root sans mot de passe, root:root, root:toor, admin:admin sur ce port MySQL."
     modes:
@@ -2131,7 +2133,7 @@ tools:
     name: Mots de passe par défaut (PostgreSQL)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_postgres} -s {pg_port} {options} {mode} postgres://{target}
+    cmd: hydra -I -C {defaultcreds_postgres} -s {pg_port} {options} {mode} postgres://{target}
     parser: hydra
     help: "Essaie postgres:postgres, postgres sans mot de passe, admin:admin sur ce port PostgreSQL."
     modes:
@@ -2144,7 +2146,7 @@ tools:
     name: Mots de passe par défaut (MSSQL)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_mssql} -s {mssql_port} {options} {mode} mssql://{target}
+    cmd: hydra -I -C {defaultcreds_mssql} -s {mssql_port} {options} {mode} mssql://{target}
     parser: hydra
     help: "Essaie sa:sa, sa sans mot de passe, sa:Password1 sur ce port MSSQL."
     modes:
@@ -2157,7 +2159,7 @@ tools:
     name: Mots de passe par défaut (VNC)
     phase: access
     needs: hydra
-    cmd: hydra -P {defaultcreds_vnc} -s {vnc_port} {options} {mode} vnc://{target}
+    cmd: hydra -I -P {defaultcreds_vnc} -s {vnc_port} {options} {mode} vnc://{target}
     parser: hydra
     help: "VNC n'a qu'un mot de passe (pas d'utilisateur) : essaie password, vnc, admin, 123456 sur ce port."
     modes:
@@ -2170,7 +2172,7 @@ tools:
     name: Mots de passe par défaut (Redis)
     phase: access
     needs: hydra
-    cmd: hydra -P {defaultcreds_redis} -s {redis_port} {options} {mode} redis://{target}
+    cmd: hydra -I -P {defaultcreds_redis} -s {redis_port} {options} {mode} redis://{target}
     parser: hydra
     help: "Redis n'a qu'un mot de passe (AUTH) : essaie foobared, redis, admin sur ce port. Souvent sans authentification du tout : vérifie aussi redis-cli directement."
     modes:

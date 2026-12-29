@@ -13,18 +13,19 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from chocoscan import adpaths, cloud, cves, hashes, journal, logins, osint, proofs, shells, wifi
-from chocoscan.parsers import get_parser
+from chocoscan import adpaths, cloud, cves, filecache, hashes, journal, logins, osint, proofs, shells, wifi
+from chocoscan.parsers import ParseResult, get_parser
 from chocoscan.registry import Tool, extra_path
-from chocoscan.workspace import (Workspace, host_in_scope, merge_hostnames, merge_results, merge_subdomains, merge_users,
-                                 merge_webapps)
+from chocoscan.workspace import (DISK_FULL, Workspace, disk_full, host_in_scope, merge_hostnames, merge_results,
+                                 merge_subdomains, merge_users, merge_webapps)
 
 JOB_ID_RE = re.compile(r"^[\w.-]{1,120}$")      # « 20261214-0758-nmap-quick-ab12 » : jamais de « / »
 # Outils qui ne s'arrêtent pas tout seuls : leurs résultats sont lus pendant qu'ils tournent
@@ -141,8 +142,19 @@ SHELL_CONNECT_RE = re.compile(
 DIAG_ERR_RE = re.compile(
     r"(?i)(HTTP/1\.[01]\s+[45]\d\d|Invalid URL|Bad Request|Runtime Error|Server Error in|"
     r"Compilation Error|Traceback \(most recent call last\)|Exception:|Error:|FATAL|"
-    r"no such file|wordlist.*not found|permission denied|connection refused|timed? ?out)"
+    r"no such file|wordlist.*not found|permission denied|connection refused|timed? ?out|error\(s\)|\[ERROR\]|"
+    r"(?:unable|failed) to (?:connect|resolve)|(?:could|can) ?not connect|no servers could be reached)"
 )
+
+# Des outils finissent sur 0 sans avoir rien pu faire (mot de passe refusé, horloge décalée, cible éteinte) : sans leur
+# message, la fiche disait « aucun hash trouvé » ou « rien à exploiter ».
+QUIET_ERR_RE = re.compile(
+    r"^[^\[]*\[-\] .*?(?:SessionError|bindRequest|failed: |Got error|\[Errno|due to errors|(?:STATUS|KDC_ERR|KRB_AP_ERR)_)"
+    r"|^(?:Kerberos SessionError|\[Errno|Cannot connect to server|result was NT_STATUS_|Failed to resolve |setup_target: failed|"
+    r"ERROR Opening: |ERROR: Could not connect|Error connecting to URL|\+ (?:ERROR: |No web server found))"
+    r"|^\[[\d:]+\] \[ERROR\] unable to connect")
+# Compte inconnu ou désactivé pendant un essai AS-REP : l'outil a bien fait son travail
+NORMAL_RE = re.compile(r"KDC_ERR_(?:C_PRINCIPAL_UNKNOWN|CLIENT_REVOKED)")
 
 
 def _set_pty_winsize(fd: int, rows: int, cols: int) -> None:
@@ -184,11 +196,52 @@ def extract_failure_hint(console: str, limit: int = 1200) -> tuple[str, str]:
     return lines[-1].strip()[:180], "\n".join(lines[-8:])[:limit]
 
 
+def quiet_error(console: str) -> str:
+    """L'erreur affichée par un outil qui a pourtant fini sur 0, ou ""."""
+    for line in console.splitlines():
+        if QUIET_ERR_RE.search(line) and not NORMAL_RE.search(line):
+            return (line.partition("[-] ")[2] or line).strip()[:180]
+    return ""
+
+
 # Outil fini mais sortie encore tenue par un processus détaché : on cesse de lire après EXIT_GRACE s
 # de silence, ou EXIT_MAX s en tout (un démon bavard ne retient pas le job).
 EXIT_GRACE = 1.0
 EXIT_MAX = 5.0
 EXEC_WINDOW = 8192          # fin de sortie où chercher le marqueur d'une commande de shell
+
+
+# Outils qui ne cherchent que des mots de passe ou des hashes : ce que dit leur résumé quand il n'y en a pas
+SECRET_PARSERS = {"hashes": "aucun hash trouvé", "secretsdump": "aucun hash trouvé", "responder": "aucun hash reçu",
+                  **dict.fromkeys(("hashcat", "johncrack", "filecrack", "firefoxcrack", "hydra", "defaultcreds", "gpp"),
+                                  "aucun mot de passe trouvé")}
+
+
+# Un site qui répond à tout donne une « page » par mot de la liste. Avec 100 000 résultats, la fiche pesait 62 Mo et chaque
+# clic prenait une à trois secondes.
+MAX_FINDINGS = 5000
+SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
+
+def trim(findings: list) -> int:
+    """Garde les MAX_FINDINGS résultats les plus graves d'un job ; renvoie combien sont laissés de côté."""
+    extra = max(0, len(findings) - MAX_FINDINGS)
+    if extra:
+        findings.sort(key=lambda f: SEVERITY_RANK.get(f.severity, 4))
+        del findings[MAX_FINDINGS:]
+    return extra
+
+
+def summary(*counts: tuple[int, str]) -> str:
+    """« 3 service(s), 1 URL(s) » : seulement ce qui n'est pas à zéro."""
+    return ", ".join(f"{n} {what}" for n, what in counts if n)
+
+
+def secrets_summary(parser: str, result, counts: dict) -> str:
+    kind = "hash(es)" if all("hash" in c.kind for c in result.creds) else "identifiant(s)"
+    text = summary((counts["cracked"], "mot(s) de passe trouvé(s)"), (counts["creds"], f"{kind} ajouté(s) aux identifiants"))
+    known = "rien de nouveau dans les identifiants" if result.creds or result.cracked else SECRET_PARSERS.get(parser, "")
+    return ", ".join(filter(None, (text or known, summary((counts["users"], "utilisateur(s)"), (counts["hosts"], "nom(s) d'hôte")))))
 
 
 class JobManager:
@@ -236,6 +289,8 @@ class JobManager:
         master_fd: int | None = None
         slave_fd: int | None = None
         closed = Path((tool.cmd.split() or [""])[0]).stem in READS_STDIN_TARGETS
+        self._save_meta(ws, job)                  # disque plein : on le sait avant de lancer l'outil
+        self.jobs[job.id] = job
         try:
             if want_pty:
                 import fcntl as _fcntl
@@ -274,28 +329,24 @@ class JobManager:
                     cwd=ws.jobs_dir,          # fichiers écrits par l'outil (zip BloodHound…) rangés avec le job
                     env=env,                  # Windows : sinon cp1252 quand la sortie est un tube,
                 )
-        except FileNotFoundError:
+        except BaseException as exc:              # même un playbook arrêté à cet instant
             for fd in (slave_fd, master_fd):
                 if fd is not None:
-                    try:
+                    with contextlib.suppress(OSError):
                         os.close(fd)
-                    except OSError:
-                        pass
-            raise RuntimeError(f"{argv[0]} n'est pas installé")
-        except Exception:
-            for fd in (slave_fd, master_fd):
-                if fd is not None:
-                    try:
-                        os.close(fd)
-                    except OSError:
-                        pass
+            del self.jobs[job.id]
+            (ws.jobs_dir / f"{job.id}.job.json").unlink(missing_ok=True)
+            if isinstance(exc, OSError) and not disk_full(exc):
+                name = Path(argv[0]).name
+                if shutil.which(argv[0], path=env.get("PATH")) is None:
+                    raise RuntimeError(f"{name} n'est pas installé")
+                # Téléchargement raté, ou venv pipx dont le Python a disparu avec une mise à jour du système
+                raise RuntimeError(f"{name} est là mais ne démarre pas ({exc.strerror or exc}) : réinstalle-le")
             raise
-        self.jobs[job.id] = job
         self._procs[job.id] = proc
         if master_fd is not None:
             self._ptys[job.id] = master_fd
         self._done[job.id] = asyncio.Event()
-        self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
         task = asyncio.create_task(self._pump(ws, tool, job, proc, log_path, out_base, master_fd))
         self._pumps.add(task)                     # sinon la tâche peut être ramassée en cours de job
@@ -306,9 +357,18 @@ class JobManager:
                     master_fd: int | None = None) -> None:
         try:
             await self._pump_body(ws, tool, job, proc, log_path, out_base, master_fd)
+        except Exception as exc:                  # disque plein : la sortie ne peut plus être enregistrée
+            with contextlib.suppress(StopRefused, OSError):
+                await self._stop(proc)
+            if job.status == "running":
+                job.status = "failed"
+            job.returncode, job.ended = proc.returncode, job.ended or time.time()
+            job.parsed = DISK_FULL if disk_full(exc) else f"arrêté par une erreur : {exc}"
+            with contextlib.suppress(OSError):
+                self._save_meta(ws, job)
+            self.publish({"type": "job", "job": job.to_dict()})
         finally:
-            # Quoi qu'il arrive (disque plein, log illisible…), les playbooks qui
-            # attendent ce job ne doivent jamais rester bloqués.
+            # Quoi qu'il arrive, les playbooks qui attendent ce job ne doivent jamais rester bloqués.
             self._stop_live(job.id)
             self._procs.pop(job.id, None)
             self._exec_locks.pop(job.id, None)
@@ -467,8 +527,8 @@ class JobManager:
         # Dans un thread : sur une grosse fiche, l'analyse figerait l'interface et les autres consoles
         try:
             found, counts = await asyncio.to_thread(self._analyse, ws, tool, job, log_path, out_base)
-            if counts.get("found_exit") and final == "failed":
-                final = "done"
+            if final != "cancelled" and (counts.get("found_exit") or counts.get("failed")):
+                final = "failed" if counts.get("failed") else "done"
         finally:
             job.status = final      # « terminé » ne s'annonce qu'une fois les résultats rangés
         # Recherche des CVE du NVD : après nmap, ou quand une appli web (Langflow, Grafana…) a une version
@@ -483,7 +543,8 @@ class JobManager:
             self.publish({"type": "state", "workspace": ws.name})
         except Exception:
             pass                           # le journal ne doit jamais bloquer la fin d'un job
-        self._save_meta(ws, job)
+        with contextlib.suppress(OSError):
+            self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
 
     async def import_result(self, ws: Workspace, text: str, filename: str = "") -> Job:
@@ -547,10 +608,16 @@ class JobManager:
         """Lit les résultats de l'outil et les range dans la fiche : (nouveautés pour le journal, compteurs)."""
         found: list = []
         counts: dict = {}
+        console, problem = "", ""
+        nothing = not tool.parser                      # rien trouvé (ou rien à lire) : une erreur l'explique peut-être
+        with contextlib.suppress(OSError):
+            console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
         if tool.parser:
             try:
-                console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
                 result = get_parser(tool.parser)(out_base, console, ws.load())
+                problem = result.problem
+                extra = trim(result.findings)
+                nothing = replace(result, problem="") == ParseResult()
                 for f in result.findings:            # chaque résultat garde le job qui l'a trouvé
                     f.job = job.id
                     for p in f.proofs:
@@ -749,26 +816,31 @@ class JobManager:
                 elif tool.parser == "wifikey":
                     job.parsed = (f"clé trouvée : {result.creds[0].secret}" if result.creds
                                   else "pas encore de clé")
-                elif result.creds or result.cracked or tool.parser in ("hashes", "secretsdump", "hashcat"):
-                    job.parsed = (f"{counts['cracked']} mot(s) de passe trouvé(s)" if tool.parser == "hashcat"
-                                  else f"{counts['creds']} hash(es) ajouté(s) aux identifiants")
+                elif result.creds or result.cracked or (tool.parser in SECRET_PARSERS and not result.findings):
+                    job.parsed = secrets_summary(tool.parser, result, counts)
                 else:
-                    job.parsed = (f"{len(result.services)} service(s), {len(result.urls)} URL(s), "
-                                  f"{len(result.findings)} résultat(s)"
-                                  + (f", {counts['cve']} CVE" if counts.get("cve") else "")
-                                  + (f", {counts['hosts']} nom(s) d'hôte" if counts["hosts"] else ""))
+                    job.parsed = summary((len(result.services), "service(s)"), (len(result.urls), "URL(s)"),
+                                         (len(result.findings), "résultat(s)"), (counts["cve"], "CVE"),
+                                         (counts["hosts"], "nom(s) d'hôte")) or (
+                        "aucun port ouvert" if tool.parser == "nmap" else "aucun résultat")
+                if extra:
+                    n = len(result.findings)
+                    job.parsed = f"{n + extra} résultat(s), {n} gardés" + (
+                        " : le site répond à presque tout, relance en filtrant la taille ou le code de ces fausses pages"
+                        if tool.parser in ("ffuf", "gobuster", "feroxbuster") else " (les plus graves)")
+                if tool.parser == "hashcat" and job.returncode == 1:
+                    counts["found_exit"] = True                       # liste épuisée : une fin normale
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
-                job.parsed = f"échec du parseur : {exc}"
-        if job.returncode != 0 and job.status != "cancelled" and not counts.get("found_exit"):
-            try:
-                raw_console = log_path.read_text(encoding="utf-8", errors="replace")
-                hint, excerpt = extract_failure_hint(raw_console)
-                if excerpt:
-                    job.diagnostic = excerpt
-                if hint and not job.parsed:
-                    job.parsed = f"échec (rc={job.returncode}) : {hint}"
-            except OSError:
-                pass
+                job.parsed = DISK_FULL if disk_full(exc) else f"échec du parseur : {exc}"
+        if job.status == "cancelled" or counts.get("found_exit") or tool.parser == "import":
+            return found, counts
+        why = problem or (quiet_error(console) if nothing and not tool.pty else "")
+        if job.returncode or why:
+            hint, excerpt = extract_failure_hint(console)
+            job.diagnostic = excerpt if job.returncode else why
+            if (why or hint) and (nothing or not job.parsed):
+                job.parsed = f"échec{f' (rc={job.returncode})' if job.returncode else ''} : {why or hint}"
+            counts["failed"] = True
         return found, counts
 
     def active(self, job: Job) -> bool:
@@ -924,10 +996,18 @@ class JobManager:
         job = self.jobs[job_id]
         before, job.status = job.status, "cancelled"
         try:
+            await self._stop(proc)
+        except StopRefused:
+            job.status = before
+            raise
+
+    @staticmethod
+    async def _stop(proc) -> None:
+        """Arrête l'outil et ce qu'il a lancé : on le demande, puis on force ce qui reste."""
+        try:
             try:
                 await kill_tree(proc.pid, force=False)
             except PermissionError:               # outil perso lancé par sudo : il appartient à root
-                job.status = before
                 raise StopRefused("Arrêt refusé par le système : l'outil tourne avec d'autres droits (sudo). "
                                   f"Dans un terminal : sudo kill -- -{proc.pid}") from None
             await asyncio.wait_for(proc.wait(), timeout=3)
@@ -941,9 +1021,8 @@ class JobManager:
                 await kill_tree(proc.pid, force=True)
 
     async def shutdown(self) -> None:
-        for job_id in list(self._procs):
-            with contextlib.suppress(StopRefused):
-                await self.cancel(job_id)
+        # Tous à la fois : un outil qui traîne prend plusieurs secondes, et on couperait ChocoScan avant la fin
+        await asyncio.gather(*(self.cancel(job_id) for job_id in list(self._procs)), return_exceptions=True)
         if self._pumps:                  # laisse les résultats déjà lus finir de se ranger
             await asyncio.wait(list(self._pumps), timeout=5)
 
@@ -959,7 +1038,7 @@ class JobManager:
         path = ws.jobs_dir / f"{job.id}.job.json"
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(job.to_dict(), indent=2), encoding="utf-8")
-        tmp.replace(path)
+        filecache.swap(tmp, path)
 
     def list_jobs(self, ws: Workspace) -> list[dict]:
         out = []
@@ -1016,7 +1095,7 @@ class JobManager:
                 d["hidden"] = hidden
                 tmp = path.with_name(path.name + ".tmp")
                 tmp.write_text(json.dumps(d, indent=2), encoding="utf-8")
-                tmp.replace(path)
+                filecache.swap(tmp, path)
                 self._disk_cache.pop(str(path), None)
             count += 1
         return count

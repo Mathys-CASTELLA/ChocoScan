@@ -23,7 +23,7 @@ RATE_KINDS = ("free", "none")
 # Phases qui n'envoient pas de rafales aux sites du programme
 FREE_PHASES = {"osint", "pivot", "post", "wifi", "cloud"}
 # Variables qui désignent la cible : un outil sans aucune d'elles ne la touche pas
-TARGET_VARS = {"target", "url", "domain", "host", "page", "subdomains_file", "urls_file"}
+TARGET_VARS = {"target", "url", "domain", "host", "page", "form_url", "subdomains_file", "urls_file"}
 
 
 def _fmt(x: float) -> str:

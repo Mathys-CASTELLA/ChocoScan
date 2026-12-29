@@ -17,12 +17,19 @@ const LABELS = { hash_mode: "Mode hashcat (-m)", hashfile: "Fichier de hashes", 
   docker_port: "Port de l'API Docker", k8s_port: "Port de l'API Kubernetes", k8s_token: "Jeton de compte de service (vide = anonyme)",
   osint_domain: "Domaine de l'organisation", github_org: "Organisation GitHub", email: "Adresse professionnelle",
   osint_hosts: "IP et noms du client (séparés par des virgules)", docs_dir: "Dossier des documents", company: "Entreprise (nom sur LinkedIn)",
-  xl_format: "Format des comptes (CrossLinked)", loot_file: "Fichier (chemin sur ta machine)", page: "Page précise, avec ses paramètres (facultatif)", data: "Corps POST de la page (facultatif)",
+  xl_format: "Format des comptes (CrossLinked)", loot_file: "Fichier (chemin sur ta machine)", page: "Page précise, avec ses paramètres (facultatif)", data: "Corps POST de la page (ip=127.0.0.1, facultatif)",
   kind: "Forcer le type (vide = détecter automatiquement ; nécessaire pour veracrypt)",
   net_iface: "Interface réseau (eth0, tun0…)", hash: "Hash NTLM (pass-the-hash : LM:NT, ou juste NT)",
   ad_group: "Groupe (ex. Exchange Windows Permissions)", ad_member: "Membre (utilisateur ou ordinateur)",
   smtp_port: "Port SMTP", mail_to: "Destinataire (une adresse de la cible)", mail_from: "Expéditeur", mail_subject: "Objet",
-  mail_body: "Message (\\n pour aller à la ligne)", mail_file: "Fichier à joindre (chemin sur ta machine)" };
+  mail_body: "Message (\\n pour aller à la ligne)", mail_file: "Fichier à joindre (chemin sur ta machine)",
+  ssh_port: "Port SSH", ftp_port: "Port FTP", db_port: "Port MySQL", pg_port: "Port PostgreSQL", mssql_port: "Port MSSQL", vnc_port: "Port VNC",
+  redis_port: "Port Redis", mongo_port: "Port MongoDB", rsync_port: "Port rsync", ssrf_port: "Port d'écoute chez toi", burp_proxy: "Proxy Burp",
+  module: "Module rsync (« rsync (modules exposés) » les liste)", ssh_key: "Clé privée SSH (chemin sur ta machine)", peas_dir: "Dossier de linpeas et winPEAS",
+  peas_file: "Sortie de linpeas (fichier)", war_path: "Fichier .war (chemin sur ta machine)", app_path: "Nom de l'application déployée",
+  ca_name: "Autorité de certification (CA)", template: "Modèle de certificat", pfx_file: "Certificat .pfx (chemin sur ta machine)",
+  form_url: "URL du formulaire d'envoi", field: "Nom du champ fichier", upload_dir: "Dossier des fichiers envoyés, si tu le connais (ex. uploads/)",
+  fields: "Autres champs du formulaire (a=1&b=2, facultatif)" };
 
 function defaultValue(v, tool = null) {
   const st = S.state;
@@ -32,6 +39,7 @@ function defaultValue(v, tool = null) {
   if (v === "domain") return st.domain;
   if (v === "url") return st.urls[0] || `http://${st.domain || st.target}`;
   if (v === "lhost") return st.lhost || S.lhost;
+  if (v === "net_iface") return (((NET.info || {}).addresses || []).find((a) => a.ip === myIp()) || {}).iface || "";
   if (["bssid", "channel", "essid"].includes(v) && st.wifi_target) return st.wifi_target[v] || "";
   if (v === "capture" && (st.wifi_captures || []).length) return st.wifi_captures[st.wifi_captures.length - 1];
   if (["cloud_domain", "cloud_keyword", "cloud_tenant", "bucket", "pacu_session"].includes(v)) return cloudDefault(v, st);
@@ -171,14 +179,16 @@ function runDialog(tool, prefill = {}) {
         return preview();                 // la commande affichée doit avoir les bonnes extensions
       }
       extHint.textContent = sg && run.opts.has(sg.option) ? sg.reason : "";
-      $("#run-preview").textContent = r.command; run.ok = true;
+      const empty = r.empty.map((v) => LABELS[v] || v);
+      $("#run-preview").textContent = r.command; run.ok = !empty.length;
       drawExplain(r.explain);
       if ((r.too_fast || "") !== run.tooFast) {      // nouvelle raison : il faut reconfirmer
         run.tooFast = r.too_fast || ""; run.force = false; confirm.firstChild.checked = false;
       }
       drawConfirm();
       // une wordlist connue absente est déjà signalée sous son champ, avec le bouton ⬇
-      $("#run-error").textContent = $("#dlg-run .wl-hint.warn-text, #dlg-run .wl-busy") ? "" : (r.warnings || []).join(" ");
+      $("#run-error").textContent = empty.length ? `À remplir : ${empty.join(", ")}`
+        : $("#dlg-run .wl-hint.warn-text, #dlg-run .wl-busy") ? "" : (r.warnings || []).join(" ");
     } catch (e) {
       if (seq !== RUN_PREVIEW.seq) return;
       $("#run-preview").textContent = ""; $("#run-error").textContent = e.message; run.ok = false;

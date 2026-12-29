@@ -530,7 +530,7 @@ def cmd_webver(args) -> None:
     fetch = _fetcher(op)
     urls = targets(state, args.max)
     if not urls:
-        say("Aucune URL web dans le workspace : lance d'abord nmap (ou ajoute une URL).")
+        raise SystemExit("Aucune URL web dans le workspace : lance d'abord nmap (ou ajoute une URL).")
     say(f"{len(urls)} site(s) à interroger (délai {args.delay}s)")
     total = 0
     with open(args.out, "w", encoding="utf-8") as out:

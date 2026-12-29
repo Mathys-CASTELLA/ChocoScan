@@ -172,7 +172,7 @@ def parse(text: str) -> dict:
     res["scope"] = [h for h in res["scope"] if h not in res["exclude"]]
     res["notes"] += [f"{h} est à la fois dans le scope et exclu : gardé dans les exclusions" for h in both]
     # fr.site.com est déjà couvert par site.com : une seule ligne suffit
-    covered = [h for h in res["scope"] if any(h != o and _covers(o, h) for o in res["scope"])]
+    covered = _covered(res["scope"])
     if covered:
         res["scope"] = [h for h in res["scope"] if h not in covered]
         res["notes"].append(f"{len(covered)} entrée(s) déjà couverte(s) par une entrée plus large : "
@@ -184,10 +184,30 @@ def parse(text: str) -> dict:
     return res
 
 
-def _covers(broad: str, host: str) -> bool:
-    """broad couvre host (domaine parent, ou réseau qui contient l'IP / le sous-réseau)."""
-    try:
-        a, b = ipaddress.ip_network(broad, strict=False), ipaddress.ip_network(host, strict=False)
-        return a.version == b.version and b.subnet_of(a)
-    except ValueError:
-        return host.endswith("." + broad)
+def _covered(scope: list[str]) -> list[str]:
+    """Les entrées déjà couvertes par une entrée plus large : fr.site.com par site.com, une IP par
+    son réseau. En temps quasi linéaire : un gros programme a plusieurs milliers de sous-domaines, et
+    comparer chacun à tous les autres (avec un parse ipaddress à chaque fois) prenait une dizaine de secondes."""
+    domains = set(scope)
+    nets = []                       # (position, texte, réseau) pour les seules IP / plages
+    for i, h in enumerate(scope):
+        try:
+            nets.append((i, h, ipaddress.ip_network(h, strict=False)))
+        except ValueError:
+            pass
+    covered = []
+    for i, h in enumerate(scope):
+        try:
+            net = ipaddress.ip_network(h, strict=False)
+        except ValueError:
+            # Domaine : couvert si un de ses parents stricts est lui aussi dans le scope
+            labels = h.split(".")
+            if any(".".join(labels[j:]) in domains for j in range(1, len(labels))):
+                covered.append(h)
+            continue
+        # IP / plage : couverte par un réseau plus large (à taille égale, seule la copie qui suit est retirée)
+        if any(o is not net and net.version == o.version and net.subnet_of(o)
+               and (net.prefixlen > o.prefixlen or k < i)
+               for k, _t, o in nets):
+            covered.append(h)
+    return covered

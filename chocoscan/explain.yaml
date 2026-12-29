@@ -528,6 +528,7 @@ ssh:
 
 hydra:
   "": "essaie des mots de passe sur un service en ligne"
+  "-I": "oublie un essai arrêté en route, au lieu d'attendre 10 secondes"
   "-l =": "un seul identifiant (l minuscule)"
   "-P =": "fichier de mots de passe (P majuscule)"
   "-C =": "fichier de couples identifiant:motdepasse"

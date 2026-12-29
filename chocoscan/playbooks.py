@@ -39,6 +39,7 @@ from dataclasses import asdict, dataclass, field
 from chocoscan import cves, logins, ratelimit, versions
 from chocoscan.jobs import StopRefused
 from chocoscan.registry import ID_RE, MODE_LABEL, Tool, mode_args, quiet, selected_options
+from chocoscan.workspace import error_text
 
 FOR_EACH = {None, "url", "service", "password", "hash"}
 WHEN = {"domain", "user"}
@@ -287,7 +288,7 @@ class PlaybookRunner:
                                 return
                             job = await self.launch(ws, _tool, values, _options)
                     except Exception as e:
-                        run.log.append(f"  ✗ {_tool.name} : {e}")
+                        run.log.append(f"  ✗ {_tool.name} : {error_text(e)}")
                         self._emit(run)
                         return
                     run.jobs.append(job.id)
@@ -309,7 +310,7 @@ class PlaybookRunner:
                 run.log.append("✓ Playbook terminé")
         except Exception as e:     # le serveur ne doit jamais tomber à cause d'un playbook
             run.status = "failed"
-            run.log.append(f"✗ Erreur : {e}")
+            run.log.append(f"✗ Erreur : {error_text(e)}")
         finally:
             run.ended = time.time()
             self._tasks.pop(run.id, None)

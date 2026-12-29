@@ -44,6 +44,8 @@ MODE_FALLBACK = {"bounty": "reel"}
 MODE_LABEL = {"ctf": "CTF", "reel": "réel", "bounty": "bug bounty"}
 SPECIAL = {"options", "mode", "header"}   # remplacés par plusieurs arguments (ou aucun)
 FLAG_RE = re.compile(r"^-{1,2}[A-Za-z][A-Za-z-]{0,30}$")
+KUBE_ANONYMOUS = "--username=anonyme"
+NTLM_RE = re.compile(r"(?:(?:[0-9a-fA-F]{32})?:)?([0-9a-fA-F]{32})")
 OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
 PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat", "users",
            "subdomains", "httpx", "urls", "nuclei", "arjun", "takeover", "captures", "jsscan",
@@ -58,6 +60,10 @@ PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashc
 AUTO_VARS = {"out", "out_dir", "out_name", "subdomains_file", "urls_file", "ws_dir",
              "defaultcreds_ssh", "defaultcreds_ftp", "defaultcreds_mysql", "defaultcreds_postgres",
              "defaultcreds_mssql", "defaultcreds_vnc", "defaultcreds_redis"}
+# Champs sans lesquels la commande n'a pas de sens. Les autres peuvent rester vides : session anonyme, tous les partages…
+REQUIRED = {"target", "url", "form_url", "field", "module", "query", "net_iface", "wordlist_dirs", "wordlist_vhosts", "wordlist_users", "wordlist_passwords",
+            "hash", "hash_mode", "hashfile", "jwt", "ssh_key", "loot_file", "sam_file", "system_file", "shadow_file",
+            "systeminfo_file", "peas_file", "war_path", "capture", "ca_name", "template", "pfx_file", "ad_group", "ad_member"}
 
 
 def quiet(mode: str) -> bool:
@@ -488,6 +494,30 @@ def account_values(tool: Tool, values: dict[str, str]) -> dict[str, str]:
     return {**values, "user": f"{domain}/{name}"} if connects else values
 
 
+def empty_fields(tool: Tool, values: dict[str, str]) -> list[str]:
+    """Champs à remplir avant de lancer l'outil, dans l'ordre de la commande."""
+    # Sans domaine, impacket prend un compte local de la machine ; les autres outils n'ont rien à chercher
+    local = tool.custom or (tool.needs.startswith("impacket-") and "@{target}" in tool.cmd)
+    needed = REQUIRED if local else REQUIRED | {"domain"}
+    return [v for v in tool.variables if v in needed and not str(values.get(v) or "").strip()]
+
+
+def ntlm_values(tool: Tool, values: dict[str, str]) -> dict[str, str]:
+    """
+    Un hash NTLM s'écrit « LM:NT », « :NT » ou juste « NT », comme dans Identifiants. impacket plante sans
+    le « : », evil-winrm refuse tout ce qui n'est pas le NT seul.
+    """
+    m = NTLM_RE.fullmatch(str(values.get("hash") or "").strip())
+    if not m:
+        return values
+    given, nt = m.group(0), m.group(1)
+    if tool.needs == "evil-winrm":
+        given = nt
+    elif tool.needs.startswith("impacket-") and ":" not in given:
+        given = f":{nt}"
+    return {**values, "hash": given}
+
+
 def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = None,
                mode: str = "ctf", header: str = "", rate: float = 0, force_rate: bool = False) -> list[str]:
     """
@@ -517,7 +547,7 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
     missing = [v for v in tool.variables if v not in values and v not in SPECIAL]
     if missing:
         raise ValueError(f"Variables manquantes : {', '.join(missing)}")
-    values = account_values(tool, values)
+    values = ntlm_values(tool, account_values(tool, values))
 
     def fill(token: str) -> str:
         def sub(m: re.Match) -> str:
@@ -531,6 +561,9 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
     argv: list[str] = []
     for tok in shlex.split(tool.cmd):
         argv += special[tok] if tok in special else [fill(tok)]
+    if tool.needs == "kubectl" and "--token=" in argv:
+        # Sans aucun identifiant, kubectl demande un nom et attend. L'API ignore ce nom-là et répond comme à un anonyme.
+        argv[argv.index("--token=")] = KUBE_ANONYMOUS
     # Outils intégrés (chocoscan js, chocoscan burp) : le ChocoScan en cours, même sans le binaire
     # (même Python que le serveur : jamais un autre ChocoScan plus ancien trouvé dans le PATH)
     is_builtin = bool(argv and argv[0] == "chocoscan")

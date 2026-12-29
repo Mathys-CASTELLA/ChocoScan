@@ -56,7 +56,7 @@ def test_service_sans_utilisateur_recoit_une_liste_de_mots_de_passe(tmp_path, se
     """hydra refuse -C (login:mot de passe) pour VNC et Redis : il lui faut -P."""
     argv = build_argv(load_registry().get(f"defaultcreds-{service}"),
                       {**load_registry().defaults, "target": "10.0.0.1", f"defaultcreds_{service}": "/l.txt"})
-    assert argv[1:3] == ["-P", "/l.txt"]
+    assert argv[argv.index("-P") + 1] == "/l.txt" and "-C" not in argv
     lines = defaultcreds.ensure_combo_file(tmp_path, service).read_text().splitlines()
     assert lines == [p for _, p in defaultcreds.HYDRA_CREDS[service]]
 
