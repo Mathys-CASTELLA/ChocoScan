@@ -43,7 +43,7 @@ def test_catalog_is_consistent():
     ids = [w["id"] for w in wordlists.CATALOG]
     assert len(ids) == len(set(ids))
     for w in wordlists.CATALOG:
-        assert w["kind"] in wordlists.KINDS and w["url"].startswith(wordlists.SOURCES)
+        assert w["kind"] in wordlists.KINDS and (w.get("make") or w["url"].startswith(wordlists.SOURCES))
         assert "/" not in w["file"] and w["file"].endswith(".txt")
     # chaque liste par défaut de tools.yaml est connue, donc téléchargeable
     for var in wordlists.VARIABLES:

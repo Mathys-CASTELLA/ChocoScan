@@ -46,6 +46,29 @@ def _sec(rel: str) -> dict:
     return {"url": SECLISTS + rel, "paths": ["/usr/share/seclists/" + rel]}
 
 
+# Noms composés : les listes de sous-domaines courants ont « dev » et « portal », rarement « dev-portal »
+_STAGES = ("dev develop staging stage stg test testing qa uat preprod prod beta demo old new backup internal int external "
+           "ext admin legacy v1 v2").split()
+_SERVICES = """
+access accounts admin analytics api app apps assets auth backend backup billing blog board bot build cache calendar
+careers catalog cdn chat ci client clients cloud cms code connect console content control crm customer customers dashboard
+data db deploy desk dev devops docs download employee erp events exchange feedback files finance forms forum frontend
+gateway git gitea gitlab grafana graphql health help helpdesk hr hub id identity images inventory intranet invoice jenkins
+jira jobs kb kibana lab ldap learn login logs mail manage manager marketing media mobile monitor monitoring mysql news
+notes office orders panel partner partners payment payments portal print project projects proxy public registry remote repo
+report reports reviews sales search secure server service services sftp share shop site sso stats status storage store
+support survey system teamcity ticket tickets time tools tracker training upload uploads user users vault vendor vpn web
+webmail wiki work workspace
+""".split()
+
+
+def compound_names() -> bytes:
+    """dev-portal, portal-dev… : chaque service avec chaque environnement, dans les deux sens."""
+    pairs = ((a, b) for service in _SERVICES for stage in _STAGES if service != stage
+             for a, b in ((stage, service), (service, stage)))
+    return "".join(f"{name}\n" for name in dict.fromkeys(f"{a}-{b}" for a, b in pairs)).encode()
+
+
 CATALOG: list[dict] = [
     # ── Répertoires web ──
     {"id": "raft-medium-directories", "kind": "dirs", "file": "raft-medium-directories.txt", "size": 250_427,
@@ -77,6 +100,12 @@ CATALOG: list[dict] = [
     {"id": "subdomains-110000", "kind": "vhosts", "file": "subdomains-top1million-110000.txt", "size": 1_311_067,
      "label": "subdomains-top1million-110000", "desc": "110 000 noms : bug bounty, recherche large",
      **_sec("Discovery/DNS/subdomains-top1million-110000.txt")},
+    {"id": "noms-composes", "kind": "vhosts", "file": "noms-composes.txt", "size": len(compound_names()),
+     "label": "Noms composés", "desc": "dev-portal, api-staging… : absents des listes classiques, à passer juste après",
+     "make": compound_names},          # fabriquée ici, rien à télécharger
+    {"id": "n0kovo", "kind": "vhosts", "file": "n0kovo_subdomains.txt", "size": 51_558_245,
+     "label": "n0kovo_subdomains", "desc": "3 millions de noms : très long, quand les autres listes n'ont rien donné",
+     **_sec("Discovery/DNS/n0kovo_subdomains.txt")},
     # ── Utilisateurs ──
     {"id": "jsmith", "kind": "users", "file": "jsmith.txt", "size": 387_861,
      "label": "jsmith (statistically-likely)", "desc": "48 000 logins au format AD le plus courant (jsmith) : idéal pour kerbrute",
@@ -130,6 +159,13 @@ def locate(entry: dict) -> str | None:
         if hp.is_file():
             return str(hp)
     own = local_dir() / entry["file"]
+    if make := entry.get("make"):
+        try:
+            if not own.is_file() or own.stat().st_size != entry["size"]:      # absente, ou d'une version d'avant
+                own.parent.mkdir(parents=True, exist_ok=True)
+                own.write_bytes(make())
+        except OSError:
+            return None
     return str(own) if own.is_file() else None
 
 

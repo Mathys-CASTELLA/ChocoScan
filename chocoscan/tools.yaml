@@ -150,12 +150,17 @@ playbooks:
   - id: vhosts-domaine
     name: Vhosts (domaine détecté)
     phase: recon
-    help: "Rattrapage : ffuf-vhosts et un transfert de zone DNS, une fois qu'un domaine a été détecté (redirection HTTP, LDAP…) pendant la recon complète, trop tard pour que celle-ci en profite."
+    help: "Rattrapage : ffuf-vhosts (liste courte, puis noms composés comme dev-portal) et un transfert de zone DNS, une fois qu'un domaine a été détecté (redirection HTTP, LDAP…) pendant la recon complète, trop tard pour que celle-ci en profite."
     steps:
       - tool: ffuf-vhosts
         for_each: url
         when: domain
         max: 4
+      - tool: ffuf-vhosts
+        for_each: url
+        when: domain
+        max: 2
+        values: {wordlist_vhosts: noms-composes.txt}
       - tool: dig-axfr
         when: domain
 

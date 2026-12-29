@@ -189,13 +189,13 @@ httpx installé avec Go. De même, gau s'appelle `getallurls` dans le paquet Kal
 
 ffuf, gobuster, feroxbuster, kerbrute, AS-REP roasting, hydra, hashcat et aircrack-ng ont besoin
 d'une wordlist. Kali les a dans `/usr/share/seclists` et `/usr/share/wordlists` ; une autre
-distribution ou Windows n'en a souvent aucune. ChocoScan connaît 16 listes et télécharge celles qui
+distribution ou Windows n'en a souvent aucune. ChocoScan connaît 18 listes et télécharge celles qui
 manquent dans `~/.chocoscan/wordlists`, **sans sudo** :
 
 | Type | Listes |
 |---|---|
 | Répertoires web | **raft-medium-directories** (par défaut), common.txt, raft-small-words, raft-large-directories, directory-list-2.3-medium |
-| Sous-domaines et vhosts | **subdomains-top1million-5000** (par défaut), 20000, 110000 |
+| Sous-domaines et vhosts | **subdomains-top1million-5000** (par défaut), 20000, 110000, **noms composés** (`dev-portal`, `api-staging`… fabriqués par ChocoScan, toujours là), n0kovo_subdomains (3 millions de noms) |
 | Utilisateurs | **xato-net-10-million-usernames** (par défaut), jsmith (format AD le plus courant, idéal pour kerbrute), names.txt, top-usernames-shortlist |
 | Mots de passe | **rockyou.txt** (par défaut), rockyou-75, 10k-most-common, top-passwords-shortlist |
 
@@ -1056,7 +1056,7 @@ le mauvais compte avec un profil oublié. En bug bounty, seuls les outils 🌐 r
 | Playbook | Phase | Étapes |
 |---|---|---|
 | **Recon complète** | Recon | nmap → reverse DNS (port 53) → WhatWeb, ffuf, versions des applis web, WPScan et nuclei → ffuf vhosts (si domaine) → searchsploit |
-| **Vhosts (domaine détecté)** | Recon | ffuf vhosts → transfert de zone DNS |
+| **Vhosts (domaine détecté)** | Recon | ffuf vhosts → ffuf vhosts (noms composés) → transfert de zone DNS |
 | **Énumération conteneurs** | Énumération | API Docker, API Kubernetes et etcd, chacune si son port est ouvert |
 | **Recon approfondie** | Recon | nmap tous les ports → nmap `--script vuln` |
 | **Recon bug bounty** | Recon | subfinder → httpx → gau → katana (pas de scan de ports ni de vulnérabilités) |
