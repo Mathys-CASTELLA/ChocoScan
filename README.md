@@ -586,6 +586,9 @@ Modifie un paramètre et renvoie : chaque envoi est gardé dans l'**historique**
 Le bouton **🧪 Décodeur** (en haut) traite Base64, PowerShell `-EncodedCommand`, URL, hexadécimal, JWT,
 ViewState, hashes et timestamps, ainsi que le **mot de passe d'une session Roundcube** : colle le champ
 chiffré (ou la ligne de session entière, utilisateur compris) et la `des_key` de `config.inc.php`.
+**Mot de passe TeamCity** relit une valeur `zxx…`, ou tout le fichier qui la contient : TeamCity ne fait que
+[brouiller](https://www.jetbrains.com/help/teamcity/security-notes.html) les mots de passe de sa configuration avec une
+clé fixe, sauf si l'administrateur a mis la sienne. Un fichier rapatrié ou une sortie collée sont relus tout seuls.
 
 **Atelier JWT.** Une fois un jeton décodé dans le Décodeur, trois boutons :
 
@@ -1529,6 +1532,7 @@ chocoscan/
 ├── quests.py, adpaths.py          quêtes : pistes PrivEsc, et droits exploitables dans l'Active Directory
 ├── smbtools.py, rsynctools.py   chocoscan smb-grab | rsync-grab : rapatrient un partage SMB ou un module rsync dans loot/
 ├── docsecrets.py, gpp.py   mots de passe des fichiers d'un partage (chocoscan secrets), et ceux des GPP
+├── teamcity.py     mots de passe de la configuration de TeamCity (« zxx… »)
 ├── filehub.py      hub de transfert de fichiers (HTTP, SMB)
 ├── kerberos.py     tickets .ccache
 ├── kerberos_clock.py  écart d'horloge avec le DC (NTP) et correction libfaketime (chocoscan clock-check)

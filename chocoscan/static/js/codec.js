@@ -106,7 +106,7 @@ function codecDialog(initial = "", reqCtx = null) {
     ["url_encode", "URL →"], ["url_decode", "← URL"],
     ["hex_encode", "Hex →"], ["hex_decode", "← Hex"],
     ["jwt", "JWT"], ["viewstate", "ViewState"], ["hash", "Hashcat ?"], ["timestamp", "Timestamp"],
-    ["roundcube", "Session Roundcube"],
+    ["roundcube", "Session Roundcube"], ["teamcity", "Mot de passe TeamCity"],
   ];
 
   $("#codec-body").replaceChildren(
