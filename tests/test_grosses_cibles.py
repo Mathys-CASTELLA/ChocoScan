@@ -281,3 +281,22 @@ def test_les_resultats_graves_passent_avant_quand_il_faut_choisir():
     trouves = [Finding(source="nikto", title=str(i), severity="high" if i == 11_999 else "") for i in range(12_000)]
     assert trim(trouves) == 7_000 and len(trouves) == 5_000 and trouves[0].title == "11999" and trouves[1].title == "0"
     assert trim(trouves) == 0
+
+
+def test_import_scope_grand_programme_reste_rapide():
+    """Un gros scope (plusieurs milliers de sous-domaines) dédoublonnait en O(n²) : 13 s pour 2000 entrées."""
+    from chocoscan import scopeimport
+    lignes = [f"h{i}.choco{i % 700}.com" for i in range(2500)]
+    texte = "In scope\n" + "\n".join(lignes) + "\n10.1.0.0/16\n10.1.2.3\n"
+    debut = time.perf_counter()
+    res = scopeimport.parse(texte)
+    assert time.perf_counter() - debut < 2, "le dédoublonnage du scope est reparti en quadratique"
+    assert "10.1.2.3" not in res["scope"] and "10.1.0.0/16" in res["scope"]
+    assert len(res["scope"]) == 2501            # les 2500 sous-domaines (aucun parent listé) + le /16
+
+
+def test_import_scope_meme_ip_ecrite_deux_fois_garde_la_cible():
+    """10.10.10.5 et 10.10.10.5/32 sont la même cible : elle disparaissait entièrement (les deux s'excluaient)."""
+    from chocoscan import scopeimport
+    res = scopeimport.parse("In scope\n10.10.10.5\n10.10.10.5/32\nchoco.lan")
+    assert res["scope"] == ["10.10.10.5", "choco.lan"]
