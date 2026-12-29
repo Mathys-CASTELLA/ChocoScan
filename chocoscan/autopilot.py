@@ -35,7 +35,7 @@ from chocoscan.jobs import StopRefused, job_env
 from chocoscan.playbooks import Run
 from chocoscan.registry import Tool, load_registry
 from chocoscan.revshells import detect_lhost
-from chocoscan.workspace import linux_only
+from chocoscan.workspace import error_text, linux_only
 
 DC_PORTS = {88, 389, 3268}
 # API Docker, Kubernetes et etcd exposées sans authentification (voir enum-conteneurs)
@@ -185,7 +185,7 @@ async def crack_hashes(runner, ws, registry, run_: Run) -> int:
             # force : tourner même sans GPU (VM) ; best64 : variantes (Password1, p@ss…)
             job = await runner.launch(ws, tool, {"hash_mode": str(mode), "hashfile": str(path)}, ["best64", "force"])
         except Exception as e:
-            run_.log.append(f"  ✗ hashcat (mode {mode}) : {e}")
+            run_.log.append(f"  ✗ hashcat (mode {mode}) : {error_text(e)}")
             continue
         run_.jobs.append(job.id)
         try:
@@ -372,14 +372,14 @@ async def run(runner, ws, registry, run_: Run, wait_cves, build_report) -> None:
             run_.log.append("✓ Pilote automatique terminé")
     except Exception as e:      # le serveur ne doit jamais tomber à cause du pilote
         run_.status = "failed"
-        run_.log.append(f"✗ Erreur : {e}")
+        run_.log.append(f"✗ Erreur : {error_text(e)}")
     finally:
         run_.ended = time.time()
         try:
             run_.report = write_report(ws, run_, build_report)
             run_.log.append(f"📄 Rapport : {run_.report}")
         except Exception as e:
-            run_.log.append(f"✗ Rapport impossible : {e}")
+            run_.log.append(f"✗ Rapport impossible : {error_text(e)}")
         runner._tasks.pop(run_.id, None)
         emit()
 

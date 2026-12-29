@@ -252,7 +252,7 @@ KINDS = (
     Kind("logins", "NetExec", "access",
          _has(r"^[^\S\n]*(?:SMB|WINRM|LDAPS?|MSSQL|RDP|SSH|FTP|WMI)[^\S\n]+\S+[^\S\n]+\d+[^\S\n].*?\[[+-]\] [^:\n\[]*:"), binary="nxc"),
     Kind("hashes", "hashes Kerberos (impacket)", "ad", _has(_KRB), binary="impacket-GetUserSPNs"),
-    Kind("secretsdump", "secretsdump", "ad", _has(r"^(?:[^\\\s:]+\\)?[^:\s]+:\d+:[0-9a-fA-F]{32}:[0-9a-fA-F]{32}:::"),
+    Kind("secretsdump", "secretsdump", "ad", _has(r"^(?:[^\\:\n]+\\)?[^\\:\n]+:\d+:[0-9a-fA-F]{32}:[0-9a-fA-F]{32}:::"),
          binary="impacket-secretsdump"),
     Kind("responder", "hashes NetNTLMv2 (Responder)", "ad",
          _has(r"(?<![^\s:])[^\s:]+::[^\s:]*:[0-9a-fA-F]{16}:[0-9a-fA-F]{32}:[0-9a-fA-F]+")),

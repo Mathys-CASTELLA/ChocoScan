@@ -1021,9 +1021,8 @@ class JobManager:
                 await kill_tree(proc.pid, force=True)
 
     async def shutdown(self) -> None:
-        for job_id in list(self._procs):
-            with contextlib.suppress(StopRefused):
-                await self.cancel(job_id)
+        # Tous à la fois : un outil qui traîne prend plusieurs secondes, et on couperait ChocoScan avant la fin
+        await asyncio.gather(*(self.cancel(job_id) for job_id in list(self._procs)), return_exceptions=True)
         if self._pumps:                  # laisse les résultats déjà lus finir de se ranger
             await asyncio.wait(list(self._pumps), timeout=5)
 

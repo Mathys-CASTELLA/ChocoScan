@@ -48,6 +48,11 @@ def disk_full(exc: BaseException) -> bool:
     return isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
 
 
+def error_text(exc: BaseException) -> str:
+    """Une erreur, dite à l'utilisateur : « [Errno 28] No space left on device » n'aide pas à comprendre."""
+    return DISK_FULL if disk_full(exc) else str(exc)
+
+
 def natural(name: str) -> list:
     """Clé de tri : dante-3 avant dante-20 et dante-100."""
     return [int(x) if i % 2 else x for i, x in enumerate(re.split("([0-9]+)", name))]

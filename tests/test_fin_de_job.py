@@ -170,3 +170,44 @@ def test_le_resume_dit_ce_que_le_job_a_trouve(parser, sortie, resume):
     assert resume in premier and not premier.startswith("0 ")
     if "ajouté" in resume:
         assert second == "rien de nouveau dans les identifiants"         # relancé : déjà connu, ce n'est pas un échec
+
+
+def test_un_playbook_sur_un_disque_plein_le_dit_clairement(monkeypatch):
+    async def plein(self, *a, **k):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(JobManager, "start", plein)
+    monkeypatch.setattr(Tool, "installed", property(lambda self: True))
+    with TestClient(create_app("t")) as c:
+        c.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.10.10"})
+        r = c.post("/api/workspaces/box/playbooks/recon-complete", headers=H, json={})
+        assert r.status_code in (200, 201), r.text
+        for _ in range(200):
+            run = c.get("/api/workspaces/box/playbooks", headers=H).json()[0]
+            if run["status"] != "running":
+                break
+            time.sleep(0.05)
+    log = "\n".join(run["log"])
+    assert "Disque plein" in log and "Errno" not in log
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM ne s'ignore pas sous Windows")
+def test_fermer_chocoscan_arrete_tous_les_jobs_en_meme_temps():
+    """Chaque outil qui traîne prenait trois secondes, l'un après l'autre : on coupait ChocoScan avant, et des scans continuaient."""
+    async def go():
+        ws, jm = Workspace("box"), JobManager()
+        ws.create("10.10.10.10")
+        outil = Tool(id="o", name="Outil", phase="enum", cmd="python3")
+        sourd = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('prêt', flush=True); time.sleep(60)"
+        jobs = [await jm.start(ws, outil, [sys.executable, "-c", sourd], jm.new_out_base(ws, outil)) for _ in range(4)]
+        for j in jobs:
+            log = ws.jobs_dir / f"{j.id}.log"
+            for _ in range(200):
+                if log.exists() and "prêt" in log.read_text(encoding="utf-8"):
+                    break
+                await asyncio.sleep(0.05)
+        debut = time.perf_counter()
+        await jm.shutdown()
+        return time.perf_counter() - debut, [j.status for j in jobs], len(jm._procs)
+    duree, statuts, restants = asyncio.run(go())
+    assert statuts == ["cancelled"] * 4 and restants == 0
+    assert duree < 7
