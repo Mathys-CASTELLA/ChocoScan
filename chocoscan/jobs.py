@@ -142,7 +142,7 @@ SHELL_CONNECT_RE = re.compile(
 DIAG_ERR_RE = re.compile(
     r"(?i)(HTTP/1\.[01]\s+[45]\d\d|Invalid URL|Bad Request|Runtime Error|Server Error in|"
     r"Compilation Error|Traceback \(most recent call last\)|Exception:|Error:|FATAL|"
-    r"no such file|wordlist.*not found|permission denied|connection refused|timed? ?out|error\(s\)|"
+    r"no such file|wordlist.*not found|permission denied|connection refused|timed? ?out|error\(s\)|\[ERROR\]|"
     r"(?:unable|failed) to (?:connect|resolve)|(?:could|can) ?not connect|no servers could be reached)"
 )
 

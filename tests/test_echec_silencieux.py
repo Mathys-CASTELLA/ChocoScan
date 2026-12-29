@@ -113,11 +113,17 @@ def test_un_essai_rate_ne_vide_pas_les_droits_deja_trouves():
 
 
 @pytest.mark.parametrize("parser, sortie", [
-    ("hydra", "[DATA] attacking ssh://10.10.11.98:22/\n[ERROR] could not connect to ssh://10.10.11.98:22 - Connection refused\n"),
+    ("hydra", "[ERROR] all children were disabled due too many connection errors\n"), ("hydra", "[DATA] attacking ssh://10.10.11.98:22/\n[ERROR] could not connect to ssh://10.10.11.98:22 - Connection refused\n"),
     ("snmp", "Timeout: No Response from 10.10.11.98\n"), ("abcompare", "Renseigne d'abord les sessions des comptes A et B\n")])
 def test_un_code_d_erreur_donne_la_raison_dans_le_resume(parser, sortie):
     fini = job(parser, sortie, rc=1)
     assert fini.parsed == "échec (rc=1) : " + sortie.splitlines()[-1]
+
+
+def test_la_derniere_ligne_de_hydra_n_est_pas_la_raison():
+    fini = job("hydra", "[ERROR] all children were disabled due too many connection errors\n0 of 1 target completed, 0 valid "
+               "password found\nHydra (https://github.com/vanhauser-thc/thc-hydra) finished at 2026-12-29 16:03:08\n", rc=255)
+    assert "too many connection errors" in fini.parsed
 
 
 def test_hashcat_au_bout_de_sa_liste_n_est_pas_une_panne():
@@ -144,6 +150,11 @@ def test_wpscan_dit_que_le_site_n_est_pas_un_wordpress():
     fini = job("wpscan", "", rc=4, fichier=(".json", json.dumps({"scan_aborted": raison, "target_url": "http://box.htb/"})))
     assert fini.status == "failed" and raison in fini.parsed
 
+
+def test_wpscan_sans_sa_base_le_dit():
+    raison = "Unable to get https://data.wpscan.org/metadata.json.sha512 (Couldn't resolve host name)"
+    fini = job("wpscan", "", rc=4, fichier=(".json", json.dumps({"update_aborted": raison + "\nIf this issue persists, you can:"})))
+    assert fini.parsed == f"échec (rc=4) : {raison}"
 
 @pytest.mark.parametrize("commande, manque", [
     (webtools.cmd_js, "Aucun fichier .js"), (webapps.cmd_webver, "Aucune URL web"), (manualtests.cmd_leads, "Aucune piste")])
