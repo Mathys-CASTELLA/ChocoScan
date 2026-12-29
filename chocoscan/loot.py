@@ -38,7 +38,7 @@ MAX_PATH = 1024
 START = "CHOCOLOOT-START"
 END = "CHOCOLOOT-END"
 # Bloc complet : marqueur de début (avec le nom), contenu, marqueur de fin.
-_BLOCK = re.compile(rf"{START}:([^\r\n]{{1,260}}?)\s*[\r\n](.*?){END}", re.S)
+_BLOCK = re.compile(rf"{START}:([^\r\n]{{1,260}}?)[^\S\r\n]*[\r\n](.*?){END}", re.S)
 _B64_ONLY = re.compile(rb"[^A-Za-z0-9+/=]")
 
 
@@ -161,12 +161,8 @@ def _fix_names(d: Path) -> None:
                     pass
 
 
-def listing(ws) -> list[dict]:
-    """Fichiers déjà rapatriés dans ce workspace, le plus récent en premier."""
-    d = ws.dir / "loot"
-    if not d.is_dir():
-        return []
-
+def _files(d: Path) -> list[Path]:
+    """Fichiers du dossier, une fois renommés ceux dont le nom n'est pas en UTF-8."""
     def read() -> list[Path]:
         # rglob : smb-grab range les partages dans loot/smb/<partage>/…
         return [f for f in d.rglob("*") if f.is_file() and not f.is_symlink()]
@@ -174,7 +170,22 @@ def listing(ws) -> list[dict]:
     if any(shown_name(str(f)) != str(f) for f in files):
         _fix_names(d)
         files = read()
-    files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+    return files
+
+
+def readable_dir(ws) -> Path:
+    """Dossier du butin, noms réparés : un nom affiché mène bien à son fichier."""
+    d = loot_dir(ws)
+    _files(d)
+    return d
+
+
+def listing(ws) -> list[dict]:
+    """Fichiers déjà rapatriés dans ce workspace, le plus récent en premier."""
+    d = ws.dir / "loot"
+    if not d.is_dir():
+        return []
+    files = sorted(_files(d), key=lambda f: f.stat().st_mtime, reverse=True)
     return [{"name": shown_name(f.relative_to(d).as_posix()), "size": f.stat().st_size,
              "ts": int(f.stat().st_mtime), "path": shown_name(str(f))} for f in files]
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import heapq
 import json
 import re
 import struct
@@ -24,6 +25,7 @@ WIFI_LINKS = {105, 119, 127, 163}
 MAX_PACKETS = 2_000_000
 MAX_STREAM = 32 * 1024 * 1024               # par sens d'une conversation
 MAX_TOTAL = 400 * 1024 * 1024
+MAX_WAITING = 2000                          # segments en avance : au-delà, celui qui manque n'a pas été capturé
 MAX_FILES = 200
 
 _USER_FIELD = re.compile(r"(?i)^(?:.*[\[_.\-])?(?:user(?:_?name)?|login|log|email|e-?mail|uname|account|identifiant|usr)\]?$")
@@ -137,51 +139,55 @@ class _Side:
     """Un sens d'une conversation : remet les segments dans l'ordre, sans les répétitions."""
 
     def __init__(self):
-        self.next: int | None = None
+        self.first: int | None = None                            # numéro TCP du premier octet
+        self.at = 0                                              # nombre d'octets déjà remis dans l'ordre (ou perdus)
         self.data = bytearray()
-        self.waiting: dict[int, bytes] = {}
+        self.waiting: list[tuple[int, bytes]] = []               # tas (position, contenu) : arrivés avant la suite
+
+    def _ahead(self, seq: int) -> int:
+        """Écart entre ce numéro et l'octet attendu. Le compteur TCP repasse par zéro au bout de 4 Go."""
+        return ((seq - self.first - self.at + (1 << 31)) & 0xFFFFFFFF) - (1 << 31)
+
+    def opened(self, seq: int) -> bool:
+        """Vrai si ce SYN est celui de cette conversation, envoyé une deuxième fois."""
+        return self.first is not None and -self.at <= self._ahead(seq + 1) <= 0
 
     def add(self, seq: int, data: bytes, syn: bool) -> bytes:
         if syn:
-            self.next = (seq + 1) & 0xFFFFFFFF
+            if not self.opened(seq):
+                self.first = seq + 1 - self.at
             return b""
         if not data or len(self.data) >= MAX_STREAM:
             return b""
-        if self.next is None:
-            self.next = seq
-        if (behind := (self.next - seq) & 0xFFFFFFFF) < 1 << 31:  # déjà vu, en tout ou partie
-            data, seq = data[behind:], self.next
-            if not data:
-                return b""
-        if seq != self.next:
-            if len(self.waiting) < 2000:
-                self.waiting[seq] = data
-                return b""
-            self.next = seq                                      # paquet jamais capturé : on continue sans lui
-        return self._take(data)
+        if self.first is None:
+            self.first = seq
+        ahead = self._ahead(seq)
+        if ahead + len(data) <= 0:                               # déjà vu en entier
+            return b""
+        heapq.heappush(self.waiting, (self.at + ahead, data))
+        if ahead <= 0:
+            return self._take(0)
+        return self._take(1) if len(self.waiting) >= MAX_WAITING else b""       # paquet jamais capturé : on continue sans lui
 
-    def _take(self, data: bytes) -> bytes:
-        new = bytearray(data)
-        self.next = (self.next + len(data)) & 0xFFFFFFFF
-        while (more := self.waiting.pop(self.next, None)) is not None:
-            new += more
-            self.next = (self.next + len(more)) & 0xFFFFFFFF
+    def _take(self, holes: int) -> bytes:
+        """Ce qui se suit à partir de l'octet attendu, en sautant au plus `holes` trous."""
+        new = bytearray()
+        while self.waiting:
+            start, data = self.waiting[0]
+            if start > self.at:
+                if not holes:
+                    break
+                holes, self.at = holes - 1, start
+            heapq.heappop(self.waiting)
+            fresh = data[self.at - start:]
+            new += fresh
+            self.at += len(fresh)
         self.data += new
         return bytes(new)
 
     def flush(self) -> bytes:
         """À la fin : ce qui attendait un paquet perdu."""
-        new = bytearray()
-        for seq in sorted(self.waiting, key=lambda s: (s - (self.next or 0)) & 0xFFFFFFFF):
-            data = self.waiting[seq]
-            behind = ((self.next or 0) - seq) & 0xFFFFFFFF
-            if behind < 1 << 31:
-                data = data[behind:]
-            new += data
-            self.next = (seq + len(self.waiting[seq])) & 0xFFFFFFFF
-        self.waiting.clear()
-        self.data += new
-        return bytes(new)
+        return self._take(len(self.waiting))
 
 
 def read(path: Path) -> Capture:
@@ -211,7 +217,7 @@ def read(path: Path) -> Capture:
             here, there = (src, sport), (dst, dport)
             key = (here, there) if here < there else (there, here)
             flow = flows.get(key)
-            if flow is None or (flags & 0x12 == 0x02 and flow[1].turns):      # SYN : le port a resservi
+            if flow is None or (flags & 0x12 == 0x02 and flow[1].turns and not flow[0][here].opened(seq)):   # le port a resservi
                 client = here if flags & 0x12 == 0x02 or (flags & 0x12 != 0x12 and sport > dport) else there
                 flow = flows[key] = ({here: _Side(), there: _Side()},
                                      Conversation(client, there if client == here else here))
@@ -318,9 +324,9 @@ def _mail_auth(conv: Conversation) -> Iterator[dict]:
                 yield _hit(service, conv, _text(user), _text(secret))
 
 
-def _split_http(data: bytes, start: int) -> tuple[dict[str, str], int]:
+def _split_http(data: bytes, start: int, stop: int | None = None) -> tuple[dict[str, str], int]:
     """En-têtes à partir de `start` (après la première ligne) et début du corps."""
-    end = data.find(b"\r\n\r\n", start - 2)
+    end = data.find(b"\r\n\r\n", start - 2, stop)
     if end < 0:
         return {}, len(data)
     headers = {}
@@ -339,8 +345,9 @@ def _form_login(pairs: list[tuple[str, str]]) -> tuple[str, str] | None:
 
 def requests(conv: Conversation) -> Iterator[tuple[str, dict[str, str], bytes]]:
     """(chemin, en-têtes, corps) de chaque requête HTTP."""
-    for m in _HTTP_REQ.finditer(conv.sent):
-        headers, body = _split_http(conv.sent, m.end())
+    found = list(_HTTP_REQ.finditer(conv.sent))
+    for m, following in zip(found, [*(n.start() for n in found[1:]), len(conv.sent)]):
+        headers, body = _split_http(conv.sent, m.end(), following)
         size = int(headers["content-length"]) if re.fullmatch(r"\d{1,9}", headers.get("content-length", "")) else 0
         yield _text(m[1]), headers, conv.sent[body:body + size]
 

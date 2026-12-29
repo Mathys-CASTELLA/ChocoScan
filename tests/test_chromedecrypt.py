@@ -3,6 +3,8 @@ trousseau de bureau, clé fixe "peanuts" — voir chocoscan/chromedecrypt.py).""
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from chocoscan import chromedecrypt as cd
@@ -22,7 +24,6 @@ def test_classify_renamed_duplicate_still_recognized(tmp_path):
 
 
 def test_classify_unrelated_sqlite_file(tmp_path):
-    import sqlite3
     p = tmp_path / "other.sqlite"
     conn = sqlite3.connect(str(p))
     conn.execute("CREATE TABLE autre (x TEXT)")
@@ -96,3 +97,35 @@ def test_decrypt_profile_rejects_non_login_data_file(tmp_path):
     p.write_text("rien à voir")
     with pytest.raises(cd.UnrecognizedFile):
         cd.decrypt_profile(p)
+
+
+# ── Fichiers abîmés ───────────────────────────────────────────────────────────
+
+def test_base_abimee_est_refusee_proprement(tmp_path):
+    path = tmp_path / "Login Data"
+    build_login_data(path, [(f"https://site-{i}.htb/{'x' * 200}", "bob", encrypt_v10(b"p")) for i in range(200)])
+    data = bytearray(path.read_bytes())
+    data[-3 * 4096:] = b"\xff" * (3 * 4096)                       # l'en-tête est bon, les dernières pages non
+    path.write_bytes(data)
+    with pytest.raises(cd.UnrecognizedFile, match="abîmée"):
+        cd.decrypt_profile(path)
+
+
+def test_schema_illisible(tmp_path):
+    path = tmp_path / "Login Data"
+    build_login_data(path, [])
+    path.write_bytes(path.read_bytes().replace(b"CREATE TABLE logins", b"CREATE \xffABLE logins"))
+    assert cd.classify(path) is None
+
+
+def test_colonnes_d_un_type_inattendu(tmp_path):
+    path = tmp_path / "Login Data"
+    build_login_data(path, [("https://a.htb", "bob", encrypt_v10(b"p4ss")), (12, 34, 56), (None, None, None), ("u", "v", "texte")])
+    db = sqlite3.connect(path)
+    db.execute("INSERT INTO logins VALUES (CAST(x'68e9' AS TEXT), CAST(x'e9' AS TEXT), ?)", (encrypt_v10(b"autre"),))
+    db.commit()
+    db.close()
+    rows = cd.decrypt_profile(path)
+    assert rows[0] == {"url": "https://a.htb", "user": "bob", "password": "p4ss"}
+    assert [(r["url"], r["user"], "error" in r) for r in rows[1:4]] == [("12", "34", True), ("", "", False), ("u", "v", True)]
+    assert rows[4] == {"url": "h\ufffd", "user": "\ufffd", "password": "autre"}

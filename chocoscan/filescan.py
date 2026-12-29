@@ -21,6 +21,7 @@ import re
 import shlex
 import shutil
 import sqlite3
+import string
 import struct
 import subprocess
 import sys
@@ -30,6 +31,7 @@ import zlib
 from pathlib import Path
 
 from chocoscan import docsecrets, loot, pcap
+from chocoscan.postexploit import LAB_FLAG
 
 HINT_TAG = "[PISTE] "
 SOURCE = "fichier"
@@ -38,8 +40,18 @@ MAX_PIXELS = 60_000_000
 MAX_LSB = 4_000_000                        # pixels lus pour les bits faibles
 MAX_HEIGHT = 10_000
 
-FLAG = re.compile(rb"(?i)(?<![a-z0-9])(?:[a-z]{0,12}ctf|htb|rm|thm|flag|root-?me)\{[\x20-\x7a\x7c]{3,150}\}")
-_FLAG_16 = re.compile(rb"(?:[\x20-\x7e]\0){6,}")
+_NAME = rb"(?i:(?<![a-z0-9])(?:[a-z]{0,12}ctf|htb|rm|thm|flag|root-?me))"
+_BODY = rb"[\x20-\x7a\x7c\x7e]{3,150}\}"
+FLAG = re.compile(_NAME + rb"\{" + _BODY)
+# Chercher d'abord l'accolade, puis lire le nom devant : cent fois plus rapide que de tester un nom à chaque octet.
+# [befgm] : la dernière lettre des noms connus.
+_BRACES = re.compile(rb"\{(?<=[A-Z0-9befgm]\{)" + _BODY)
+_BRACES_16 = re.compile(rb"\{\0(?:[\x20-\x7a\x7c\x7e]\0){3,150}\}\0")
+_NAME_16 = re.compile(rb"(?:[\x20-\x7a]\0){0,17}\Z")
+_NAMED = re.compile(_NAME + rb"\Z")
+_LAB = re.compile(LAB_FLAG.encode())                                    # `DANTE{…}`, `JET{…}`
+_CAPITALS = re.compile(rb"[A-Z][A-Z0-9]{1,15}\Z")
+_ROT13 = bytes.maketrans(string.ascii_letters.encode(), codecs.encode(string.ascii_letters, "rot13").encode())
 _B64 = re.compile(rb"[A-Za-z0-9+/_-]{12,}={0,2}")
 _HEX = re.compile(rb"(?:[0-9a-fA-F]{2}){6,}")
 
@@ -170,13 +182,21 @@ def _printable(data: bytes) -> bool:
 
 def find_flags(data: bytes) -> list[str]:
     """Flags en clair, ou cachés par un encodage simple : UTF-16, base64, hexadécimal, ROT13, texte à l'envers."""
-    def search(text: bytes) -> list[bytes]:
-        return [f for f in FLAG.findall(text) if not f.startswith(b"rm{")]      # « \rm{…} » en LaTeX
+    def search(text: bytes, labs: bool = True) -> list[bytes]:
+        out = []
+        for m in _BRACES.finditer(text):
+            at = m.start()
+            before = text[max(0, at - 17):at]                    # le nom, et l'octet d'avant
+            if name := _NAMED.search(before):
+                out.append(name[0] + m[0])
+            elif labs and (name := _CAPITALS.search(before)) and (lab := _LAB.match(text, at - len(name[0]))):
+                out.append(lab[0])
+        return [f for f in out if not f.startswith(b"rm{")]      # « \rm{…} » en LaTeX
 
     found = search(data)
     small = data[:20 * 1024 * 1024]
-    for m in _FLAG_16.finditer(small):
-        found += search(m[0][::2])
+    for m in _BRACES_16.finditer(small):
+        found += search((_NAME_16.search(small, max(0, m.start() - 34), m.start())[0] + m[0])[::2])
     for m in _B64.finditer(small[:5 * 1024 * 1024]):
         raw = m[0].rstrip(b"=").replace(b"-", b"+").replace(b"_", b"/")
         for _ in range(3):                                       # base64 de base64
@@ -190,9 +210,9 @@ def find_flags(data: bytes) -> list[str]:
     for m in _HEX.finditer(small[:5 * 1024 * 1024]):
         found += search(binascii.unhexlify(m[0]))
     if b"{" in small and b"}" in small:
-        found += search(small[::-1])
-        turned = codecs.encode(small.decode("latin-1"), "rot13").encode("latin-1")
-        found += [f for f in FLAG.findall(turned) if not f.lower().startswith(b"rm{")]      # « ez{ » : trop courant en ROT13
+        found += search(small[::-1], labs=False)
+        turned = [f for f in search(small.translate(_ROT13), labs=False) if not f.lower().startswith(b"rm{")]   # « ez{ » : trop courant
+        found = [f for f in found if f.translate(_ROT13) not in turned] + turned                # `UGO{…}` n'est pas le labo UGO
     return list(dict.fromkeys(f.decode("latin-1") for f in found))
 
 
@@ -259,8 +279,8 @@ def scan_capture(rep: Report, data: bytes) -> None:
         rep.flags(conv.sent, "envoyé au " + f"{conv.server[0]}:{conv.server[1]}")
         rep.flags(conv.received, "reçu de " + f"{conv.server[0]}:{conv.server[1]}")
     for where, text in list(pcap.plain_texts(cap))[:200]:
-        if any(p in where for p in (":21", ":25", ":110", ":143", ":23")):
-            continue                                             # déjà lus par leur protocole
+        if where.rsplit(":", 1)[1] in ("21", "23", "25", "110", "143"):      # port du serveur : déjà lu par son protocole
+            continue
         for user, secret, kind in docsecrets.scan_text(text)[:20]:
             rep.secret(user, secret, kind)
             rep.hint(f"{'Hash' if kind == 'hash' else 'Mot de passe'} dans un échange en clair", where, "high")

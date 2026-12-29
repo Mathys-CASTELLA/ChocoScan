@@ -41,6 +41,8 @@ from cryptography.hazmat.primitives import hashes, padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
+from chocoscan.workspace import shown_name
+
 MAX_FILE = 64 * 1024 * 1024
 _PASSWORD = b"peanuts"
 _SALT = b"saltysalt"
@@ -68,14 +70,15 @@ def classify(path: Path) -> str | None:
     try:
         if not path.is_file() or path.stat().st_size > MAX_FILE:
             return None
-        if path.read_bytes()[:16] != b"SQLite format 3\x00":
-            return None
+        with path.open("rb") as f:
+            if f.read(16) != b"SQLite format 3\x00":
+                return None
         conn = sqlite3.connect(str(path))
         try:
             cols = {str(r[1]).lower() for r in conn.execute("PRAGMA table_info(logins)")}
         finally:
             conn.close()
-    except (OSError, sqlite3.DatabaseError):
+    except (OSError, sqlite3.Error, UnicodeError):      # UnicodeError : le message de SQLite cite des octets abîmés
         return None
     return "chrome_login_data" if {"origin_url", "username_value", "password_value"} <= cols else None
 
@@ -85,7 +88,7 @@ def scan_loot(loot_dir: Path) -> list[str]:
     doublon renommé est reconnu pareil que l'original), chemins relatifs au butin."""
     if not loot_dir.is_dir():
         return []
-    return [p.relative_to(loot_dir).as_posix() for p in sorted(loot_dir.rglob("*"))
+    return [shown_name(p.relative_to(loot_dir).as_posix()) for p in sorted(loot_dir.rglob("*"))
             if p.is_file() and not p.is_symlink() and classify(p) == "chrome_login_data"]
 
 
@@ -128,15 +131,18 @@ def decrypt_profile(path: Path) -> list[dict]:
         raise UnrecognizedFile(f"{path.name} n'est pas un fichier Login Data Chrome/Chromium reconnu")
     conn = sqlite3.connect(str(path))
     try:
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute("SELECT origin_url, username_value, password_value FROM logins").fetchall()
+        conn.text_factory = lambda raw: raw.decode("utf-8", "replace")
+        rows = conn.execute("SELECT CAST(origin_url AS TEXT), CAST(username_value AS TEXT), "
+                            "CAST(password_value AS BLOB) FROM logins").fetchall()
+    except (sqlite3.Error, UnicodeError) as e:
+        raise UnrecognizedFile(f"{path.name} : base SQLite abîmée, récupère de nouveau le fichier ({e})") from e
     finally:
         conn.close()
     out: list[dict] = []
-    for row in rows:
-        url, user = row["origin_url"] or "", row["username_value"] or ""
+    for raw_url, raw_user, blob in rows:
+        url, user = raw_url or "", raw_user or ""
         try:
-            secret = decrypt_value(bytes(row["password_value"] or b""))
+            secret = decrypt_value(blob or b"")
         except UnsupportedSecret as e:
             out.append({"url": url, "user": user, "error": str(e)})
             continue

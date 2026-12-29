@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import struct
+import time
 from base64 import b64decode
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from chocoscan import kdbx
 from kdbx_fixtures import build_kdbx4
@@ -136,6 +138,18 @@ def test_corrupted_body_raises_wrong_password(tmp_path):
     p.write_bytes(bytes(data))
     with pytest.raises(kdbx.WrongPassword):
         kdbx.open_database(p, "pw")
+
+
+def test_aes_kdf_is_the_plain_loop_only_faster():
+    seed, composite = bytes(range(32)), hashlib.sha256(b"x").digest()
+    step, data = Cipher(algorithms.AES(seed), modes.ECB()).encryptor(), composite
+    for done in range(1, 9001):
+        data = step.update(data)
+        if done in (1, 2, 4095, 4096, 4097, 9000):      # autour de la taille d'un bloc de calcul
+            assert kdbx._aes_kdf(seed, done, composite) == hashlib.sha256(data).digest()
+    started = time.perf_counter()
+    kdbx._aes_kdf(seed, 40_000_000, composite)          # une base réglée sur « 1 seconde » dans KeePass
+    assert time.perf_counter() - started < 3
 
 
 def test_unknown_kdf_uuid_is_rejected():

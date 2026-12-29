@@ -41,7 +41,8 @@ _LUKS_MAGIC = b"LUKS\xba\xbe"                   # identique pour l'en-tête LUKS
 def detect_kind(path: Path) -> str | None:
     """Sniffe les premiers octets du fichier. None si le type n'est pas reconnu."""
     try:
-        head = path.read_bytes()[:64]
+        with path.open("rb") as f:
+            head = f.read(64)
     except OSError:
         return None
     if head.startswith(b"-----BEGIN ") and b"PRIVATE KEY" in head:

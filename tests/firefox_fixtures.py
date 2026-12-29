@@ -188,7 +188,7 @@ def _bsddb_file(records: dict[bytes, bytes]) -> bytes:
     return bytes(header).ljust(pagesize, b"\x00") + bytes(page)   # page 0 = en-tête, page 1 = nos données
 
 
-def build_key3_db(path: Path, password: str = "") -> bytes:
+def build_key3_db(path: Path, password: str = "", master_key: bytes | None = None) -> bytes:
     """key3.db synthétique (toujours 3DES : PBES2/AES n'existe que depuis key4.db)."""
     pw = password.encode()
     encrypted_check = nsscrypt._encrypt_3des(GLOBAL_SALT, pw, ENTRY_SALT_CHECK, nsscrypt.CHECK_PLAINTEXT)
@@ -196,7 +196,7 @@ def build_key3_db(path: Path, password: str = "") -> bytes:
     # CKA_ID ci-dessous) ; byte[1] = longueur du sel ; le sel commence à l'offset 3.
     pwd_check_record = bytes([0, len(ENTRY_SALT_CHECK), 0]) + ENTRY_SALT_CHECK + encrypted_check
 
-    master_key = os.urandom(24)
+    master_key = master_key or os.urandom(24)
     n = int.from_bytes(master_key, "big")
     # SEQUENCE(9 INTEGER, forme RSA) : seul l'index 3 ("privateExponent") est réel, le reste est factice.
     pr_key_seq = der_seq(*(der_int(0) for _ in range(3)), der_int(n), *(der_int(0) for _ in range(5)))

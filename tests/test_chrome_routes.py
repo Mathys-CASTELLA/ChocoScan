@@ -86,3 +86,13 @@ def test_decrypt_not_a_login_data_file_is_400(client):
 
 def test_files_endpoint_requires_token(client):
     assert client.get("/api/workspaces/box/chrome/files").status_code in (401, 403)
+
+
+def test_decrypt_damaged_database_is_400(client):
+    loot = _loot_dir()
+    loot.mkdir(parents=True, exist_ok=True)
+    build_login_data(loot / "Login Data", [(f"https://{'x' * 300}/{i}", "bob", encrypt_v10(b"p")) for i in range(100)])
+    data = (loot / "Login Data").read_bytes()
+    (loot / "Login Data").write_bytes(data[:-8192] + b"\xff" * 8192)
+    r = client.post("/api/workspaces/box/chrome/decrypt", headers=H, json={"file": "Login Data"})
+    assert r.status_code == 400 and "abîmée" in r.json()["detail"]
