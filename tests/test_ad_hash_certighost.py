@@ -61,7 +61,33 @@ def test_le_parser_certipy_auth_est_branche():
 
 # ── Certighost (CVE-2026-54121) : certipy ne la signale pas, ChocoScan si ──────
 
-from tests.test_ad_paths import CERTIPY
+CERTIPY = """\
+[*] Finding certificate templates
+[*] Enumeration output:
+Certificate Authorities
+  0
+    CA Name                             : corp-DC01-CA
+    DNS Name                            : dc01.corp.local
+    Web Enrollment
+      HTTP
+        Enabled                         : True
+    [!] Vulnerabilities
+      ESC8                              : Web Enrollment is enabled over HTTP.
+Certificate Templates
+  0
+    Template Name                       : UserSAN
+    Certificate Authorities             : corp-DC01-CA
+    Enabled                             : True
+    Permissions
+      Enrollment Permissions
+        Enrollment Rights               : CORP.LOCAL\\Domain Users
+                                          CORP.LOCAL\\Domain Admins
+    [+] User Enrollable Principals      : CORP.LOCAL\\Domain Users
+    [!] Vulnerabilities
+      ESC1                              : Enrollee supplies subject and template allows client authentication.
+    [*] Remarks
+      ESC2 Target Template              : Template can be targeted as part of ESC2 exploitation.
+"""
 
 
 def certighost(res):
