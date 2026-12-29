@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from chocoscan import (chromedecrypt, codec, docsecrets, filecrack, filescan, gpp, importer, kdbx, logins, loot, nsscrypt,
+from chocoscan import (chromedecrypt, codec, docsecrets, filecrack, filescan, gpp, importer, jobs, kdbx, logins, loot, nsscrypt,
                        osinttools, pivot, postexploit, scopeimport, shells, webapps, webupload)
 from chocoscan.parsers import get_parser, nmap
 from chocoscan.workspace import State
@@ -81,6 +81,9 @@ SUITES = {
     "fichier système": (postexploit.analyze_linux_priv, "-rw-rw-rw-", " ", "x"),
     "cron": (postexploit.analyze_linux_priv, "==CRON==\n* * * * *", " ", "x"),
     "whoami": (shells.current_account, "whoami\nbox\\bob", " ", "!"),
+    "échec discret": (jobs.quiet_error, "SMB 10.0.0.1 445 DC [-] Principal: ", "failed [-] ", "x"),
+    "échec de sqlmap": (jobs.quiet_error, "[", "1:", "] [ERROR] x"),
+    "requêtes de ffuf": (lambda s: get_parser("ffuf")(Path("x"), s, None), "", ":: Progress: [1/2] :: Job ", "[1/1]"),
 }
 
 

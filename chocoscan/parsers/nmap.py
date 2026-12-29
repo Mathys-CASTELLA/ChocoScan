@@ -91,6 +91,10 @@ def parse_xml(xml_text: str, domain: str = "", state=None) -> ParseResult:
     """`state` : sur une cible réseau, seule la machine qui porte le domaine a ses URLs sur ce nom."""
     res = ParseResult()
     root = ET.fromstring(xml_text)
+    seen = root.find("runstats/hosts")
+    if seen is not None and seen.get("up") == "0" and seen.get("down") != "0":
+        res.problem = ("la cible ne répond pas : VPN connecté, machine démarrée ? "
+                       "Si elle bloque seulement le ping, relance avec « Sans ping (-Pn) »")
     for host in root.findall("host"):
         addr = next((a for a in (host.find("address[@addrtype='ipv4']"),
                                  host.find("address[@addrtype='ipv6']"),

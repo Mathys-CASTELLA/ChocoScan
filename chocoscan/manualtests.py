@@ -223,7 +223,7 @@ def cmd_leads(args) -> None:
     op = opener(args.header or "", insecure=args.insecure, state=state, delay=args.delay)
     targets = lead_targets(state, args.max)
     if not targets:
-        say("Aucune piste avec paramètre : lance d'abord gau / katana (ou Arjun) en bug bounty.")
+        raise SystemExit("Aucune piste avec paramètre : lance d'abord gau / katana (ou Arjun) en bug bounty.")
     say(f"{len(targets)} paramètre(s) à vérifier (délai {args.delay}s, GET seulement)")
     n_found = 0
     with open(args.out, "w", encoding="utf-8") as out:

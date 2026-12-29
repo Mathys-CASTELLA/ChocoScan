@@ -70,4 +70,4 @@ def parse(base: Path, console: str, state) -> ParseResult:
              for user, hit in (data.get("password_attack") or {}).items() if isinstance(hit, dict) and hit.get("password")]
     if url and not wa.allowed(url, state):
         findings, creds = [], []
-    return ParseResult(webapps=webapps, findings=findings, creds=creds)
+    return ParseResult(webapps=webapps, findings=findings, creds=creds, problem=str(data.get("scan_aborted") or ""))

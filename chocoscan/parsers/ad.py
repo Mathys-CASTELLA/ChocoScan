@@ -160,6 +160,8 @@ def parse_writable(base: Path, console: str, state) -> ParseResult:
             right = _DANGEROUS.get(key.strip().lower())
             if right:
                 blocks[-1][1].add(right)
+    if not blocks:                   # essai raté : les droits trouvés la fois d'avant restent
+        return ParseResult()
     entries = []
     for dn, rights in blocks[:5000]:
         low = dn.lower()

@@ -39,6 +39,7 @@ class ParseResult:
     osint_meta: dict = field(default_factory=dict)           # résumé des métadonnées (osint-meta)
     webapps: list = field(default_factory=list)              # applis web avec version (WhatWeb, httpx, webver)
     ad: dict = field(default_factory=dict)                   # relations Active Directory -> adgraph.json
+    problem: str = ""                                        # l'outil n'a rien pu tester (cible éteinte…) : pourquoi
 
 
 def output(console: str) -> str:

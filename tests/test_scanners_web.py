@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from chocoscan.registry import build_argv, load_registry
 from chocoscan.server import create_app
+from chocoscan.workspace import Workspace
 
 H = {"X-Token": "t"}
 posix = pytest.mark.skipif(os.name == "nt", reason="faux outils en scripts à shebang")
@@ -68,6 +69,7 @@ def test_les_outils_qui_lisent_leur_entree_ne_restent_pas_bloques(isolated_home,
     # Comme les vrais : un tube en entrée est une liste de cibles, lue jusqu'à sa fermeture
     fake(isolated_home, tool, "cat > /dev/null")
     c = box()
+    Workspace("box").update(lambda st: st.urls.append("http://ex.com"))         # nuclei ne part pas sur une liste vide
     try:
         assert run(c, tool)["status"] == "done"
     finally:

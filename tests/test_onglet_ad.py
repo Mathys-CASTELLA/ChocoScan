@@ -65,7 +65,7 @@ def test_pass_the_hash_tools_build_safe_commands():
     assert argv == ["impacket-wmiexec", "-hashes", v["hash"], "HTB/Administrator@10.10.11.5",
                     "-shell-type", "powershell"]
     argv = build_argv(reg.tools["evil-winrm-hash"], v, [])
-    assert argv == ["evil-winrm", "-i", "10.10.11.5", "-u", "Administrator", "-H", v["hash"]]
+    assert argv == ["evil-winrm", "-i", "10.10.11.5", "-u", "Administrator", "-H", v["hash"][33:]]   # le NT seul
     assert reg.tools["evil-winrm-hash"].pty and reg.tools["impacket-psexec-hash"].pty
 
 

@@ -44,6 +44,7 @@ MODE_FALLBACK = {"bounty": "reel"}
 MODE_LABEL = {"ctf": "CTF", "reel": "réel", "bounty": "bug bounty"}
 SPECIAL = {"options", "mode", "header"}   # remplacés par plusieurs arguments (ou aucun)
 FLAG_RE = re.compile(r"^-{1,2}[A-Za-z][A-Za-z-]{0,30}$")
+KUBE_ANONYMOUS = "--username=anonyme"
 NTLM_RE = re.compile(r"(?:(?:[0-9a-fA-F]{32})?:)?([0-9a-fA-F]{32})")
 OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
 PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat", "users",
@@ -560,6 +561,9 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
     argv: list[str] = []
     for tok in shlex.split(tool.cmd):
         argv += special[tok] if tok in special else [fill(tok)]
+    if tool.needs == "kubectl" and "--token=" in argv:
+        # Sans aucun identifiant, kubectl demande un nom et attend. L'API ignore ce nom-là et répond comme à un anonyme.
+        argv[argv.index("--token=")] = KUBE_ANONYMOUS
     # Outils intégrés (chocoscan js, chocoscan burp) : le ChocoScan en cours, même sans le binaire
     # (même Python que le serveur : jamais un autre ChocoScan plus ancien trouvé dans le PATH)
     is_builtin = bool(argv and argv[0] == "chocoscan")

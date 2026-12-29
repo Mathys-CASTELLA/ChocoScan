@@ -11,6 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 from chocoscan.parsers import ParseResult
 from chocoscan.workspace import Finding, HostName
 
+PROGRESS_RE = re.compile(r":: Progress: \[(\d+)/\d+\] ::[^\[]*\[\d+/\d+\][^\[]*\[[\d:]+\] :: Errors: (\d+)")
 VHOST_RE = re.compile(r"Host:\s*FUZZ(?:\.([\w.-]+))?", re.I)   # l'en-tête fuzzé : « Host: FUZZ.box.htb »
 
 
@@ -71,11 +72,15 @@ def parse_json(data: dict, state=None) -> ParseResult:
 
 
 def parse(base: Path, console: str, state) -> ParseResult:
+    # ffuf finit sans erreur même quand aucune requête n'est passée (cible éteinte, nom absent de /etc/hosts)
+    sent, errors = map(int, (PROGRESS_RE.findall(console) or [(0, 0)])[-1])
+    nothing = ParseResult(problem=f"aucune réponse de la cible ({errors} erreurs sur {sent} requêtes)"
+                          if errors >= sent > 0 else "")
     f = Path(f"{base}.json")
     if not f.exists() or f.stat().st_size == 0:
-        return ParseResult()
+        return nothing
     try:
         data = json.loads(f.read_text(encoding="utf-8", errors="replace"))
     except ValueError:
-        return ParseResult()               # ffuf arrêté pendant l'écriture : JSON incomplet
-    return parse_json(data, state) if isinstance(data, dict) else ParseResult()
+        return nothing                     # ffuf arrêté pendant l'écriture : JSON incomplet
+    return parse_json(data, state) if isinstance(data, dict) and data.get("results") else nothing

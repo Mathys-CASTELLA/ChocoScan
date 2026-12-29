@@ -265,7 +265,7 @@ def cmd_js(args) -> None:
     op = opener(args.header or "", insecure=args.insecure, state=state, delay=args.delay)
     targets = js_targets(ws, state, args.max)
     if not targets:
-        say("Aucun fichier .js dans les URLs collectées : lance d'abord gau ou katana.")
+        raise SystemExit("Aucun fichier .js dans les URLs collectées : lance d'abord gau ou katana.")
     say(f"{len(targets)} fichier(s) JavaScript à analyser (délai {args.delay}s)")
     totals = {"secret": 0, "route": 0, "sourcemap": 0}
     with open(args.out, "w", encoding="utf-8") as out:

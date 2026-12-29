@@ -13,15 +13,16 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from chocoscan import adpaths, cloud, cves, hashes, journal, logins, osint, proofs, shells, wifi
-from chocoscan.parsers import get_parser
+from chocoscan.parsers import ParseResult, get_parser
 from chocoscan.registry import Tool, extra_path
 from chocoscan.workspace import (DISK_FULL, Workspace, disk_full, host_in_scope, merge_hostnames, merge_results,
                                  merge_subdomains, merge_users, merge_webapps)
@@ -141,8 +142,19 @@ SHELL_CONNECT_RE = re.compile(
 DIAG_ERR_RE = re.compile(
     r"(?i)(HTTP/1\.[01]\s+[45]\d\d|Invalid URL|Bad Request|Runtime Error|Server Error in|"
     r"Compilation Error|Traceback \(most recent call last\)|Exception:|Error:|FATAL|"
-    r"no such file|wordlist.*not found|permission denied|connection refused|timed? ?out)"
+    r"no such file|wordlist.*not found|permission denied|connection refused|timed? ?out|error\(s\)|"
+    r"(?:unable|failed) to (?:connect|resolve)|(?:could|can) ?not connect|no servers could be reached)"
 )
+
+# Des outils finissent sur 0 sans avoir rien pu faire (mot de passe refusé, horloge décalée, cible éteinte) : sans leur
+# message, la fiche disait « aucun hash trouvé » ou « rien à exploiter ».
+QUIET_ERR_RE = re.compile(
+    r"^[^\[]*\[-\] .*?(?:SessionError|bindRequest|failed: |Got error|\[Errno|due to errors|(?:STATUS|KDC_ERR|KRB_AP_ERR)_)"
+    r"|^(?:Kerberos SessionError|\[Errno|Cannot connect to server|result was NT_STATUS_|Failed to resolve |setup_target: failed|"
+    r"ERROR Opening: |ERROR: Could not connect|Error connecting to URL|\+ (?:ERROR: |No web server found))"
+    r"|^\[[\d:]+\] \[ERROR\] unable to connect")
+# Compte inconnu ou désactivé pendant un essai AS-REP : l'outil a bien fait son travail
+NORMAL_RE = re.compile(r"KDC_ERR_(?:C_PRINCIPAL_UNKNOWN|CLIENT_REVOKED)")
 
 
 def _set_pty_winsize(fd: int, rows: int, cols: int) -> None:
@@ -182,6 +194,14 @@ def extract_failure_hint(console: str, limit: int = 1200) -> tuple[str, str]:
         hi = min(len(lines), idx + 10)
         return summary, "\n".join(lines[lo:hi])[:limit]
     return lines[-1].strip()[:180], "\n".join(lines[-8:])[:limit]
+
+
+def quiet_error(console: str) -> str:
+    """L'erreur affichée par un outil qui a pourtant fini sur 0, ou ""."""
+    for line in console.splitlines():
+        if QUIET_ERR_RE.search(line) and not NORMAL_RE.search(line):
+            return (line.partition("[-] ")[2] or line).strip()[:180]
+    return ""
 
 
 # Outil fini mais sortie encore tenue par un processus détaché : on cesse de lire après EXIT_GRACE s
@@ -301,8 +321,12 @@ class JobManager:
                         os.close(fd)
             del self.jobs[job.id]
             (ws.jobs_dir / f"{job.id}.job.json").unlink(missing_ok=True)
-            if isinstance(exc, FileNotFoundError):
-                raise RuntimeError(f"{argv[0]} n'est pas installé")
+            if isinstance(exc, OSError) and not disk_full(exc):
+                name = Path(argv[0]).name
+                if shutil.which(argv[0], path=env.get("PATH")) is None:
+                    raise RuntimeError(f"{name} n'est pas installé")
+                # Téléchargement raté, ou venv pipx dont le Python a disparu avec une mise à jour du système
+                raise RuntimeError(f"{name} est là mais ne démarre pas ({exc.strerror or exc}) : réinstalle-le")
             raise
         self._procs[job.id] = proc
         if master_fd is not None:
@@ -488,8 +512,8 @@ class JobManager:
         # Dans un thread : sur une grosse fiche, l'analyse figerait l'interface et les autres consoles
         try:
             found, counts = await asyncio.to_thread(self._analyse, ws, tool, job, log_path, out_base)
-            if counts.get("found_exit") and final == "failed":
-                final = "done"
+            if final != "cancelled" and (counts.get("found_exit") or counts.get("failed")):
+                final = "failed" if counts.get("failed") else "done"
         finally:
             job.status = final      # « terminé » ne s'annonce qu'une fois les résultats rangés
         # Recherche des CVE du NVD : après nmap, ou quand une appli web (Langflow, Grafana…) a une version
@@ -569,10 +593,15 @@ class JobManager:
         """Lit les résultats de l'outil et les range dans la fiche : (nouveautés pour le journal, compteurs)."""
         found: list = []
         counts: dict = {}
+        console, problem = "", ""
+        nothing = not tool.parser                      # rien trouvé (ou rien à lire) : une erreur l'explique peut-être
+        with contextlib.suppress(OSError):
+            console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
         if tool.parser:
             try:
-                console = strip_ansi(log_path.read_text(encoding="utf-8", errors="replace"))
                 result = get_parser(tool.parser)(out_base, console, ws.load())
+                problem = result.problem
+                nothing = replace(result, problem="") == ParseResult()
                 for f in result.findings:            # chaque résultat garde le job qui l'a trouvé
                     f.job = job.id
                     for p in f.proofs:
@@ -776,19 +805,21 @@ class JobManager:
                 else:
                     job.parsed = summary((len(result.services), "service(s)"), (len(result.urls), "URL(s)"),
                                          (len(result.findings), "résultat(s)"), (counts["cve"], "CVE"),
-                                         (counts["hosts"], "nom(s) d'hôte")) or "aucun résultat"
+                                         (counts["hosts"], "nom(s) d'hôte")) or (
+                        "aucun port ouvert" if tool.parser == "nmap" else "aucun résultat")
+                if tool.parser == "hashcat" and job.returncode == 1:
+                    counts["found_exit"] = True                       # liste épuisée : une fin normale
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
                 job.parsed = DISK_FULL if disk_full(exc) else f"échec du parseur : {exc}"
-        if job.returncode != 0 and job.status != "cancelled" and not counts.get("found_exit"):
-            try:
-                raw_console = log_path.read_text(encoding="utf-8", errors="replace")
-                hint, excerpt = extract_failure_hint(raw_console)
-                if excerpt:
-                    job.diagnostic = excerpt
-                if hint and not job.parsed:
-                    job.parsed = f"échec (rc={job.returncode}) : {hint}"
-            except OSError:
-                pass
+        if job.status == "cancelled" or counts.get("found_exit") or tool.parser == "import":
+            return found, counts
+        why = problem or (quiet_error(console) if nothing and not job.pty else "")
+        if job.returncode or why:
+            hint, excerpt = extract_failure_hint(console)
+            job.diagnostic = excerpt if job.returncode else why
+            if (why or hint) and (nothing or not job.parsed):
+                job.parsed = f"échec{f' (rc={job.returncode})' if job.returncode else ''} : {why or hint}"
+            counts["failed"] = True
         return found, counts
 
     def active(self, job: Job) -> bool:

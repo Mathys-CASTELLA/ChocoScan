@@ -183,7 +183,9 @@ def register(app: FastAPI, ctx: Context) -> None:
         values = resolve_values(ws, req)
         empty = empty_fields(tool, values)
         if empty and not req.preview:
-            raise HTTPException(400, f"À remplir : {', '.join(empty)}")
+            files = [LOOT_FILES[v][0] for v in empty if v in LOOT_FILES]
+            raise HTTPException(400, f"Indique le chemin du fichier : {', '.join(files)} (rapatrié de la cible)" if files
+                                else f"À remplir : {', '.join(empty)}")
         no_urls = (["Aucune URL connue pour l'instant : lance d'abord un scan de ports (Nmap)"]
                    if "urls_file" in tool.variables and not ws.urls_file.read_text(encoding="utf-8").strip() else [])
         if no_urls and not req.preview:

@@ -40,7 +40,7 @@ def test_un_champ_indispensable_vide_est_signale(lancer, tool, vides):
     champs = dict.fromkeys([*vides, "upload_dir", "fields"], "")
     assert lancer(tool, **champs).json()["empty"] == vides
     r = lancer(tool, preview=False, **champs)
-    assert r.status_code == 400 and r.json()["detail"].startswith("À remplir")
+    assert r.status_code == 400 and r.json()["detail"].startswith(("À remplir", "Indique le chemin du fichier"))
 
 
 @pytest.mark.parametrize("tool, vides", [
