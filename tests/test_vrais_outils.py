@@ -1,6 +1,4 @@
 """Ce que les vrais outils acceptent : chaque cas vient d'une commande du catalogue refusée par l'outil installé."""
-import shlex
-
 import pytest
 
 from chocoscan.registry import build_argv, load_registry
@@ -37,7 +35,7 @@ def test_hydra_n_attend_pas_dix_secondes():
     # Un hydra arrêté laisse hydra.restore : le suivant prévient, puis attend 10 s avant de commencer
     hydra = [t for t in load_registry().tools.values() if t.needs == "hydra"]
     assert len(hydra) >= 8
-    assert [t.id for t in hydra if "-I" not in shlex.split(t.cmd)] == []
+    assert [t.id for t in hydra if commande(t.id).count("-I") != 1] == []
 
 
 def test_katana_lit_robots_et_sitemap():

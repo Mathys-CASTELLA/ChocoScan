@@ -59,6 +59,10 @@ PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashc
 AUTO_VARS = {"out", "out_dir", "out_name", "subdomains_file", "urls_file", "ws_dir",
              "defaultcreds_ssh", "defaultcreds_ftp", "defaultcreds_mysql", "defaultcreds_postgres",
              "defaultcreds_mssql", "defaultcreds_vnc", "defaultcreds_redis"}
+# Champs sans lesquels la commande n'a pas de sens. Les autres peuvent rester vides : session anonyme, tous les partages…
+REQUIRED = {"target", "url", "form_url", "field", "query", "net_iface", "wordlist_dirs", "wordlist_vhosts", "wordlist_users", "wordlist_passwords",
+            "hash", "hash_mode", "hashfile", "jwt", "ssh_key", "loot_file", "sam_file", "system_file", "shadow_file",
+            "systeminfo_file", "peas_file", "war_path", "capture", "ca_name", "template", "pfx_file", "ad_group", "ad_member"}
 
 
 def quiet(mode: str) -> bool:
@@ -487,6 +491,14 @@ def account_values(tool: Tool, values: dict[str, str]) -> dict[str, str]:
     if "{domain}" in tool.cmd:
         return {**values, "user": name, "domain": domain if connects else values.get("domain") or domain}
     return {**values, "user": f"{domain}/{name}"} if connects else values
+
+
+def empty_fields(tool: Tool, values: dict[str, str]) -> list[str]:
+    """Champs à remplir avant de lancer l'outil, dans l'ordre de la commande."""
+    # Sans domaine, impacket prend un compte local de la machine ; les autres outils n'ont rien à chercher
+    local = tool.custom or (tool.needs.startswith("impacket-") and "@{target}" in tool.cmd)
+    needed = REQUIRED if local else REQUIRED | {"domain"}
+    return [v for v in tool.variables if v in needed and not str(values.get(v) or "").strip()]
 
 
 def ntlm_values(tool: Tool, values: dict[str, str]) -> dict[str, str]:

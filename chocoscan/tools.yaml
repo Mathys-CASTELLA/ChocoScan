@@ -39,6 +39,7 @@
 #   {smtp_port} {mail_to} {mail_from} {mail_subject} {mail_body} {mail_file}  serveur mail (swaks). Sauf si la
 #                     commande s'arrête avant l'envoi (--quit-after), {mail_to} doit être dans le scope
 #   {osint_domain} domaine de l'organisation   {github_org} organisation GitHub   {email} adresse pro (OSINT)
+#   {form_url} page d'envoi de fichier   {field} {fields} ses champs   {upload_dir} dossier probable des fichiers envoyés
 #   {pseudo} pseudo à chercher   {jwt} jeton à casser   {sam_file} {system_file} {shadow_file} {systeminfo_file}
 #   fichiers rapatriés (pré-remplis s'ils sont dans loot/)
 #   {osint_hosts} IP et noms du client à géolocaliser   {docs_dir} dossier des documents publiés
@@ -73,6 +74,7 @@ defaults:
   mail_subject: Test
   mail_body: Ceci est un test.
   mail_file: ""
+  field: file    # upload-probe : nom du champ fichier du formulaire
   ftp_port: "21"
   db_port: "3306"
   pg_port: "5432"
@@ -866,7 +868,7 @@ tools:
     cmd: chocoscan webprobe --dir {ws_dir} --page {page} --data {data} {options} {mode} {header} -o {out}.json
     parser: webprobe
     noisy: true
-    help: "Sur chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI), injection de commandes (avec variante ${IFS} si les espaces sont filtrés), injection de code Python (eval/exec direct, sans passer par un shell), XXE (paramètre XML brut ou en base64, ex. BountyHunter). Détection seulement ; l'exploitation se fait à la main dans le Repeater. « page » : une URL précise avec ses paramètres (vide = toutes celles connues). « data » : corps d'un formulaire POST (ex. ip=127.0.0.1)."
+    help: "Sur chaque paramètre trouvé : lecture de fichier (LFI), injection de template (SSTI), injection de commandes (avec variante ${IFS} si les espaces sont filtrés), injection de code Python (eval/exec direct, sans passer par un shell), XXE (paramètre XML brut ou en base64, ex. BountyHunter). Détection seulement ; l'exploitation se fait à la main dans le Repeater. Sans page précise : toutes celles connues."
     highlight:
       - '^\[\d+/\d+\] !!'
     options:
@@ -880,10 +882,10 @@ tools:
   - id: upload-probe
     name: Contourner un filtre d'upload
     phase: enum
-    cmd: chocoscan upload-probe --dir {ws_dir} --page {page} --field {field} --upload-dir {upload_dir} --fields {fields} {options} {mode} {header} -o {out}.json
+    cmd: chocoscan upload-probe --dir {ws_dir} --page {form_url} --field {field} --upload-dir {upload_dir} --fields {fields} {options} {mode} {header} -o {out}.json
     parser: upload
     noisy: true
-    help: "Dépose un script qui n'affiche qu'un jeton, en variant extension (.phtml, .phar, .pht, double extension), casse et Content-Type, avec ou sans en-tête GIF89a. Devine ensuite où le fichier a pu atterrir (dossiers usuels, ou nom vu dans la réponse) et vérifie que le jeton s'y lit : un upload simplement accepté sans confirmation ne compte pas. « page » : URL du formulaire. « field » : nom du champ fichier. « upload_dir » : dossier probable si connu (ex. uploads/). « fields » : autres champs du formulaire (a=1&b=2)."
+    help: "Dépose un script qui n'affiche qu'un jeton, en variant extension (.phtml, .phar, .pht, double extension), casse et Content-Type, avec ou sans en-tête GIF89a. Devine ensuite où le fichier a pu atterrir (dossiers usuels, ou nom vu dans la réponse) et vérifie que le jeton s'y lit : un upload simplement accepté sans confirmation ne compte pas."
     highlight:
       - '^!!'
     options:
@@ -895,7 +897,7 @@ tools:
     cmd: chocoscan graphql-probe --dir {ws_dir} --url {url} {options} {mode} {header} -o {out}.json
     parser: graphql
     noisy: true
-    help: "Introspection (le schéma complet : requêtes, mutations et leurs arguments, en une seule requête) et batching (plusieurs requêtes dans un seul POST, pour contourner une limite de tentatives). Détection seulement ; rejouer une mutation trouvée se fait à la main dans le Repeater. « url » : l'endpoint s'il est connu (/graphql), sinon une URL de base avec l'option deviner."
+    help: "Introspection (le schéma complet : requêtes, mutations et leurs arguments, en une seule requête) et batching (plusieurs requêtes dans un seul POST, pour contourner une limite de tentatives). Détection seulement ; rejouer une mutation trouvée se fait à la main dans le Repeater. URL : l'endpoint s'il est connu (/graphql), sinon une URL de base avec l'option deviner."
     highlight:
       - '^!!'
     options:
@@ -943,7 +945,7 @@ tools:
     needs: smbclient
     cmd: chocoscan smb-grab --target {target} --dir {ws_dir} --share {share} --user {user} --password {password} {options}
     parser: gpp
-    help: "Télécharge les fichiers lisibles d'un partage dans loot/smb/ (plafond de taille, descend dans les sous-dossiers). Laisse « share » vide pour tous les partages lisibles, et user/password vides pour une session nulle. C'est souvent là qu'on trouve le premier identifiant (web.config, script de sauvegarde, .kdbx…). Les Groups.xml/ScheduledTasks.xml de SYSVOL (cpassword GPP) sont déchiffrés automatiquement, et les mots de passe écrits dans les fichiers (texte, Word, Excel, PDF) sont ajoutés aux Identifiants. Les noms d'hôte qu'ils mentionnent (.htb, .thm, domaine de la cible…) rejoignent la liste des noms trouvés."
+    help: "Télécharge les fichiers lisibles d'un partage dans loot/smb/ (plafond de taille, descend dans les sous-dossiers). Laisse le partage vide pour tous les lire, et le compte vide pour une session nulle. C'est souvent là qu'on trouve le premier identifiant (web.config, script de sauvegarde, .kdbx…). Les Groups.xml/ScheduledTasks.xml de SYSVOL (cpassword GPP) sont déchiffrés automatiquement, et les mots de passe écrits dans les fichiers (texte, Word, Excel, PDF) sont ajoutés aux Identifiants. Les noms d'hôte qu'ils mentionnent (.htb, .thm, domaine de la cible…) rejoignent la liste des noms trouvés."
     options:
       - {id: guest, label: "Session invité (guest)", args: "--guest"}
       - {id: norecurse, label: "Ne pas descendre dans les sous-dossiers", args: "--no-recurse"}
@@ -1905,7 +1907,7 @@ tools:
     name: Hydra SSH
     phase: access
     needs: hydra
-    cmd: hydra -I -l {user} -P {wordlist_passwords} {options} {mode} ssh://{target}
+    cmd: hydra -l {user} -P {wordlist_passwords} {options} {mode} ssh://{target}
     parser: hydra
     noisy: true
     options:
