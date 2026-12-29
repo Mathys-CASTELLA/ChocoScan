@@ -615,8 +615,10 @@ Rangé dans l'ordre d'une attaque, avec un rappel en haut de l'onglet :
 1. **Sans compte** : contextes LDAP (trouve le domaine), rpcclient en session nulle, NetExec
    utilisateurs (`--rid-brute`), kerbrute, AS-REP roasting, password spraying.
 2. **Avec un compte** (prérempli depuis Identifiants) : NetExec LDAP, BloodHound CE, Kerberoasting,
-   Certipy (ADCS), délégations, bloodyAD (objets modifiables), adidnsdump, ldapdomaindump.
-3. **Domaine compromis** : secretsdump.
+   Certipy (ADCS), délégations, bloodyAD (objets modifiables), adidnsdump, ldapdomaindump. Certipy auth
+   ajoute tout seul le hash NT qu'il obtient aux identifiants (prêt pour secretsdump ou evil-winrm `-H`).
+3. **Domaine compromis** : secretsdump, par mot de passe ou par hash (DCSync avec le hash d'un
+   compte à droits DCSync, un DC$ ou celui rendu par certipy auth).
 
 Le panneau **🎫 Tickets Kerberos** réunit les `.ccache` obtenus par les outils ou importés. Le ticket
 activé est transmis (`KRB5CCNAME`) à tous les outils lancés sur la cible.
@@ -640,6 +642,11 @@ droits root (ports privilégiés, sockets bruts) et sont marqués **bruyant**.
 <p align="center"><img src="docs/img/active-directory.png" width="820" alt="Active Directory : le playbook dans l'ordre d'une attaque, et kerbrute qui valide 7 comptes"><br><sub><i>Active Directory : le playbook dans l'ordre d'une attaque, et kerbrute qui valide 7 comptes</i></sub></p>
 
 <p align="center"><img src="docs/img/tableau-de-bord-ad.png" width="820" alt="Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré"><br><sub><i>Tableau de bord d'un DC : carte des ports par type (Kerberos, LDAP, SMB…) et hash AS-REP récupéré</i></sub></p>
+
+**Certighost (CVE-2026-54121).** Dès que Certipy voit une autorité de certification, ChocoScan signale
+Certighost **à vérifier** : une AD CS non corrigée (avant juillet 2026) laisse un compte ordinaire se
+faire passer pour un DC via l'enrôlement « chase », puis DCSync. Certipy ne la détecte pas ; ChocoScan
+rappelle quoi vérifier (MachineAccountQuota > 0, modèle Machine enrôlable).
 
 **Chemins d'attaque.** Les sorties de BloodHound (le zip collecté), de `bloodyAD get writable`, de Certipy et de
 findDelegation sont lues et croisées avec les comptes dont tu as un identifiant. Chaque droit exploitable devient une

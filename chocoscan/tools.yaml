@@ -1533,6 +1533,22 @@ tools:
       - ':::$'
       - 'Administrator'
 
+  - id: secretsdump-hash
+    name: secretsdump (pass-the-hash)
+    phase: ad
+    rate: free
+    needs: impacket-secretsdump
+    cmd: impacket-secretsdump -hashes {hash} {options} {domain}/{user}@{target}
+    parser: secretsdump
+    help: "DCSync avec un hash NTLM au lieu du mot de passe (hash d'un compte à droits DCSync : Administrator, un DC$, ou le hash rendu par certipy auth). Format - LM:NT, ou :NT. Les hashes extraits s'ajoutent dans Identifiants."
+    noisy: true
+    options:
+      - {id: ntlm, label: "NTDS, hashes NTLM seulement (-just-dc-ntlm)", args: "-just-dc-ntlm", group: scope}
+      - {id: dc, label: "NTDS complet (-just-dc)", args: "-just-dc", group: scope}
+    highlight:
+      - ':::$'
+      - 'Administrator'
+
   - id: get-tgt
     name: Ticket Kerberos TGT (impacket-getTGT)
     phase: ad
@@ -1567,7 +1583,8 @@ tools:
     rate: free
     needs: certipy-ad
     cmd: certipy-ad auth -pfx {pfx_file} -dc-ip {target} {options}
-    help: S'authentifie via un certificat .pfx pour obtenir le ticket Kerberos (.ccache) et le hash NT du compte.
+    parser: certipy-auth
+    help: S'authentifie via un certificat .pfx pour obtenir le ticket Kerberos (.ccache) et le hash NT du compte. Le hash NT s'ajoute tout seul dans Identifiants (prêt pour secretsdump pass-the-hash ou evil-winrm -H).
     options:
       - {id: nosave, label: "Ne pas sauver le .ccache (-no-save)", args: "-no-save"}
       - {id: debug, label: "Sortie détaillée (-debug)", args: "-debug"}

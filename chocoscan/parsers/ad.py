@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 
 from chocoscan.parsers import ParseResult
+from chocoscan.hashes import new_cred
 from chocoscan.workspace import Finding
 
 MAX_JSON = 200 * 1024 * 1024        # taille décompressée d'un fichier de la collecte
@@ -219,7 +220,35 @@ def parse_certipy(base: Path, console: str, state) -> ParseResult:
         h["ca"] = h["ca"] or (cas[0] if cas else "")
     findings = [Finding(source="adcs", severity="high", target=h["template"] or h["ca"],
                         title=f"{h['esc']} : {h['template'] or h['ca']}", detail=h["why"]) for h in hits]
+    if cas:                 # Certipy ne cherche pas Certighost : on le signale dès qu'une AC existe
+        findings.append(_certighost(cas[0], state))
     return ParseResult(findings=findings, ad={"adcs": hits})
+
+
+def _certighost(ca: str, state) -> Finding:
+    """CVE-2026-54121 : une AC non corrigée laisse n'importe quel compte usurper un DC via l'enrôlement
+    « chase ». Certipy ne le voit pas ; à vérifier à la main (le drapeau n'est pas dans la sortie `find`)."""
+    return Finding(
+        source="adcs", severity="high", confidence="à vérifier", kev=True, checkable=False,
+        cve="CVE-2026-54121", host=getattr(state, "target", ""), target=ca,
+        title=f"Certighost (CVE-2026-54121) à vérifier sur {ca}",
+        detail=("Une AD CS non corrigée (avant juillet 2026) avec le drapeau de repli « chase » "
+                "(EDITF_ENABLECHASECLIENTDC) laisse un compte ordinaire se faire passer pour un DC, puis "
+                "DCSync. Certipy find ne le signale pas. À vérifier si MachineAccountQuota > 0 (NetExec -M maq) "
+                "et si le modèle Machine est enrôlable."))
+
+
+# ── certipy auth : le hash NT rendu, gardé comme identifiant ──────────────────
+
+_CERTIPY_HASH = re.compile(r"(?i)Got hash for '([^'@]+)(?:@[^']*)?'\s*:\s*([0-9a-f]{32}:[0-9a-f]{32})")
+
+
+def parse_certipy_auth(base: Path, console: str, state) -> ParseResult:
+    creds = []
+    for m in _CERTIPY_HASH.finditer(console):
+        creds.append(new_cred(user=m.group(1), secret=m.group(2).lower(), kind="hash NTLM",
+                              service="smb", source="certipy auth"))
+    return ParseResult(creds=creds)
 
 
 # ── impacket-findDelegation ──────────────────────────────────────────────────
@@ -252,4 +281,4 @@ def parse_delegation(base: Path, console: str, state) -> ParseResult:
 
 
 PARSERS = {"bloodhound": parse_bloodhound, "writable": parse_writable, "certipy": parse_certipy,
-           "delegation": parse_delegation}
+           "certipy-auth": parse_certipy_auth, "delegation": parse_delegation}
