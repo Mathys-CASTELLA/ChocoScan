@@ -182,16 +182,16 @@ def register(app: FastAPI, ctx: Context) -> None:
         empty = [LOOT_FILES[v][0] for v in tool.variables if v in LOOT_FILES and not values[v]]
         if empty and not req.preview:
             raise HTTPException(400, f"Indique le chemin du fichier : {', '.join(empty)} (rapatrié de la cible)")
-        if "http_port" in tool.variables:
+        for var in {"http_port", "socks_port"} & set(tool.variables):
             # Le port voulu (défaut ou saisi) peut déjà être pris, souvent par l'interface
-            # elle-même (chocoscan gui) ou un autre serveur déjà lancé : on bascule sur le
+            # elle-même (chocoscan gui), un autre serveur ou un premier tunnel : on bascule sur le
             # premier port libre plutôt que de laisser l'outil planter (« Address already in use »).
             try:
-                wanted = int(values.get("http_port") or 0)
+                wanted = int(values.get(var) or 0)
             except ValueError:
                 wanted = 0
             if 0 < wanted < 65536 and not shells_mod.port_is_free(wanted):
-                values["http_port"] = str(shells_mod.next_port([], preferred=wanted))
+                values[var] = str(shells_mod.next_port([], preferred=wanted))
         out_base = jobs.new_out_base(ws, tool)
         set_out(values, out_base, req.preview)
         st = ws.load()
@@ -217,14 +217,7 @@ def register(app: FastAPI, ctx: Context) -> None:
             raise HTTPException(400, str(e))
         # Pivot : quand un tunnel est debout et le routage actif, l'outil sort par le
         # tunnel (proxychains sur la conf du workspace) au lieu de partir en direct.
-        pivot_notes: list[str] = []
-        if pivot_mod.should_route(tool.id, tool.phase):
-            pv = ctx.pivot_view(ws)
-            if pv["route_tools"]:
-                argv, pivot_notes = pivot_mod.through_tunnel(
-                    ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
-            elif note := pivot_mod.direct_note(pv):
-                pivot_notes = [note]
+        argv, pivot_notes = pivot_mod.way_out(ws, tool, argv, jobs.list_jobs, which=shutil.which)
         if req.preview:
             parts = explain.explain(tool, values, options, mode, st.header, rate)
             if argv and "proxychains" in argv[0]:

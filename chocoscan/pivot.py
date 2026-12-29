@@ -174,24 +174,40 @@ def tunnels(ws, jobs) -> dict:
 def view(ws, list_jobs) -> dict:
     """Par où sortent les outils lancés sur cette cible : `tunnels()`, plus `via` et `owner`.
 
-    Une machine interne (`via` : la cible par laquelle on l'atteint) qui n'a pas de tunnel à elle sort
-    par celui de cette machine, ou de la suivante sur le chemin : `owner` dit à quelle cible il est.
+    Une machine interne (`via` : la cible par laquelle on l'atteint) se joint par le tunnel de cette machine,
+    ou de la suivante sur le chemin : `owner` dit à quelle cible il est. Le sien mène à ce qu'il y a derrière
+    elle : ses propres outils ne le prennent que si on l'a choisi (`choose`), ou s'il est seul debout.
     En direct elle ne répondrait pas, donc le routage y est actif sauf s'il a été décoché.
     `list_jobs` donne les jobs d'une cible.
     """
     own = tunnels(ws, list_jobs(ws))
     path = way_in(ws)
     out = {**own, "via": path[0].name if path else "", "owner": ws.name if own["up"] else ""}
-    if own["up"] or not path:
+    if not path:
         return out
-    routed = not load_meta(ws)["direct"]
+    theirs = None if own["up"] and load_meta(ws)["own"] else way_to(ws, list_jobs)
+    if theirs and theirs["owner"]:
+        return {**out, **theirs, "tunnels": [{**t, "active": False} for t in own["tunnels"]] + theirs["tunnels"]}
+    return {**out, **_routing(ws, own)}
+
+
+def way_to(ws, list_jobs) -> dict:
+    """Comment joindre cette machine elle-même, sans compter ses propres tunnels : c'est par là que se monte
+    le suivant. `owner` est vide quand aucune machine de passage n'a de tunnel debout."""
+    path = way_in(ws)
     for parent in path:
         theirs = tunnels(parent, list_jobs(parent))
         if theirs["up"]:
-            return {**out, "owner": parent.name, "tunnels": own["tunnels"] + theirs["tunnels"],
-                    **{k: theirs[k] for k in ("active", "up", "kind", "socks")}, "route_requested": routed,
-                    "route_tools": bool(routed and (theirs["socks"] or theirs["kind"] == "tun"))}
-    return {**out, "route_requested": routed}
+            return {"via": path[0].name, "owner": parent.name, **_routing(ws, theirs),
+                    **{k: theirs[k] for k in ("tunnels", "active", "up", "kind", "socks")}}
+    return {"via": path[0].name if path else "", "owner": "", "tunnels": [], "active": "", "up": 0, "kind": "",
+            "socks": None, "route_tools": False, "route_requested": bool(path) and not load_meta(ws)["direct"]}
+
+
+def _routing(ws, by: dict) -> dict:
+    """Machine interne : ses outils sortent par ce tunnel, sauf si le routage a été décoché exprès."""
+    routed = not load_meta(ws)["direct"]
+    return {"route_requested": routed, "route_tools": bool(routed and (by["socks"] or by["kind"] == "tun"))}
 
 
 def active_socks(ws, list_jobs) -> dict | None:
@@ -231,6 +247,7 @@ def load_meta(ws) -> dict:
         "active": str(data.get("active") or ""),
         "route_tools": bool(data.get("route_tools")),
         "direct": bool(data.get("direct")),           # routage décoché exprès sur une machine interne
+        "own": bool(data.get("own")),                 # machine interne : ses outils prennent son propre tunnel
         "subnets": [s for s in (data.get("subnets") or []) if isinstance(s, str)][:50],
         "map": data.get("map") if isinstance(data.get("map"), dict) else {},
     }
@@ -253,6 +270,16 @@ def set_active(ws, jobs, job_id: str) -> dict:
         raise ValueError("Tunnel inconnu")
     save_meta(ws, {**load_meta(ws), "active": job_id})
     return tunnels(ws, jobs)
+
+
+def choose(ws, list_jobs, job_id: str, owner: str = "") -> dict:
+    """« Utiliser » un tunnel pour cette cible : le sien, ou celui d'une machine de passage (`owner`)."""
+    holder = ws if owner in ("", ws.name) else next((p for p in way_in(ws) if p.name == owner), None)
+    if holder is None:
+        raise ValueError(f"« {owner} » n'est pas sur le chemin de cette machine")
+    set_active(holder, list_jobs(holder), job_id)
+    save_meta(ws, {**load_meta(ws), "own": holder is ws and bool(job_id)})
+    return view(ws, list_jobs)
 
 
 def set_route_tools(ws, jobs, on: bool) -> dict:
@@ -360,6 +387,22 @@ def through_tunnel(ws, argv: list[str], socks: dict | None, *, kind: str = "sock
     warnings = scan_warnings(args)
     conf = proxychains_conf(ws, socks.get("host", "127.0.0.1"), socks.get("port", DEFAULT_SOCKS_PORT))
     return [binary, "-q", "-f", str(conf), *fix_nmap_args(args)], warnings
+
+
+def way_out(ws, tool, argv: list[str], list_jobs, which=None) -> tuple[list[str], list[str]]:
+    """Commande à lancer, par le tunnel quand cet outil en a besoin, et ce qu'il faut en dire."""
+    if should_route(tool.id, tool.phase):
+        by = view(ws, list_jobs)
+    elif tool.phase == "pivot" and "target" in tool.variables:
+        by = way_to(ws, list_jobs)              # il se connecte à la machine : deuxième tunnel, monté par le premier
+    else:
+        path = way_in(ws) if tool.id in PIVOT_TOOLS else []
+        return argv, [f"« {p.name} » est entre toi et cette machine : elle ne pourra sans doute pas se connecter à toi. "
+                      f"SSH -D, lui, passe par le tunnel de « {p.name} »." for p in path[:1]]
+    if by["route_tools"]:
+        return through_tunnel(ws, argv, by["socks"], kind=by["kind"], which=which)
+    note = direct_note(by)
+    return argv, [note] if note else []
 
 
 # ── Carte du réseau interne vu du point compromis ─────────────────────────────
