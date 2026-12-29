@@ -38,6 +38,41 @@ def swap(tmp: Path, path: Path) -> None:
     patient(lambda: os.replace(tmp, path))
 
 
+def _win_shared_fd(path, _flags):
+    """Ouvre un fichier en lecture sous Windows en autorisant qu'il soit remplacé pendant ce temps
+    (FILE_SHARE_DELETE) : sans ça, le remplacement atomique de swap() échoue tant qu'un fil lit le fichier."""
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    create = ctypes.windll.kernel32.CreateFileW
+    create.restype = wintypes.HANDLE                 # sinon un handle 64 bits serait tronqué
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    GENERIC_READ, SHARE_RWD, OPEN_EXISTING, NORMAL = 0x80000000, 0x01 | 0x02 | 0x04, 3, 0x80
+    handle = create(str(path), GENERIC_READ, SHARE_RWD, None, OPEN_EXISTING, NORMAL, None)
+    if handle == wintypes.HANDLE(-1).value:          # INVALID_HANDLE_VALUE
+        raise ctypes.WinError()
+    return msvcrt.open_osfhandle(handle, os.O_RDONLY)
+
+
+def read_text(path, encoding: str = "utf-8", errors: str = "strict") -> str:
+    """Lit un fichier texte. Sous Windows, en laissant un autre fil le remplacer au même instant, pour
+    que swap() réussisse toujours ; qui lit alors voit l'ancien contenu entier, jamais une moitié."""
+    p = Path(path)
+    if not WINDOWS:
+        return p.read_text(encoding=encoding, errors=errors)
+
+    def _open() -> str:
+        try:
+            with open(p, "r", encoding=encoding, errors=errors, opener=_win_shared_fd) as f:
+                return f.read()
+        except FileNotFoundError:
+            raise
+        except (ImportError, AttributeError, NotImplementedError, OSError):
+            return p.read_text(encoding=encoding, errors=errors)   # repli : ouverture normale (patient réessaie)
+    return patient(_open)
+
+
 def parse_yaml(text: str) -> Any:
     """Comme yaml.safe_load, avec l'analyseur en C quand il est là."""
     return yaml.load(text, Loader=_Loader)

@@ -484,7 +484,7 @@ class Workspace:
         return state
 
     def load(self) -> State:
-        return State.from_dict(json.loads(filecache.patient(lambda: self.state_file.read_text(encoding="utf-8"))))
+        return State.from_dict(json.loads(filecache.read_text(self.state_file, encoding="utf-8")))
 
     @property
     def users_file(self) -> Path:

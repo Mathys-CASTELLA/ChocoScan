@@ -133,3 +133,39 @@ def test_un_outil_qui_lit_une_liste_la_lit_entiere():
         assert liste.readline() == "u0\n"
         ws.update(lambda st: setattr(st, "users", [DomUser(name="autre")]))
         assert len(liste.read().split()) == 2999
+
+
+def test_patient_reessaie_un_remplacement_refuse_sous_windows(monkeypatch):
+    """Sous Windows, remplacer un fichier qu'un autre fil lit est refusé un instant : on réessaie au lieu d'abandonner."""
+    monkeypatch.setattr(filecache, "WINDOWS", True)
+    appels = {"n": 0}
+
+    def action():
+        appels["n"] += 1
+        if appels["n"] < 3:
+            raise PermissionError("[WinError 5] occupé")
+        return "ok"
+    assert filecache.patient(action) == "ok" and appels["n"] == 3
+
+
+def test_read_text_windows_ouvre_en_partageant_la_suppression(monkeypatch, tmp_path):
+    """La lecture passe par l'ouverture FILE_SHARE_DELETE : c'est elle qui laisse swap() remplacer le fichier
+    pendant qu'on le lit. Sous Linux on remplace l'ouverture Win32 par un os.open normal, juste pour tester le branchement."""
+    f = tmp_path / "state.json"
+    f.write_text("héllo", encoding="utf-8")
+    vus = []
+    monkeypatch.setattr(filecache, "WINDOWS", True)
+    monkeypatch.setattr(filecache, "_win_shared_fd", lambda p, flags: (vus.append(str(p)), os.open(p, os.O_RDONLY))[1])
+    assert filecache.read_text(f) == "héllo" and vus == [str(f)]
+
+
+def test_read_text_windows_se_rabat_sur_une_lecture_normale(monkeypatch, tmp_path):
+    """Si l'ouverture partagée est indisponible (API absente), on lit quand même le fichier."""
+    f = tmp_path / "state.json"
+    f.write_text("secours", encoding="utf-8")
+    monkeypatch.setattr(filecache, "WINDOWS", True)
+
+    def indispo(p, flags):
+        raise AttributeError("pas de CreateFileW ici")
+    monkeypatch.setattr(filecache, "_win_shared_fd", indispo)
+    assert filecache.read_text(f) == "secours"
