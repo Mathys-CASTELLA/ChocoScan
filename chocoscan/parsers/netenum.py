@@ -36,7 +36,7 @@ _WIN_USERS = "1.3.6.1.4.1.77.1.2.25.1.1."
 _EXTEND = "1.3.6.1.4.1.8072.1.3.2."
 
 # Un secret passé en argument : la forme dit où il commence
-_USER_PASS = re.compile(r"(?:^|\s)(?:-u|--user(?:name)?)[ =]+([\w.@\\-]+)\s+(?:.*?\s)?"
+_USER_PASS = re.compile(r"(?:^|\s)(?:-u|--user(?:name)?)[ =]+([\w.@\\-]+)\s(?:.*?\s)?"
                         r"(?:-p|--pass(?:word|wd)?)[ =]+['\"]?([^\s'\"]+)")
 _PASS = re.compile(r"(?:--pass(?:word|wd)?[ =]+|sshpass\s+-p\s*)['\"]?([^\s'\"]+)")
 _URL = re.compile(r"\b\w+://([^\s/:@'\"]+):([^\s/@'\"]+)@")
@@ -111,7 +111,7 @@ def parse_snmp(base: Path, console: str, state) -> ParseResult:
     for oid, value in rows.items():
         if oid.startswith(_TCP) and (value.startswith("listen") or value == "2"):
             parts = oid[len(_TCP):].split(".")
-            if len(parts) >= 10:
+            if len(parts) >= 10 and parts[4].isdecimal():
                 listen.setdefault(int(parts[4]), set()).add(".".join(parts[:4]))
     local = sorted(p for p, addrs in listen.items() if all(a.startswith("127.") for a in addrs))
     if listen:
@@ -130,18 +130,15 @@ def parse_snmp(base: Path, console: str, state) -> ParseResult:
     return res
 
 
-_EXPORT = re.compile(r"^(/.*?)\s+((?:[^\s,]+,)*[^\s,]+|\(everyone\))\s*$")
-
-
 def parse_showmount(base: Path, console: str, state) -> ParseResult:
     findings, listing = [], False
     for line in console.splitlines():
         if line.startswith("Export list for"):
             listing = True
             continue
-        m = _EXPORT.match(line) if listing else None
-        if m:
-            path, who = m.group(1), m.group(2)
+        parts = line.rsplit(maxsplit=1) if listing and line.startswith("/") else []
+        if len(parts) == 2:
+            path, who = parts                           # le chemin peut contenir des espaces, pas la liste des clients
             everyone = who in ("*", "(everyone)")
             findings.append(Finding(source="nfs", title=f"Partage NFS : {path}", target=path, host=state.target,
                                     port=2049, severity="high" if everyone else "medium",

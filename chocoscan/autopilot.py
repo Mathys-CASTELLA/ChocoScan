@@ -256,7 +256,7 @@ async def attempt_access(runner, ws, run_: Run) -> bool:
         run_.log.append(f"⏭ EDB-{edb.ref} : {e}")
         runner._emit(run_)
         return False
-    pv = pivot_mod.tunnels(ws, runner.jobs.list_jobs(ws))
+    pv = pivot_mod.view(ws, runner.jobs.list_jobs)
     if pv["route_tools"]:
         argv, _notes = pivot_mod.through_tunnel(ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
     tool = Tool(id=f"auto-edb-{edb.ref}", name=f"Exploit EDB-{edb.ref}", phase="exploits", cmd=shlex.join(argv))

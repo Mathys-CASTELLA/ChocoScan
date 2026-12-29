@@ -40,6 +40,8 @@ from argon2.exceptions import Argon2Error
 from argon2.low_level import Type as Argon2Type, hash_secret_raw
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
+from chocoscan.workspace import shown_name
+
 SIG1 = 0x9AA2D903
 SIG2 = 0xB54BFB67
 KDBX3_MAJOR = 3
@@ -70,13 +72,14 @@ def scan_loot(loot_dir: Path) -> list[str]:
     renommé est reconnu pareil que l'original), chemins relatifs au butin."""
     if not loot_dir.is_dir():
         return []
-    return [p.relative_to(loot_dir).as_posix() for p in sorted(loot_dir.rglob("*"))
+    return [shown_name(p.relative_to(loot_dir).as_posix()) for p in sorted(loot_dir.rglob("*"))
             if p.is_file() and not p.is_symlink() and is_kdbx(p)]
 
 
 def is_kdbx(path: Path) -> bool:
     try:
-        head = path.read_bytes()[:8]
+        with path.open("rb") as f:
+            head = f.read(8)
     except OSError:
         return False
     return len(head) == 8 and struct.unpack("<II", head) == (SIG1, SIG2)
@@ -212,12 +215,17 @@ def _composite(password: str) -> bytes:
 def _aes_kdf(seed: bytes, rounds: int, composite: bytes) -> bytes:
     if not 0 < rounds <= MAX_ROUNDS:
         raise UnsupportedDatabase("Nombre de tours AES-KDF impossible : en-tête abîmé")
-    cipher = Cipher(algorithms.AES(seed), modes.ECB())
-    enc = cipher.encryptor()
-    data = composite
-    for _ in range(rounds):
-        data = enc.update(data)
-    return hashlib.sha256(data).digest()
+    # Chiffrer des zéros en CBC enchaîne les tours tout seul (chaque bloc chiffre le précédent) : 5 fois plus
+    # rapide qu'un appel par tour.
+    zeros, out = memoryview(bytes(16 * 4096)), b""
+    for half in (composite[:16], composite[16:]):
+        enc, left = Cipher(algorithms.AES(seed), modes.CBC(half)).encryptor(), rounds
+        while left:
+            count = min(left, 4096)
+            half = enc.update(zeros[:16 * count])[-16:]
+            left -= count
+        out += half
+    return hashlib.sha256(out).digest()
 
 
 def _argon2_kdf(params: dict[str, object], composite: bytes) -> bytes:

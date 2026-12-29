@@ -75,7 +75,7 @@ def register(app: FastAPI, ctx: Context) -> None:
     def repeater_send(name: str, body: RepeaterBody):
         """Envoie la requête (refus 403 hors scope), la range dans l'historique et renvoie la réponse."""
         ws = ws_or_404(name)
-        socks = pivot_mod.active_socks(ws, jobs.list_jobs(ws))
+        socks = pivot_mod.active_socks(ws, jobs.list_jobs)
         try:
             # Pivot actif : la requête sort par le tunnel, donc une appli interne
             # (172.17.0.1, 10.0.0.x) est atteignable depuis le Repeater.
@@ -109,7 +109,7 @@ def register(app: FastAPI, ctx: Context) -> None:
     def repeater_fuzz(name: str, body: RepeaterFuzzBody):
         """Série bornée (§FUZZ§) dans le scope du workspace (mini-Intruder)."""
         ws = ws_or_404(name)
-        socks = pivot_mod.active_socks(ws, jobs.list_jobs(ws))
+        socks = pivot_mod.active_socks(ws, jobs.list_jobs)
         st = ws.load()
         if ctx.max_rate(st):
             if busy := ctx.rate_busy(ws, st):

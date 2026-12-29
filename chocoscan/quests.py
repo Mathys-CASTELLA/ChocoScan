@@ -26,16 +26,21 @@ from chocoscan.workspace import State
 
 _USER_FLAG = re.compile(r"(?i)user\.txt|local\.txt")
 _ROOT_FLAG = re.compile(r"(?i)root\.txt|proof\.txt|administrator")
+_USER_NAME = re.compile(r"(?i)\buser\b")
+_ROOT_NAME = re.compile(r"(?i)\b(?:root|admin|system)\b")
 
 
 def _flag_kind(entry) -> str:
-    """« user » ou « root » pour une entrée de flag, d'après son libellé puis sa phase."""
+    """« user » ou « root » pour une entrée de flag, d'après son nom puis sa phase ; sinon « flag ».
+
+    Un Fortress ou un Pro Lab en a beaucoup : un flag sans nom ne dit pas où on en est sur la machine.
+    """
     label = f"{entry.text} {entry.detail}"
-    if _ROOT_FLAG.search(label):
+    if _ROOT_FLAG.search(label) or _ROOT_NAME.search(entry.text):
         return "root"
-    if _USER_FLAG.search(label):
+    if _USER_FLAG.search(label) or _USER_NAME.search(entry.text):
         return "user"
-    return "root" if entry.phase == "post" else "user"
+    return "root" if entry.phase == "post" else "flag"
 
 
 def _signals(state: State, sessions: list[dict]) -> dict:
@@ -46,7 +51,7 @@ def _signals(state: State, sessions: list[dict]) -> dict:
     return {
         "shell": bool(connected) or any(e.kind in ("foothold", "privesc") for e in journal),
         "root_shell": any(e.kind == "privesc" for e in journal),
-        "user_flag": "user" in flag_kinds or (bool(flags) and "root" not in flag_kinds),
+        "user_flag": "user" in flag_kinds,
         "root_flag": "root" in flag_kinds,
         "probed": bool((state.privesc or {}).get("ts")),
         "linux": not (state.privesc or {}).get("os", "linux").startswith("win"),

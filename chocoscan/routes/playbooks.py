@@ -49,6 +49,12 @@ def register(app: FastAPI, ctx: Context) -> None:
     runner = PlaybookRunner(jobs, launch, ctx.rate_turn)
     app.state.runner = runner
 
+    def started(ws: Workspace, run_) -> dict:
+        """Le playbook tout juste lancé. Une machine interne sans tunnel ne répondra pas : dit dès le début."""
+        if note := pivot_mod.direct_note(ctx.pivot_view(ws)):
+            run_.log.append(f"⚠ {note}")
+        return run_.to_dict()
+
     # ── Recon planifiée (bug bounty) : tant que ChocoScan tourne ──────────────
     def scheduled_recons() -> list[str]:
         """Relance la Recon bug bounty des workspaces dont la dernière recon a trop vieilli."""
@@ -93,7 +99,7 @@ def register(app: FastAPI, ctx: Context) -> None:
         if pb_id not in reg.playbooks:
             raise HTTPException(404, "Playbook inconnu")
         try:
-            return runner.start(ws, reg.playbooks[pb_id], reg.tools, cred_id).to_dict()
+            return started(ws, runner.start(ws, reg.playbooks[pb_id], reg.tools, cred_id))
         except RuntimeError as e:
             raise HTTPException(409, str(e))
 
@@ -119,8 +125,8 @@ def register(app: FastAPI, ctx: Context) -> None:
         reg = load_registry()
         run_ = autopilot.new_run(ws)
         try:
-            return runner.start_task(ws, run_, lambda r: autopilot.run(runner, ws, reg, r, wait_cves,
-                                                                       build_report)).to_dict()
+            return started(ws, runner.start_task(ws, run_, lambda r: autopilot.run(
+                runner, ws, reg, r, wait_cves, build_report)))
         except RuntimeError as e:
             raise HTTPException(409, str(e))
 

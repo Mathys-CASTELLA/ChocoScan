@@ -3,12 +3,14 @@ import base64
 import gzip
 import io
 import json
+import random
 import shutil
 import sqlite3
 import struct
 import subprocess
 import sys
 import tarfile
+import time
 import zipfile
 import zlib
 from pathlib import Path
@@ -181,6 +183,78 @@ def test_hash_ntlm_au_format_de_hashcat(tmp_path, size, mode):
     assert hashes.detect(secret, "hash")[0] == mode
 
 
+def client_packet(seq: int, data: bytes = b"", flags: int = 0x18) -> bytes:
+    return ether_ip(6, CLIENT, SERVER, struct.pack(">HHIIBBHHH", 40000, 80, seq & 0xFFFFFFFF, 0, 0x50, flags, 1024, 0, 0) + data)
+
+
+def rebuilt(tmp_path, segments, first: int = 1000) -> bytes:
+    """Ce que pcap.py relit de ces segments (position, contenu), dans l'ordre d'arrivée."""
+    packets = [client_packet(first - 1, flags=2)] + [client_packet(first + at, data) for at, data in segments]
+    [conv] = pcap.read(capture(tmp_path / "s.pcap", packets)).conversations
+    assert b"".join(data for _, data in conv.turns) == conv.sent
+    return conv.sent
+
+
+WHOLE = bytes(range(33, 126)) + b"fin"                           # 96 octets
+
+
+@pytest.mark.parametrize("cuts", [
+    [(0, 30), (60, 80), (30, 70), (80, 96)],                     # trou, puis une répétition qui déborde sur la suite
+    [(0, 30), (60, 80), (30, 90), (90, 96)],                     # … ou qui la couvre en entier
+    [(0, 30), (60, 80), (60, 70), (30, 60), (80, 96)],           # deux tailles pour le même début
+    [(0, 30), (60, 70), (60, 80), (30, 60), (80, 96)],
+    [(30, 60), (0, 30), (0, 30), (20, 96)],
+])
+def test_segments_repetes_ou_en_desordre(tmp_path, cuts):
+    for first in (1000, 0xFFFFFFD0):                             # le compteur TCP repasse par zéro
+        assert rebuilt(tmp_path, [(a, WHOLE[a:b]) for a, b in cuts], first) == WHOLE
+
+
+def test_n_importe_quel_ordre_d_arrivee(tmp_path):
+    rnd = random.Random(7)
+    for _ in range(150):
+        data = rnd.randbytes(rnd.randint(20, 300))
+        cuts = sorted({0, len(data), *(rnd.randrange(len(data)) for _ in range(8))})
+        parts = list(zip(cuts, cuts[1:])) + [(a, a + rnd.randint(1, 80)) for a in (rnd.randrange(len(data)) for _ in range(4))]
+        rnd.shuffle(parts)
+        assert rebuilt(tmp_path, [(a, data[a:b]) for a, b in parts], rnd.randrange(1 << 32)) == data
+
+
+def test_un_paquet_jamais_capture_ne_perd_que_lui(tmp_path):
+    data = random.Random(8).randbytes(30_000)
+    parts = [(at, data[at:at + 10]) for at in range(0, len(data), 10)]
+    del parts[5]
+    assert rebuilt(tmp_path, parts) == data[:50] + data[60:]
+
+
+def test_syn_repete_apres_coup(tmp_path):
+    packets = [client_packet(999, flags=2), client_packet(1000, b"abc"), client_packet(999, flags=2), client_packet(1003, b"def")]
+    assert [c.sent for c in pcap.read(capture(tmp_path / "s.pcap", packets)).conversations] == [b"abcdef"]
+    again = packets + [client_packet(70_000, flags=2), client_packet(70_001, b"autre")]              # le port a resservi
+    assert [c.sent for c in pcap.read(capture(tmp_path / "s.pcap", again)).conversations] == [b"abcdef", b"autre"]
+
+
+@pytest.mark.parametrize("port, sport, told", [
+    (4444, 40000, True), (2323, 40000, True), (1433, 40000, True), (2525, 40000, True), (11000, 40000, True), (14300, 40000, True),
+    (4444, 25112, True), (23, 40000, False), (110, 40000, False),
+])
+def test_session_en_clair_selon_le_port(tmp_path, port, sport, told):
+    """Seuls FTP, Telnet, SMTP, POP3 et IMAP sont déjà lus par leur protocole, sur leur port exact."""
+    rep = scan(tmp_path, "s.pcap", capture(tmp_path / "c.pcap", talk(port, [
+        (True, b"id\n"), (False, b"uid=0(root) gid=0(root) groups=0(root)\nDB_PASSWORD=Sup3rS3cret!\n")], sport)).read_bytes())
+    assert ("Session de commandes en clair" in titles(rep)) is told
+    assert ("Sup3rS3cret!" in [s["secret"] for s in rep.secrets]) is told
+
+
+def test_beaucoup_de_requetes_sans_fin_d_en_tetes(tmp_path):
+    asked = lambda sent: [(path, headers) for path, headers, _ in pcap.requests(pcap.Conversation((CLIENT, 1), (SERVER, 80), sent))]
+    assert asked(b"GET /a HTTP/1.1\r\nGET /b HTTP/1.1\r\nHost: x\r\n\r\nGET /c HTTP/1.1\r\n\r\n") == [
+        ("/a", {}), ("/b", {"host": "x"}), ("/c", {})]
+    start = time.perf_counter()
+    assert len(asked(b"GET /a HTTP/1.1\r\n" * 60_000)) == 60_000
+    assert time.perf_counter() - start < 5
+
+
 def test_capture_coupee_ou_absurde(tmp_path):
     whole = capture(tmp_path / "w.pcap", FTP).read_bytes()
     for size in range(0, len(whole), 37):
@@ -295,6 +369,13 @@ def test_flags_encodes_et_faux_flags():
                    b"UGO{ha_ienv_synt}", flag.decode().encode("utf-16-le")):
         assert filescan.find_flags(b"debut " + hidden + b" fin") == [flag.decode()], hidden
     assert filescan.find_flags(rb"\rm{texte droit} .form{color: red} storm{abc}") == []
+
+
+def test_flag_au_nom_d_un_labo():
+    flag = b"DANTE{ch0c0_un!}"
+    for hidden in (flag, base64.b64encode(flag), flag.hex().encode(), flag.decode().encode("utf-16-le")):
+        assert filescan.find_flags(b"debut " + hidden + b" fin") == [flag.decode()], hidden
+    assert filescan.find_flags(rb"\LARGE{Titre_1} $ENV{HOME_1x} ENV{ID_1}==\"x\" LI{color:red_1} GUID{abcdef}") == []
 
 
 def test_mauvaise_extension_et_sequence_de_terminal(tmp_path, capsys):

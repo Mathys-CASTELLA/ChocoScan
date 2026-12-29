@@ -859,6 +859,8 @@ cibles à part, regroupées par réseau dans la vue d'ensemble.
 
 - **Tunnel** : choisis le tunnel monté (son état est réellement testé), puis coche le routage. Scans,
   Repeater et vérification des CVE passent alors par lui, avec proxychains pour un proxy SOCKS.
+  Une machine interne (« Atteinte en passant par » une autre cible) sort d'elle-même par le tunnel de cette
+  cible, de proche en proche, et ChocoScan prévient quand aucun n'est debout.
 - **Réseau interne vu depuis la cible** : des commandes de lecture partent dans le shell, et ChocoScan
   en tire les sous-réseaux, les voisins, les ports en écoute et les prochaines cibles.
 
@@ -915,9 +917,10 @@ tire les pistes. Tu peux aussi coller une sortie à la main.
 **📦 Hub de transfert de fichiers** : dépose tes outils, sers-les en HTTP ou en SMB, puis copie la
 commande de téléchargement adaptée à la cible ou envoie-la dans le shell actif.
 
-**Flags** : un flag lu dans un shell (`cat user.txt`, `type root.txt`, `HTB{…}`) va tout seul dans le journal, une
-seule fois. Si rien ne prouve que c'en est un (un MD5 affiché par `cat`, par exemple), ChocoScan pose la question et
-**🏁 Enregistrer le flag** l'ajoute.
+**Flags** : un flag lu dans un shell (`cat user.txt`, `type root.txt`, `HTB{…}`, ou le nom d'un Pro Lab ou d'un
+Fortress comme `DANTE{…}`) va tout seul dans le journal, une seule fois. Si rien ne prouve que c'en est un (un MD5
+affiché par `cat`, par exemple), ChocoScan pose la question et **🏁 Enregistrer le flag** l'ajoute. Un flag qui
+n'est ni user.txt ni root.txt ne valide aucune étape : l'énumération continue.
 
 **Secrets de l'environnement** (onglet Accès initial) aide à ramasser les secrets une fois le shell obtenu, sans tout
 taper à la main. Les commandes ne font que lire, et rien n'est envoyé dehors :
@@ -929,17 +932,19 @@ taper à la main. Les commandes ne font que lire, et rien n'est envoyé dehors :
    dans les Identifiants.
 
 Sont reconnus : clés d'API, jetons GitHub et JWT, clés AWS, URI avec identifiants, clés privées, et les affectations
-`NOM=valeur` ou clés JSON dont le nom parle. Un nom qui finit par `password` ou `pwd` donne un **mot de passe**
-réutilisable, avec le compte lu dans le `…_USER` (`_USERNAME`, `_LOGIN`) du même préfixe s'il n'y en a qu'un. Un champ
-`encrypted…` d'un profil Firefox n'est décodé que s'il redonne du texte lisible.
+`NOM=valeur` ou clés JSON dont le nom parle. Un nom qui finit par `password`, `passwd` ou `pwd` donne un **mot de
+passe** réutilisable, avec le compte lu dans le `…_USER` (`_USERNAME`, `_LOGIN`) du même préfixe s'il n'y en a qu'un. Un
+champ `encrypted…` d'un profil Firefox n'est décodé que s'il redonne du texte lisible, et un bout de code
+(`os.environ[…]`, `$_POST[…]`) n'est pas pris pour une valeur.
 
 Sont aussi lus, avec leur login quand il est là : les mots de passe d'un fichier PHP (`define`,
-`'password' =>`), d'un `Unattend.xml` (base64 décodé), d'une URL, et ceux passés en ligne de commande
-(`sshpass`, `mysql -p`, `curl -u`, `net user … /add`, `ConvertTo-SecureString`). Une commande dédiée
-affiche en clair le SSID et le mot de passe de chaque **profil Wi-Fi mémorisé** sur un host Windows déjà
-compromis (`netsh wlan show profile … key=clear`, droits admin requis) : fiable en anglais seulement
-(netsh traduit ses libellés selon la langue de Windows). Côté Windows, la sortie de
-`whoami /all` signale les groupes sensibles (Backup Operators, Server Operators, DnsAdmins, AD Recycle Bin…).
+`'password' =>`), d'un `Unattend.xml` (base64 décodé), d'une URL ou d'un formulaire (`user=bob&password=…`), d'un
+script PowerShell (`ConvertTo-SecureString`, avec le compte du `PSCredential`), d'un `web.config`, d'un `.netrc` ou
+d'un `.pgpass`, et ceux qu'un historique ou une liste de processus montre en ligne de commande (`sshpass`, `mysql -p`,
+`curl -u`, `net use`, `net user … /add`, `smbclient -U user%…`, `ldapsearch -w`, `PGPASSWORD=…`, `echo … | sudo -S`).
+Une commande dédiée affiche en clair le SSID et le mot de passe de chaque **profil Wi-Fi mémorisé** sur un host Windows
+déjà compromis (`netsh wlan show profile … key=clear`, droits admin requis) : fiable en anglais seulement (netsh traduit
+ses libellés selon la langue de Windows). Côté Windows, la sortie de `whoami /all` signale les groupes sensibles (Backup Operators, Server Operators, DnsAdmins, AD Recycle Bin…).
 
 La même analyse reconnaît aussi :
 
@@ -1563,7 +1568,7 @@ chocoscan/
 
 ```bash
 pip install -e '.[dev]'
-pytest                    # plus de 1 700 tests (aussi lancés sous Windows par GitHub Actions)
+pytest                    # plus de 2 000 tests (aussi lancés sous Windows par GitHub Actions)
 ```
 
 **Un bug d'interface ne passe plus inaperçu.** Une erreur JavaScript non rattrapée (bouton qui

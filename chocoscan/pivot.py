@@ -37,6 +37,8 @@ import re
 import socket
 from pathlib import Path
 
+from chocoscan.mission import way_in
+
 # Outils de l'onglet Pivot qui montent un tunnel (tools.yaml, phase « pivot »).
 # `socks` : l'outil expose un proxy SOCKS local. `tun` : il monte une interface
 # (ligolo, sshuttle) et les autres outils sortent alors sans proxychains.
@@ -131,6 +133,7 @@ def tunnels(ws, jobs) -> dict:
         alive = bool(running and port and socks_alive(port))
         out.append({
             "id": jid,
+            "workspace": ws.name,
             "tool": job.get("tool", ""),
             "label": spec["label"],
             "kind": spec["kind"],
@@ -168,10 +171,43 @@ def tunnels(ws, jobs) -> dict:
     }
 
 
-def active_socks(ws, jobs) -> dict | None:
+def view(ws, list_jobs) -> dict:
+    """Par où sortent les outils lancés sur cette cible : `tunnels()`, plus `via` et `owner`.
+
+    Une machine interne (`via` : la cible par laquelle on l'atteint) qui n'a pas de tunnel à elle sort
+    par celui de cette machine, ou de la suivante sur le chemin : `owner` dit à quelle cible il est.
+    En direct elle ne répondrait pas, donc le routage y est actif sauf s'il a été décoché.
+    `list_jobs` donne les jobs d'une cible.
+    """
+    own = tunnels(ws, list_jobs(ws))
+    path = way_in(ws)
+    out = {**own, "via": path[0].name if path else "", "owner": ws.name if own["up"] else ""}
+    if own["up"] or not path:
+        return out
+    routed = not load_meta(ws)["direct"]
+    for parent in path:
+        theirs = tunnels(parent, list_jobs(parent))
+        if theirs["up"]:
+            return {**out, "owner": parent.name, "tunnels": own["tunnels"] + theirs["tunnels"],
+                    **{k: theirs[k] for k in ("active", "up", "kind", "socks")}, "route_requested": routed,
+                    "route_tools": bool(routed and (theirs["socks"] or theirs["kind"] == "tun"))}
+    return {**out, "route_requested": routed}
+
+
+def active_socks(ws, list_jobs) -> dict | None:
     """`{host, port}` du SOCKS à utiliser maintenant, ou None (pas de tunnel SOCKS debout)."""
-    view = tunnels(ws, jobs)
-    return view["socks"] if view["route_tools"] else None
+    now = view(ws, list_jobs)
+    return now["socks"] if now["route_tools"] else None
+
+
+def direct_note(pv: dict) -> str:
+    """À dire quand un outil part en direct alors qu'il devrait passer par un tunnel (vide sinon)."""
+    if pv["route_tools"] or not pv["route_requested"]:
+        return ""
+    if pv["via"]:
+        return (f"Cette machine s'atteint en passant par « {pv['via']} », mais aucun tunnel n'y est debout : "
+                "les outils partent en direct.")
+    return "Le routage est coché dans l'onglet Pivot, mais aucun tunnel n'est debout : les outils partent en direct."
 
 
 # ── Mémoire du workspace (pivot.json) ─────────────────────────────────────────
@@ -194,6 +230,7 @@ def load_meta(ws) -> dict:
         "shells": {str(k): str(v)[:60] for k, v in dicts["shells"].items()},
         "active": str(data.get("active") or ""),
         "route_tools": bool(data.get("route_tools")),
+        "direct": bool(data.get("direct")),           # routage décoché exprès sur une machine interne
         "subnets": [s for s in (data.get("subnets") or []) if isinstance(s, str)][:50],
         "map": data.get("map") if isinstance(data.get("map"), dict) else {},
     }
@@ -220,7 +257,7 @@ def set_active(ws, jobs, job_id: str) -> dict:
 
 def set_route_tools(ws, jobs, on: bool) -> dict:
     """Active (ou coupe) le routage des autres outils à travers le tunnel."""
-    save_meta(ws, {**load_meta(ws), "route_tools": bool(on)})
+    save_meta(ws, {**load_meta(ws), "route_tools": bool(on), "direct": not on})
     return tunnels(ws, jobs)
 
 
@@ -385,7 +422,7 @@ _RE_INET = re.compile(rf"\binet\s+({_IP})(?:/(\d{{1,2}})|\s+netmask\s+({_IP}))",
 _RE_WIN_IP = re.compile(rf"IP(?:v4)?[^:\n]{{0,80}}:\s*({_IP})[^\n]*(?:\r?\n[^\n]*?(?:Mask|masque)[^:\n]*:\s*({_IP}))?", re.I)
 _RE_ROUTE = re.compile(rf"^({_IP}/\d{{1,2}}|default)\s+(?:via\s+({_IP})\s+)?dev\s+(\S+)", re.M)
 _RE_WIN_ROUTE = re.compile(rf"^{_SP}*({_IP}){_SP}+({_IP}){_SP}+(?:({_IP})|On-link){_SP}+({_IP})", re.M)
-_RE_NEIGH = re.compile(rf"^({_IP})\s+dev\s+(\S+).*?(?:lladdr\s+([0-9a-f:]{{17}}))?\s*(\w+)?\s*$", re.M | re.I)
+_RE_NEIGH = re.compile(rf"^({_IP}){_SP}+dev{_SP}+(\S+)(?:.*?{_SP}lladdr{_SP}+([0-9a-f:]{{17}}))?", re.M | re.I)
 _RE_ARP = re.compile(rf"\(?({_IP})\)?\s+at\s+([0-9a-f:]{{17}})", re.I)
 _RE_ARP_WIN = re.compile(rf"^{_SP}*({_IP}){_SP}+([0-9a-f]{{2}}(?:-[0-9a-f]{{2}}){{5}}){_SP}+(\w+)", re.M | re.I)
 _RE_SS_LISTEN = re.compile(r"^(tcp|udp)\s+\S*LISTEN\S*\s+\S+\s+\S+\s+(\S+):(\d{1,5})", re.M | re.I)
@@ -524,7 +561,7 @@ def parse_network(text: str, reachable: list[str] | None = None) -> dict:
     neighbors: dict[str, dict] = {}
     # Une entrée FAILED / INCOMPLETE n'est pas une machine vivante : l'ARP a échoué.
     live_lines = "\n".join(l for l in text.splitlines() if not _DEAD_NEIGH.search(l))
-    for ip, iface, mac, _state in _RE_NEIGH.findall(live_lines):
+    for ip, iface, mac in _RE_NEIGH.findall(live_lines):
         ip = _valid_ip(ip)
         if ip:
             neighbors[ip] = {"ip": ip, "iface": iface, "mac": (mac or "").lower(), "source": "arp"}

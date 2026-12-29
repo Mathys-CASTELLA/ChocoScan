@@ -152,7 +152,8 @@ function renderDashboard(d) {
 function flagsPanel() {
   const flags = (S.state.journal || []).filter((e) => e.kind === "flag");
   const addFlag = async () => {
-    const label = prompt("Nom du flag (ex : user.txt ou root.txt)", flags.length ? "root.txt" : "user.txt");
+    const next = ["user.txt", "root.txt"].find((n) => !flags.some((f) => f.text === n)) || `Flag ${flags.length + 1}`;
+    const label = prompt("Nom du flag (ex : user.txt ou root.txt)", next);
     if (!label) return;
     const val = prompt("Valeur du flag", "");
     if (val === null) return;
@@ -173,5 +174,5 @@ function flagsPanel() {
       ? h("div", { class: "row left" }, flags.map((f) => h("span", { class: "badge", title: f.detail || f.text },
           `${f.text}${f.detail ? " · " + f.detail.slice(0, 18) + (f.detail.length > 18 ? "…" : "") : ""}`,
           f.detail ? h("button", { class: "ghost small", onclick: () => copy(f.detail), title: "Copier le flag" }, "⧉") : null)))
-      : h("p", { class: "muted small" }, "Aucun flag enregistré. Les flags lus dans un shell (user.txt, root.txt, HTB{…}) se notent tout seuls."));
+      : h("p", { class: "muted small" }, "Aucun flag enregistré. Les flags lus dans un shell (user.txt, root.txt, HTB{…}, DANTE{…}) se notent tout seuls."));
 }

@@ -223,6 +223,8 @@ def register(app: FastAPI, ctx: Context) -> None:
             if pv["route_tools"]:
                 argv, pivot_notes = pivot_mod.through_tunnel(
                     ws, argv, pv["socks"], kind=pv["kind"], which=shutil.which)
+            elif note := pivot_mod.direct_note(pv):
+                pivot_notes = [note]
         if req.preview:
             parts = explain.explain(tool, values, options, mode, st.header, rate)
             if argv and "proxychains" in argv[0]:

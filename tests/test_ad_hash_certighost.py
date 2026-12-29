@@ -1,8 +1,10 @@
 """Active Directory : secretsdump par hash (DCSync), le hash NT de certipy auth gardé tout seul, alerte Certighost."""
+import json
 from pathlib import Path
 
 import pytest
 
+from chocoscan import kev
 from chocoscan.parsers import get_parser
 from chocoscan.registry import build_argv, load_registry
 from chocoscan.workspace import State
@@ -97,12 +99,21 @@ def certighost(res):
 def test_certighost_signale_des_qu_une_ac_existe():
     res = get_parser("certipy")(Path("/tmp/job"), CERTIPY, st())
     f = certighost(res)
-    assert f and f.confidence == "à vérifier" and f.severity == "high" and f.kev
+    assert f and f.confidence == "à vérifier" and f.severity == "high"
     assert "Certighost" in f.title and f.host == DC
     assert "certipy" in f.detail.lower() and "chase" in f.detail.lower()
     # une seule alerte, même avec plusieurs AC
     res2 = get_parser("certipy")(Path("/tmp/job"), CERTIPY + CERTIPY.replace("corp-DC01-CA", "corp-DC02-CA"), st())
     assert len([f for f in res2.findings if "CVE-2026-54121" in f.cve]) == 1
+
+
+def test_certighost_marquee_exploitee_seulement_si_la_cisa_le_dit():
+    """Le rapport écrit « exploitée (CISA KEV) » : fin 2026, le catalogue ne contient pas cette CVE."""
+    assert not certighost(get_parser("certipy")(Path("/tmp/job"), CERTIPY, st())).kev
+    kev.cache_file().parent.mkdir(parents=True, exist_ok=True)
+    kev.cache_file().write_text(json.dumps({"fetched": 0, "entries": [
+        {"cve": "CVE-2026-54121", "vendor": "Microsoft", "product": "Windows", "name": "AD CS", "added": "2027-01-04"}]}))
+    assert certighost(get_parser("certipy")(Path("/tmp/job"), CERTIPY, st())).kev
 
 
 def test_pas_de_certighost_sans_ac():

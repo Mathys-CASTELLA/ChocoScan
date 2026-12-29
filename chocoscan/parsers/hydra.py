@@ -12,7 +12,7 @@ from chocoscan.hashes import new_cred
 from chocoscan.parsers import ParseResult
 from chocoscan.workspace import Finding
 
-HIT = re.compile(r"^\[(\d+)\]\[([\w-]+)\]\s+host:[ \t]*(\S+)(?:[ \t]+login:[ \t]*(\S*))?(?:[ \t]+password:[ \t]*(.*?))?[ \t\r]*$", re.M)
+HIT = re.compile(r"^\[(\d+)\]\[([\w-]+)\]\s+host:[ \t]*(\S+)(?:[ \t]+login:[ \t]*(\S*))?(?:[ \t]+password:(.*)|[ \t\r]*)$", re.M)
 # « [!] The server 10.10.10.5 does not require password. » : hydra s'arrête en erreur, c'est pourtant une trouvaille
 OPEN = re.compile(r"^\[!\] The server (\S+) does not require password", re.M)
 ANONYMOUS = {"", "anonymous", "ftp"}           # tout le monde entre avec : rien à réutiliser ailleurs
@@ -26,7 +26,7 @@ def parse(base: Path, console: str, state) -> ParseResult:
         _port, service, host, user, password = m.groups()
         if user is None and password is None:
             continue
-        user, password = user or "", password or ""
+        user, password = user or "", (password or "").strip(" \t\r")
         key = (service, host, user, password)
         if key in seen:
             continue

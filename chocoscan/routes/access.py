@@ -215,7 +215,7 @@ def register(app: FastAPI, ctx: Context) -> None:
         jamais par nom : un doublon renommé par un deuxième rapatriement, key4-2.db, est reconnu
         pareil que l'original). Le chemin absolu sert à préremplir le cassage par wordlist
         (même convention que /loot : ce champ attend un chemin, pas un nom)."""
-        d = loot_mod.loot_dir(ws_or_404(name))
+        d = loot_mod.readable_dir(ws_or_404(name))
         groups = nsscrypt.scan_loot(d)
         return {"files": {kind: [{"name": n, "path": str(d / n)} for n in names] for kind, names in groups.items()}}
 
@@ -261,7 +261,7 @@ def register(app: FastAPI, ctx: Context) -> None:
     @app.get("/api/workspaces/{name}/keepass/files", dependencies=[api])
     def keepass_files(name: str):
         """Fichiers du butin reconnus comme une base KeePass (.kdbx, par contenu)."""
-        d = loot_mod.loot_dir(ws_or_404(name))
+        d = loot_mod.readable_dir(ws_or_404(name))
         return {"files": [{"name": n, "path": str(d / n)} for n in kdbx.scan_loot(d)]}
 
     @app.post("/api/workspaces/{name}/keepass/open", dependencies=[api])
@@ -303,7 +303,7 @@ def register(app: FastAPI, ctx: Context) -> None:
     @app.get("/api/workspaces/{name}/chrome/files", dependencies=[api])
     def chrome_files(name: str):
         """Fichiers du butin reconnus comme un « Login Data » Chrome/Chromium (par contenu)."""
-        d = loot_mod.loot_dir(ws_or_404(name))
+        d = loot_mod.readable_dir(ws_or_404(name))
         return {"files": [{"name": n, "path": str(d / n)} for n in chromedecrypt.scan_loot(d)]}
 
     @app.post("/api/workspaces/{name}/chrome/decrypt", dependencies=[api])

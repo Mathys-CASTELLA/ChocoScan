@@ -16,7 +16,7 @@ from chocoscan.workspace import HostName
 
 # Lignes d'enregistrement : « nom.  TTL  IN  TYPE  valeur »
 RECORD_RE = re.compile(
-    r"^(?P<name>[A-Za-z0-9._-]+)\.?\s+(?:\d+\s+)?IN\s+(?P<type>A|AAAA|CNAME|NS|PTR|MX|SRV|SOA)\s+(?P<value>.+?)\s*$",
+    r"^(?P<name>[A-Za-z0-9._-]+)\.?\s+(?:\d+\s+)?IN\s+(?P<type>A|AAAA|CNAME|NS|PTR|MX|SRV|SOA)\s+(?P<value>\S.*)$",
     re.M,
 )
 # Un nom de lab plausible : au moins deux étiquettes, pas une IP, pas .in-addr.arpa

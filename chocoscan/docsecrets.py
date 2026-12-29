@@ -35,7 +35,7 @@ _WORD_PARTS = re.compile(r"^(?:word/(?:document|header\d*|footer\d*)|ppt/slides/
 _SHEET = re.compile(r"^xl/worksheets/sheet\d+\.xml$")
 _USER_HEAD = re.compile(r"(?i)^(?:user ?name|user|login|account|utilisateur|identifiant)s?$")
 _PASS_HEAD = re.compile(r"(?i)^(?:(?:default|temporary|initial) )?(?:password|passwd|pass|pwd|mot de passe)s?$")
-_SENTENCE = re.compile(r"(?i)\b(?:pass(?:word|code)[ \t]+(?:is|set to)|mot de passe[ \t]+est)\b[ \t]*:?[ \t]*[\"']?([^\s\"'<>]{6,64})")
+_SENTENCE = re.compile(r"(?i)\b(?:pass(?:word|code)[ \t]+(?:is|set to)|mot de passe[ \t]+est)\b[ \t]*(?::[ \t]*)?[\"']?([^\s\"'<>]{6,64})")
 
 
 def hostnames(text: str, domain: str = "") -> set[str]:
@@ -190,8 +190,10 @@ def scan_text(text: str) -> list[tuple[str, str, str]]:
             # sans login apparié, l'identifiant d'une ligne « Password: x » est le nom du champ
             user = "" if re.fullmatch(r"(?i)[\w.\-]*(?:password|passwd|pass|pwd)", c["user"]) else c["user"]
             add(user, c["secret"], c["kind"])
-    for secret in _sentence_passwords(text):
-        add(postexploit._paired_user(text, "password"), secret)
+    sentences = list(_sentence_passwords(text))
+    user = postexploit.login_finder(text)("password") if sentences else ""
+    for secret in sentences:
+        add(user, secret)
     return out
 
 

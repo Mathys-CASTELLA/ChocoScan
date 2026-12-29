@@ -250,7 +250,7 @@ KINDS = (
     Kind("users", "comptes (NetExec, rpcclient, kerbrute, enum4linux-ng)", "ad",
          _has(r"VALID USERNAME:|^user:\[[^\]\n]+\]\s+rid:\[|\(SidTypeUser\)|-Username-|^['\"]?\d+['\"]?:[^\S\n]*\n\s+username:"), binary="nxc"),
     Kind("logins", "NetExec", "access",
-         _has(r"^[^\S\n]*(?:SMB|WINRM|LDAPS?|MSSQL|RDP|SSH|FTP|WMI)[^\S\n]+\S+[^\S\n]+\d+[^\S\n]+.*?\[[+-]\] [^:\n\[]*:"), binary="nxc"),
+         _has(r"^[^\S\n]*(?:SMB|WINRM|LDAPS?|MSSQL|RDP|SSH|FTP|WMI)[^\S\n]+\S+[^\S\n]+\d+[^\S\n].*?\[[+-]\] [^:\n\[]*:"), binary="nxc"),
     Kind("hashes", "hashes Kerberos (impacket)", "ad", _has(_KRB), binary="impacket-GetUserSPNs"),
     Kind("secretsdump", "secretsdump", "ad", _has(r"^(?:[^\\\s:]+\\)?[^:\s]+:\d+:[0-9a-fA-F]{32}:[0-9a-fA-F]{32}:::"),
          binary="impacket-secretsdump"),

@@ -337,7 +337,7 @@ def _legacy_master_key(db: dict[bytes, bytes], password: bytes) -> bytes:
     # SEQUENCE(9 INTEGER, format RSA) : le champ « privateExponent » (index 3) EST la vraie clé.
     key_node = parse_der(pr_key_bytes)[3]
     n = key_node.int_value()
-    return n.to_bytes(max((n.bit_length() + 7) // 8, 1), "big")
+    return n.to_bytes(max((n.bit_length() + 7) // 8, 24), "big")      # le nombre a perdu les zéros de tête de la clé 3DES
 
 
 # ── Reconnaissance des fichiers (par contenu, jamais par nom) ────────────────────────────────
@@ -359,11 +359,11 @@ def classify(path: Path) -> str | None:
         try:
             conn = sqlite3.connect(str(path))
             try:
-                tables = {r[0].lower() for r in conn.execute(
+                tables = {str(r[0]).lower() for r in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type = 'table'")}
             finally:
                 conn.close()
-        except sqlite3.DatabaseError:
+        except (sqlite3.Error, UnicodeError):       # UnicodeError : le message de SQLite cite des octets abîmés
             return None
         if {"metadata", "nssprivate"} <= tables:
             return "key4"

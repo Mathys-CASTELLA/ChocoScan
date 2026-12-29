@@ -62,6 +62,27 @@ def test_ligne_principale_progresse_avec_le_parcours():
     assert "à toi" in r["current"]
 
 
+def test_un_flag_sans_nom_ne_dit_pas_ou_on_en_est():
+    """Fortress, Pro Lab : plusieurs flags avant le premier shell. L'énumération continue."""
+    s = st(services=[Service("10.10.10.5", 80, name="http")], urls=["http://10.10.10.5"])
+    before = quests.build(s, [])
+    assert any(q["cat"] == "enum" for q in before["quests"])
+    for i in range(3):
+        s.journal.append(Entry(id=str(i), ts=i, kind="flag", text="Flag CTF", detail=f"LABO{{ch0c0_{i}}}", phase="access"))
+        r = quests.build(s, [])
+        assert r["main_done"] == 0 and [q["id"] for q in r["quests"]] == [q["id"] for q in before["quests"]]
+
+
+@pytest.mark.parametrize("text, phase, done", [
+    ("user.txt", "access", {"user"}), ("user", "access", {"user"}), ("user (local.txt)", "access", {"user"}),
+    ("root.txt", "post", {"root"}), ("root", "", {"root"}), ("root (flag.txt)", "post", {"root"}), ("Flag de l'admin", "", {"root"}),
+    ("Flag CTF", "access", set()), ("Flag 3/11", "", set()),
+])
+def test_un_flag_nomme_valide_son_etape(text, phase, done):
+    s = st(journal=[Entry(id="1", ts=1, kind="flag", text=text, detail="HTB{root-user}", phase=phase)])
+    assert {q["cat"] for q in quests.build(s, [])["quests"] if q["cat"] in ("user", "root") and q["status"] == "done"} == done
+
+
 def test_chaque_piste_a_sa_commande():
     r = quests.build(probed(), [{"connected": True}])
     cmd = {q["title"]: q["command"] for q in r["quests"]}

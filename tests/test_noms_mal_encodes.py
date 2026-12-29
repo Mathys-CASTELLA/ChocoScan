@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 from chocoscan import sessions
 from chocoscan.server import create_app
 from chocoscan.workspace import Workspace
+from chrome_fixtures import build_login_data, encrypt_v10
+from kdbx_fixtures import build_kdbx4
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="noms de fichiers en octets libres : Linux seulement")
 
@@ -66,9 +68,25 @@ def test_firefox_profile_in_such_a_folder_is_decrypted(client):
         drop(Workspace("box").dir / "loot", b"Andr\xe9/" + name.encode(), zlib.decompress(base64.b85decode(packed)))
     found = client.get("/api/workspaces/box/firefox/profiles", headers=H).json()["files"]
     body = {"key": found["key4"][0]["name"], "logins": found["logins_json"][0]["name"], "password": ""}
-    assert body["key"] == "André/key4.db"
+    assert body["key"] == "André/key4.db" and Path(found["key4"][0]["path"]).is_file()
     r = client.post("/api/workspaces/box/firefox/decrypt", headers=H, json=body)
     assert r.status_code == 200 and r.json()["added"] >= 1
+
+
+def test_password_stores_with_such_a_name_are_found_and_opened(client, tmp_path):
+    loot = Workspace("box").dir / "loot"
+    build_kdbx4(tmp_path / "k", "secret", [{"title": "t", "user": "bob", "password": "pw", "url": ""}], kdf="aes")
+    build_login_data(tmp_path / "c", [("https://a.htb", "eve", encrypt_v10(b"p4ss"))])
+    drop(loot, b"cl\xe9s/coffre\xe9.kdbx", (tmp_path / "k").read_bytes())
+    drop(loot, b"Andr\xe9/Login Data", (tmp_path / "c").read_bytes())
+    for store, action, body, name in (("keepass", "open", {"password": "secret"}, "clés/coffreé.kdbx"),
+                                      ("chrome", "decrypt", {}, "André/Login Data")):
+        r = client.get(f"/api/workspaces/box/{store}/files", headers=H)
+        assert r.status_code == 200, r.text
+        [found] = r.json()["files"]
+        assert found["name"] == name and Path(found["path"]).is_file()      # « Casser » reçoit ce chemin
+        opened = client.post(f"/api/workspaces/box/{store}/{action}", headers=H, json={"file": name, **body})
+        assert opened.status_code == 200 and opened.json()["added"] == 1
 
 
 def test_session_backup_keeps_it():

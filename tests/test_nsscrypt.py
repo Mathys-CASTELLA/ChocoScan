@@ -229,6 +229,14 @@ def test_decrypt_profile_key3_signons_sqlite(tmp_path):
     assert out == [{"hostname": "https://vieux.htb", "user": "legacy", "password": "ancien-mdp"}]
 
 
+def test_cle_key3_qui_commence_par_un_octet_nul(tmp_path):
+    """La clé est rangée comme un nombre : une fois sur 256, son premier octet est 0 et le nombre l'oublie."""
+    key3, signons = tmp_path / "key3.db", tmp_path / "signons.sqlite"
+    master = build_key3_db(key3, master_key=b"\0\0" + bytes(range(1, 23)))
+    build_signons_sqlite(signons, master, [("https://vieux.htb", "legacy", "ancien-mdp")])
+    assert nsscrypt.decrypt_profile(key3, signons, "")[0]["password"] == "ancien-mdp"
+
+
 def test_decrypt_profile_key3_with_primary_password(tmp_path):
     key3 = tmp_path / "key3.db"
     signons = tmp_path / "signons.sqlite"
@@ -297,3 +305,11 @@ def test_crack_wordlist_key3(tmp_path):
     wordlist = tmp_path / "wl.txt"
     wordlist.write_text("azerty\nvieux-mdp\n")
     assert nsscrypt.crack_wordlist(key3, wordlist) == "vieux-mdp"
+
+
+def test_schema_illisible(tmp_path):
+    """Le message d'erreur de SQLite reprend les octets abîmés, et Python échoue à le décoder."""
+    signons = tmp_path / "signons.sqlite"
+    build_signons_sqlite(signons, bytes(24), [])
+    signons.write_bytes(signons.read_bytes().replace(b"CREATE TABLE moz_logins", b"CREATE \xffABLE moz_logins"))
+    assert nsscrypt.classify(signons) is None

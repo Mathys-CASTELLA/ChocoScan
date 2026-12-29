@@ -131,6 +131,28 @@ def test_flag_certain_ou_a_confirmer(text, flag, expected):
     assert postexploit.flag_source(text, flag) == expected
 
 
+@pytest.mark.parametrize("flag", [
+    "DANTE{ch0c0_un!}", "JET{Ch0co@deux_&_demi}", "AKERVA{choco_Trois}", "POO{ch0c0-4}", "LABO2{ch0c0_c1nq?}", "picoCTF{choco_six}",
+])
+def test_flag_au_nom_d_un_labo(flag):
+    """Un Pro Lab ou un Fortress met son propre nom devant l'accolade."""
+    for out in (f"bob@box:~$ cat flag.txt\n{flag}\nbob@box:~$ ", f"$ cat flag.txt\n{flag}[bob@box ~]$ ",
+                f"$ cat flag.txt\n{flag}bob@box:~$ ", f"Bravo : {flag}.\n", f"<p>{flag}</p>\n"):
+        assert postexploit.detect_flags(out) == [{"flag": flag, "kind": "flag"}]
+        assert postexploit.flag_source(out, flag) == ("Flag CTF", False)
+    assert postexploit.flag_source(f"# cat /root/flag.txt\n{flag}\n", flag) == ("root (flag.txt)", True)
+
+
+@pytest.mark.parametrize("line", [
+    'ENV{ID_MODEL_1}=="disque", ATTRS{idVendor}=="0bda", ENV{x_1}+="y", ATTR{size_2}!="0"',            # règle udev
+    "my $home = $ENV{HOME_dir_1}; print %SIG{INT_1};", r"\LARGE{Titre_du_doc} \LARGE{Titre_1}", "LI{color:red_1}",
+    "cp FILE{1,2,3}.txt /tmp", "KEY{{VALUE_1}}", "ENV{HOME}", "SELECT{colonne}", "Config{ident_1}",
+    "URL{http://a_1}", "@BOOK{knuth_84, title={Art}}",
+])
+def test_du_code_n_est_pas_un_flag_de_labo(line):
+    assert postexploit.detect_flags(f"$ cat fichier\n{line}\n") == []
+
+
 def run_shell(ws, tool_id, *lines):
     """Lance un faux shell qui affiche ces lignes, et rend les événements publiés."""
     jm, events = JobManager(), []
