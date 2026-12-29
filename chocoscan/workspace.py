@@ -589,9 +589,14 @@ class Workspace:
                 "items": {k: v[:limit] for k, v in found["items"].items()}}
 
     def save(self, state: State) -> None:
+        text = json.dumps(state.to_dict(), indent=2, ensure_ascii=False)
         tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
-        filecache.swap(tmp, self.state_file)
+        tmp.write_text(text, encoding="utf-8")
+        try:
+            filecache.swap(tmp, self.state_file)
+        except PermissionError:          # Windows : un autre fil lit la fiche ; on écrit en place plutôt que perdre le job
+            tmp.unlink(missing_ok=True)
+            self.state_file.write_text(text, encoding="utf-8")
         # users.txt toujours à jour : prêt pour AS-REP roasting, kerbrute, sprays…
         names = all_users(state)
         if names or self.users_file.exists():

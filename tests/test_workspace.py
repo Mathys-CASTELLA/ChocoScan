@@ -86,6 +86,7 @@ def test_windows_refuse_un_instant_de_remplacer_la_fiche(monkeypatch):
     assert len(refus) == 3 and ws.load().notes == "gardée"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows ne remplace pas un fichier ouvert : garantie propre à Linux")
 def test_lire_la_fiche_pendant_qu_un_job_l_ecrit():
     ws = Workspace("box")
     ws.create("10.10.10.3")
@@ -164,3 +165,16 @@ def test_read_text_relit_apres_un_refus_sous_windows(monkeypatch, tmp_path):
         return vrai_read(self, *a, **k)
     monkeypatch.setattr(type(f), "read_text", parfois_occupe)
     assert filecache.read_text(f) == "contenu" and essais["n"] == 3
+
+
+def test_sauver_la_fiche_ne_perd_rien_si_le_remplacement_est_refuse(monkeypatch):
+    """Windows peut refuser de remplacer la fiche qu'un autre fil lit : on l'écrit alors en place plutôt que de perdre le job."""
+    ws = Workspace("box")
+    ws.create("10.10.10.3")
+
+    def refuse(tmp, path):
+        raise PermissionError(13, "Accès refusé")
+    monkeypatch.setattr(filecache, "swap", refuse)
+    ws.update(lambda st: setattr(st, "notes", "gardée malgré le refus"))
+    assert ws.load().notes == "gardée malgré le refus"
+    assert not ws.state_file.with_suffix(".tmp").exists()      # le fichier temporaire ne traîne pas
