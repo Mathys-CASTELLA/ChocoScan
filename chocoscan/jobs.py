@@ -23,8 +23,8 @@ from pathlib import Path
 from chocoscan import adpaths, cloud, cves, hashes, journal, logins, osint, proofs, shells, wifi
 from chocoscan.parsers import get_parser
 from chocoscan.registry import Tool, extra_path
-from chocoscan.workspace import (Workspace, host_in_scope, merge_hostnames, merge_results, merge_subdomains, merge_users,
-                                 merge_webapps)
+from chocoscan.workspace import (DISK_FULL, Workspace, disk_full, host_in_scope, merge_hostnames, merge_results,
+                                 merge_subdomains, merge_users, merge_webapps)
 
 JOB_ID_RE = re.compile(r"^[\w.-]{1,120}$")      # « 20261214-0758-nmap-quick-ab12 » : jamais de « / »
 # Outils qui ne s'arrêtent pas tout seuls : leurs résultats sont lus pendant qu'ils tournent
@@ -236,6 +236,8 @@ class JobManager:
         master_fd: int | None = None
         slave_fd: int | None = None
         closed = Path((tool.cmd.split() or [""])[0]).stem in READS_STDIN_TARGETS
+        self._save_meta(ws, job)                  # disque plein : on le sait avant de lancer l'outil
+        self.jobs[job.id] = job
         try:
             if want_pty:
                 import fcntl as _fcntl
@@ -274,28 +276,20 @@ class JobManager:
                     cwd=ws.jobs_dir,          # fichiers écrits par l'outil (zip BloodHound…) rangés avec le job
                     env=env,                  # Windows : sinon cp1252 quand la sortie est un tube,
                 )
-        except FileNotFoundError:
+        except BaseException as exc:              # même un playbook arrêté à cet instant
             for fd in (slave_fd, master_fd):
                 if fd is not None:
-                    try:
+                    with contextlib.suppress(OSError):
                         os.close(fd)
-                    except OSError:
-                        pass
-            raise RuntimeError(f"{argv[0]} n'est pas installé")
-        except Exception:
-            for fd in (slave_fd, master_fd):
-                if fd is not None:
-                    try:
-                        os.close(fd)
-                    except OSError:
-                        pass
+            del self.jobs[job.id]
+            (ws.jobs_dir / f"{job.id}.job.json").unlink(missing_ok=True)
+            if isinstance(exc, FileNotFoundError):
+                raise RuntimeError(f"{argv[0]} n'est pas installé")
             raise
-        self.jobs[job.id] = job
         self._procs[job.id] = proc
         if master_fd is not None:
             self._ptys[job.id] = master_fd
         self._done[job.id] = asyncio.Event()
-        self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
         task = asyncio.create_task(self._pump(ws, tool, job, proc, log_path, out_base, master_fd))
         self._pumps.add(task)                     # sinon la tâche peut être ramassée en cours de job
@@ -306,9 +300,18 @@ class JobManager:
                     master_fd: int | None = None) -> None:
         try:
             await self._pump_body(ws, tool, job, proc, log_path, out_base, master_fd)
+        except Exception as exc:                  # disque plein : la sortie ne peut plus être enregistrée
+            with contextlib.suppress(StopRefused, OSError):
+                await self._stop(proc)
+            if job.status == "running":
+                job.status = "failed"
+            job.returncode, job.ended = proc.returncode, job.ended or time.time()
+            job.parsed = DISK_FULL if disk_full(exc) else f"arrêté par une erreur : {exc}"
+            with contextlib.suppress(OSError):
+                self._save_meta(ws, job)
+            self.publish({"type": "job", "job": job.to_dict()})
         finally:
-            # Quoi qu'il arrive (disque plein, log illisible…), les playbooks qui
-            # attendent ce job ne doivent jamais rester bloqués.
+            # Quoi qu'il arrive, les playbooks qui attendent ce job ne doivent jamais rester bloqués.
             self._stop_live(job.id)
             self._procs.pop(job.id, None)
             self._exec_locks.pop(job.id, None)
@@ -483,7 +486,8 @@ class JobManager:
             self.publish({"type": "state", "workspace": ws.name})
         except Exception:
             pass                           # le journal ne doit jamais bloquer la fin d'un job
-        self._save_meta(ws, job)
+        with contextlib.suppress(OSError):
+            self._save_meta(ws, job)
         self.publish({"type": "job", "job": job.to_dict()})
 
     async def import_result(self, ws: Workspace, text: str, filename: str = "") -> Job:
@@ -758,7 +762,7 @@ class JobManager:
                                   + (f", {counts['cve']} CVE" if counts.get("cve") else "")
                                   + (f", {counts['hosts']} nom(s) d'hôte" if counts["hosts"] else ""))
             except Exception as exc:  # un parseur ne doit jamais faire tomber le serveur
-                job.parsed = f"échec du parseur : {exc}"
+                job.parsed = DISK_FULL if disk_full(exc) else f"échec du parseur : {exc}"
         if job.returncode != 0 and job.status != "cancelled" and not counts.get("found_exit"):
             try:
                 raw_console = log_path.read_text(encoding="utf-8", errors="replace")
@@ -924,10 +928,18 @@ class JobManager:
         job = self.jobs[job_id]
         before, job.status = job.status, "cancelled"
         try:
+            await self._stop(proc)
+        except StopRefused:
+            job.status = before
+            raise
+
+    @staticmethod
+    async def _stop(proc) -> None:
+        """Arrête l'outil et ce qu'il a lancé : on le demande, puis on force ce qui reste."""
+        try:
             try:
                 await kill_tree(proc.pid, force=False)
             except PermissionError:               # outil perso lancé par sudo : il appartient à root
-                job.status = before
                 raise StopRefused("Arrêt refusé par le système : l'outil tourne avec d'autres droits (sudo). "
                                   f"Dans un terminal : sudo kill -- -{proc.pid}") from None
             await asyncio.wait_for(proc.wait(), timeout=3)

@@ -44,6 +44,7 @@ MODE_FALLBACK = {"bounty": "reel"}
 MODE_LABEL = {"ctf": "CTF", "reel": "réel", "bounty": "bug bounty"}
 SPECIAL = {"options", "mode", "header"}   # remplacés par plusieurs arguments (ou aucun)
 FLAG_RE = re.compile(r"^-{1,2}[A-Za-z][A-Za-z-]{0,30}$")
+NTLM_RE = re.compile(r"(?:(?:[0-9a-fA-F]{32})?:)?([0-9a-fA-F]{32})")
 OPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,24}$")
 PARSERS = {None, "nmap", "ffuf", "searchsploit", "hashes", "secretsdump", "hashcat", "users",
            "subdomains", "httpx", "urls", "nuclei", "arjun", "takeover", "captures", "jsscan",
@@ -488,6 +489,22 @@ def account_values(tool: Tool, values: dict[str, str]) -> dict[str, str]:
     return {**values, "user": f"{domain}/{name}"} if connects else values
 
 
+def ntlm_values(tool: Tool, values: dict[str, str]) -> dict[str, str]:
+    """
+    Un hash NTLM s'écrit « LM:NT », « :NT » ou juste « NT », comme dans Identifiants. impacket plante sans
+    le « : », evil-winrm refuse tout ce qui n'est pas le NT seul.
+    """
+    m = NTLM_RE.fullmatch(str(values.get("hash") or "").strip())
+    if not m:
+        return values
+    given, nt = m.group(0), m.group(1)
+    if tool.needs == "evil-winrm":
+        given = nt
+    elif tool.needs.startswith("impacket-") and ":" not in given:
+        given = f":{nt}"
+    return {**values, "hash": given}
+
+
 def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = None,
                mode: str = "ctf", header: str = "", rate: float = 0, force_rate: bool = False) -> list[str]:
     """
@@ -517,7 +534,7 @@ def build_argv(tool: Tool, values: dict[str, str], options: list[str] | None = N
     missing = [v for v in tool.variables if v not in values and v not in SPECIAL]
     if missing:
         raise ValueError(f"Variables manquantes : {', '.join(missing)}")
-    values = account_values(tool, values)
+    values = ntlm_values(tool, account_values(tool, values))
 
     def fill(token: str) -> str:
         def sub(m: re.Match) -> str:

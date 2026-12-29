@@ -33,7 +33,7 @@ from pathlib import Path
 
 from chocoscan import filecache, winsupport
 from chocoscan.installer import REPO_RE
-from chocoscan.registry import Tool, bin_dir, extra_path
+from chocoscan.registry import Tool, bin_dir, extra_path, load_registry
 
 SPEC_FILE = Path(__file__).with_name("install.yaml")
 KINDS = ("winget", "pipx", "go", "github", "gem", "git", "apt", "web")
@@ -111,6 +111,13 @@ def apt_known(packages) -> dict[str, bool | None]:
             res = _apt_query(todo)
             known.update({p: None if res is None else p in res for p in todo})
         return {p: known[p] for p in packages}
+
+
+def prefetch() -> None:
+    """Au lancement, dans un thread : apt met une à trois secondes à répondre, et la page attendait sa réponse."""
+    specs = load_specs()
+    wanted = {spec_for(t, specs).get("apt", "") for t in load_registry().tools.values()}
+    apt_known(sorted(wanted.union(*PREREQ.values())))
 
 
 def forget() -> None:

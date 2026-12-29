@@ -8,6 +8,7 @@ Workspace = un dossier par cible :
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import ipaddress
 import json
@@ -29,6 +30,7 @@ HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$")
 HEADER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}: ?[^\r\n\x00]{1,256}$")
 MAX_SUBDOMAINS = 5000
 MAX_ENDPOINTS = 100_000
+DISK_FULL = "Disque plein : ChocoScan ne peut plus rien enregistrer. Fais de la place, puis recommence."
 
 
 # Un nom de fichier qui n'est pas en UTF-8 (partage Windows, archive, FTP) porte ses octets bruts,
@@ -38,6 +40,11 @@ _RAW_BYTES = {0xDC00 + byte: chr(byte) for byte in range(0x80, 0x100)}
 
 def home_dir() -> Path:
     return Path(os.environ.get("CHOCOSCAN_HOME", Path.home() / ".chocoscan"))
+
+
+def disk_full(exc: BaseException) -> bool:
+    """Plus de place sur le disque, ou quota atteint."""
+    return isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
 
 
 def natural(name: str) -> list:

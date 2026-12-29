@@ -9,6 +9,7 @@ import shlex
 import signal
 import socket
 import sys
+import threading
 import time
 import webbrowser
 from pathlib import Path
@@ -110,6 +111,8 @@ def can_open_browser() -> bool:
 def cmd_gui(args) -> None:
     import uvicorn
 
+    from chocoscan import toolinstall
+    threading.Thread(target=toolinstall.prefetch, daemon=True).start()
     from chocoscan.server import create_app
 
     if args.host not in ("127.0.0.1", "localhost", "::1"):

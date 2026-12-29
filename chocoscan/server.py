@@ -25,7 +25,7 @@ from chocoscan.jobs import JobManager
 from chocoscan.registry import load_registry
 from chocoscan.remote import RemoteFollower
 from chocoscan.routes.context import Context
-from chocoscan.workspace import Workspace
+from chocoscan.workspace import DISK_FULL, Workspace, disk_full
 
 STATIC = Path(__file__).with_name("static")
 # Le navigateur garde les fichiers mais demande s'ils ont changé (réponse 304, vide) : sans cela il
@@ -62,7 +62,12 @@ class CleanRoute(APIRoute):
         handler = super().get_route_handler()
 
         async def clean(request: Request):
-            return await handler(CleanRequest(request.scope, request.receive))
+            try:
+                return await handler(CleanRequest(request.scope, request.receive))
+            except OSError as exc:
+                if not disk_full(exc):
+                    raise
+                raise HTTPException(507, DISK_FULL) from exc
         return clean
 
 

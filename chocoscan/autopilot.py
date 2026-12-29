@@ -20,6 +20,7 @@ import contextlib
 import re
 import shlex
 import shutil
+import subprocess
 import time
 import uuid
 from pathlib import Path
@@ -235,8 +236,8 @@ async def attempt_access(runner, ws, run_: Run) -> bool:
     run_.log.append(f"━━ Accès initial : {f.cve} ({top['target']})")
     runner._emit(run_)
     try:
-        info = exploits.fetch(ws, edb.ref)
-    except (FileNotFoundError, ValueError, OSError) as e:
+        info = await asyncio.to_thread(exploits.fetch, ws, edb.ref)     # searchsploit prend plusieurs secondes
+    except (ValueError, OSError, subprocess.SubprocessError) as e:
         run_.log.append(f"✗ Récupération EDB-{edb.ref} : {e}")
         runner._emit(run_)
         return False

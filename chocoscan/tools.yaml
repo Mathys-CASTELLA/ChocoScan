@@ -753,7 +753,7 @@ tools:
     help: Parcourt le site comme un navigateur et liste ses URLs, y compris celles trouvées dans le JavaScript. Reste sur le domaine racine.
     options:
       - {id: js, label: "Analyser le JavaScript (-jc)", args: "-jc", default: true}
-      - {id: known, label: "robots.txt et sitemap.xml (-kf)", args: "-kf robotstxt,sitemapxml"}
+      - {id: known, label: "robots.txt et sitemap.xml (-kf)", args: "-kf all"}
       - {id: deep, label: "Profondeur 5 (-d 5)", args: "-d 5"}
       - {id: static, label: "Ignorer images, polices et CSS", args: "-ef png,jpg,jpeg,gif,svg,ico,woff,woff2,ttf,eot,css", default: true}
     modes:
@@ -1159,7 +1159,7 @@ tools:
     help: Client MySQL/MariaDB interactif (port 3306). Saisis le mot de passe dans la console si -p est coché.
     options:
       - {id: pass, label: "Demander le mot de passe (-p)", args: "-p", default: true}
-      - {id: nossl, label: "Ignorer TLS (--skip-ssl)", args: "--skip-ssl"}
+      - {id: nossl, label: "Ignorer TLS (--loose-skip-ssl)", args: "--loose-skip-ssl"}
       - {id: dbs, label: "Lister les bases (-e 'SHOW DATABASES;')", args: "-e 'SHOW DATABASES;'"}
 
   - id: psql-client
@@ -1905,7 +1905,7 @@ tools:
     name: Hydra SSH
     phase: access
     needs: hydra
-    cmd: hydra -l {user} -P {wordlist_passwords} {options} {mode} ssh://{target}
+    cmd: hydra -I -l {user} -P {wordlist_passwords} {options} {mode} ssh://{target}
     parser: hydra
     noisy: true
     options:
@@ -2092,7 +2092,7 @@ tools:
     name: Mots de passe par défaut (SSH)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_ssh} -s {ssh_port} {options} {mode} ssh://{target}
+    cmd: hydra -I -C {defaultcreds_ssh} -s {ssh_port} {options} {mode} ssh://{target}
     parser: hydra
     help: "Essaie une petite liste d'identifiants par défaut (root:root, root:toor, admin:admin, pi:raspberry…) sur ce port SSH."
     modes:
@@ -2105,7 +2105,7 @@ tools:
     name: Mots de passe par défaut (FTP)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_ftp} -s {ftp_port} {options} {mode} ftp://{target}
+    cmd: hydra -I -C {defaultcreds_ftp} -s {ftp_port} {options} {mode} ftp://{target}
     parser: hydra
     help: "Essaie anonymous:anonymous, ftp:ftp, admin:admin, root:root sur ce port FTP."
     modes:
@@ -2118,7 +2118,7 @@ tools:
     name: Mots de passe par défaut (MySQL)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_mysql} -s {db_port} {options} {mode} mysql://{target}
+    cmd: hydra -I -C {defaultcreds_mysql} -s {db_port} {options} {mode} mysql://{target}
     parser: hydra
     help: "Essaie root sans mot de passe, root:root, root:toor, admin:admin sur ce port MySQL."
     modes:
@@ -2131,7 +2131,7 @@ tools:
     name: Mots de passe par défaut (PostgreSQL)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_postgres} -s {pg_port} {options} {mode} postgres://{target}
+    cmd: hydra -I -C {defaultcreds_postgres} -s {pg_port} {options} {mode} postgres://{target}
     parser: hydra
     help: "Essaie postgres:postgres, postgres sans mot de passe, admin:admin sur ce port PostgreSQL."
     modes:
@@ -2144,7 +2144,7 @@ tools:
     name: Mots de passe par défaut (MSSQL)
     phase: access
     needs: hydra
-    cmd: hydra -C {defaultcreds_mssql} -s {mssql_port} {options} {mode} mssql://{target}
+    cmd: hydra -I -C {defaultcreds_mssql} -s {mssql_port} {options} {mode} mssql://{target}
     parser: hydra
     help: "Essaie sa:sa, sa sans mot de passe, sa:Password1 sur ce port MSSQL."
     modes:
@@ -2157,7 +2157,7 @@ tools:
     name: Mots de passe par défaut (VNC)
     phase: access
     needs: hydra
-    cmd: hydra -P {defaultcreds_vnc} -s {vnc_port} {options} {mode} vnc://{target}
+    cmd: hydra -I -P {defaultcreds_vnc} -s {vnc_port} {options} {mode} vnc://{target}
     parser: hydra
     help: "VNC n'a qu'un mot de passe (pas d'utilisateur) : essaie password, vnc, admin, 123456 sur ce port."
     modes:
@@ -2170,7 +2170,7 @@ tools:
     name: Mots de passe par défaut (Redis)
     phase: access
     needs: hydra
-    cmd: hydra -P {defaultcreds_redis} -s {redis_port} {options} {mode} redis://{target}
+    cmd: hydra -I -P {defaultcreds_redis} -s {redis_port} {options} {mode} redis://{target}
     parser: hydra
     help: "Redis n'a qu'un mot de passe (AUTH) : essaie foobared, redis, admin sur ce port. Souvent sans authentification du tout : vérifie aussi redis-cli directement."
     modes:
