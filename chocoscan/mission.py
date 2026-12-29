@@ -18,7 +18,7 @@ import uuid
 from chocoscan import filecache
 from chocoscan import overview
 from chocoscan.journal import add_entry
-from chocoscan.workspace import Cred, State, Workspace
+from chocoscan.workspace import Cred, State, Workspace, natural
 
 MAX_NAME = 60
 ORIGIN = "mission · "            # début de `source` d'un identifiant copié depuis le coffre
@@ -181,7 +181,7 @@ def chain(states: dict[str, State]) -> dict:
     nodes = [{"name": n, "target": st.target, "domain": st.domain,
               "stage": overview.stage(st, overview._flags(st)), "parent": parent.get(n, ""), "depth": depth(n)}
              for n, st in states.items()]
-    nodes.sort(key=lambda x: (x["depth"], x["name"]))
+    nodes.sort(key=lambda x: (x["depth"], natural(x["name"])))
     return {"nodes": nodes, "edges": edges}
 
 

@@ -36,6 +36,8 @@ async function doAction(a) {
     await verifyCve(null, true);
   } else if (a.kind === "cves") {
     await lookupCves(true);
+  } else if (a.kind === "machines") {
+    await machinesDialog();
   } else if (a.kind === "tab") goTab(a.target);
 }
 

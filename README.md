@@ -422,6 +422,13 @@ atteint une machine interne. « + Cible » dans l'onglet Pivot remplit les deux.
 
 Rien n'est partagé entre deux missions, et le scope de chaque cible reste le sien.
 
+**🖥 Une cible par machine.** Pour un réseau entier (Pro Lab, mission interne), crée une cible sur le réseau,
+`10.10.110.0/24`, et scanne-la. Le tableau de bord propose alors **Créer une cible par machine** : coche celles que
+tu veux. Chacune reçoit ses ports, ses URLs, ses résultats et ses noms d'hôte, avec les règles du réseau (mode,
+exclusions, débit), dans la même mission et par le même tunnel. Une machine qui a déjà sa cible n'est pas recréée,
+et la cible du réseau garde tout. Dans l'onglet Pivot, **Tout ajouter** fait pareil avec les hôtes trouvés par
+« Rechercher un pivot ».
+
 <p align="center"><img src="docs/img/mission.png" width="820" alt="Chemin d'attaque d'une mission : du serveur web au contrôleur de domaine, par pivot et par identifiants réutilisés"><br><sub><i>Chemin d'attaque d'une mission : du serveur web au contrôleur de domaine, par pivot et par identifiants réutilisés</i></sub></p>
 
 **💾 Sessions : sauvegarder et reprendre.** Facultatif : la cible s'enregistre déjà toute seule, et
@@ -1505,6 +1512,7 @@ chocoscan/
 ├── dashboard.py    carte de la cible, avancement, prochaines actions
 ├── overview.py     vue d'ensemble de toutes les cibles
 ├── mission.py      mission : coffre d'identifiants commun, chemin d'attaque
+├── machines.py     une cible par machine après un scan de réseau
 ├── ratelimit.py    débit max du bug bounty : options de chaque outil, outils non limitables
 ├── nvd.py, cves.py recherche NVD (CPE, cache, débit) et comparaison des versions
 ├── versions.py     nom et version à croire dans ce que dit nmap, et nom du logiciel sur Exploit-DB

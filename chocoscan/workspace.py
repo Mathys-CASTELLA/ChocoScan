@@ -40,6 +40,11 @@ def home_dir() -> Path:
     return Path(os.environ.get("CHOCOSCAN_HOME", Path.home() / ".chocoscan"))
 
 
+def natural(name: str) -> list:
+    """Clé de tri : dante-3 avant dante-20 et dante-100."""
+    return [int(x) if i % 2 else x for i, x in enumerate(re.split("([0-9]+)", name))]
+
+
 def shown_name(name: str) -> str:
     """Nom de fichier tel qu'on peut l'afficher, l'envoyer en JSON ou le ranger dans un .zip."""
     return name.translate(_RAW_BYTES)
@@ -599,7 +604,8 @@ class Workspace:
         if not base.exists():
             return []
         # « .restauration-… » / « .ancien-… » : dossiers de passage d'une restauration de session
-        return sorted(p.name for p in base.iterdir() if not p.name.startswith(".") and (p / "state.json").exists())
+        return sorted((p.name for p in base.iterdir() if not p.name.startswith(".") and (p / "state.json").exists()),
+                      key=natural)
 
 
 # ── La box a une nouvelle adresse ─────────────────────────────────────────────
