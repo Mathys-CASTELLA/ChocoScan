@@ -243,8 +243,15 @@ async def attempt_access(runner, ws, run_: Run) -> bool:
     vars_map = {"target": st.target, "domain": st.domain,
                 "url": st.urls[0] if st.urls else f"http://{st.domain or st.target}",
                 "lhost": lhost, "lport": lport, "ws_dir": str(ws.dir)}
+    args = [f.host or st.target]
     try:
-        argv = exploits.build_run_argv(ws, info["name"], f.host or st.target, "auto", vars_map)
+        redirect = exploits.aim(st, args, exploits.read(ws, info["name"]), f.port)
+        if redirect:                     # personne à qui demander : le nom s'il mène à la box, sinon l'IP
+            what = f"{args[0]} redirige vers {redirect['names'][0]}"
+            run_.log.append(f"ℹ {what} : l'exploit vise ce nom" if redirect["ready"] else
+                            f"⚠ {what}, l'exploit risque de ne voir que cette redirection. {redirect['hint']}")
+            args = redirect["args"] if redirect["ready"] else args
+        argv = exploits.build_run_argv(ws, info["name"], args, "auto", vars_map)
     except (FileNotFoundError, ValueError) as e:
         run_.log.append(f"⏭ EDB-{edb.ref} : {e}")
         runner._emit(run_)

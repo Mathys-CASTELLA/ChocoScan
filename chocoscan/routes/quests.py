@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from chocoscan import (adpaths, journal as journal_mod, pivot as pivot_mod, postexploit, quests as quests_mod, shells
+from chocoscan import (adpaths, exploits, journal as journal_mod, pivot as pivot_mod, postexploit, quests as quests_mod, shells
                        as shells_mod)
 from chocoscan.jobs import job_env
 from chocoscan.registry import extra_path, load_registry, Tool
@@ -45,6 +45,7 @@ class PocFetch(BaseModel):
 class ExploitRun(BaseModel):
     path: str
     args: str = ""
+    aim: exploits.Choice = ""       # quand l'IP redirige vers un nom
 
 
 _POC_EXT = {".py": "python3", ".rb": "ruby", ".pl": "perl", ".php": "php", ".sh": "bash"}
@@ -275,6 +276,10 @@ def register(app: FastAPI, ctx: Context) -> None:
                     check_scope({"target": host}, st.scope, st.exclude)
                 except (ValueError, PermissionError) as e:
                     raise HTTPException(400, str(e))
+        # Après le scope : le nom choisi mène à l'IP qui vient d'y être vérifiée
+        extra, redirect = exploits.choose(st, extra, extra, poc.read_text(errors="replace"), body.aim)
+        if redirect:
+            return {"redirect": redirect}
         tool = Tool(id="exploit-run", name=f"PoC {poc.name}"[:60], phase="exploits",
                     cmd=f"{interp} {poc.name}", pty=True)
         out_base = jobs.new_out_base(ws, tool)

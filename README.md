@@ -689,7 +689,16 @@ celle de Next.js dans les scripts de la page d'accueil.
   il existe de faux PoC piégés. Rien ici ne s'exécute sans toi, même avec 🚀 Tout lancer.
 - **🧪 Atelier Scripts / PoC** : écris, modifie et lance un script Python ou shell du workspace.
   `{target}`, `{domain}`, `{url}`, `{lhost}`, `{lport}` et `{ws_dir}` sont remplacés dans les arguments,
-  et le script passe par le pivot si le routage est actif.
+  et le script passe par le pivot si le routage est actif. Un script Python part avec le **Python du système**
+  (celui de Kali, avec impacket et requests), même quand ChocoScan est installé avec `pipx`.
+
+**L'IP redirige vers un nom ?** Un exploit web lancé sur `http://10.10.11.5` ne reçoit alors que la redirection
+vers `http://box.htb` (code 302), jamais la page, et peut annoncer à tort que la cible n'est pas vulnérable.
+Quand nmap a vu cette redirection, ChocoScan demande quoi viser avant de lancer le script : **Viser box.htb**,
+**Garder l'IP**, ou **Régler le fichier hosts** si le nom n'y mène pas encore à la box. La question est la même
+pour **▶ Lancer**, **▶ Tenter l'accès**, l'atelier et les PoC des quêtes ; `{url}` donne directement le nom.
+Le pilote automatique, lui, vise le nom s'il est dans le fichier hosts, sinon il garde l'IP et le signale.
+Un module Metasploit garde l'IP : tape `set VHOST box.htb` avant `run`.
 
 **Technos courantes ↔ CVE KEV récentes.** Pour IIS / ASP.NET, Exchange, SharePoint et RDP, la version
 visible ne dit rien du niveau de correctifs (« IIS 10.0 » couvre tous les Windows Server depuis 2016,
