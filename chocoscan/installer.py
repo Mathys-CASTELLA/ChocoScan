@@ -17,6 +17,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -288,8 +289,8 @@ def install_git(url: str, name: str) -> Path:
     print(f"Récupération de {url} (ça peut prendre quelques minutes)", flush=True)
     if subprocess.run(argv).returncode:
         raise SystemExit("git a échoué : regarde le message ci-dessus")
-    script = dest / name
-    if not script.is_file():
+    script = next((f for f in (dest / name, dest / f"{name}.py") if f.is_file()), None)
+    if script is None:
         raise SystemExit(f"{name} est introuvable dans le dépôt")
     if name == "searchsploit":           # sa configuration cherche la base dans /opt/exploitdb
         rc = dest / ".searchsploit_rc"
@@ -297,7 +298,11 @@ def install_git(url: str, name: str) -> Path:
     bin_dir().mkdir(parents=True, exist_ok=True)
     link = bin_dir() / name
     link.unlink(missing_ok=True)
-    link.symlink_to(script)
+    if script.suffix == ".py":           # rien ne garantit son droit d'exécution ni sa première ligne #!
+        link.write_text(f'#!/bin/sh\nexec python3 {shlex.quote(str(script))} "$@"\n', encoding="utf-8")
+        link.chmod(0o755)
+    else:
+        link.symlink_to(script)
     print(f"Installé : {link}", flush=True)
     return link
 

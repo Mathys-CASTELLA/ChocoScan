@@ -883,11 +883,9 @@ cibles à part, regroupées par réseau dans la vue d'ensemble.
 - **Réseau interne vu depuis la cible** : des commandes de lecture partent dans le shell, et ChocoScan
   en tire les sous-réseaux, les voisins, les ports en écoute et les prochaines cibles.
 - **Double pivot (Pro Labs, réseaux imbriqués)** : une fois sur une machine elle-même atteinte en passant
-  par un premier pivot, une quête « Pivoter encore plus loin » propose la commande du deuxième agent
-  ligolo-ng, LHOST déjà rempli — à envoyer d'un clic (**▶ Shell**) si cette machine voit un réseau que le
-  premier pivot ne voit pas. Il rejoint le même ligolo-proxy comme une deuxième session ; il ne reste qu'à
-  taper `ip route add <sous-réseau> dev ligolo` dans sa console. Limite connue : cela suppose que cette machine joint
-  directement ton LHOST, ce qui est rarement le cas derrière un premier pivot.
+  par un premier pivot, une quête « Pivoter encore plus loin » rappelle de regarder si elle voit un réseau de plus.
+  Elle ne donne pas de commande toute faite : cette machine ne joint en général pas ton LHOST directement, et la
+  quête renvoie à la documentation de ligolo-ng.
 
 <p align="center"><img src="docs/img/pivot.png" width="820" alt="Pivot : chisel, ligolo-ng, sshuttle et proxy SOCKS SSH"><br><sub><i>Pivot : chisel, ligolo-ng, sshuttle et proxy SOCKS SSH</i></sub></p>
 

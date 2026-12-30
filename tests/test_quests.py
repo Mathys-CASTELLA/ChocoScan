@@ -360,8 +360,9 @@ def test_quete_service_interne_porte_le_port():
 def test_machine_atteinte_via_un_pivot_propose_le_double_pivot_ligolo():
     s = st(via="boxB", lhost="10.10.14.5")
     q = next(q for q in quests.build(s, [])["quests"] if q["id"] == "side:pivot:double-ligolo")
-    assert q["command"] == "agent -connect 10.10.14.5:11601 -ignore-cert"
-    assert not q.get("local")          # doit pouvoir partir au shell actif (bouton ▶ Shell)
+    # Cette machine ne joint presque jamais le LHOST : aucune commande toute faite à envoyer au shell
+    assert not q["command"] and "10.10.14.5" in q["why"] and "boxB" in q["why"]
+    assert q["ref"].startswith("https://github.com/nicocha30/ligolo-ng")
     # Pas de pivot connu derrière cette machine : pas de quête.
     assert not any(x["id"] == "side:pivot:double-ligolo" for x in quests.build(st(), [])["quests"])
 
