@@ -24,6 +24,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from chocoscan import postexploit
 from chocoscan.jobs import clean_log
 from chocoscan.workspace import home_dir
 
@@ -196,11 +197,14 @@ SECRET_PATTERNS = [
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),                             # GitHub
     re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b"),                           # Slack
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),                                  # OpenAI, Anthropic, DeepSeek…
+    re.compile(r"\bhf_[A-Za-z0-9]{30,}\b"),                                    # Hugging Face
     re.compile(r"\b[a-fA-F0-9]{32}:[a-fA-F0-9]{32}\b"),                        # LM:NT
     re.compile(r"\$(?:krb5\w*|[0-9a-z]{1,2}|2[aby])\$[^\s'\"]{8,}"),           # hashes crypt / Kerberos
 ]
 # En-tête Cookie / Set-Cookie complet : évite de laisser fuiter les cookies suivants après le premier `;`
 COOKIE_HEADER_RE = re.compile(r"(?im)^((?:cookie|set-cookie)\s*:\s*)([^\r\n]+)$")
+# « postgres://app:motdepasse@10.0.0.2 » : on garde le compte et la machine, utiles à la réponse
+URI_PASSWORD_RE = re.compile(r"(://[^\s:/@\"']*:)([^\s/@]+)(?=@)")
 # « nom: valeur » ou « nom=valeur » : on garde le nom, on masque la valeur
 NAMED_SECRET = re.compile(
     r"(?i)\b((?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|api[_-]?key|access[_-]?token|"
@@ -235,6 +239,17 @@ def redact(text: str, secrets: list[str] | None = None) -> tuple[str, int]:
         n += 1
         return m.group(1) + (m.group(2) or "") + MASK
     text = NAMED_SECRET.sub(named, text)
+    text, c = URI_PASSWORD_RE.subn(lambda m: m.group(1) + MASK, text)
+    n += c
+    # Le reste : DB_PASSWORD=…, define('…'), jetons GitLab, Stripe, npm… que ChocoScan reconnaît dans un fichier
+    # de la cible. La recherche s'arrête à un nombre maximal : on recommence sur ce qui reste.
+    while found := {v for f in postexploit.scan_secrets(text) if len(v := f["value"]) >= 4 and "[MASQU" not in v}:
+        before = text
+        for v in sorted(found, key=len, reverse=True):
+            text, c = re.subn(rf"(?<!\w){re.escape(v)}(?!\w)", lambda _: MASK, text)
+            n += c
+        if text == before:
+            break
     return text, n
 
 

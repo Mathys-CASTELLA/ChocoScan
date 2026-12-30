@@ -4,6 +4,7 @@ import json
 import pytest
 from playwright.sync_api import expect
 
+from .conftest import wait_js
 from .test_parcours import tab, unfold
 
 NMAP = """$ nmap -sC 127.0.0.1
@@ -94,4 +95,4 @@ def test_tenter_l_acces_et_poc_d_une_quete(page, redirecting):
             .then((job) => { window.fini = job === null; }); }""")
     expect(ask).to_be_visible()
     page.keyboard.press("Escape")
-    page.wait_for_function("window.fini")
+    wait_js(page, "window.fini")

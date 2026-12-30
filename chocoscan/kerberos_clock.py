@@ -20,6 +20,8 @@ import sys
 import time
 from pathlib import Path
 
+from chocoscan import filecache
+
 NTP_EPOCH_DELTA = 2208988800          # secondes entre 1900 (epoch NTP) et 1970 (epoch Unix)
 MAX_SKEW_OK = 300                     # 5 minutes : seuil Kerberos par défaut (maxclockskew)
 # Kali : libfaketime est fourni par le paquet "faketime", sous des chemins qui varient par archi
@@ -66,7 +68,7 @@ def _meta_path(ws) -> Path:
 
 def load(ws) -> dict:
     try:
-        data = json.loads(_meta_path(ws).read_text(encoding="utf-8"))
+        data = json.loads(filecache.read_text(_meta_path(ws)))
     except (OSError, ValueError):
         data = {}
     if not isinstance(data, dict):
@@ -76,11 +78,7 @@ def load(ws) -> dict:
 
 
 def save(ws, offset: float, dc: str) -> dict:
-    ws.dir.mkdir(parents=True, exist_ok=True)
-    p = _meta_path(ws)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps({"offset": offset, "checked": time.time(), "dc": dc}), encoding="utf-8")
-    tmp.replace(p)
+    filecache.update_json(_meta_path(ws), lambda: {}, lambda _: {"offset": offset, "checked": time.time(), "dc": dc})
     return load(ws)
 
 

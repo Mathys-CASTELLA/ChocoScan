@@ -86,6 +86,39 @@ def test_redact_known_and_generic_secrets():
     assert "Authorization: Bearer [MASQUÉ]" in out and n >= 9
 
 
+# Ce que ChocoScan sait déjà reconnaître dans un fichier de la cible ne doit pas partir chez un fournisseur d'IA
+@pytest.mark.parametrize("text, secret", [
+    ("cle = sk_" + "live_" + "a1B2" * 6, "a1B2a1B2"),
+    ("glpat-" + "abcdEFGH12345678xyzw", "abcdEFGH1234"),
+    ("//registry.npmjs.org/:_authToken=npm_" + "a1B2c3D4" * 4 + "zzzz", "a1B2c3D4"),
+    ("HUGGING=hf_" + "aB3d" * 8 + "xy", "aB3daB3d"),
+    ("DefaultEndpointsProtocol=https;AccountName=box;AccountKey=" + "QUJD" * 20 + "==;EndpointSuffix=x", "QUJDQUJD"),
+    ("DATABASE_URL=postgres://app:Sup3r%40S3cret@10.0.0.2/db", "Sup3r%40S3cret"),
+    ("DB_PASSWORD=hunter22", "hunter22"),
+    ("define('DB_PASSWORD', 'S3cr3tWP!');", "S3cr3tWP!"),
+    ("app.secret_key = 'un-secret-flask'", "un-secret-flask"),
+    ("aws_secret_access_key = " + "wJalrXUt" * 5, "wJalrXUt"),
+    ("sshpass -p 'Zorro123' ssh bob@box.htb", "Zorro123"),
+    ("Mot de passe : Chocolat2024!", "Chocolat2024!"),
+])
+def test_redact_masks_what_the_scanner_recognizes(text, secret):
+    out, n = ai.redact(f"Sortie du job :\n{text}\nfin")
+    assert secret not in out and n >= 1
+    assert "Sortie du job" in out and "fin" in out
+
+
+def test_redact_keeps_the_host_of_a_uri_and_ordinary_words():
+    out, _ = ai.redact("mysql://root:admin@db.box.htb/app\nPages : /administrator, /admin.php")
+    assert "@db.box.htb/app" in out and "/administrator" in out and "root:admin@" not in out
+
+
+def test_redact_goes_past_the_scanner_limit():
+    text = "\n".join(f"SRV{i}_PASSWORD=Secret{i}xyz" for i in range(1200))
+    out, _ = ai.redact(text)
+    assert "xyz" not in out
+
+
+
 def test_preview_sends_nothing_and_hides_secrets():
     make_ws()
     with TestClient(create_app("t")) as c:

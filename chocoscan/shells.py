@@ -307,7 +307,7 @@ MAX_HISTORY = 100
 def load_meta(ws) -> dict:
     """{'names': {job_id: nom}, 'os': {job_id: linux|windows}, 'active': job_id, 'history': {job_id: [...]}}."""
     try:
-        data = json.loads(_path(ws).read_text(encoding="utf-8"))
+        data = json.loads(filecache.read_text(_path(ws)))
     except (OSError, ValueError):
         data = {}
     if not isinstance(data, dict):
@@ -323,21 +323,9 @@ def load_meta(ws) -> dict:
     }
 
 
-def save_meta(ws, meta: dict) -> dict:
-    """Écriture atomique : un arrêt brutal ne laisse jamais un shells.json à moitié écrit."""
-    ws.dir.mkdir(parents=True, exist_ok=True)
-    path = _path(ws)
-    lock = getattr(ws, "_lock", None)
-    if lock is not None:
-        with lock:
-            tmp = path.with_name(path.name + ".tmp")
-            tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
-            filecache.swap(tmp, path)
-    else:
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
-        filecache.swap(tmp, path)
-    return meta
+def update_meta(ws, change) -> dict:
+    """`change(meta)` rend les clés à remplacer."""
+    return filecache.update_json(_path(ws), lambda: load_meta(ws), change)
 
 
 # ── Vue des sessions ──────────────────────────────────────────────────────────
@@ -386,7 +374,7 @@ def sessions(ws, jobs: Iterable[dict]) -> dict:
     for s in out:
         s["active"] = s["id"] == active
     if active != meta["active"]:
-        save_meta(ws, {**meta, "active": active})
+        update_meta(ws, lambda _: {"active": active})
 
     alive_ids = [s["id"] for s in out if s["alive"]]
     return {
@@ -418,8 +406,7 @@ def set_active(ws, jobs: Iterable[dict], job_id: str) -> dict:
     view = sessions(ws, jobs)
     if job_id and job_id not in {s["id"] for s in view["sessions"]}:
         raise ValueError("Session de shell inconnue")
-    meta = load_meta(ws)
-    save_meta(ws, {**meta, "active": job_id})
+    update_meta(ws, lambda _: {"active": job_id})
     return sessions(ws, jobs)
 
 
@@ -429,14 +416,8 @@ def rename(ws, jobs: Iterable[dict], job_id: str, name: str) -> dict:
     view = sessions(ws, jobs)
     if job_id not in {s["id"] for s in view["sessions"]}:
         raise ValueError("Session de shell inconnue")
-    meta = load_meta(ws)
-    names = dict(meta["names"])
-    clean = clean_name(name)
-    if clean:
-        names[job_id] = clean
-    else:
-        names.pop(job_id, None)
-    save_meta(ws, {**meta, "names": names})
+    # Un nom vide est ignoré à la lecture : la session reprend son nom automatique
+    update_meta(ws, lambda meta: {"names": {**meta["names"], job_id: clean_name(name)}})
     return sessions(ws, jobs)
 
 
@@ -446,10 +427,8 @@ def set_os(ws, jobs: Iterable[dict], job_id: str, os_name: str) -> dict:
     view = sessions(ws, jobs)
     if job_id not in {s["id"] for s in view["sessions"]}:
         raise ValueError("Session de shell inconnue")
-    meta = load_meta(ws)
-    oses = dict(meta["os"])
-    oses[job_id] = "windows" if str(os_name).lower().startswith("win") else "linux"
-    save_meta(ws, {**meta, "os": oses})
+    os_name = "windows" if str(os_name).lower().startswith("win") else "linux"
+    update_meta(ws, lambda meta: {"os": {**meta["os"], job_id: os_name}})
     return sessions(ws, jobs)
 
 
@@ -465,8 +444,7 @@ def active_session(ws, jobs: Iterable[dict]) -> dict | None:
 def forget(ws, keep_ids: Iterable[str]) -> dict:
     """Oublie les noms des jobs disparus (log supprimé, workspace nettoyé)."""
     keep = {str(x) for x in keep_ids}
-    meta = load_meta(ws)
-    return save_meta(ws, {
+    return update_meta(ws, lambda meta: {
         "names": {k: v for k, v in meta["names"].items() if k in keep},
         "os": {k: v for k, v in meta["os"].items() if k in keep},
         "active": meta["active"] if meta["active"] in keep else "",
@@ -477,20 +455,17 @@ def forget(ws, keep_ids: Iterable[str]) -> dict:
 def record_command(ws, job_id: str, cmd: str, result: dict) -> list[dict]:
     """Ajoute une commande exécutée à l'historique de cette session (100 au plus)."""
     import time
-    meta = load_meta(ws)
-    hist = dict(meta["history"])
-    entries = list(hist.get(job_id) or [])
-    entries.append({
+    entry = {
         "ts": time.time(),
         "cmd": str(cmd)[:500],
         "ok": bool(result.get("ok")),
         "timed_out": bool(result.get("timed_out")),
         "elapsed_ms": int(result.get("elapsed_ms") or 0),
         "preview": str(result.get("stdout") or "")[:300],
-    })
-    hist[job_id] = entries[-MAX_HISTORY:]
-    save_meta(ws, {**meta, "history": hist})
-    return hist[job_id]
+    }
+    meta = update_meta(ws, lambda meta: {"history": {
+        **meta["history"], job_id: [*meta["history"].get(job_id, []), entry][-MAX_HISTORY:]}})
+    return meta["history"][job_id]
 
 
 def get_history(ws, job_id: str) -> list[dict]:

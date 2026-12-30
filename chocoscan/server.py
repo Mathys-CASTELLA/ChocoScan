@@ -25,12 +25,19 @@ from chocoscan.jobs import JobManager
 from chocoscan.registry import load_registry
 from chocoscan.remote import RemoteFollower
 from chocoscan.routes.context import Context
-from chocoscan.workspace import DISK_FULL, Workspace, disk_full
+from chocoscan.workspace import DISK_FULL, Workspace, disk_full, private_home
 
 STATIC = Path(__file__).with_name("static")
 # Le navigateur garde les fichiers mais demande s'ils ont changé (réponse 304, vide) : sans cela il
 # peut garder un ancien script après une mise à jour de ChocoScan.
 REVALIDATE = {"Cache-Control": "no-cache"}
+# La page n'exécute que les scripts de /static, et ne s'affiche dans aucune autre. « style » : h() pose des styles
+# sur les éléments. « ws: » : les anciens Safari ne comprennent pas le WebSocket dans « 'self' » (Suivre ailleurs).
+PAGE_HEADERS = {**REVALIDATE, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                "Content-Security-Policy": "; ".join((
+                    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+                    "img-src 'self' data: blob:", "connect-src 'self' ws: wss:", "object-src 'none'",
+                    "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"))}
 # Windows et Python < 3.13 ne connaissent pas ce type : les images partiraient en « octet-stream »
 mimetypes.add_type("image/webp", ".webp")
 
@@ -80,6 +87,7 @@ class Static(StaticFiles):
 
 def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int = 8000) -> FastAPI:
     token = token or secrets.token_urlsafe(24)
+    private_home()
     jobs = JobManager()
     remote = RemoteFollower(main_host=host, main_port=port, main_token=token)
     load_registry()  # échoue au démarrage si tools.yaml est cassé
@@ -136,7 +144,7 @@ def create_app(token: str | None = None, *, host: str = "127.0.0.1", port: int =
     # ── Page unique ───────────────────────────────────────────────────────────
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html", headers=REVALIDATE)
+        return FileResponse(STATIC / "index.html", headers=PAGE_HEADERS)
 
     app.mount("/static", Static(directory=STATIC), name="static")
     return app

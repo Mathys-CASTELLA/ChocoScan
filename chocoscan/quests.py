@@ -810,6 +810,26 @@ def _entry_quests(state: State, sig: dict) -> list[dict]:
 # pas dans `kind` du Cred (réduit à "mot de passe" / "hash" / "autre") : on le relit depuis là.
 # (titre, pourquoi, modèle de commande, sévérité) — commande construite sans .format() : un secret
 # qui contient lui-même des accolades ({...}) ne doit pas casser le gabarit.
+# Ces commandes se collent dans TON terminal, avec un secret que la cible a pu écrire exprès : tout ce qui
+# vient d'elle passe par _sh().
+def _sh(value: str) -> str:
+    """`value` entre apostrophes, sans caractère de contrôle : le terminal n'y lit jamais une commande."""
+    return "'" + re.sub(r"[\x00-\x1f\x7f]", "", str(value)).replace("'", "'\\''") + "'"
+
+
+def _aws_env(key: str) -> str:
+    """Les variables d'une clé AWS. Une clé temporaire (ASIA…) est refusée sans son jeton de session."""
+    session = " AWS_SESSION_TOKEN='<JETON_DE_SESSION>'" if key.startswith("ASIA") else ""
+    return f"export AWS_ACCESS_KEY_ID={_sh(key)} AWS_SECRET_ACCESS_KEY='<CLE_SECRETE>'{session}"
+
+
+def _jwt_command(jwt: str) -> str:
+    """Le contenu du jeton en clair, puis son secret à casser (base64url, sans « = » : illisible pour « base64 -d »)."""
+    body = (jwt.split(".") + [""])[1].replace("-", "+").replace("_", "/")
+    return (f"echo {_sh(body + '=' * (-len(body) % 4))} | base64 -d; echo; "
+            f"hashcat -m 16500 {_sh(jwt)} /usr/share/wordlists/rockyou.txt")
+
+
 _SECRET_ADVICE = {
     "Clé AWS": (
         "Utiliser la clé d'accès AWS trouvée",
@@ -817,16 +837,15 @@ _SECRET_ADVICE = {
         "(aws_secret_access_key), souvent juste à côté dans le même fichier ou les mêmes "
         "variables d'environnement. Les deux en main, vérifie l'identité puis énumère les droits "
         "(buckets S3 publics, rôles IAM assumables, instances EC2).",
-        lambda secret, user, target: f"export AWS_ACCESS_KEY_ID='{secret}' "
-                                      "AWS_SECRET_ACCESS_KEY='<CLE_SECRETE>' && aws sts get-caller-identity",
+        lambda secret, user, target: f"{_aws_env(secret)} && aws sts get-caller-identity",
         "high",
     ),
     "Jeton GitHub": (
         "Utiliser le jeton GitHub trouvé",
         "Vérifie ses droits puis liste les dépôts accessibles : un jeton CI (ghs_) ou un PAT "
         "(ghp_) donne souvent accès à du code privé ou aux secrets Actions.",
-        lambda secret, user, target: f"curl -s -H 'Authorization: token {secret}' https://api.github.com/user "
-                                      f"&& echo && curl -s -H 'Authorization: token {secret}' "
+        lambda secret, user, target: f"curl -s -H {_sh(f'Authorization: token {secret}')} https://api.github.com/user "
+                                      f"&& echo && curl -s -H {_sh(f'Authorization: token {secret}')} "
                                       "https://api.github.com/user/repos",
         "high",
     ),
@@ -834,7 +853,7 @@ _SECRET_ADVICE = {
         "Utiliser le jeton GitLab trouvé",
         "Vérifie ses droits puis les projets accessibles : les variables CI/CD d'un projet "
         "GitLab cachent souvent d'autres secrets.",
-        lambda secret, user, target: f"curl -sk --header 'PRIVATE-TOKEN: {secret}' "
+        lambda secret, user, target: f"curl -sk --header {_sh(f'PRIVATE-TOKEN: {secret}')} "
                                       f"https://{target}/api/v4/user",
         "high",
     ),
@@ -844,7 +863,7 @@ _SECRET_ADVICE = {
         "utilisateur) : liste ensuite les canaux et lis les messages, parfois avec d'autres "
         "secrets dedans.",
         lambda secret, user, target: f"curl -s -X POST https://slack.com/api/auth.test "
-                                      f"-H 'Authorization: Bearer {secret}'",
+                                      f"-H {_sh(f'Authorization: Bearer {secret}')}",
         "medium",
     ),
     "Clé Google": (
@@ -852,8 +871,8 @@ _SECRET_ADVICE = {
         "Une clé API Google (pas un jeton OAuth) ouvre les API activées sur son projet "
         "(Maps, Firebase, YouTube...). Teste-la sur une API courante : une erreur de clé "
         "invalide la distingue d'une simple erreur de quota ou de droits.",
-        lambda secret, user, target: "curl -s 'https://maps.googleapis.com/maps/api/geocode/json"
-                                      f"?address=test&key={secret}'",
+        lambda secret, user, target: "curl -s " + _sh("https://maps.googleapis.com/maps/api/geocode/json"
+                                                         f"?address=test&key={secret}"),
         "medium",
     ),
     "Clé API Stripe": (
@@ -861,23 +880,22 @@ _SECRET_ADVICE = {
         "L'API Stripe s'authentifie en Basic Auth avec la clé comme identifiant (pas de mot de "
         "passe). Une clé sk_live_/rk_live_ donne accès à de vraies données de paiement ; une "
         "sk_test_/rk_test_ reste dans le bac à sable.",
-        lambda secret, user, target: f"curl -s https://api.stripe.com/v1/charges -u '{secret}:'",
+        lambda secret, user, target: f"curl -s https://api.stripe.com/v1/charges -u {_sh(f'{secret}:')}",
         "high",
     ),
     "Jeton npm": (
         "Utiliser le jeton npm trouvé",
         "Vérifie à qui appartient le jeton et ses droits : un jeton de publication (pas juste "
         "lecture) permet de publier une version piégée d'un paquet privé de l'organisation.",
-        lambda secret, user, target: f"curl -s https://registry.npmjs.org/-/whoami -H 'Authorization: Bearer {secret}'",
+        lambda secret, user, target: f"curl -s https://registry.npmjs.org/-/whoami -H {_sh(f'Authorization: Bearer {secret}')}",
         "high",
     ),
     "Jeton JWT": (
         "Décoder et attaquer le jeton JWT trouvé",
         "Décode d'abord les claims (algorithme, expiration, rôle) en base64. Si l'algorithme "
-        "est HS256, tente de casser le secret avec jwt_tool ou hashcat (mode 16500) ; sinon "
+        "est HS256, tente de casser le secret avec hashcat (mode 16500) ; sinon "
         "regarde si « alg: none » est accepté.",
-        lambda secret, user, target: f"cut -d. -f2 <<< '{secret}' | base64 -d 2>/dev/null; echo; "
-                                      f"jwt_tool '{secret}' -C -d /usr/share/wordlists/rockyou.txt",
+        lambda secret, user, target: _jwt_command(secret),
         "medium",
     ),
     "Clé API OpenAI": (
@@ -887,32 +905,32 @@ _SECRET_ADVICE = {
         "flag lui-même) et jobs de fine-tuning en cours. Une clé sk-proj-/sk-svcacct-/sk-admin- est "
         "limitée à son projet ; une clé sk- historique peut couvrir tout le compte (facturation "
         "incluse, donc un coût réel à l'abus).",
-        lambda secret, user, target: f"curl -s https://api.openai.com/v1/models -H 'Authorization: Bearer {secret}' "
+        lambda secret, user, target: f"curl -s https://api.openai.com/v1/models -H {_sh(f'Authorization: Bearer {secret}')} "
                                       "| head -c 300; echo; "
-                                      f"curl -s https://api.openai.com/v1/files -H 'Authorization: Bearer {secret}'; echo; "
-                                      f"curl -s https://api.openai.com/v1/fine_tuning/jobs -H 'Authorization: Bearer {secret}'",
+                                      f"curl -s https://api.openai.com/v1/files -H {_sh(f'Authorization: Bearer {secret}')}; echo; "
+                                      f"curl -s https://api.openai.com/v1/fine_tuning/jobs -H {_sh(f'Authorization: Bearer {secret}')}",
         "medium",
     ),
     "Clé privée": (
         "Se connecter avec la clé privée trouvée",
-        "Colle-la dans un fichier, retire ses droits de groupe/autres (sinon SSH la refuse), "
-        "puis connecte-toi directement. Si elle est chiffrée, casse sa phrase de passe avec "
+        "Le bouton « SSH 🔑 » d'Identifiants l'écrit dans un fichier aux bons droits et ouvre SSH. À la main : "
+        "colle-la dans cle_trouvee, retire ses droits de groupe/autres (sinon SSH la refuse). Si elle est chiffrée, casse sa phrase de passe avec "
         "ssh2john + hashcat/john avant.",
-        lambda secret, user, target: f"chmod 600 cle_trouvee && ssh -i cle_trouvee {user}@{target}",
+        lambda secret, user, target: f"chmod 600 cle_trouvee && ssh -i cle_trouvee {shlex.quote(f'{user}@{target}')}",
         "high",
     ),
     "URI avec identifiants": (
         "Se connecter avec l'URI trouvée",
         "L'URI porte déjà l'hôte, le port et les identifiants : connecte-toi avec le client du "
         "bon protocole (mongosh, psql, redis-cli -u, mysql --user=... -p, selon son schéma).",
-        lambda secret, user, target: f"echo '{secret}'   # mongosh / psql / redis-cli -u / mysql --> adapte selon le schéma",
+        lambda secret, user, target: f"echo {_sh(secret)}   # mongosh / psql / redis-cli -u / mysql --> adapte selon le schéma",
         "high",
     ),
     "Chaîne de connexion Azure Storage": (
         "Utiliser la chaîne de connexion Azure Storage trouvée",
         "La chaîne entière (AccountName + AccountKey) suffit à lister et télécharger tout le "
         "contenu du compte de stockage : conteneurs blob, partages fichiers, queues, tables.",
-        lambda secret, user, target: f"export AZURE_STORAGE_CONNECTION_STRING='{secret}' && az storage container list",
+        lambda secret, user, target: f"export AZURE_STORAGE_CONNECTION_STRING={_sh(secret)} && az storage container list",
         "high",
     ),
     "Clé de service GCP": (
@@ -921,7 +939,7 @@ _SECRET_ADVICE = {
         "complet qui l'entoure (il contient aussi private_key et project_id, souvent juste à côté) "
         "dans un fichier, puis active-le. Un compte de service a parfois des droits larges sur le "
         "projet (jusqu'à owner).",
-        lambda secret, user, target: f"# JSON complet du compte de service ({secret}) à sauver dans key.json\n"
+        lambda secret, user, target: f"# JSON complet du compte de service ({' '.join(secret.split())}) à sauver dans key.json\n"
                                       "gcloud auth activate-service-account --key-file=key.json && gcloud projects list",
         "high",
     ),
@@ -932,7 +950,7 @@ _SECRET_ADVICE = {
         "Colle le cookie signé obtenu à la place de ta session dans le navigateur. Si tu as un "
         "cookie mais pas la clé, c'est l'inverse qu'il faut faire (--unsign avec une wordlist).",
         lambda secret, user, target: "flask-unsign --sign --cookie \"{'logged_in': True, 'is_admin': True}\" "
-                                      f"--secret '{secret}'",
+                                      f"--secret {_sh(secret)}",
         "high",
     ),
 }
@@ -970,11 +988,11 @@ def _side_quests(state: State) -> list[dict]:
         if not secret or c.kind != "mot de passe" or secret in seen:
             continue
         seen.add(secret)
-        who = c.user or "un compte"
+        who, login = c.user or "un compte", shlex.quote(" ".join(c.user.split()) or "root")
         out.append({"id": f"side:cred:{c.user}:{hashlib.sha256(secret.encode()).hexdigest()[:10]}", "line": "side", "cat": "creds",
                     "title": f"Rejouer le mot de passe de {who}", "status": "todo", "severity": "medium",
                     "why": "Les utilisateurs réutilisent leurs mots de passe : teste su et SSH sur chaque compte.",
-                    "command": f"su {c.user or 'root'}   # ou: ssh {c.user or 'root'}@127.0.0.1", "ref": "",
+                    "command": f"su {login}   # ou: ssh {login}@127.0.0.1", "ref": "",
                     "auto": False, "cred_id": c.id})
     # Chaque clé API / jeton / clé privée trouvée (forme reconnue par postexploit._PATTERNS) :
     # quoi en faire tout de suite, pas juste le regarder.
@@ -1005,8 +1023,7 @@ def _side_quests(state: State) -> list[dict]:
                         "why": f"« {name} » a été repéré comme bucket S3 pendant la recon, et une clé AWS a été "
                                "trouvée par ailleurs. Un bucket protégé refuse l'accès anonyme mais peut accepter "
                                "cette clé, avec sa clé secrète.",
-                        "command": f"export AWS_ACCESS_KEY_ID='{aws_key}' AWS_SECRET_ACCESS_KEY='<CLE_SECRETE>' "
-                                   f"&& aws s3 ls s3://{name}/ --recursive",
+                        "command": f"{_aws_env(aws_key)} && aws s3 ls {shlex.quote(f's3://{name}/')} --recursive",
                         "ref": "", "local": True, "auto": False})
     return out
 

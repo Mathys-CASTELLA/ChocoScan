@@ -5,7 +5,7 @@ import time
 
 from playwright.sync_api import expect
 
-from .conftest import free_port, needs_nc
+from .conftest import free_port, needs_nc, wait_js
 
 
 def test_le_playbook_fait_remonter_ses_trouvailles(page, target):
@@ -36,7 +36,7 @@ def test_rechercher_un_pivot_dans_le_shell(page, api, target, tmp_path):
                               env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        page.wait_for_function("SH.list.some((s) => s.connected)")
+        wait_js(page, "SH.list.some((s) => s.connected)")
         expect(search).to_be_enabled()
         search.click()
         expect(page.locator(".advice")).to_contain_text("172.31.77.0/24", timeout=60000)

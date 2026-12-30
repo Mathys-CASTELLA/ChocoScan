@@ -4,6 +4,8 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from .conftest import wait_js
+
 
 @pytest.fixture
 def partage(api):
@@ -18,7 +20,7 @@ def partage(api):
 def test_qr_code_depuis_une_session_suivie(page, partage, target):
     url = partage["urls"][0]
     page.goto(f"{url['url']}&ws={target}")
-    page.wait_for_function("typeof S !== 'undefined' && !!S.state")
+    wait_js(page, "typeof S !== 'undefined' && !!S.state")
     assert page.evaluate("S.ws") == target
     button = page.locator("#remote-btn")
     expect(button).to_have_text("📱 QR code")
@@ -49,5 +51,5 @@ def test_adresse_que_seul_ce_pc_voit_relais_windows(page, partage, target):
 def test_sur_un_telephone_pas_de_bouton(page, partage):
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(partage["urls"][0]["url"])
-    page.wait_for_function("typeof REMOTE !== 'undefined' && !!REMOTE.data")
+    wait_js(page, "typeof REMOTE !== 'undefined' && !!REMOTE.data")
     expect(page.locator("#remote-btn")).to_be_hidden()

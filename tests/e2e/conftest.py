@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 try:
-    from playwright.sync_api import expect, sync_playwright
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect, sync_playwright
 except ImportError:
     expect = sync_playwright = None
 
@@ -155,18 +155,29 @@ def browser():
         b.close()
 
 
+def wait_js(pg, expression, timeout=30_000):
+    """Attend qu'une expression JavaScript soit vraie. wait_for_function passe par eval(), que la CSP de la page refuse."""
+    end = time.monotonic() + timeout / 1000
+    while not pg.evaluate(expression):
+        if time.monotonic() > end:
+            raise PlaywrightTimeout(f"toujours faux : {expression}")
+        pg.wait_for_timeout(50)
+
+
 def wait_ready(pg):
     """L'interface a chargé le registre des outils : les boutons répondent."""
-    pg.wait_for_function("typeof S !== 'undefined' && !!S.reg")
+    wait_js(pg, "typeof S !== 'undefined' && !!S.reg")
 
 
 @pytest.fixture
 def page(browser, server, request):
-    """Page ouverte sur ChocoScan. Une erreur JavaScript ou une réponse 5xx fait échouer le test."""
+    """Page ouverte sur ChocoScan. Une erreur JavaScript, une réponse 5xx ou un contenu refusé par la règle
+    de sécurité de la page (CSP) fait échouer le test."""
     ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="fr-FR")
     pg = ctx.new_page()
     problems = []
     pg.on("pageerror", lambda e: problems.append(f"JavaScript : {e}"))
+    pg.on("console", lambda m: problems.append(f"CSP : {m.text}") if "Content Security Policy" in m.text else None)
     pg.on("response", lambda r: problems.append(f"HTTP {r.status} : {r.url}") if r.status >= 500 else None)
     pg.goto(f"{server[0]}/#t={server[1]}")
     wait_ready(pg)

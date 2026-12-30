@@ -37,6 +37,7 @@ import re
 import socket
 from pathlib import Path
 
+from chocoscan import filecache
 from chocoscan.mission import way_in
 
 # Outils de l'onglet Pivot qui montent un tunnel (tools.yaml, phase « pivot »).
@@ -160,7 +161,7 @@ def tunnels(ws, jobs) -> dict:
     active = meta["active"] if any(t["id"] == meta["active"] and t["up"] for t in out) else \
         next((t["id"] for t in out if t["up"]), "")
     if active != meta["active"]:
-        meta = save_meta(ws, {**meta, "active": active})
+        meta = update_meta(ws, lambda _: {"active": active})
     for t in out:
         t["active"] = t["id"] == active
 
@@ -225,7 +226,7 @@ def _path(ws) -> Path:
 
 def load_meta(ws) -> dict:
     try:
-        data = json.loads(_path(ws).read_text(encoding="utf-8"))
+        data = json.loads(filecache.read_text(_path(ws)))
     except (OSError, ValueError):
         data = {}
     if not isinstance(data, dict):
@@ -243,13 +244,9 @@ def load_meta(ws) -> dict:
     }
 
 
-def save_meta(ws, meta: dict) -> dict:
-    ws.dir.mkdir(parents=True, exist_ok=True)
-    path = _path(ws)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
-    return meta
+def update_meta(ws, change) -> dict:
+    """`change(meta)` rend les clés à remplacer."""
+    return filecache.update_json(_path(ws), lambda: load_meta(ws), change)
 
 
 def set_active(ws, jobs, job_id: str) -> dict:
@@ -258,13 +255,13 @@ def set_active(ws, jobs, job_id: str) -> dict:
     view = tunnels(ws, jobs)
     if job_id and job_id not in {t["id"] for t in view["tunnels"]}:
         raise ValueError("Tunnel inconnu")
-    save_meta(ws, {**load_meta(ws), "active": job_id})
+    update_meta(ws, lambda _: {"active": job_id})
     return tunnels(ws, jobs)
 
 
 def set_route_tools(ws, jobs, on: bool) -> dict:
     """Active (ou coupe) le routage des autres outils à travers le tunnel."""
-    save_meta(ws, {**load_meta(ws), "route_tools": bool(on), "direct": not on})
+    update_meta(ws, lambda _: {"route_tools": bool(on), "direct": not on})
     return tunnels(ws, jobs)
 
 
@@ -273,8 +270,7 @@ def set_socks_port(ws, jobs, job_id: str, port: int) -> dict:
     port = int(port)
     if not 0 < port < 65536:
         raise ValueError("Port invalide")
-    meta = load_meta(ws)
-    save_meta(ws, {**meta, "ports": {**meta["ports"], str(job_id): port}})
+    update_meta(ws, lambda meta: {"ports": {**meta["ports"], str(job_id): port}})
     return tunnels(ws, jobs)
 
 
@@ -285,7 +281,7 @@ def set_subnets(ws, jobs, subnets: list[str]) -> dict:
         net = parse_net(s)
         if net and str(net) not in clean:
             clean.append(str(net))
-    save_meta(ws, {**load_meta(ws), "subnets": clean[:50]})
+    update_meta(ws, lambda _: {"subnets": clean[:50]})
     return tunnels(ws, jobs)
 
 
@@ -675,7 +671,7 @@ def parse_network(text: str, reachable: list[str] | None = None) -> dict:
 
 def save_map(ws, data: dict) -> dict:
     """Range la carte dans pivot.json : elle survit au rechargement de la page."""
-    save_meta(ws, {**load_meta(ws), "map": data})
+    update_meta(ws, lambda _: {"map": data})
     return data
 
 

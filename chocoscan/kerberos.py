@@ -8,10 +8,12 @@ dans l'environnement des jobs lancés sur ce workspace.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 from pathlib import Path
 
+from chocoscan import filecache
 from chocoscan.workspace import shown_name
 
 MAX_CCACHE = 5 * 1024 * 1024       # 5 Mo max pour un fichier .ccache
@@ -41,7 +43,7 @@ def safe_ccache_name(name: str) -> str:
 
 def load_meta(ws) -> dict:
     try:
-        data = json.loads(_meta_path(ws).read_text(encoding="utf-8"))
+        data = json.loads(filecache.read_text(_meta_path(ws)))
     except (OSError, ValueError):
         data = {}
     if not isinstance(data, dict):
@@ -53,26 +55,21 @@ def load_meta(ws) -> dict:
     }
 
 
-def save_meta(ws, meta: dict) -> dict:
-    ws.dir.mkdir(parents=True, exist_ok=True)
-    p = _meta_path(ws)
-    clean = {
-        "active": str(meta.get("active") or ""),
-        "dismissed": dict(meta.get("dismissed") or {}),
-    }
-    lock = getattr(ws, "_lock", None)
-    if lock is not None:
-        with lock:
-            tmp = p.with_name(p.name + ".tmp")
-            tmp.write_text(json.dumps(clean, indent=2), encoding="utf-8")
-            tmp.replace(p)
-    else:
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(json.dumps(clean, indent=2), encoding="utf-8")
-        tmp.replace(p)
-    return clean
+def update_meta(ws, change) -> dict:
+    """`change(meta)` rend les clés à remplacer."""
+    return filecache.update_json(_meta_path(ws), lambda: load_meta(ws), change)
 
 
+def _one_at_a_time(fn):
+    """Lister, copier et supprimer touchent les mêmes fichiers : jamais deux à la fois."""
+    @functools.wraps(fn)
+    def run(*args):
+        with filecache.WRITING:
+            return fn(*args)
+    return run
+
+
+@_one_at_a_time
 def sync_from_jobs(ws) -> list[str]:
     """Repère les .ccache créés dans jobs/ (impacket-getTGT, certipy auth…) et les copie dans kerberos/."""
     copied: list[str] = []
@@ -106,6 +103,7 @@ def sync_from_jobs(ws) -> list[str]:
     return copied
 
 
+@_one_at_a_time
 def save_ticket(ws, filename: str, data: bytes) -> Path:
     if not data:
         raise ValueError("Ticket vide")
@@ -120,10 +118,8 @@ def save_ticket(ws, filename: str, data: bytes) -> Path:
         dest.chmod(0o600)
     except OSError:
         pass
-    meta = load_meta(ws)
-    if name in meta["dismissed"]:
-        meta["dismissed"].pop(name, None)
-        save_meta(ws, meta)
+    if name in load_meta(ws)["dismissed"]:
+        update_meta(ws, lambda meta: {"dismissed": {k: v for k, v in meta["dismissed"].items() if k != name}})
     return dest
 
 
@@ -152,24 +148,20 @@ def active_path(ws) -> str:
 def set_active(ws, filename: str) -> dict:
     sync_from_jobs(ws)
     name = str(filename or "").strip()
-    meta = load_meta(ws)
-    if name:
-        p = ticket_path(ws, name)
-        if p is None:
-            raise ValueError("Ticket Kerberos introuvable")
-        save_meta(ws, {**meta, "active": p.name})
-    else:
-        save_meta(ws, {**meta, "active": ""})
+    p = ticket_path(ws, name) if name else None
+    if name and p is None:
+        raise ValueError("Ticket Kerberos introuvable")
+    update_meta(ws, lambda _: {"active": p.name if p else ""})
     return view(ws)
 
 
+@_one_at_a_time
 def delete_ticket(ws, filename: str) -> dict:
     p = ticket_path(ws, filename)
     if p is None:
         raise ValueError("Ticket Kerberos introuvable")
     p.unlink()
-    meta = load_meta(ws)
-    dismissed = dict(meta["dismissed"])
+    dismissed: dict[str, float] = {}
     # Empêche sync_from_jobs de recopier immédiatement un ticket supprimé depuis jobs/
     if ws.jobs_dir.is_dir():
         for src in ws.jobs_dir.iterdir():
@@ -179,11 +171,12 @@ def delete_ticket(ws, filename: str) -> dict:
                         dismissed[p.name] = max(dismissed.get(p.name, 0.0), src.stat().st_mtime)
                     except OSError:
                         pass
-    active = "" if meta["active"] == p.name else meta["active"]
-    save_meta(ws, {"active": active, "dismissed": dismissed})
+    update_meta(ws, lambda meta: {"active": "" if meta["active"] == p.name else meta["active"],
+                                  "dismissed": {**meta["dismissed"], **dismissed}})
     return view(ws)
 
 
+@_one_at_a_time
 def view(ws) -> dict:
     """Vue complète pour l'onglet AD : tickets disponibles, ticket actif et KRB5CCNAME."""
     sync_from_jobs(ws)
@@ -204,7 +197,7 @@ def view(ws) -> dict:
             })
     active_full = next((it["path"] for it in items if it["active"]), "")
     if active and not active_full:
-        save_meta(ws, {**meta, "active": ""})
+        update_meta(ws, lambda _: {"active": ""})
         active = ""
     return {
         "tickets": items,

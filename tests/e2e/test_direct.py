@@ -7,7 +7,7 @@ import uuid
 import pytest
 from playwright.sync_api import expect
 
-from .conftest import free_port, wait_ready
+from .conftest import free_port, wait_js, wait_ready
 from .test_parcours import panel, tab
 
 JOB_NMAP = {"tool": "nmap-quick", "values": {"target": "127.0.0.1"}}
@@ -201,7 +201,7 @@ def test_apres_une_coupure_les_jobs_et_la_console_se_rattrapent(page, target, ap
 
     net["cut"] = True
     net["socks"][-1].close()
-    page.wait_for_function("sock.readyState !== 1")
+    wait_js(page, "sock.readyState !== 1")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     for _ in range(100):
         try:
@@ -214,7 +214,7 @@ def test_apres_une_coupure_les_jobs_et_la_console_se_rattrapent(page, target, ap
     expect(row).to_have_class(re.compile("running"))              # la page ne peut pas encore le savoir
 
     net["cut"] = False
-    page.wait_for_function("sock.readyState === 1")
+    wait_js(page, "sock.readyState === 1")
     expect(row).to_have_class(re.compile("cancelled"))
     expect(page.locator("#console")).to_contain_text("/pendant-la-coupure")
     expect(page.locator("#console-stop")).to_be_hidden()
@@ -228,7 +228,7 @@ def test_une_installation_finie_sans_message_se_termine_a_l_ecran(page, target, 
     page.evaluate("wordlistDialog()")
     page.locator("#inst-body button", has_text="Télécharger").last.click()      # le proxy du test ne mène nulle part
     expect(page.locator("#inst-status")).to_contain_text("Téléchargement")
-    page.wait_for_function("window.perdu > 0")
+    wait_js(page, "window.perdu > 0")
     expect(page.locator("#inst-status")).to_contain_text("Téléchargement")
     page.evaluate("resync()")
     expect(page.locator("#inst-status")).to_contain_text("Échec (code 1)")

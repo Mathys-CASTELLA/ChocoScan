@@ -107,3 +107,17 @@ def test_colors_kept_in_log_but_stripped_for_parsers():
     from chocoscan.jobs import COLOR_ENV, strip_ansi
     assert strip_ansi("\x1b[1;31;103mpkexec\x1b[0m \x1b]0;t\x07ok\x1b[2K") == "pkexec ok"
     assert COLOR_ENV["FORCE_COLOR"] == "1" and COLOR_ENV["TERM"] == "xterm-256color"
+
+
+def test_la_page_n_execute_que_ses_propres_scripts():
+    """Si un nom venu de la cible passait un jour dans la page comme du HTML, le navigateur refuserait de l'exécuter."""
+    import re
+    from chocoscan.server import create_app
+    with TestClient(create_app("t")) as c:
+        r = c.get("/")
+    policy = dict(part.strip().partition(" ")[::2] for part in r.headers["content-security-policy"].split(";"))
+    assert policy["default-src"] == policy["script-src"] == "'self'"
+    assert policy["frame-ancestors"] == policy["object-src"] == policy["base-uri"] == "'none'"
+    assert r.headers["referrer-policy"] == "no-referrer" and r.headers["x-content-type-options"] == "nosniff"
+    # Rien d'écrit dans la page que cette règle bloquerait
+    assert not re.search(r"<[^>]+\son[a-z]+=", r.text) and not re.search(r"<script(?![^>]*\ssrc=)", r.text)
