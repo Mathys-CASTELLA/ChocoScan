@@ -973,7 +973,12 @@ La même analyse reconnaît aussi :
   (`-m 10900`) : **Enregistrer**, puis **Casser** dans les Identifiants ;
 - la version de **Docker, runc et containerd**, et des outils souvent derrière sudo ou un SUID (**sudo, pkexec, screen,
   needrestart, snapd**) : « Ajouter comme cible CVE » lance la recherche NVD dessus, alors qu'aucun scan de ports ne les
-  voit. Une application nommée avec sa version (« Gitea Version: 1.21.0 » recopié d'un pied de page) marche aussi.
+  voit. Une application nommée avec sa version (« Gitea Version: 1.21.0 » recopié d'un pied de page) marche aussi ;
+- la commande **« Logiciels installés (CVE) »** colle `dpkg -l`, `rpm -qa` ou `apk info -v` (celui qui existe) et la
+  distribution lue dans `/etc/os-release` ; les paquets reconnus (**OpenSSL/libssl, Bash, glibc, curl/libcurl,
+  OpenSSH, Python, Perl, Git, SQLite, BusyBox, GnuPG, Node.js, PHP, zlib, polkit**…) deviennent eux aussi une cible
+  CVE, exactement comme un service vu par nmap. Très utile dans un conteneur : une image minimale (Alpine, Debian
+  slim) traîne souvent une version ancienne d'une de ces bibliothèques.
 
 Et ailleurs, sans rien coller : la version de Roundcube est lue dans sa page de connexion, « 🎯 Par où commencer » (onglet
 Recherche d'exploits) liste aussi les CVE sans exploit repéré pour chercher un PoC sur GitHub, et un mot de passe
