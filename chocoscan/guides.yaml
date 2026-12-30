@@ -424,6 +424,11 @@
   quand: "-L pour voir chez toi un service interne, -R pour qu'une machine interne te joigne, socat pour renvoyer un port."
   lire: "Pas d'erreur « bind » : le port est ouvert. Sinon il est déjà pris, change-le."
   apres: "Ouvre 127.0.0.1 et ton port dans le navigateur : c'est le service interne."
+- outils: [neoreg-generate, neoreg-connect]
+  but: "Pivoter avec juste un accès web (webshell, upload), sans shell interactif ni socket à ouvrir."
+  quand: "Aucun reverse shell possible, mais un fichier arrive sur le serveur web (webshell existant, upload non filtré, LFI vers RFI)."
+  lire: "« Starting socks server » : le proxy est prêt. Une erreur de connexion : vérifie l'URL et la clé."
+  apres: "Mets le proxy SOCKS dans proxychains, puis coche le routage dans l'onglet Pivot."
 
 # ── Post-exploitation ─────────────────────────────────────────────────────────
 - outils: [serve-peas]

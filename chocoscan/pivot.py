@@ -50,6 +50,8 @@ PIVOT_TOOLS: dict[str, dict] = {
     "sshuttle": {"kind": "tun", "label": "sshuttle", "port_var": "",
                  "ready": ("Connected to server", "c : Connected")},
     "ssh-socks": {"kind": "socks", "label": "SSH -D", "port_var": "socks_port", "ready": ()},
+    "neoreg-connect": {"kind": "socks", "label": "Neo-reGeorg", "port_var": "socks_port",
+                       "ready": ("Starting socks server",)},
 }
 
 DEFAULT_SOCKS_PORT = 1080
@@ -82,6 +84,7 @@ def is_pivot_job(job: dict) -> bool:
 def job_socks_port(job: dict) -> int | None:
     """Port SOCKS local d'un job de pivot, lu dans ses arguments (`ssh -D 1080`, chisel…)."""
     argv = [str(a) for a in (job.get("argv") or [])]
+    is_neoreg = job.get("tool") == "neoreg-connect"
     for i, arg in enumerate(argv):
         if arg == "-D" and i + 1 < len(argv) and argv[i + 1].isdigit():
             return int(argv[i + 1])
@@ -91,6 +94,10 @@ def job_socks_port(job: dict) -> int | None:
         m = re.fullmatch(r"--socks5?[=:](\d{2,5})", arg)
         if m:
             return int(m.group(1))
+        # neoreg : -p PORT (écoute locale) ; chisel-server utilise aussi -p, mais pour son
+        # propre port de contrôle, pas un SOCKS — on ne lit -p que sur un job neoreg-connect.
+        if is_neoreg and arg == "-p" and i + 1 < len(argv) and argv[i + 1].isdigit():
+            return int(argv[i + 1])
     return None
 
 

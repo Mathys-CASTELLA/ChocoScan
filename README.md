@@ -865,7 +865,12 @@ ChocoScan le dit et ne lance rien. En script : `POST /api/workspaces/<cible>/rev
 - **ligolo-ng** (proxy) : l'interface ligolo se pilote depuis la console du job, avec la route
   `ip route add` à ajouter ;
 - **sshuttle** : un sous-réseau interne routé à travers un pivot SSH, comme un VPN ;
-- **proxy SOCKS SSH** (`ssh -D`).
+- **proxy SOCKS SSH** (`ssh -D`) ;
+- **reGeorg / Neo-reGeorg** : un proxy SOCKS via un simple accès web, sans shell interactif ni socket à
+  ouvrir sur la cible — juste un fichier (`tunnel.jsp/.php/.aspx`) uploadé sur son serveur. « Générer les
+  scripts de tunnel » les dépose dans `~/tools/peas` (servis par « Servir linpeas/winpeas ») ; une fois
+  le fichier qui correspond uploadé sur la cible (webshell existant, upload non filtré, LFI vers RFI…),
+  « reGeorg / Neo-reGeorg » s'y connecte et ouvre le proxy.
 
 Le sous-réseau interne (`{pivot_subnet}`) se règle une fois. Les machines internes deviennent des
 cibles à part, regroupées par réseau dans la vue d'ensemble.
@@ -876,6 +881,11 @@ cibles à part, regroupées par réseau dans la vue d'ensemble.
   cible, de proche en proche, et ChocoScan prévient quand aucun n'est debout.
 - **Réseau interne vu depuis la cible** : des commandes de lecture partent dans le shell, et ChocoScan
   en tire les sous-réseaux, les voisins, les ports en écoute et les prochaines cibles.
+- **Double pivot (Pro Labs, réseaux imbriqués)** : une fois sur une machine elle-même atteinte en passant
+  par un premier pivot, une quête « Pivoter encore plus loin » propose la commande du deuxième agent
+  ligolo-ng, LHOST déjà rempli — à envoyer d'un clic (**▶ Shell**) si cette machine voit un réseau que le
+  premier pivot ne voit pas. Il rejoint le même ligolo-proxy comme une deuxième session ; il ne reste qu'à
+  taper `ip route add <sous-réseau> dev ligolo` dans sa console.
 
 <p align="center"><img src="docs/img/pivot.png" width="820" alt="Pivot : chisel, ligolo-ng, sshuttle et proxy SOCKS SSH"><br><sub><i>Pivot : chisel, ligolo-ng, sshuttle et proxy SOCKS SSH</i></sub></p>
 

@@ -354,6 +354,15 @@ def test_quete_service_interne_porte_le_port():
     assert q["port"] == 8080
 
 
+def test_machine_atteinte_via_un_pivot_propose_le_double_pivot_ligolo():
+    s = st(via="boxB", lhost="10.10.14.5")
+    q = next(q for q in quests.build(s, [])["quests"] if q["id"] == "side:pivot:double-ligolo")
+    assert q["command"] == "agent -connect 10.10.14.5:11601 -ignore-cert"
+    assert not q.get("local")          # doit pouvoir partir au shell actif (bouton ▶ Shell)
+    # Pas de pivot connu derrière cette machine : pas de quête.
+    assert not any(x["id"] == "side:pivot:double-ligolo" for x in quests.build(st(), [])["quests"])
+
+
 def test_tester_mot_de_passe_refuse_sans_cred_ni_shell(client):
     r = client.post(f"{API}/quests/creds/nope/test", headers=H, json={})
     assert r.status_code == 404
