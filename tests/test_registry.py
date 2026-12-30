@@ -85,3 +85,35 @@ def test_tilde_is_expanded(monkeypatch):
     reg = load_registry()
     argv = build_argv(reg.get("serve-peas"), {"http_port": "8000", "peas_dir": "~/tools"})
     assert argv[-1] == ("C:\\Users\\choco\\tools" if os.name == "nt" else "/home/choco/tools")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="droits d'exécution Unix")
+def test_un_outil_installe_ou_retire_est_vu_tout_de_suite(tmp_path, monkeypatch):
+    """La liste des dossiers du PATH est gardée en mémoire : jamais au point de rater une installation."""
+    from chocoscan.registry import resolve_binary
+    d = tmp_path / "bin"
+    d.mkdir()
+    monkeypatch.setenv("PATH", str(d))
+    os.utime(d, (1, 1))                                # dossier ancien : sa liste est gardée
+    assert resolve_binary("zz-outil") is None
+    f = d / "zz-outil"
+    f.write_text("#!/bin/sh\n", encoding="utf-8")
+    assert resolve_binary("zz-outil") is None          # pas encore exécutable
+    f.chmod(0o755)
+    assert resolve_binary("zz-outil") == str(f)
+    f.unlink()
+    assert resolve_binary("zz-outil") is None
+
+
+def test_chercher_un_outil_absent_ne_relit_pas_tout_le_path(tmp_path, monkeypatch):
+    """Près de 13 000 recherches de fichiers à chaque ouverture de l'interface."""
+    import shutil
+    from chocoscan import registry
+    monkeypatch.setenv("PATH", str(tmp_path))
+    os.utime(tmp_path, (1, 1))
+    registry.resolve_binary("zz-absent")
+    calls = []
+    real = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda *a, **k: calls.append(k["path"]) or real(*a, **k))
+    assert registry.resolve_binary("zz-absent") is None and registry.resolve_binary("zz-absent-2") is None
+    assert str(tmp_path) not in calls

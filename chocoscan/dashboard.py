@@ -57,9 +57,13 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
 
     # ── Hôtes et ports ────────────────────────────────────────────────────────
     hosts: dict[str, dict] = {}
+    by_port: dict[tuple, list] = {}
+    for f in cves:
+        by_port.setdefault((f.host, f.port), []).append(f)
+    alive = set(state.urls)
     for s in state.services:
         h = hosts.setdefault(s.host, {"host": s.host, "ports": []})
-        here = [f for f in cves if f.host == s.host and f.port == s.port]
+        here = by_port.get((s.host, s.port), [])
         port_cves = [{"cve": f.cve, "confidence": f.confidence, "url": f.url, "kev": f.kev}
                      for f in here if f.confidence in (CONFIRMED, PROBABLE)]
         to_verify = len([f for f in here if f.confidence == VERIFY])
@@ -68,7 +72,7 @@ def build(state, jobs: list[dict], runs: list[dict], registry, news: dict | None
             "version": s.version, "category": category(s), "cves": port_cves, "cves_verify": to_verify,
             "urls": [u for u in (service_url(s, state.domain if serves_domain(state, s.host) else s.host),
                                    service_url(s, s.host))
-                     if u in state.urls][:1] if is_http(s) else [],
+                     if u in alive][:1] if is_http(s) else [],
         })
 
     # ── Avancement des phases ─────────────────────────────────────────────────

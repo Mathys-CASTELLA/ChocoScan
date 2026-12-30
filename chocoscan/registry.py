@@ -14,6 +14,7 @@ import re
 import shlex
 import shutil
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -105,6 +106,26 @@ def _is_python_script(path: str) -> bool:
     return head.startswith(b"#!") and b"python" in head.split(b"\n", 1)[0]
 
 
+_listed: dict[str, tuple[int, frozenset[str]]] = {}
+
+
+def _maybe_in(directory: str, name: str) -> bool:
+    """Faux si ce dossier du PATH n'a sûrement pas ce fichier. /api/tools pose la question près de 13 000 fois : on
+    garde la liste du dossier tant que sa date ne bouge pas (elle change dès qu'un fichier y entre ou en sort)."""
+    try:
+        date = os.stat(directory).st_mtime_ns
+        known = _listed.get(directory)
+        if known is None or known[0] != date:
+            known = date, frozenset(x.lower() for x in os.listdir(directory))
+            if time.time_ns() - date > filecache.FRESH_NS:
+                _listed[directory] = known
+    except FileNotFoundError:
+        return False
+    except OSError:                    # dossier traversable mais pas lisible : au système de répondre
+        return True
+    return name.lower() in known[1]
+
+
 def resolve_binary(name: str) -> str | None:
     """
     Chemin du binaire à lancer pour « needs », ou None s'il manque.
@@ -117,7 +138,7 @@ def resolve_binary(name: str) -> str | None:
     dirs = extra_path().split(os.pathsep)
     for candidate in BINARY_ALIASES.get(name, (name,)):
         for d in dirs:
-            path = shutil.which(candidate, path=d) if d else None
+            path = shutil.which(candidate, path=d) if d and (winsupport.WINDOWS or _maybe_in(d, candidate)) else None
             if path and winsupport.WINDOWS and not path.lower().endswith(WIN_EXT):
                 continue
             if path and not (name in PYTHON_IMPOSTORS and candidate == name and _is_python_script(path)):
@@ -135,9 +156,9 @@ def bin_dir() -> Path:
 
 def extra_path() -> str:
     """PATH enrichi des dossiers où atterrissent les outils installés."""
-    home = Path.home()
-    dirs = [bin_dir(), home / ".local" / "bin", home / "go" / "bin", home / ".cargo" / "bin"]
-    return os.pathsep.join([*map(str, dirs), os.environ.get("PATH", "")])
+    home = os.path.expanduser("~")
+    dirs = [str(bin_dir()), *(os.path.join(home, *d) for d in ((".local", "bin"), ("go", "bin"), (".cargo", "bin")))]
+    return os.pathsep.join([*dirs, os.environ.get("PATH", "")])
 
 
 @dataclass

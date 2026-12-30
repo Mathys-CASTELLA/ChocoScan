@@ -574,7 +574,7 @@ Le bouton **🔁 Repeater** (en haut, disponible dans tous les onglets) ouvre un
 méthode, URL, en-têtes et corps, puis **Envoyer** (ou Ctrl+Entrée). La réponse s'affiche avec son
 statut, ses en-têtes, sa taille et son temps, avec une recherche surlignée et un affichage JSON lisible.
 Modifie un paramètre et renvoie : chaque envoi est gardé dans l'**historique** de la cible
-(`repeater.json`), où on le recharge d'un clic pour le rejouer, l'annoter ou le retirer.
+(`repeater/`), où on le recharge d'un clic pour le rejouer, l'annoter ou le retirer.
 
 - **Coller une requête brute** : « Copy request » de Burp ou les en-têtes copiés depuis le navigateur ;
 - **Copier en curl** : la même requête en commande, pour le writeup ;
@@ -582,7 +582,8 @@ Modifie un paramètre et renvoie : chaque envoi est gardé dans l'**historique**
 - **🔗 Lier à un résultat** : note une vulnérabilité, ou complète un résultat, avec cette requête et sa réponse
   comme preuve (voir [Preuves liées](#preuves-liées)) ;
 - **🔁 Repeater** sur chaque résultat qui a une URL (ffuf, URLs, nuclei…) pour partir de là ;
-- **Envoi brut** : le chemin part octet pour octet, pour les exploits path-based (IIS/ASP.NET) ;
+- **Envoi brut** : le chemin part octet pour octet, pour les exploits path-based (IIS/ASP.NET), et un en-tête écrit deux
+  fois part deux fois (en envoi normal, seul le dernier part : la réponse le signale) ;
 - **§FUZZ§ (Intruder)** : une série de 200 variations au plus, avec les écarts de taille surlignés ;
 - **Fichier (multipart/form-data)** : choisis un fichier, son champ de formulaire, le nom et le
   Content-Type envoyés (indépendants du fichier réel, pour tester un contournement de filtre
@@ -885,7 +886,8 @@ cibles à part, regroupées par réseau dans la vue d'ensemble.
   par un premier pivot, une quête « Pivoter encore plus loin » propose la commande du deuxième agent
   ligolo-ng, LHOST déjà rempli — à envoyer d'un clic (**▶ Shell**) si cette machine voit un réseau que le
   premier pivot ne voit pas. Il rejoint le même ligolo-proxy comme une deuxième session ; il ne reste qu'à
-  taper `ip route add <sous-réseau> dev ligolo` dans sa console.
+  taper `ip route add <sous-réseau> dev ligolo` dans sa console. Limite connue : cela suppose que cette machine joint
+  directement ton LHOST, ce qui est rarement le cas derrière un premier pivot.
 
 <p align="center"><img src="docs/img/pivot.png" width="820" alt="Pivot : chisel, ligolo-ng, sshuttle et proxy SOCKS SSH"><br><sub><i>Pivot : chisel, ligolo-ng, sshuttle et proxy SOCKS SSH</i></sub></p>
 
@@ -897,7 +899,8 @@ du shell téléchargent depuis ta machine. Le bouton « linpeas » le dépose da
 exécutable, sans le lancer : tape ensuite `/tmp/linpeas.sh`. Les boutons « ligolo agent » et
 « chisel client » vont plus loin : ils téléchargent le binaire **et** le connectent directement à
 ton ligolo-proxy ou chisel-server déjà lancé (onglet Pivot) — un seul clic, sans rien taper à la
-main sur la cible. Si le dossier n'existe pas ou ne
+main sur la cible. Le tunnel tourne en arrière-plan : ton shell reste libre, et les premières lignes de son journal
+disent si la connexion a marché (sous Linux, il est dans `/tmp/agent.log` ou `/tmp/chisel.log`). Si le dossier n'existe pas ou ne
 contient ni linpeas ni winPEAS, la fenêtre Lancer le signale (sinon la cible n'aurait que des 404) :
 récupère-les sur [PEASS-ng](https://github.com/peass-ng/PEASS-ng/releases). **ChocoPrivesc** corrèle une sortie
 linpeas/winPEAS avec GTFOBins et LOLBAS. Dans la console, « Importants » lit les couleurs de
@@ -921,7 +924,8 @@ action » une fois le shell obtenu.
   Slack, `/v1/models` puis `/v1/files` pour une clé OpenAI (sk-, sk-proj-, sk-svcacct-, sk-admin-), Basic Auth pour
   une clé Stripe, `/-/whoami` pour un jeton npm, `az storage container list` pour Azure Storage, `gcloud auth
   activate-service-account` pour un compte de service GCP, un cookie forgé avec `flask-unsign` pour une SECRET_KEY
-  Flask, décodage + cassage (jwt_tool/hashcat) pour un JWT, `ssh -i` pour une clé privée.
+  Flask, décodage + cassage (hashcat) pour un JWT, `ssh -i` pour une clé privée. Ces valeurs viennent de la cible :
+  elles sont toujours citées, donc un secret piégé n'exécute rien sur ta machine quand tu colles la commande.
 - Une **clé AWS trouvée** et un **bucket S3 repéré ailleurs pendant la recon** (cloud_enum) se rejoignent tout seuls :
   une quête propose directement `aws s3 ls` sur ce bucket précis avec la clé en main, plutôt que de laisser les deux
   informations séparées dans des onglets différents.
@@ -976,7 +980,8 @@ taper à la main. Les commandes ne font que lire, et rien n'est envoyé dehors :
    dans les Identifiants.
 
 Sont reconnus : clés d'API, jetons GitHub et JWT, clés AWS, URI avec identifiants, clés privées, et les affectations
-`NOM=valeur` ou clés JSON dont le nom parle. Un nom qui finit par `password`, `passwd` ou `pwd` donne un **mot de
+`NOM=valeur` ou clés JSON dont le nom parle. Une clé privée est gardée en entier, même lue dans un JSON ou un YAML : le
+bouton **SSH 🔑** des Identifiants l'écrit avec les bons droits et ouvre SSH. Un nom qui finit par `password`, `passwd` ou `pwd` donne un **mot de
 passe** réutilisable, avec le compte lu dans le `…_USER` (`_USERNAME`, `_LOGIN`) du même préfixe s'il n'y en a qu'un. Un
 champ `encrypted…` d'un profil Firefox n'est décodé que s'il redonne du texte lisible, et un bout de code
 (`os.environ[…]`, `$_POST[…]`) n'est pas pris pour une valeur.
@@ -1276,7 +1281,8 @@ regarder, la notion à retenir). Tu la lances toi-même, tu notes le résultat, 
 </tr></table>
 
 **Ce qui part, et ce qui ne part pas :** le texte envoyé est montré avant l'envoi ; les secrets sont
-masqués (mots de passe, hashes, sessions A/B, en-tête, cookies, jetons, JWT, clés, clés privées) ;
+masqués (mots de passe, hashes, sessions A/B, en-tête, cookies, jetons, JWT, clés, clés privées, et tout ce que
+**Analyser une sortie** reconnaît, même si ce n'est pas encore rangé dans les Identifiants) ;
 une image ne peut pas être masquée, donc l'aperçu est toujours montré ; la clé API est dans
 `~/.chocoscan/ai.json` (droits 600) et n'est jamais réaffichée. Avec Claude, le repli automatique
 (`fallbacks`) est activé.
@@ -1477,7 +1483,8 @@ Fichiers `~/.chocoscan/docs/*.md` (le même nom qu'un fichier fourni le remplace
 │   ├── urls.txt         sites web vivants
 │   ├── endpoints.txt    URLs collectées (gau, katana, analyse JavaScript)
 │   ├── nouveautes.jsonl date d'apparition de chaque sous-domaine, site et URL
-│   ├── repeater.json    historique du Repeater HTTP (200 dernières requêtes et leurs réponses)
+│   ├── repeater.json    historique du Repeater HTTP : la liste des 200 dernières requêtes
+│   ├── repeater/        une requête et sa réponse par fichier
 │   ├── documents/       documents publiés du client, pour les métadonnées (OSINT)
 │   ├── hashes/          fichiers préparés pour hashcat
 │   ├── exploits/        exploits copiés (Exploit-DB, placard à CVE) et tes scripts de l'atelier
@@ -1508,6 +1515,9 @@ ChocoScan lance des commandes sur ta machine, donc :
 
 - le serveur écoute sur `127.0.0.1` et exige un **jeton aléatoire** présent dans l'URL affichée au
   lancement : un autre site ouvert dans ton navigateur ne peut pas l'utiliser ;
+- la page n'exécute que les scripts de ChocoScan et ne s'affiche dans aucun autre site (règle CSP) ;
+- `~/.chocoscan` est **fermé aux autres comptes** de la machine (droits 700) : les fiches contiennent des mots de passe en
+  clair. Un dossier choisi avec `CHOCOSCAN_HOME` garde ses droits s'il existait déjà ;
 - **aucune commande ne passe par un shell** : elle est découpée avant d'être remplie, donc une
   valeur saisie reste toujours un seul argument ;
 - chaque cible a un **scope** (IP, CIDR, domaine, exclusions) : un outil qui vise autre chose est refusé ;

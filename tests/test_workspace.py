@@ -7,7 +7,7 @@ import pytest
 
 from chocoscan import filecache
 from chocoscan.server import create_app
-from chocoscan.workspace import (DomUser, Finding, Service, Workspace, check_scope,
+from chocoscan.workspace import (Cred, DomUser, Finding, Service, State, Workspace, check_scope,
                                  host_in_scope, merge_results)
 
 
@@ -214,3 +214,15 @@ def test_le_dossier_de_chocoscan_est_ferme_aux_autres_comptes(tmp_path, monkeypa
     monkeypatch.setenv("CHOCOSCAN_HOME", str(shared))
     create_app("t")
     assert shared.stat().st_mode & 0o777 == 0o755
+
+
+def test_une_fiche_complete_ou_ancienne_donne_les_memes_objets():
+    """Les lignes complètes sont lues par un raccourci : même résultat qu'une ligne à laquelle il manque des champs."""
+    st = State(name="box", target="10.10.10.5", findings=[Finding(source="ffuf", title="/admin", url="http://box/admin")],
+               creds=[Cred(id="c1", user="bob", secret="x")])
+    full = State.from_dict(st.to_dict())
+    old = st.to_dict()
+    old["findings"] = [{"source": "ffuf", "title": "/admin", "url": "http://box/admin", "champ_inconnu": 1}]
+    assert full == st and State.from_dict(old).findings == st.findings
+    full.findings[0].title = "changé"                  # deux lectures ne partagent rien
+    assert State.from_dict(st.to_dict()).findings[0].title == "/admin"

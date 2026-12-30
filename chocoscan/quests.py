@@ -750,9 +750,9 @@ def _extra_quests(state: State) -> list[dict]:
     return out
 
 
-def _svc_query(state: State, host: str, port) -> str:
-    """Produit/version d'un service repéré, pour une recherche searchsploit."""
-    svc = next((s for s in (state.services or []) if s.host == host and s.port == port), None)
+def _svc_query(state: State, services: dict, host: str, port) -> str:
+    """Produit/version d'un service repéré, pour une recherche searchsploit. `services` : rangés par (hôte, port)."""
+    svc = services.get((host, port))
     if svc and svc.product:
         return versions.exploit_query(svc.product, svc.version, svc.extrainfo)
     app = next((a for a in (getattr(state, "webapps", None) or []) if a.host == host and a.port == port), None)
@@ -767,6 +767,7 @@ def _entry_quests(state: State, sig: dict) -> list[dict]:
         return []
     out = []
     findings = state.findings or []
+    services = {(s.host, s.port): s for s in reversed(state.services or [])}      # le premier vu l'emporte
     # 1. CVE repérées par le lookup NVD (la version colle)
     for f in findings:
         if f.source != "cve" or f.confidence not in ("confirmé", "probable", "à vérifier"):
@@ -782,7 +783,7 @@ def _entry_quests(state: State, sig: dict) -> list[dict]:
             bits.append("exploitée dans la nature")
         if f.checkable:
             bits.append("vérifiable sans risque (bouton Vérifier)")
-        query = _svc_query(state, f.host, f.port)
+        query = _svc_query(state, services, f.host, f.port)
         cmd = f"searchsploit {query}" if query else ""
         q = _quest(f"entry:cve:{f.cve}:{f.host}:{f.port}", "exploit", sev,
                    f"Exploiter {f.cve} sur {where}"[:120],
@@ -1130,8 +1131,7 @@ def _enum_quests(state: State, sig: dict, vhosts_tried: set[str]) -> list[dict]:
                              "Tu peux reconstruire le code source : mots de passe, clés, failles visibles.",
                              tool="git-dumper", values={"url": base}))
 
-    params = [f.url for f in findings if f.url and parse_qsl(urlsplit(f.url).query)]
-    if params or any(f.source == "arjun" for f in findings):
+    if any(f.source == "arjun" or (f.url and "?" in f.url and parse_qsl(urlsplit(f.url).query)) for f in findings):
         out.append(_enum("params", "medium", "Tester les paramètres trouvés",
                          "Un paramètre est une entrée que le serveur traite : lecture de fichier, template "
                          "ou commande sont les portes d'entrée classiques quand aucune CVE ne colle.",

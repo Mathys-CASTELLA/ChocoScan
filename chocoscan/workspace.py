@@ -265,7 +265,11 @@ class State:
         # (branche plus récente, retour en arrière) reste lisible au lieu de bloquer la cible.
         def build(kind, x):
             names = _field_names(kind)
-            return kind(**(x if x.keys() <= names else {k: v for k, v in x.items() if k in names}))
+            if x.keys() == names:              # cas courant, sur des milliers de lignes : sans passer par __init__
+                item = kind.__new__(kind)
+                item.__dict__.update(x)
+                return item
+            return kind(**{k: v for k, v in x.items() if k in names})
         d = {k: v for k, v in d.items() if k in _field_names(cls)}
         # Une URL qu'urlsplit() refuse (crochet IPv6 non fermé…) venue d'un state.json restauré
         # ou d'une autre version casserait tout ce qui relit les URLs (save, rapport, captures) :
