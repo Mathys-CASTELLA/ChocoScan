@@ -391,6 +391,61 @@ def test_cle_privee_trouvee_propose_une_connexion_ssh():
     assert "ssh -i cle_trouvee bob@10.10.10.5" in q["command"]
 
 
+def test_cle_stripe_trouvee_propose_la_basic_auth():
+    s = st(creds=[Cred(id="c1", secret="sk_test_" + "a" * 24, kind="autre", source="post-exploit : Clé API Stripe")])
+    q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Clé API Stripe:"))
+    assert "api.stripe.com/v1/charges" in q["command"] and "-u 'sk_test_" in q["command"]
+
+
+def test_jeton_npm_trouve_propose_whoami():
+    s = st(creds=[Cred(id="c1", secret="npm_" + "b" * 36, kind="autre", source="post-exploit : Jeton npm")])
+    q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Jeton npm:"))
+    assert "registry.npmjs.org/-/whoami" in q["command"]
+
+
+def test_azure_storage_trouvee_propose_az_storage_container_list():
+    conn = "DefaultEndpointsProtocol=https;AccountName=x;AccountKey=" + "Q" * 86 + "==;EndpointSuffix=core.windows.net"
+    s = st(creds=[Cred(id="c1", secret=conn, kind="autre", source="post-exploit : Chaîne de connexion Azure Storage")])
+    q = next(q for q in quests.build(s, [])["quests"]
+             if q["id"].startswith("side:cred:Chaîne de connexion Azure Storage:"))
+    assert "AZURE_STORAGE_CONNECTION_STRING" in q["command"] and "az storage container list" in q["command"]
+
+
+def test_cle_service_gcp_trouvee_propose_activate_service_account():
+    s = st(creds=[Cred(id="c1", secret="sa@proj.iam.gserviceaccount.com", kind="autre",
+                       source="post-exploit : Clé de service GCP")])
+    q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Clé de service GCP:"))
+    assert "gcloud auth activate-service-account" in q["command"]
+
+
+def test_secret_key_flask_trouvee_propose_flask_unsign():
+    s = st(creds=[Cred(id="c1", secret="dev-abc123", kind="autre", source="post-exploit : Clé Flask (SECRET_KEY)")])
+    q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Clé Flask (SECRET_KEY):"))
+    assert "flask-unsign --sign" in q["command"] and "--secret 'dev-abc123'" in q["command"]
+
+
+def test_cle_aws_et_bucket_s3_protege_propose_de_le_lister():
+    s = st(creds=[Cred(id="c1", user="AKIAABCDEFGHIJKLMNOP", kind="clé AWS", service="aws")],
+          cloud_assets=[{"platform": "aws", "kind": "Protected S3 Bucket",
+                        "url": "http://contoso-dev.s3.amazonaws.com", "access": "protected", "name": "contoso-dev"}])
+    q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:aws-bucket:"))
+    assert "AKIAABCDEFGHIJKLMNOP" in q["command"] and "s3://contoso-dev" in q["command"]
+    assert q["local"]
+
+
+def test_bucket_s3_deja_public_ne_propose_pas_la_correlation():
+    s = st(creds=[Cred(id="c1", user="AKIAABCDEFGHIJKLMNOP", kind="clé AWS", service="aws")],
+          cloud_assets=[{"platform": "aws", "kind": "Open S3 Bucket",
+                        "url": "http://contoso-backup.s3.amazonaws.com", "access": "public", "name": "contoso-backup"}])
+    assert not any(q["id"].startswith("side:cred:aws-bucket:") for q in quests.build(s, [])["quests"])
+
+
+def test_bucket_s3_sans_clé_aws_ne_propose_rien():
+    s = st(cloud_assets=[{"platform": "aws", "kind": "Protected S3 Bucket",
+                         "url": "http://x.s3.amazonaws.com", "access": "protected", "name": "contoso-dev"}])
+    assert not any(q["id"].startswith("side:cred:aws-bucket:") for q in quests.build(s, [])["quests"])
+
+
 def test_secret_sans_forme_reconnue_ne_propose_rien():
     s = st(creds=[Cred(id="c1", user="bob", secret="valeur quelconque", kind="autre",
                        source="post-exploit : Identifiant")])
