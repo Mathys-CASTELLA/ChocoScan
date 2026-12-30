@@ -110,10 +110,22 @@ def test_port_socks_lu_dans_la_commande():
     assert pivot.job_socks_port(job("c")) is None
 
 
+def test_port_socks_neoreg_lu_sur_le_flag_p():
+    assert pivot.job_socks_port(job("d", tool="neoreg-connect",
+                                    argv=["neoreg", "-k", "x", "-u", "http://h/t.php", "-p", "1080"])) == 1080
+    # -p a un autre sens pour chisel-server (son propre port de contrôle) : ne doit rien lire.
+    assert pivot.job_socks_port(job("e", tool="chisel-server", argv=["chisel", "server", "-p", "8080"])) is None
+
+
 def test_is_pivot_job():
     assert pivot.is_pivot_job(job("a"))
     assert pivot.is_pivot_job(job("b", tool="sshuttle"))
+    assert pivot.is_pivot_job(job("d", tool="neoreg-connect"))
     assert not pivot.is_pivot_job(job("c", tool="nmap-quick"))
+
+
+def test_neoreg_connect_est_un_tunnel_socks():
+    assert pivot.PIVOT_TOOLS["neoreg-connect"]["kind"] == "socks"
 
 
 def test_tunnel_socks_debout_et_actif(ws):

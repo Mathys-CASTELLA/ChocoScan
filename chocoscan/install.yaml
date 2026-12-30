@@ -72,6 +72,7 @@ dnsx: {go: "github.com/projectdiscovery/dnsx/cmd/dnsx@latest", github: "https://
 # Pivot. La release de ligolo-ng contient un binaire nommé « proxy » : l'installateur le renomme.
 chisel: {go: "github.com/jpillora/chisel@latest", github: "https://github.com/jpillora/chisel"}
 ligolo-proxy: {apt: ligolo-ng, github: "https://github.com/nicocha30/ligolo-ng"}
+neoreg: {github: "https://github.com/L-codes/Neo-reGeorg"}
 sshuttle: {apt: sshuttle, pipx: sshuttle}
 ssh: {apt: openssh-client}
 # Wi-Fi

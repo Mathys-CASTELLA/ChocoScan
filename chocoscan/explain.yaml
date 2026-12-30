@@ -576,6 +576,14 @@ sshuttle:
   "": "un VPN improvisé à travers un accès SSH"
   "-r =": "le compte et la machine qui servent de relais"
 
+neoreg:
+  "": "reGeorg / Neo-reGeorg, un tunnel à travers un simple fichier web"
+  "generate": "génère les scripts de tunnel à uploader"
+  "-k =": "la clé partagée du tunnel"
+  "-o =": "où écrire les scripts générés"
+  "-u =": "l'adresse du script de tunnel uploadé sur la cible"
+  "-p =": "le port d'écoute local du proxy SOCKS"
+
 socat:
   "": "relie deux connexions entre elles"
   "TCP-LISTEN:{relay_port},fork,reuseaddr": "écoute sur ce port, accepte plusieurs connexions (fork)"
