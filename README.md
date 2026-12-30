@@ -891,10 +891,13 @@ cibles à part, regroupées par réseau dans la vue d'ensemble.
 
 ### Post-exploitation
 
-**Servir linpeas/winpeas** ouvre un serveur HTTP sur `~/tools/peas` (mets-y aussi `deepce.sh`, `cdk`
-et `les.sh` pour linux-exploit-suggester) ; les boutons du shell téléchargent depuis ta machine.
-Le bouton « linpeas » le dépose dans `/tmp` et le rend exécutable, sans le lancer : tape ensuite
-`/tmp/linpeas.sh`. Si le dossier n'existe pas ou ne
+**Servir linpeas/winpeas** ouvre un serveur HTTP sur `~/tools/peas` (mets-y aussi `deepce.sh`, `cdk`,
+`les.sh` pour linux-exploit-suggester, et les binaires `agent` (ligolo-ng) et `chisel`) ; les boutons
+du shell téléchargent depuis ta machine. Le bouton « linpeas » le dépose dans `/tmp` et le rend
+exécutable, sans le lancer : tape ensuite `/tmp/linpeas.sh`. Les boutons « ligolo agent » et
+« chisel client » vont plus loin : ils téléchargent le binaire **et** le connectent directement à
+ton ligolo-proxy ou chisel-server déjà lancé (onglet Pivot) — un seul clic, sans rien taper à la
+main sur la cible. Si le dossier n'existe pas ou ne
 contient ni linpeas ni winPEAS, la fenêtre Lancer le signale (sinon la cible n'aurait que des 404) :
 récupère-les sur [PEASS-ng](https://github.com/peass-ng/PEASS-ng/releases). **ChocoPrivesc** corrèle une sortie
 linpeas/winPEAS avec GTFOBins et LOLBAS. Dans la console, « Importants » lit les couleurs de
@@ -911,6 +914,11 @@ action » une fois le shell obtenu.
   sans ton clic.
 - Un mot de passe trouvé devient une quête : le rejouer sur les autres comptes. **🔑 Tester** le fait avec `su` dans le
   shell actif et marque les identifiants qui marchent comme valides.
+- Une **clé API ou un jeton** reconnu à sa forme (clé AWS, jeton GitHub/GitLab/Slack, clé Google, clé API OpenAI, JWT,
+  clé privée, URI avec identifiants) devient aussi une quête avec la commande qui en vérifie l'usage tout de suite :
+  `aws sts get-caller-identity` pour une clé AWS, l'API `/user` pour un jeton GitHub/GitLab, `auth.test` pour un jeton
+  Slack, `/v1/models` puis `/v1/files` pour une clé OpenAI (sk-, sk-proj-, sk-svcacct-, sk-admin-), décodage + cassage
+  (jwt_tool/hashcat) pour un JWT, `ssh -i` pour une clé privée.
 - **Dans un conteneur**, chaque façon d'en sortir a sa quête et sa commande : socket Docker monté, conteneur privilégié,
   disque de l'hôte visible, **CAP_SYS_ADMIN** (évasion par `release_agent` d'un cgroup v1, sans `--privileged`),
   **CAP_SYS_MODULE** (chargement d'un module noyau par `insmod` : root direct sur l'hôte), **CAP_DAC_READ_SEARCH**
