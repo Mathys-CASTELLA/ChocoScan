@@ -50,7 +50,7 @@ les labs, le bug bounty et les missions autorisées.*
 | 🔎 **OSINT** | Adresses et format des identifiants, géolocalisation et fournisseurs de l'infrastructure, ports déjà vus par Shodan, SPF/DMARC, secrets GitHub, métadonnées des documents, employés LinkedIn, puis génération de la liste d'utilisateurs. |
 | 🏰 **Active Directory** | Un onglet rangé dans l'ordre d'une attaque : sans compte, avec un compte, puis domaine compromis (kerbrute, AS-REP, spraying, BloodHound, Kerberoasting, ADCS, délégations, ACL, secretsdump). |
 | 📶 **Wi-Fi** et ☁️ **Cloud** | Du mode moniteur au cassage de la clé ; de la recon Microsoft 365 et des buckets publics à Prowler, Pacu, AzureHound et ROADrecon. |
-| 🐳 **Conteneurs** | API Docker, kubelet, API Kubernetes et etcd exposés en Énumération ; boutons d'évasion de conteneur dans le shell. |
+| 🐳 **Conteneurs → hôte** | API Docker, kubelet, API Kubernetes et etcd exposés en Énumération ; depuis un conteneur, des quêtes pour atteindre l'hôte et `user.txt` : volume de l'hôte monté, espace de noms PID partagé (`nsenter`), socket/conteneur privilégié, et rejeu des identifiants trouvés en SSH sur la passerelle. |
 | ▶️ **Playbooks et pilote automatique** | 12 playbooks enchaînent les outils, et **Tout lancer** enchaîne les playbooks selon les ports trouvés, casse les hashes, tente un accès et une élévation (CTF), puis écrit un rapport. |
 | 🎯 **CVE sans faux positifs** | Recherchées en ligne sur le NVD pour la version exacte, triées par exploit public et exploitation connue (CISA KEV), avec un bouton **Vérifier**. |
 | 🔑 **Identifiants, hashes, utilisateurs** | Récoltés automatiquement (sortie des outils, fichiers d'un partage, profil Firefox), cassés en un clic avec le bon mode hashcat, réutilisés partout. |
@@ -815,7 +815,9 @@ Quand un shell tourne, des boutons sous la console envoient les commandes classi
 
 - **Linux** : PTY python3 ou `script`, `TERM` + `stty rows/cols` à la taille de la console,
   « Qui suis-je », linpeas, et pour les conteneurs « Conteneur ? » (.dockerenv, cgroup,
-  docker.sock, capacités, compte de service K8s), **deepce**, **CDK** et « Jeton K8s » ;
+  docker.sock, capacités, compte de service K8s), « Monts hôte » (volumes de l'hôte montés dans
+  le conteneur et passerelle), « PID hôte » (espace de noms PID partagé `--pid=host`), **deepce**,
+  **CDK** et « Jeton K8s » ;
 - **Windows** : `whoami /all`, passage en PowerShell, winPEAS ;
 - et Ctrl-C. Le champ sous la console envoie une ligne dans le shell ; **Clavier direct (PTY)** y
   envoie chaque touche.
@@ -899,9 +901,12 @@ action » une fois le shell obtenu.
   sans ton clic.
 - Un mot de passe trouvé devient une quête : le rejouer sur les autres comptes. **🔑 Tester** le fait avec `su` dans le
   shell actif et marque les identifiants qui marchent comme valides.
-- **Dans un conteneur**, chaque façon d'en sortir a sa quête et sa commande (socket Docker monté, conteneur privilégié,
-  disque de l'hôte visible). S'il n'y en a pas, une piste d'orientation la remplace (variables d'environnement, passerelle
-  de l'hôte).
+- **Dans un conteneur**, chaque façon d'en sortir a sa quête et sa commande : socket Docker monté, **volume de l'hôte monté**
+  (lecture directe de `user.txt` / clés SSH, ou écriture d'une clé autorisée s'il est modifiable), **espace de noms PID
+  partagé** avec l'hôte (`nsenter` si privilégié, sinon les secrets des processus de l'hôte), conteneur privilégié et disque
+  de l'hôte visible. Les **identifiants trouvés dans le conteneur** deviennent une quête de rejeu en SSH **sur l'hôte** (la
+  passerelle lue par la sonde, pas `127.0.0.1` qui est le conteneur) — souvent la vraie voie vers `user.txt`. S'il n'y a
+  aucune sortie évidente, une piste d'orientation reste (variables d'environnement et configs d'appli, passerelle de l'hôte).
 - La sonde repère aussi les services internes et les tâches cron de root. **🔌 Tunnel direct** monte un tunnel SSH SOCKS
   avec un identifiant déjà valide et l'active comme route, pour atteindre un service interne en un clic.
 
@@ -917,9 +922,9 @@ que tu aies vu le code, en restant dans le scope de la mission et sans passer pa
 tire les pistes. Tu peux aussi coller une sortie à la main.
 
 - **Linux** : sudo (même les longues règles que `sudo -l` coupe en plusieurs lignes), SUID, capabilities, groupes,
-  docker.sock, ports internes, conteneur, fichiers et dossiers inscriptibles hors de ton compte. Un fichier que root
-  utilise (crontab, unité systemd, script de démarrage, règle incron) et que ton compte peut modifier passe en tête,
-  avec la commande pour voir qui l'appelle.
+  docker.sock, ports internes, conteneur (volumes de l'hôte montés, espace de noms PID partagé, passerelle de l'hôte),
+  fichiers et dossiers inscriptibles hors de ton compte. Un fichier que root utilise (crontab, unité systemd, script de
+  démarrage, règle incron) et que ton compte peut modifier passe en tête, avec la commande pour voir qui l'appelle.
 - **Root par ses tâches et ses programmes** : cron à risque (joker `*`, commande sans chemin complet, script relatif),
   règles `incron`, processus lancés hors des dossiers système, programmes avec un débogueur ouvert (Node `--inspect`,
   Java JDWP, debugpy, port de débogage de Chrome).
