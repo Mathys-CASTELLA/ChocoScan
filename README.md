@@ -50,7 +50,7 @@ les labs, le bug bounty et les missions autorisées.*
 | 🔎 **OSINT** | Adresses et format des identifiants, géolocalisation et fournisseurs de l'infrastructure, ports déjà vus par Shodan, SPF/DMARC, secrets GitHub, métadonnées des documents, employés LinkedIn, puis génération de la liste d'utilisateurs. |
 | 🏰 **Active Directory** | Un onglet rangé dans l'ordre d'une attaque : sans compte, avec un compte, puis domaine compromis (kerbrute, AS-REP, spraying, BloodHound, Kerberoasting, ADCS, délégations, ACL, secretsdump). |
 | 📶 **Wi-Fi** et ☁️ **Cloud** | Du mode moniteur au cassage de la clé ; de la recon Microsoft 365 et des buckets publics à Prowler, Pacu, AzureHound et ROADrecon. |
-| 🐳 **Conteneurs** | API Docker, kubelet, API Kubernetes et etcd exposés en Énumération ; boutons d'évasion de conteneur dans le shell. |
+| 🐳 **Conteneurs** | API Docker, kubelet, API Kubernetes, etcd et registre Docker (API v2) exposés en Énumération ; boutons d'évasion de conteneur dans le shell (CAP_SYS_ADMIN, CAP_SYS_MODULE, shocker, linux-exploit-suggester). |
 | ▶️ **Playbooks et pilote automatique** | 12 playbooks enchaînent les outils, et **Tout lancer** enchaîne les playbooks selon les ports trouvés, casse les hashes, tente un accès et une élévation (CTF), puis écrit un rapport. |
 | 🎯 **CVE sans faux positifs** | Recherchées en ligne sur le NVD pour la version exacte, triées par exploit public et exploitation connue (CISA KEV), avec un bouton **Vérifier**. |
 | 🔑 **Identifiants, hashes, utilisateurs** | Récoltés automatiquement (sortie des outils, fichiers d'un partage, profil Firefox), cassés en un clic avec le bon mode hashcat, réutilisés partout. |
@@ -881,8 +881,8 @@ cibles à part, regroupées par réseau dans la vue d'ensemble.
 
 ### Post-exploitation
 
-**Servir linpeas/winpeas** ouvre un serveur HTTP sur `~/tools/peas` (mets-y aussi `deepce.sh` et
-`cdk`) ; les boutons du shell téléchargent depuis ta machine.
+**Servir linpeas/winpeas** ouvre un serveur HTTP sur `~/tools/peas` (mets-y aussi `deepce.sh`, `cdk`
+et `les.sh` pour linux-exploit-suggester) ; les boutons du shell téléchargent depuis ta machine.
 Le bouton « linpeas » le dépose dans `/tmp` et le rend exécutable, sans le lancer : tape ensuite
 `/tmp/linpeas.sh`. Si le dossier n'existe pas ou ne
 contient ni linpeas ni winPEAS, la fenêtre Lancer le signale (sinon la cible n'aurait que des 404) :
@@ -903,6 +903,8 @@ action » une fois le shell obtenu.
   shell actif et marque les identifiants qui marchent comme valides.
 - **Dans un conteneur**, chaque façon d'en sortir a sa quête et sa commande : socket Docker monté, conteneur privilégié,
   disque de l'hôte visible, **CAP_SYS_ADMIN** (évasion par `release_agent` d'un cgroup v1, sans `--privileged`),
+  **CAP_SYS_MODULE** (chargement d'un module noyau par `insmod` : root direct sur l'hôte), **CAP_DAC_READ_SEARCH**
+  (exploit historique **shocker** via `open_by_handle_at`, source embarquée et compilée à la volée avec `cc`),
   **namespace PID partagé** avec l'hôte (`--pid=host` → `nsenter` sur son PID 1), **runc/containerd vulnérables**
   (CVE-2019-5736, CVE-2024-21626, CVE-2020-15257), **confinement désactivé** (seccomp/AppArmor `unconfined`),
   **user namespaces** non privilégiés et **montages** hôte collés par erreur. S'il n'y a pas de sortie évidente, une
@@ -978,7 +980,10 @@ La même analyse reconnaît aussi :
   distribution lue dans `/etc/os-release` ; les paquets reconnus (**OpenSSL/libssl, Bash, glibc, curl/libcurl,
   OpenSSH, Python, Perl, Git, SQLite, BusyBox, GnuPG, Node.js, PHP, zlib, polkit**…) deviennent eux aussi une cible
   CVE, exactement comme un service vu par nmap. Très utile dans un conteneur : une image minimale (Alpine, Debian
-  slim) traîne souvent une version ancienne d'une de ces bibliothèques.
+  slim) traîne souvent une version ancienne d'une de ces bibliothèques ;
+- la commande **« Secrets de build (docker history) »** liste les images locales et colle l'historique complet de
+  leurs layers (`docker history --no-trunc`) : les `ENV`/`ARG` passés au build (mots de passe, clés API) y restent
+  visibles même retirés du Dockerfile final.
 
 Et ailleurs, sans rien coller : la version de Roundcube est lue dans sa page de connexion, « 🎯 Par où commencer » (onglet
 Recherche d'exploits) liste aussi les CVE sans exploit repéré pour chercher un PoC sur GitHub, et un mot de passe

@@ -196,6 +196,11 @@
   quand: "Quand 2375 ou 2376 est ouvert."
   lire: "La liste des conteneurs et des images. Une réponse sans demande d'identité est déjà un constat critique."
   apres: "Regarde les variables d'environnement des conteneurs. Qui contrôle Docker contrôle l'hôte."
+- outils: [registry-catalog]
+  but: "Lister les images stockées sur un registre Docker privé, sans authentification."
+  quand: "Quand 5000 (ou un autre port de registre) est ouvert."
+  lire: "La liste des dépôts (repositories). Chacun peut contenir plusieurs tags (versions)."
+  apres: "Récupère les tags de chaque dépôt (/v2/<dépôt>/tags/list), puis l'image : son historique de build (docker history --no-trunc) contient parfois des secrets."
 - outils: [kubelet, k8s-api, etcd]
   but: "Savoir ce qu'un cluster Kubernetes laisse voir sans compte, ou avec un jeton trouvé."
   quand: "Ports 6443, 8443, 10250, 10255 ou 2379 ouverts, ou shell dans un pod."

@@ -356,3 +356,22 @@ def parse_etcd(base: Path, console: str, state) -> ParseResult:
 
 
 PARSERS["etcd"] = parse_etcd
+
+
+# ── Registre Docker exposé (API v2, /v2/_catalog) ────────────────────────────
+
+def parse_registry(base: Path, console: str, state) -> ParseResult:
+    try:
+        data = json.loads(output(console))
+    except (ValueError, TypeError):
+        return ParseResult()
+    repos = data.get("repositories") if isinstance(data, dict) else None
+    if not isinstance(repos, list) or not repos:
+        return ParseResult()
+    repos = [str(r) for r in repos if r]
+    title = f"Registre Docker exposé sans authentification : {len(repos)} dépôt(s)"
+    return ParseResult(findings=[Finding(source="registry", severity="high", host=state.target,
+                       title=title, detail=", ".join(repos[:20])[:2000], target=repos[0])])
+
+
+PARSERS["registry"] = parse_registry

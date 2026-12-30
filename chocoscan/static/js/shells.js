@@ -208,6 +208,9 @@ function shellCommands() {
     ["linpeas", `(curl -fso /tmp/linpeas.sh ${base}/linpeas.sh || wget -qO /tmp/linpeas.sh ${base}/linpeas.sh) && chmod +x /tmp/linpeas.sh`
       + ` && echo '[+] pret, a lancer : /tmp/linpeas.sh' || echo '[!] echec du telechargement : ${base}/linpeas.sh'`,
       `Télécharge linpeas dans /tmp depuis « Servir linpeas/winpeas » (${base}) et le rend exécutable, sans le lancer. Tape ensuite /tmp/linpeas.sh (ou sh /tmp/linpeas.sh si /tmp est monté noexec), puis filtre avec Importants`],
+    ["linux-exploit-suggester", `(curl -fso /tmp/les.sh ${base}/les.sh || wget -qO /tmp/les.sh ${base}/les.sh) && chmod +x /tmp/les.sh`
+      + ` && echo '[+] pret, a lancer : /tmp/les.sh' || echo '[!] echec du telechargement : ${base}/les.sh'`,
+      `Télécharge linux-exploit-suggester dans /tmp depuis « Servir linpeas/winpeas » (${base}, ajoute les.sh à côté) et le rend exécutable, sans le lancer. Tape ensuite /tmp/les.sh : il confronte uname -r aux CVE noyau connues (plus fiable qu'un uname -r comparé à la main, qui ignore les correctifs backportés par la distro)`],
     ["Conteneur ?", "ls -la /.dockerenv 2>/dev/null; grep -qaE 'docker|kubepods|containerd' /proc/1/cgroup && echo '[!] dans un conteneur'; "
       + "ls -la /var/run/docker.sock /run/containerd/containerd.sock 2>/dev/null; ls /var/run/secrets/kubernetes.io/serviceaccount 2>/dev/null && echo '[!] pod Kubernetes'; "
       + "capsh --print 2>/dev/null | grep -i current; env | grep -i kube",

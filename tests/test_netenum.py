@@ -322,3 +322,26 @@ def test_the_cluster_tools_use_their_parsers():
     assert reg.get("kubelet").parser == "kubelet"
     assert reg.get("k8s-api").parser == "k8s"
     assert reg.get("etcd").parser == "etcd"
+    assert reg.get("registry-catalog").parser == "registry"
+    assert reg.defaults.get("registry_port") == "5000"
+
+
+REGISTRY_CATALOG = '{"repositories":["myapp","internal-tool"]}\n'
+REGISTRY_EMPTY = '{"repositories":[]}\n'
+
+
+def test_registry_catalog_lists_repositories():
+    res = get_parser("registry")(None, REGISTRY_CATALOG, _state())
+    assert res.findings[0].title == "Registre Docker exposé sans authentification : 2 dépôt(s)"
+    assert res.findings[0].detail == "myapp, internal-tool"
+    assert res.findings[0].target == "myapp"
+    assert not get_parser("registry")(None, REGISTRY_EMPTY, _state()).findings
+    assert not get_parser("registry")(None, "not json at all", _state()).findings
+
+
+def test_registry_catalog_finding_becomes_a_tags_quest():
+    st = _state()
+    merge_results(st, findings=get_parser("registry")(None, REGISTRY_CATALOG, st).findings)
+    q = next(q for q in quests.build(st)["quests"] if q["id"].startswith("enum:registry:"))
+    assert q["local"] is True
+    assert q["command"] == "curl -s http://10.10.11.5:5000/v2/myapp/tags/list"

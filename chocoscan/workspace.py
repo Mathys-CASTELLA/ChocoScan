@@ -424,7 +424,7 @@ def check_scope(values: dict[str, str], scope: list[str], exclude=()) -> None:
     for key in ("target", "domain", "url", "query"):
         if str(values.get(key, "")).startswith("-"):
             raise ValueError(f"{key} ne peut pas commencer par '-'")
-    for key in ("docker_port", "k8s_port"):            # API Docker / Kubernetes exposées
+    for key in ("docker_port", "k8s_port", "registry_port"):    # API Docker / Kubernetes / registre exposées
         if key in values and not (str(values[key]).isdigit() and 0 < int(values[key]) < 65536):
             raise ValueError(f"{key} : un numéro de port (1 à 65535)")
     if "k8s_token" in values and not re.fullmatch(r"[A-Za-z0-9._-]{0,4096}", str(values["k8s_token"])):

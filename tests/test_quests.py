@@ -616,6 +616,27 @@ def test_cap_sys_admin_seule_propose_l_evasion_cgroup():
     assert "side:container-cgroup" not in _container_quests("")
 
 
+def test_cap_sys_module_propose_le_chargement_de_module():
+    # CAP_SYS_MODULE (bit 16) seule : root direct sur l'hôte via insmod.
+    q = _container_quests("", caps="0000000000010000")
+    assert "side:container-sys-module" in q
+    assert "insmod" in q["side:container-sys-module"]["command"]
+    assert q["side:container-sys-module"]["severity"] == "high"
+    assert "side:container-sys-module" not in _container_quests("")
+
+
+def test_cap_dac_read_search_propose_shocker():
+    # CAP_DAC_READ_SEARCH (bit 2) seule, sans CAP_SYS_ADMIN/CAP_SYS_MODULE : exploit shocker.
+    q = _container_quests("", caps="0000000000000004")
+    assert "side:container-shocker" in q
+    cmd = q["side:container-shocker"]["command"]
+    assert "open_by_handle_at" in cmd and "/.dockerenv" in cmd
+    assert "side:container-shocker" not in _container_quests("")
+    # Redondant si CAP_SYS_ADMIN (ou CAP_SYS_MODULE) donne déjà un accès plus direct : masqué.
+    assert "side:container-shocker" not in _container_quests("", caps="00000000a82425fb")
+    assert "side:container-shocker" not in _container_quests("", caps="0000000000010004")
+
+
 def test_runc_vulnerable_devient_une_quete_cve():
     assert _container_quests("runc version 1.0.0-rc6\n")["side:container-cve-runc"]["title"].endswith("(CVE-2019-5736)")
     assert _container_quests("runc version 1.0.0-rc9\n")["side:container-cve-runc"]["title"].endswith("(CVE-2024-21626)")
