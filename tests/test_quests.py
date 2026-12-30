@@ -363,6 +363,39 @@ def test_machine_atteinte_via_un_pivot_propose_le_double_pivot_ligolo():
     assert not any(x["id"] == "side:pivot:double-ligolo" for x in quests.build(st(), [])["quests"])
 
 
+def test_cle_aws_trouvee_propose_de_verifier_l_identite():
+    s = st(creds=[Cred(id="c1", secret="AKIAABCDEFGHIJKLMNOP", kind="autre", source="post-exploit : Clé AWS")])
+    q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Clé AWS:"))
+    assert "AKIAABCDEFGHIJKLMNOP" in q["command"] and "aws sts get-caller-identity" in q["command"]
+    assert q["local"]
+
+
+def test_jeton_github_trouve_propose_de_verifier_ses_droits():
+    s = st(creds=[Cred(id="c1", secret="ghp_" + "a" * 36, kind="autre", source="post-exploit : Jeton GitHub")])
+    q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Jeton GitHub:"))
+    assert "api.github.com/user" in q["command"]
+
+
+def test_cle_privee_trouvee_propose_une_connexion_ssh():
+    s = st(creds=[Cred(id="c1", user="bob", secret="-----BEGIN OPENSSH PRIVATE KEY-----", kind="autre",
+                       source="post-exploit : Clé privée")])
+    q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Clé privée:"))
+    assert "ssh -i cle_trouvee bob@10.10.10.5" in q["command"]
+
+
+def test_secret_sans_forme_reconnue_ne_propose_rien():
+    s = st(creds=[Cred(id="c1", user="bob", secret="valeur quelconque", kind="autre",
+                       source="post-exploit : Identifiant")])
+    assert not any(q["id"].startswith("side:cred:Identifiant:") for q in quests.build(s, [])["quests"])
+
+
+def test_secret_contenant_des_accolades_ne_casse_pas_le_gabarit():
+    s = st(creds=[Cred(id="c1", secret="eyJhbGciOi{raw}.eyJzdWIiOi{raw}.sig", kind="autre",
+                       source="post-exploit : Jeton JWT")])
+    q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Jeton JWT:"))
+    assert "{raw}" in q["command"]
+
+
 def test_tester_mot_de_passe_refuse_sans_cred_ni_shell(client):
     r = client.post(f"{API}/quests/creds/nope/test", headers=H, json={})
     assert r.status_code == 404
