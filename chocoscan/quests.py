@@ -865,6 +865,19 @@ _SECRET_ADVICE = {
                                       f"jwt_tool '{secret}' -C -d /usr/share/wordlists/rockyou.txt",
         "medium",
     ),
+    "Clé API OpenAI": (
+        "Utiliser la clé API OpenAI trouvée",
+        "Vérifie d'abord qu'elle fonctionne en listant les modèles disponibles, puis regarde ce que "
+        "le compte y stocke : fichiers uploadés (souvent des données de fine-tuning, parfois le "
+        "flag lui-même) et jobs de fine-tuning en cours. Une clé sk-proj-/sk-svcacct-/sk-admin- est "
+        "limitée à son projet ; une clé sk- historique peut couvrir tout le compte (facturation "
+        "incluse, donc un coût réel à l'abus).",
+        lambda secret, user, target: f"curl -s https://api.openai.com/v1/models -H 'Authorization: Bearer {secret}' "
+                                      "| head -c 300; echo; "
+                                      f"curl -s https://api.openai.com/v1/files -H 'Authorization: Bearer {secret}'; echo; "
+                                      f"curl -s https://api.openai.com/v1/fine_tuning/jobs -H 'Authorization: Bearer {secret}'",
+        "medium",
+    ),
     "Clé privée": (
         "Se connecter avec la clé privée trouvée",
         "Colle-la dans un fichier, retire ses droits de groupe/autres (sinon SSH la refuse), "

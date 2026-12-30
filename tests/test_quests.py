@@ -376,6 +376,14 @@ def test_jeton_github_trouve_propose_de_verifier_ses_droits():
     assert "api.github.com/user" in q["command"]
 
 
+def test_cle_api_openai_trouvee_propose_de_verifier_ses_droits():
+    s = st(creds=[Cred(id="c1", secret="sk-" + "a" * 20 + "T3BlbkFJ" + "b" * 20, kind="autre",
+                       source="post-exploit : Clé API OpenAI")])
+    q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Clé API OpenAI:"))
+    assert "api.openai.com/v1/models" in q["command"] and "api.openai.com/v1/files" in q["command"]
+    assert q["local"]
+
+
 def test_cle_privee_trouvee_propose_une_connexion_ssh():
     s = st(creds=[Cred(id="c1", user="bob", secret="-----BEGIN OPENSSH PRIVATE KEY-----", kind="autre",
                        source="post-exploit : Clé privée")])
