@@ -3,12 +3,14 @@ import uuid
 
 from playwright.sync_api import expect
 
+from .conftest import wait_js
+
 PROBE = {"os": "linux", "text": "===SUDO===\nUser www-data may run the following commands on box:\n    (ALL) NOPASSWD: /usr/bin/nano\n"}
 
 
 def open_box(page, name):
     page.evaluate(f"loadWorkspaces('{name}')")
-    page.wait_for_function(f"S.ws === '{name}' && !!S.state")
+    wait_js(page, f"S.ws === '{name}' && !!S.state")
     page.evaluate("goTab('dashboard')")
     expect(page.locator("#extra .dash-row")).to_be_visible()
 
@@ -37,7 +39,7 @@ def test_une_ancienne_box_ressort_sur_une_cible_qui_lui_ressemble(page, api, tar
     # Une autre cible : rien tant qu'elle ne ressemble à rien, puis la piste commune fait ressortir l'ancienne
     seen = page.locator("#extra .carnet")
     open_box(page, target)
-    page.wait_for_function(f"CARNET.ws === '{target}'")
+    wait_js(page, f"CARNET.ws === '{target}'")
     expect(seen).to_have_count(0)
     api("POST", f"/api/workspaces/{target}/quests/probe", PROBE)
     page.evaluate("refreshState()")
@@ -60,7 +62,7 @@ def test_une_ancienne_box_ressort_sur_une_cible_qui_lui_ressemble(page, api, tar
     expect(book.locator(".carnet-card")).to_have_count(1)
     expect(book.locator(".carnet-card")).to_contain_text("curl http://127.0.0.2:8080/lancer.php")      # tel quel
     book.get_by_role("button", name="Ouvrir").click()
-    page.wait_for_function(f"S.ws === '{old}' && !!S.state")
+    wait_js(page, f"S.ws === '{old}' && !!S.state")
     expect(book).to_be_hidden()
     expect(page.locator("#ws-select")).to_have_value(old)
 
@@ -72,6 +74,6 @@ def test_la_question_d_une_box_rootee_se_ferme(page, api, target):
     ask.get_by_role("button", name="Fermer la question").click()
     expect(ask).to_have_count(0)
     page.reload()                                                                   # et elle ne revient pas
-    page.wait_for_function(f"CARNET.ws === '{target}' && !!CARNET.data")
+    wait_js(page, f"CARNET.ws === '{target}' && !!CARNET.data")
     expect(page.locator("#extra .dash-row")).to_be_visible()
     expect(ask).to_have_count(0)

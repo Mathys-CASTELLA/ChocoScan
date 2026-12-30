@@ -4,6 +4,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from .conftest import wait_js
 from .test_parcours import tab, unfold
 
 CVES = [f"CVE-2021-{41773 + i}" for i in range(12)]
@@ -110,7 +111,7 @@ def test_grand_tableau_affiche_par_tranches(page, target):
     expect(rows).to_have_count(400)
     # Un redessin (nouveau résultat) ne ramène pas en haut de la liste
     page.locator(".res-wrap").evaluate("(el) => { el.scrollTop = 3000; }")
-    page.wait_for_function("R.top === 3000")
+    wait_js(page, "R.top === 3000")
     page.evaluate("render({ keep: true })")
     expect(rows).to_have_count(400)
     assert page.locator(".res-wrap").evaluate("(el) => el.scrollTop") == 3000
@@ -129,7 +130,7 @@ def test_panneau_ouvert_retenu(page, target):
     expect(unfold(page, "Placard à CVE")).to_contain_text("Vide pour l'instant")
     assert asked
     page.reload()
-    page.wait_for_function("typeof S !== 'undefined' && !!S.reg && !!S.state")
+    wait_js(page, "typeof S !== 'undefined' && !!S.reg && !!S.state")
     tab(page, "Recherche d'exploits")
     expect(page.locator(".fold", has_text="Placard à CVE")).to_contain_text("Vide pour l'instant")
 

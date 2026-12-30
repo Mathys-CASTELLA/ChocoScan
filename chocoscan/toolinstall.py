@@ -247,12 +247,15 @@ def missing_batch(tools, specs: dict[str, dict] | None = None) -> dict | None:
     return apt_batch(packages)
 
 
-def prereq_batches(tools, specs: dict[str, dict] | None = None) -> dict[str, dict]:
-    """Installateurs absents (pipx, gem…) dont un outil absent a besoin -> comment les installer."""
+def prereq_batches(tools, specs: dict[str, dict] | None = None, methods: list[dict] | None = None) -> dict[str, dict]:
+    """Installateurs absents (pipx, gem…) dont un outil absent a besoin -> comment les installer.
+    `methods` : les méthodes de ces outils, si elles sont déjà calculées."""
     if winsupport.WINDOWS:
         return {}
+    if methods is None:
+        methods = [m for t in tools if not t.installed for m in methods_for(t, specs)]
     out = {}
-    for kind in {m["missing"] for t in tools if not t.installed for m in methods_for(t, specs)} & set(PREREQ):
+    for kind in {m["missing"] for m in methods} & set(PREREQ):
         batch = apt_batch(PREREQ[kind])
         if batch:
             out[kind] = batch

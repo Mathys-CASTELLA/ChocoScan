@@ -7,7 +7,9 @@ clic de l'interface en a besoin. On garde donc le résultat tant qu'aucun fichie
 
 from __future__ import annotations
 
+import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -36,6 +38,23 @@ def patient(action: Callable[[], Any]) -> Any:
 def swap(tmp: Path, path: Path) -> None:
     """`tmp` prend la place de `path` : qui lit `path` à cet instant voit l'ancien ou le nouveau, jamais une moitié."""
     patient(lambda: os.replace(tmp, path))
+
+
+# Petits fichiers réécrits en entier à chaque changement (pivot.json, shells.json…) : un seul écrivain à la fois
+WRITING = threading.RLock()
+
+
+def update_json(path: Path, load: Callable[[], dict], change: Callable[[dict], dict]) -> dict:
+    """Relit le fichier, applique `change` (qui rend les clés à remplacer) et l'enregistre, sans qu'une autre
+    requête puisse passer entre la lecture et l'écriture : son changement serait effacé."""
+    with WRITING:
+        meta = load()
+        meta = {**meta, **change(meta)}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+        swap(tmp, path)
+    return meta
 
 
 def read_text(path, encoding: str = "utf-8", errors: str = "strict") -> str:

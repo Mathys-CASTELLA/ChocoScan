@@ -6,7 +6,7 @@ s'il est changé) doivent être dans le scope et hors des exclusions, sinon la r
 refusée avant de partir. Les redirections ne sont suivies que sur demande, et jamais
 hors scope. L'en-tête imposé par le programme (bug bounty) est ajouté à chaque envoi.
 
-L'historique est rangé dans le workspace (repeater.json) : chaque envoi y garde la requête
+L'historique est rangé dans le workspace (repeater.json et repeater/) : chaque envoi y garde la requête
 exacte et un extrait de la réponse, pour la rejouer ou la modifier plus tard.
 """
 
@@ -25,6 +25,7 @@ import uuid
 import zlib
 from urllib.parse import unquote, urlsplit
 
+from chocoscan import filecache
 from chocoscan.webtools import USER_AGENT, opener, socks_socket
 from chocoscan.workspace import check_scope, host_in_scope, validate_header
 
@@ -285,6 +286,10 @@ def send(state, method: str, url: str, headers_text: str = "", body: str = "",
         raw, resp["truncated"] = raw[:MAX_RESP_BODY], True
     enc = next((v for k, v in resp["headers"] if k.lower() == "content-encoding"), "")
     raw, resp["note"] = decode_body(raw, enc)
+    sent = [k.lower() for k, _ in send_headers]
+    if twice := sorted({k for k, _ in send_headers if sent.count(k.lower()) > 1}):
+        resp["note"] = " ; ".join(filter(None, [resp["note"], f"{', '.join(twice)} en double : seul le dernier est "
+                                                "parti, coche le mode brut pour les envoyer tous"]))
     resp["size"] = len(raw)
     resp.update(body_view(raw))
     if socks:
@@ -566,41 +571,75 @@ def exec_via_header(url: str, header_name: str, payload: str,
             "headers": f"{name}: {payload}", "body": "", "raw": True, "insecure": True}
 
 
-# ── Historique (repeater.json dans le dossier du workspace) ───────────────────
+# ── Historique ────────────────────────────────────────────────────────────────
+# repeater.json : une ligne par requête, sans les corps. repeater/<id>.json : la requête et sa réponse entières.
+# Un envoi n'écrit donc que la sienne, au lieu de relire et réécrire toutes les réponses gardées.
 
 def history_file(ws):
     return ws.dir / "repeater.json"
 
 
-def load_history(ws) -> list[dict]:
-    f = history_file(ws)
-    if not f.exists():
-        return []
+def _entry_file(ws, entry_id: str):
+    """Fichier d'une requête. Un identifiant vient aussi d'une cible importée : jamais pris pour un chemin."""
+    if not re.fullmatch(r"[0-9A-Za-z]{1,32}", str(entry_id or "")):
+        return None
+    return ws.dir / "repeater" / f"{entry_id}.json"
+
+
+def _write(path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    filecache.swap(tmp, path)
+
+
+def _lines(ws) -> list[dict]:
+    """Lignes de l'historique (à appeler avec ws._lock). Avant, repeater.json contenait tout : il est alors découpé."""
     try:
-        items = json.loads(f.read_text(encoding="utf-8"))
+        items = json.loads(filecache.read_text(history_file(ws)))
     except (OSError, ValueError):
         return []
-    return items if isinstance(items, list) else []
+    items = [e for e in items if isinstance(e, dict)] if isinstance(items, list) else []
+    old = [e for e in items if "request" in e]
+    if old:
+        for e in old:
+            if f := _entry_file(ws, e.get("id")):
+                _write(f, e)
+        items = [summary(e) if "request" in e else e for e in items]
+        _write(history_file(ws), items)
+    return items
 
 
-def _save(ws, items: list[dict]) -> None:
-    f = history_file(ws)
-    tmp = f.with_suffix(".tmp")
-    tmp.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(f)
+def list_history(ws) -> list[dict]:
+    """Lignes de la liste (sans les corps), les plus récentes d'abord."""
+    with ws._lock:
+        return _lines(ws)
+
+
+def load_history(ws) -> list[dict]:
+    """Toutes les requêtes gardées, avec leur réponse."""
+    return [e for x in list_history(ws) if (e := get_entry(ws, x.get("id")))]
+
+
+def _forget(ws, gone: list[dict]) -> None:
+    for e in gone:
+        if f := _entry_file(ws, e.get("id")):
+            f.unlink(missing_ok=True)
 
 
 def add_history(ws, entry: dict) -> None:
     """Garde l'entrée (corps raccourcis) ; les plus récentes d'abord, 200 au plus."""
-    stored = json.loads(json.dumps(entry))
+    stored = {**entry, "request": dict(entry["request"]), "response": dict(entry["response"])}
     q, r = stored["request"], stored["response"]
     if len(r["body"]) > KEEP_BODY:
         r["body"], r["truncated"] = r["body"][:KEEP_BODY], True
     if len(q["body"]) > KEEP_BODY:                   # fichier envoyé (base64) : même limite que la réponse
         q["body"], q["truncated"] = q["body"][:KEEP_BODY], True
     with ws._lock:
-        items = [stored] + load_history(ws)
-        _save(ws, items[:MAX_HISTORY])
+        items = [summary(stored)] + _lines(ws)
+        _write(_entry_file(ws, stored["id"]), stored)
+        _write(history_file(ws), items[:MAX_HISTORY])
+        _forget(ws, items[MAX_HISTORY:])
 
 
 def summary(entry: dict) -> dict:
@@ -612,25 +651,31 @@ def summary(entry: dict) -> dict:
 
 
 def get_entry(ws, entry_id: str) -> dict | None:
-    return next((e for e in load_history(ws) if e.get("id") == entry_id), None)
+    line = next((x for x in list_history(ws) if x.get("id") == entry_id), None)
+    path = _entry_file(ws, entry_id) if line else None
+    try:
+        return {**json.loads(filecache.read_text(path)), "note": line.get("note", "")} if path else None
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def delete_entry(ws, entry_id: str | None = None) -> int:
     """Retire une entrée (ou tout l'historique si entry_id est None) ; renvoie combien ont été retirées."""
     with ws._lock:
-        items = load_history(ws)
-        keep = [] if entry_id is None else [e for e in items if e.get("id") != entry_id]
-        _save(ws, keep)
-    return len(items) - len(keep)
+        items = _lines(ws)
+        gone = [e for e in items if entry_id is None or e.get("id") == entry_id]
+        _write(history_file(ws), [e for e in items if e not in gone])
+        _forget(ws, gone)
+    return len(gone)
 
 
 def set_note(ws, entry_id: str, note: str) -> bool:
     with ws._lock:
-        items = load_history(ws)
+        items = _lines(ws)
         for e in items:
             if e.get("id") == entry_id:
                 e["note"] = note.strip()[:200]
-                _save(ws, items)
+                _write(history_file(ws), items)
                 return True
     return False
 

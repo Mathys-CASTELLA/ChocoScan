@@ -3,6 +3,8 @@ import uuid
 
 from playwright.sync_api import expect
 
+from .conftest import wait_js
+
 SCAN = """$ nmap -sV 10.10.110.0/24
 Nmap scan report for 10.10.110.10
 PORT     STATE SERVICE VERSION
@@ -23,7 +25,7 @@ def test_du_scan_de_reseau_aux_cibles(page, api, target):
     net = f"lab-{uuid.uuid4().hex[:6]}"
     api("POST", "/api/workspaces", {"name": net, "target": "10.10.110.0/24"})
     page.evaluate(f"loadWorkspaces('{net}')")
-    page.wait_for_function(f"S.ws === '{net}' && !!S.state")
+    wait_js(page, f"S.ws === '{net}' && !!S.state")
     page.get_by_role("button", name="📥 Importer").click()
     dlg = page.locator("#dlg-exploit")
     dlg.locator("textarea").fill(SCAN)
@@ -45,7 +47,7 @@ def test_du_scan_de_reseau_aux_cibles(page, api, target):
     expect(page.locator("#ws-select option", has_text=f"{net}-10")).to_have_count(1)
 
     dlg.locator("tr", has_text="10.10.110.10").get_by_role("button", name="Ouvrir").click()
-    page.wait_for_function(f"S.ws === '{net}-10' && !!S.state")
+    wait_js(page, f"S.ws === '{net}-10' && !!S.state")
     expect(dlg).to_be_hidden()
     expect(page.locator("#ws-info")).to_contain_text("10.10.110.10")
     assert [s["port"] for s in api("GET", f"/api/workspaces/{net}-10")["services"]] == [22, 80]

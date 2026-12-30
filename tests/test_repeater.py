@@ -409,3 +409,61 @@ def test_pin_to_journal(client, echo):
     r = client.post(f"/api/workspaces/box/repeater/{e['id']}/pin", headers=H, json={})
     assert r.status_code == 201 and r.json()["text"].startswith("Repeater : POST")
     assert client.post(f"/api/workspaces/box/repeater/{e['id']}/pin", headers=H, json={"kind": "flag"}).status_code == 400
+
+
+# ── Historique : un fichier par requête ───────────────────────────────────────
+
+def _entry(i, body="x"):
+    return {"id": f"{i:010x}", "ts": i, "request": {"method": "GET", "url": f"http://box.htb/{i}", "headers": "", "body": ""},
+            "response": {"status": 200, "reason": "OK", "headers": [], "body": body, "size": len(body), "elapsed_ms": 1}}
+
+
+def test_un_envoi_ne_reecrit_pas_les_reponses_deja_gardees(client):
+    """200 réponses de 250 Ko : chaque envoi relisait et réécrivait 50 Mo."""
+    ws = Workspace("box")
+    for i in range(5):
+        repeater.add_history(ws, _entry(i, "A" * 50_000))
+    assert (ws.dir / "repeater.json").stat().st_size < 5_000
+    assert len(repeater.get_entry(ws, f"{3:010x}")["response"]["body"]) == 50_000
+
+
+def test_l_ancien_historique_reste_lisible(client):
+    ws = Workspace("box")
+    old = [{**_entry(2, "deux"), "note": "ma note"}, _entry(1, "un")]
+    (ws.dir / "repeater.json").write_text(json.dumps(old), encoding="utf-8")
+    items = client.get("/api/workspaces/box/repeater", headers=H).json()["items"]
+    assert [(x["url"], x["note"]) for x in items] == [("http://box.htb/2", "ma note"), ("http://box.htb/1", "")]
+    repeater.add_history(ws, _entry(3))
+    assert [e["ts"] for e in repeater.load_history(ws)] == [3, 2, 1]
+    e = client.get(f"/api/workspaces/box/repeater/{2:010x}", headers=H).json()
+    assert e["response"]["body"] == "deux" and e["note"] == "ma note"
+
+
+def test_les_fichiers_partent_avec_leur_entree(client):
+    ws = Workspace("box")
+    for i in range(repeater.MAX_HISTORY + 5):
+        repeater.add_history(ws, _entry(i))
+    kept = {p.stem for p in (ws.dir / "repeater").iterdir()}
+    assert kept == {e["id"] for e in repeater.load_history(ws)} and len(kept) == repeater.MAX_HISTORY
+    assert repeater.set_note(ws, f"{50:010x}", "utile") and repeater.get_entry(ws, f"{50:010x}")["note"] == "utile"
+    assert repeater.delete_entry(ws, f"{50:010x}") == 1 and repeater.get_entry(ws, f"{50:010x}") is None
+    assert repeater.delete_entry(ws) == repeater.MAX_HISTORY - 1 and not list((ws.dir / "repeater").iterdir())
+
+
+def test_un_historique_importe_ne_fait_lire_ni_effacer_aucun_autre_fichier(client):
+    """Une cible importée (.zip d'un collègue) apporte son repeater.json : ses identifiants ne sont pas des chemins."""
+    ws = Workspace("box")
+    state = ws.state_file.read_bytes()
+    (ws.dir / "repeater.json").write_text(json.dumps([{**_entry(1), "id": "../state"}]), encoding="utf-8")
+    assert repeater.get_entry(ws, "../state") is None
+    repeater.delete_entry(ws)
+    assert ws.state_file.read_bytes() == state
+
+
+def test_un_en_tete_en_double_est_signale(client, echo):
+    """urllib n'en garde qu'un : sans le dire, un test de X-Forwarded-For en double était faussé."""
+    r = send(client, url=f"{echo}/", headers="X-Test: 1\nX-Test: 2").json()["response"]
+    assert "X-Test" in r["note"] and "brut" in r["note"]
+    assert not send(client, url=f"{echo}/", headers="X-Test: 1\nX-Autre: 2").json()["response"]["note"]
+    raw = send(client, url=f"{echo}/", headers="X-Test: 1\nX-Test: 2", raw=True).json()
+    assert raw["request"]["headers"].count("X-Test") == 2 and not raw["response"]["note"]

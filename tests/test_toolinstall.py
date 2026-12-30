@@ -176,6 +176,25 @@ def test_installer_un_depot_git(tmp_path, isolated_home):
     assert str(isolated_home / "opt" / "exploitdb") in (link.resolve().parent / ".searchsploit_rc").read_text()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="lanceur Unix")
+def test_un_depot_qui_n_a_qu_un_script_python_se_lance_quand_meme(tmp_path, isolated_home):
+    """neoreg : le dépôt fournit neoreg.py, pas un binaire. Ni droit d'exécution ni première ligne #! exigés."""
+    from chocoscan.registry import load_registry
+    src = tmp_path / "Neo-reGeorg"
+    src.mkdir()
+    (src / "neoreg.py").write_text("import sys\nprint('neoreg', *sys.argv[1:])\n")
+    git = ["git", "-C", str(src), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", str(src)], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "x"], check=True)
+    for _ in range(2):
+        link = installer.install_git(str(src), "neoreg")
+    out = subprocess.run([str(link), "generate", "-k", "a b"], capture_output=True, text=True)
+    assert out.stdout == "neoreg generate -k a b\n"
+    tool = load_registry().get("neoreg-connect")
+    assert tool.installed and [m["kind"] for m in toolinstall.methods_for(tool)] == ["git"]
+
+
 def test_install_endpoint(isolated_home, monkeypatch):
     # apt présent, mais ni root ni bureau : à coller dans un terminal (même cas sur toutes les machines de test)
     monkeypatch.setattr(toolinstall, "apt_method", lambda package: {

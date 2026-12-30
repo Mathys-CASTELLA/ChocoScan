@@ -1,7 +1,10 @@
 """Quêtes après l'accès : la sonde alimente des missions à valider, la ligne principale suit le parcours."""
 import asyncio
+import json
+import os
 import re
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -357,8 +360,9 @@ def test_quete_service_interne_porte_le_port():
 def test_machine_atteinte_via_un_pivot_propose_le_double_pivot_ligolo():
     s = st(via="boxB", lhost="10.10.14.5")
     q = next(q for q in quests.build(s, [])["quests"] if q["id"] == "side:pivot:double-ligolo")
-    assert q["command"] == "agent -connect 10.10.14.5:11601 -ignore-cert"
-    assert not q.get("local")          # doit pouvoir partir au shell actif (bouton ▶ Shell)
+    # Cette machine ne joint presque jamais le LHOST : aucune commande toute faite à envoyer au shell
+    assert not q["command"] and "10.10.14.5" in q["why"] and "boxB" in q["why"]
+    assert q["ref"].startswith("https://github.com/nicocha30/ligolo-ng")
     # Pas de pivot connu derrière cette machine : pas de quête.
     assert not any(x["id"] == "side:pivot:double-ligolo" for x in quests.build(st(), [])["quests"])
 
@@ -389,6 +393,26 @@ def test_cle_privee_trouvee_propose_une_connexion_ssh():
                        source="post-exploit : Clé privée")])
     q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Clé privée:"))
     assert "ssh -i cle_trouvee bob@10.10.10.5" in q["command"]
+
+
+def test_cle_privee_lue_dans_un_shell_se_garde_en_entier():
+    """Seule la ligne BEGIN était gardée : il fallait retourner chercher la clé sur la cible."""
+    from chocoscan.postexploit import findings_to_creds, scan_secrets
+    body = "\n".join(["b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABlwAAAAdzc2gt"] * 80)   # RSA 8192 bits
+    for label, head in (("OPENSSH ", ""), ("ENCRYPTED ", ""), ("", ""),
+                        ("RSA ", "Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF\n\n")):
+        pem = f"-----BEGIN {label}PRIVATE KEY-----\n{head}{body}\n-----END {label}PRIVATE KEY-----"
+        for text in (f"$ cat id_rsa\n{pem}\n$ ", pem.replace("\n", "\r\n"), json.dumps({"private_key": pem + "\n"}),
+                     "key: |\n" + "\n".join("    " + x for x in pem.split("\n"))):
+            found = scan_secrets(text)                                       # une seule fois, même sous un nom JSON
+            assert [f["value"] for f in found] == [pem], (label, text[:40])
+            assert body[:30] not in found[0]["masked"]
+            assert findings_to_creds(found)[0]["kind"] == "clé SSH"      # d'où le bouton « SSH 🔑 »
+
+
+def test_cle_privee_coupee_reste_signalee():
+    from chocoscan.postexploit import scan_secrets
+    assert [f["kind"] for f in scan_secrets("-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA\n")] == ["Clé privée"]
 
 
 def test_cle_stripe_trouvee_propose_la_basic_auth():
@@ -457,6 +481,48 @@ def test_secret_contenant_des_accolades_ne_casse_pas_le_gabarit():
                        source="post-exploit : Jeton JWT")])
     q = next(q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Jeton JWT:"))
     assert "{raw}" in q["command"]
+
+
+# Un secret lu sur la cible peut avoir été écrit exprès par elle : collée dans ton terminal, la commande
+# ne doit rien lancer d'autre. Une redirection suffit à le voir, sans programme ni réseau (PATH vide).
+PIEGES = ["x';>pwned;'", "$(>pwned)", "`>pwned`", "a;>pwned;", "x\n>pwned\n", '";>pwned;"']
+
+
+def lance_en_local(command, tmp_path):
+    subprocess.run([shutil.which("bash"), "-c", command], cwd=tmp_path, env={"PATH": str(tmp_path)},
+                   stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+    return (tmp_path / "pwned").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="commandes pour un terminal Linux")
+@pytest.mark.parametrize("piege", PIEGES)
+@pytest.mark.parametrize("kind", sorted(quests._SECRET_ADVICE))
+def test_un_secret_piege_n_execute_rien_sur_ta_machine(kind, piege, tmp_path):
+    s = st(creds=[Cred(id="c1", user=f"bob{piege}", secret=f"secret{piege}", kind="autre", source=f"post-exploit : {kind}")])
+    [q] = [q for q in quests.build(s, [])["quests"] if q["id"].startswith(f"side:cred:{kind}:")]
+    assert q["local"]
+    assert not lance_en_local(q["command"], tmp_path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="commandes pour un terminal Linux")
+@pytest.mark.parametrize("piege", PIEGES)
+def test_un_compte_ou_un_bucket_piege_n_execute_rien(piege, tmp_path):
+    s = st(creds=[Cred(id="c1", user=f"bob{piege}", secret="Ete2026!", kind="mot de passe"),
+                  Cred(id="c2", user=f"AKIA{piege}", kind="clé AWS", service="aws")],
+           cloud_assets=[{"platform": "aws", "name": f"contoso{piege}", "access": "protected"}])
+    todo = [q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:")]
+    assert len(todo) == 2
+    for q in todo:
+        assert not lance_en_local(q["command"], tmp_path), q["command"]
+
+
+def test_jeton_jwt_dont_le_contenu_utilise_l_alphabet_url(tmp_path):
+    """En base64url, « - » et « _ » arrêtaient « base64 -d » en plein milieu du contenu."""
+    s = st(creds=[Cred(id="c1", secret="eyJhbGciOiJIUzI1NiJ9.eyJuIjoiw7_DvsO_In0.c2ln", kind="autre",
+                       source="post-exploit : Jeton JWT")])
+    [q] = [q for q in quests.build(s, [])["quests"] if q["id"].startswith("side:cred:Jeton JWT:")]
+    out = subprocess.run(["sh", "-c", q["command"].split(";")[0]], capture_output=True, timeout=10)
+    assert out.stdout.decode().strip() == '{"n":"ÿþÿ"}'
 
 
 def test_tester_mot_de_passe_refuse_sans_cred_ni_shell(client):

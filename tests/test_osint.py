@@ -193,11 +193,11 @@ def test_container_tools_in_enum_with_checked_ports_and_token():
         assert prev("docker-api", target="8.8.8.8").status_code == 403
 
 
-INFO = {"ip": "51.83.59.99", "hostname": "vpn.contoso.com", "city": "Paris", "region": "Île-de-France", "country": "FR",
+INFO = {"ip": "1.1.1.1", "hostname": "vpn.contoso.com", "city": "Paris", "region": "Île-de-France", "country": "FR",
         "loc": "48.8534,2.3488", "org": "AS16276 OVH SAS"}
-SHODAN = {"ip": "51.83.59.99", "ports": [443, 1194], "vulns": ["CVE-2023-1234"], "cpes": ["cpe:/a:openvpn:openvpn"],
+SHODAN = {"ip": "1.1.1.1", "ports": [443, 1194], "vulns": ["CVE-2023-1234"], "cpes": ["cpe:/a:openvpn:openvpn"],
           "hostnames": ["vpn.contoso.com"], "tags": ["vpn"]}
-RDAP = {"name": "CONTOSO-NET", "startAddress": "51.83.59.0", "endAddress": "51.83.59.255",
+RDAP = {"name": "CONTOSO-NET", "startAddress": "1.1.1.0", "endAddress": "1.1.1.255",
         "entities": [{"roles": ["registrant"], "vcardArray": ["vcard", [["fn", {}, "text", "Contoso SA"]]]}]}
 
 
@@ -208,16 +208,16 @@ def fake_get(url):
 def test_osint_ip_lookup_and_parser(tmp_path, monkeypatch):
     r = osinttools.lookup("10.0.0.1", fake_get)
     assert r == {"ip": "10.0.0.1", "private": True, "kind": "privé"}
-    r = osinttools.lookup("51.83.59.99", fake_get)
+    r = osinttools.lookup("1.1.1.1", fake_get)
     assert r["city"] == "Paris" and r["asn"] == "AS16276" and r["org"] == "OVH SAS"
     assert r["net_name"] == "CONTOSO-NET" and r["net_owner"] == "Contoso SA" and r["ports"] == [443, 1194]
 
-    monkeypatch.setattr(osinttools, "resolve", lambda h: ["51.83.59.99"] if "contoso" in h else ["10.0.0.1"])
+    monkeypatch.setattr(osinttools, "resolve", lambda h: ["1.1.1.1"] if "contoso" in h else ["10.0.0.1"])
     monkeypatch.setattr(osinttools.time, "sleep", lambda s: None)
     out = tmp_path / "ip"
     osinttools.cmd_ip(SimpleNamespace(hosts="vpn.contoso.com,www.contoso.com,10.0.0.1", out=str(out)), fake_get)
     data = json.loads((tmp_path / "ip.json").read_text())
-    assert [h["ip"] for h in data["hosts"]] == ["51.83.59.99", "10.0.0.1"]
+    assert [h["ip"] for h in data["hosts"]] == ["1.1.1.1", "10.0.0.1"]
     assert data["hosts"][0]["names"] == ["vpn.contoso.com", "www.contoso.com"]
 
     st = state(osint_scope=["contoso.com"])
@@ -238,7 +238,7 @@ def test_osint_hosts_scope():
     tool = load_registry().tools["osint-ip"]
     osint.check_values(tool, {"osint_hosts": "www.fabrikam.com, 10.0.0.1"}, st)
     with pytest.raises(PermissionError):       # IP d'une personne / d'un tiers : refusée
-        osint.check_values(tool, {"osint_hosts": "www.fabrikam.com,86.240.12.34"}, st)
+        osint.check_values(tool, {"osint_hosts": "www.fabrikam.com,203.0.113.34"}, st)
     with pytest.raises(ValueError):
         osint.check_values(tool, {"osint_hosts": "a;b"}, st)
     with pytest.raises(ValueError):
@@ -335,14 +335,14 @@ def test_api_osint_view_infra_and_defaults():
         r = c.post("/api/workspaces/geoloc/jobs", headers=H, json={"tool": "osint-ip", "values": {}, "preview": True})
         assert r.status_code == 200 and "--hosts 10.0.0.9,contoso.com" in r.json()["command"]
         r = c.post("/api/workspaces/geoloc/jobs", headers=H,
-                   json={"tool": "osint-ip", "values": {"osint_hosts": "86.240.12.34"}, "preview": True})
+                   json={"tool": "osint-ip", "values": {"osint_hosts": "203.0.113.34"}, "preview": True})
         assert r.status_code == 403
         r = c.post("/api/workspaces/geoloc/jobs", headers=H, json={"tool": "osint-meta", "values": {}, "preview": True})
         assert r.status_code == 200 and "documents" in r.json()["command"]
         r = c.post("/api/workspaces/geoloc/jobs", headers=H, json={"tool": "osint-crosslinked", "values": {}, "preview": True})
         assert r.status_code == 200 and r.json()["command"].endswith("-o '<job>' Contoso")
         assert "-f '{first}.{last}'" in r.json()["command"]
-        Workspace("geoloc").update(lambda st: osint.merge_infra(st, [{**INFO, "ip": "51.83.59.99", "country": "FR"}]))
+        Workspace("geoloc").update(lambda st: osint.merge_infra(st, [{**INFO, "ip": "1.1.1.1", "country": "FR"}]))
         v = c.get("/api/workspaces/geoloc/osint", headers=H).json()
         assert v["countries"] == [["FR", 1]] and v["infra"][0]["city"] == "Paris"
         assert v["defaults"]["company"] == "Contoso" and v["docs_dir"].endswith("documents")

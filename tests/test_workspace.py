@@ -1,11 +1,13 @@
 import os
 import time
 import threading
+from pathlib import Path
 
 import pytest
 
 from chocoscan import filecache
-from chocoscan.workspace import (DomUser, Finding, Service, Workspace, check_scope,
+from chocoscan.server import create_app
+from chocoscan.workspace import (Cred, DomUser, Finding, Service, State, Workspace, check_scope,
                                  host_in_scope, merge_results)
 
 
@@ -29,6 +31,18 @@ def test_invalid_names_rejected(name):
 ])
 def test_scope(host, ok):
     assert host_in_scope(host, ["10.10.11.5", "10.10.10.0/24", "box.htb"]) is ok
+
+
+# Un nom lu dans une page de la cible finit dans des commandes à copier et dans msfconsole
+@pytest.mark.parametrize("host", ["x;id;.box.htb", "$(id).box.htb", "a b.box.htb", "x'.box.htb", "a\n.box.htb", "x/y.box.htb"])
+def test_un_nom_avec_des_caracteres_de_commande_n_est_jamais_dans_le_scope(host):
+    assert host_in_scope(host, ["box.htb"]) is False
+    with pytest.raises(PermissionError):
+        check_scope({"target": host}, ["box.htb"])
+
+
+def test_un_nom_avec_un_souligne_reste_dans_le_scope():
+    assert host_in_scope("_ldap._tcp.dc-01.box.htb", ["box.htb"])
 
 
 def test_check_scope_blocks_out_of_scope_url_and_options():
@@ -178,3 +192,37 @@ def test_sauver_la_fiche_ne_perd_rien_si_le_remplacement_est_refuse(monkeypatch)
     ws.update(lambda st: setattr(st, "notes", "gardée malgré le refus"))
     assert ws.load().notes == "gardée malgré le refus"
     assert not ws.state_file.with_suffix(".tmp").exists()      # le fichier temporaire ne traîne pas
+
+
+@pytest.mark.skipif(os.name == "nt", reason="droits Unix")
+def test_le_dossier_de_chocoscan_est_ferme_aux_autres_comptes(tmp_path, monkeypatch):
+    """Les fiches contiennent des mots de passe en clair, et le dossier était lisible par toute la machine."""
+    old = tmp_path / "moi" / ".chocoscan"                    # créé par une version précédente
+    old.mkdir(parents=True, mode=0o755)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "moi")
+    monkeypatch.delenv("CHOCOSCAN_HOME")
+    create_app("t")
+    assert old.stat().st_mode & 0o777 == 0o700
+
+    monkeypatch.setenv("CHOCOSCAN_HOME", str(tmp_path / "neuf"))
+    Workspace("box").create("10.10.10.5")
+    assert (tmp_path / "neuf").stat().st_mode & 0o777 == 0o700
+
+    shared = tmp_path / "partage"                            # dossier choisi par l'utilisateur : ses droits restent
+    shared.mkdir()
+    shared.chmod(0o755)
+    monkeypatch.setenv("CHOCOSCAN_HOME", str(shared))
+    create_app("t")
+    assert shared.stat().st_mode & 0o777 == 0o755
+
+
+def test_une_fiche_complete_ou_ancienne_donne_les_memes_objets():
+    """Les lignes complètes sont lues par un raccourci : même résultat qu'une ligne à laquelle il manque des champs."""
+    st = State(name="box", target="10.10.10.5", findings=[Finding(source="ffuf", title="/admin", url="http://box/admin")],
+               creds=[Cred(id="c1", user="bob", secret="x")])
+    full = State.from_dict(st.to_dict())
+    old = st.to_dict()
+    old["findings"] = [{"source": "ffuf", "title": "/admin", "url": "http://box/admin", "champ_inconnu": 1}]
+    assert full == st and State.from_dict(old).findings == st.findings
+    full.findings[0].title = "changé"                  # deux lectures ne partagent rien
+    assert State.from_dict(st.to_dict()).findings[0].title == "/admin"

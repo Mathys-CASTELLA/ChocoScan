@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from chocoscan import (adpaths, exploits, journal as journal_mod, pivot as pivot_mod, postexploit, quests as quests_mod, shells
@@ -82,7 +83,8 @@ def register(app: FastAPI, ctx: Context) -> None:
 
     @app.get("/api/workspaces/{name}/quests", dependencies=[api])
     def get_quests(name: str):
-        return quests_view(ws_or_404(name))
+        # Réponse déjà en types simples : sans JSONResponse, FastAPI recopierait chaque valeur avant de l'écrire
+        return JSONResponse(quests_view(ws_or_404(name)))
 
     @app.post("/api/workspaces/{name}/quests/probe", dependencies=[api])
     def quests_probe(name: str, body: QuestProbe):

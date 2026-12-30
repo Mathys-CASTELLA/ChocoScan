@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -33,15 +34,15 @@ def served(tmp_path):
     server.server_close()
 
 
-def press(label, port, defaults=None):
+def press(label, port, defaults=None, os_name="linux"):
     """Lit la commande d'un bouton du shell, comme test_linpeas_cible.py."""
     fn = JS[JS.index("function shellCommands()"):JS.index("function renderShellTools(")]
     script = """
 const S = { state: { lhost: "127.0.0.1" }, reg: { defaults: %s } };
-const consoleSize = () => ({ rows: 24, cols: 80 }), shellOs = () => "linux";
+const consoleSize = () => ({ rows: 24, cols: 80 }), shellOs = () => "%s";
 %s
 console.log(JSON.stringify(shellCommands().find(([l]) => l === "%s")[1]));
-""" % (json.dumps({"http_port": str(port), **(defaults or {})}), fn, label)
+""" % (json.dumps({"http_port": str(port), **(defaults or {})}), os_name, fn, label)
     return json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
 
 
@@ -76,3 +77,32 @@ def test_ligolo_agent_absent_du_dossier_servi_le_dit_sans_rien_executer(served, 
     out = run_on_target(cmd, tmp_path / "cible")
     assert "echec" in out.stdout
     assert not os.access(tmp_path / "cible" / "agent", os.X_OK)
+
+
+@pytest.mark.parametrize("label, binary", [("ligolo agent", "agent"), ("chisel client", "chisel")])
+def test_le_tunnel_rend_la_main_au_shell(label, binary, served, tmp_path):
+    """Un agent connecté ne se termine jamais : au premier plan, il prenait le shell reçu, et Ctrl-C coupait tout."""
+    folder, port = served
+    (folder / binary).write_text("#!/bin/sh\necho CONNECTE\nsleep 8\n", encoding="utf-8")
+    start = time.monotonic()
+    out = run_on_target(press(label, port) + "\necho SHELL_LIBRE", tmp_path / "cible")
+    assert time.monotonic() - start < 6
+    assert out.stdout.index("CONNECTE") < out.stdout.index("SHELL_LIBRE")
+
+
+def test_une_connexion_refusee_n_est_pas_un_echec_de_telechargement(served, tmp_path):
+    folder, port = served
+    (folder / "agent").write_text("#!/bin/sh\necho connection refused >&2\nexit 1\n", encoding="utf-8")
+    out = run_on_target(press("ligolo agent", port), tmp_path / "cible")
+    assert "connection refused" in out.stdout and "echec du telechargement" not in out.stdout
+
+
+@pytest.mark.parametrize("label", ["ligolo agent", "chisel client"])
+def test_sous_windows_le_tunnel_part_en_arriere_plan(label):
+    assert "Start-Process -WindowStyle Hidden" in press(label, 8000, os_name="windows")
+
+
+@pytest.mark.parametrize("label", ["winPEAS", "ligolo agent", "chisel client"])
+def test_sous_windows_le_telechargement_ne_pose_pas_de_question(label):
+    """Depuis décembre 2025 (KB5074596), iwr sans -UseBasicParsing attend une confirmation que le shell n'affiche pas."""
+    assert "iwr -UseBasicParsing " in press(label, 8000, os_name="windows")

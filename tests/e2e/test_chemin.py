@@ -3,6 +3,8 @@ import uuid
 
 from playwright.sync_api import expect
 
+from .conftest import wait_js
+
 
 def test_encart_chemin_d_attaque(page, api, target):
     interne = f"interne-{uuid.uuid4().hex[:6]}"
@@ -29,6 +31,6 @@ def test_encart_chemin_d_attaque(page, api, target):
     expect(box.locator(".path-body")).to_be_hidden()
     title.click()
     box.get_by_role("button", name=interne).click()                         # ouvrir la machine derrière
-    page.wait_for_function(f"S.ws === '{interne}' && !!S.state")
+    wait_js(page, f"S.ws === '{interne}' && !!S.state")
     expect(box.locator(".chain-node.current")).to_contain_text(interne)
     expect(box).to_contain_text(target)                                     # la machine de passage est au-dessus

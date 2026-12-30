@@ -43,6 +43,19 @@ def home_dir() -> Path:
     return Path(os.environ.get("CHOCOSCAN_HOME", Path.home() / ".chocoscan"))
 
 
+def private_home() -> Path:
+    """Le dossier de ChocoScan, fermé aux autres comptes de la machine : les fiches contiennent des mots de passe
+    en clair. Un dossier choisi avec CHOCOSCAN_HOME garde ses droits s'il existait déjà."""
+    home = home_dir()
+    try:
+        home.mkdir(mode=0o700, parents=True)
+    except FileExistsError:
+        if os.name != "nt" and "CHOCOSCAN_HOME" not in os.environ and home.stat().st_mode & 0o077:
+            with contextlib.suppress(OSError):
+                home.chmod(0o700)
+    return home
+
+
 def disk_full(exc: BaseException) -> bool:
     """Plus de place sur le disque, ou quota atteint."""
     return isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
@@ -252,7 +265,11 @@ class State:
         # (branche plus récente, retour en arrière) reste lisible au lieu de bloquer la cible.
         def build(kind, x):
             names = _field_names(kind)
-            return kind(**(x if x.keys() <= names else {k: v for k, v in x.items() if k in names}))
+            if x.keys() == names:              # cas courant, sur des milliers de lignes : sans passer par __init__
+                item = kind.__new__(kind)
+                item.__dict__.update(x)
+                return item
+            return kind(**{k: v for k, v in x.items() if k in names})
         d = {k: v for k, v in d.items() if k in _field_names(cls)}
         # Une URL qu'urlsplit() refuse (crochet IPv6 non fermé…) venue d'un state.json restauré
         # ou d'une autre version casserait tout ce qui relit les URLs (save, rapport, captures) :
@@ -359,6 +376,10 @@ def _network(value: str):
         return None
 
 
+# Un nom lu dans une page de la cible finit dans des commandes : « x;id;.box.htb » n'est pas un sous-domaine
+_NAME = re.compile(r"[\w.-]+")
+
+
 def _matches(host: str, scope) -> bool:
     host = host.lower().strip("[]")
     net_or_ip = _network(host)
@@ -369,7 +390,7 @@ def _matches(host: str, scope) -> bool:
                 return True
         elif net is None and net_or_ip is None:
             entry = entry.lower()
-            if host == entry or host.endswith("." + entry):
+            if host == entry or (host.endswith("." + entry) and _NAME.fullmatch(host)):
                 return True
     return False
 
@@ -470,6 +491,7 @@ class Workspace:
             domain = validate_host(domain)
             if domain not in scope:
                 scope.append(domain)
+        private_home()
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         from chocoscan.registry import MODE_LABEL
         if mode not in MODE_LABEL:

@@ -8,7 +8,7 @@ import urllib.request
 import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect
 
-from .conftest import free_port, needs_nc
+from .conftest import free_port, needs_nc, wait_js
 
 
 def tab(page, label):
@@ -63,10 +63,10 @@ def test_tous_les_onglets_s_ouvrent(page, target, width):
         tabs.nth(i).click()
         expect(tabs.nth(i)).to_have_class(re.compile("active"))
         # Un onglet vide = un rendu qui a planté en route
-        page.wait_for_function("document.querySelector('#extra').childElementCount"
+        wait_js(page, "document.querySelector('#extra').childElementCount"
                                " + document.querySelector('#tool-grid').childElementCount > 0")
         try:                                    # la mise en page finit de se poser après le rendu
-            page.wait_for_function("document.documentElement.scrollWidth <= innerWidth", timeout=2000)
+            wait_js(page, "document.documentElement.scrollWidth <= innerWidth", timeout=2000)
         except PlaywrightTimeout:
             too_wide.append(tabs.nth(i).inner_text())
     assert not too_wide, f"débordement horizontal à {width} px : {too_wide}"
@@ -145,7 +145,7 @@ def test_reverse_shell_puis_flag_puis_writeup(page, target, api, tmp_path):
     victim = subprocess.Popen(["bash", "-c", cmd], cwd=tmp_path, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        page.wait_for_function("SH.list.some((s) => s.connected)")
+        wait_js(page, "SH.list.some((s) => s.connected)")
         expect(page.locator("#path")).to_contain_text("shell ouvert")          # l'encart suit sans rien redessiner
         page.locator("#stdin").fill("id")
         page.locator("#stdin").press("Enter")
@@ -400,7 +400,7 @@ def test_tenter_lelevation_envoie_la_meilleure_piste(page, target, api, tmp_path
     victim = subprocess.Popen(["bash", "-c", cmd], cwd=tmp_path, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        page.wait_for_function("SH.list.some((s) => s.connected)")
+        wait_js(page, "SH.list.some((s) => s.connected)")
         api("POST", f"/api/workspaces/{target}/quests/probe", {"os": "linux", "text":
             "uid=1000(www) gid=1000(www) groups=1000(www)\n"
             "==SUDO==\n(root) NOPASSWD: /usr/bin/find\n==SUID==\n/usr/bin/bash\n"})

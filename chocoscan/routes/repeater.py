@@ -137,7 +137,7 @@ def register(app: FastAPI, ctx: Context) -> None:
 
     @app.get("/api/workspaces/{name}/repeater", dependencies=[api])
     def repeater_history(name: str):
-        return {"items": [repeater.summary(e) for e in repeater.load_history(ws_or_404(name))]}
+        return {"items": repeater.list_history(ws_or_404(name))}
 
     def repeater_entry_or_404(ws, entry_id: str) -> dict:
         e = repeater.get_entry(ws, entry_id)

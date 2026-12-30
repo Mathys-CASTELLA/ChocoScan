@@ -108,6 +108,9 @@ function triggerBlobDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// Boutons « Fermer » des fenêtres : pas de onclick dans la page, la règle de sécurité du serveur les refuse
+document.addEventListener("click", (e) => { if (e.target.closest?.("[data-close]")) e.target.closest("dialog").close(); });
+
 // ── Erreurs JS non rattrapées : visibles sans F12, et remontées au serveur ────
 // (terminal du serveur + ~/.chocoscan/logs/interface.log). Un bouton qui plante
 // ne casse plus en silence.
