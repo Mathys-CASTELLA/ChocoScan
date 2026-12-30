@@ -882,7 +882,9 @@ cibles à part, regroupées par réseau dans la vue d'ensemble.
 ### Post-exploitation
 
 **Servir linpeas/winpeas** ouvre un serveur HTTP sur `~/tools/peas` (mets-y aussi `deepce.sh` et
-`cdk`) ; les boutons du shell téléchargent depuis ta machine. Si le dossier n'existe pas ou ne
+`cdk`) ; les boutons du shell téléchargent depuis ta machine.
+Le bouton « linpeas » le dépose dans `/tmp` et le rend exécutable, sans le lancer : tape ensuite
+`/tmp/linpeas.sh`. Si le dossier n'existe pas ou ne
 contient ni linpeas ni winPEAS, la fenêtre Lancer le signale (sinon la cible n'aurait que des 404) :
 récupère-les sur [PEASS-ng](https://github.com/peass-ng/PEASS-ng/releases). **ChocoPrivesc** corrèle une sortie
 linpeas/winPEAS avec GTFOBins et LOLBAS. Dans la console, « Importants » lit les couleurs de

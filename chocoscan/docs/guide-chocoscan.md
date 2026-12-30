@@ -75,7 +75,7 @@ L'onglet Identifiants regroupe tout ce qui permet de s'authentifier, et le réut
 - [ ] Garder plusieurs shells en parallèle >> La barre « Shells » au-dessus de la console liste toutes les sessions reçues (un listener par port : le bouton « + Shell » propose un port libre). Un clic bascule la console sur une session ; « ✏️ Nommer » lui donne un nom (« conteneur web », « DC01 ») et le segment Linux / Windows choisit ses commandes. La session visée par les boutons « Lancer » des panneaux est affichée en bout de barre, et si ce shell tombe, ChocoScan bascule tout seul sur une session encore en vie.
 - [ ] Taper des commandes >> Le champ sous la console envoie une ligne dans le shell. Les boutons « Qui suis-je », « linpeas » et « winPEAS » envoient les commandes classiques.
 - [ ] Sortir d'un conteneur >> Dans le shell : « Conteneur ? » dit si tu es dans Docker ou un pod. Mets deepce.sh et cdk dans ~/tools/peas, lance « Servir linpeas/winpeas », puis les boutons « deepce » ou « CDK ». « Jeton K8s » affiche le jeton du compte de service, à coller dans « API Kubernetes (kubectl) ».
-- [ ] Servir linpeas / winPEAS >> Mets linpeas.sh et winPEASx64.exe dans ~/tools/peas, lance « Servir linpeas/winpeas », puis le bouton « linpeas » dans le shell. {auto: serve-peas}
+- [ ] Servir linpeas / winPEAS >> Mets linpeas.sh et winPEASx64.exe dans ~/tools/peas, lance « Servir linpeas/winpeas », puis le bouton « linpeas » dans le shell : il le télécharge dans /tmp et le rend exécutable, tu le lances ensuite avec /tmp/linpeas.sh. {auto: serve-peas}
 
 ## 8. Pivoter vers le réseau interne
 
