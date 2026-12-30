@@ -126,6 +126,7 @@ defaults:
   docker_port: "2375"
   k8s_port: "6443"
   k8s_token: ""
+  registry_port: "5000"
   # Cloud : profil AWS utilisé par défaut (aws configure --profile <nom>)
   aws_profile: default
 
@@ -1095,6 +1096,17 @@ tools:
       - {id: limit, label: "200 clés au plus (--limit=200)", args: "--limit=200", default: true}
     highlight:
       - '/registry/secrets'
+
+  - id: registry-catalog
+    name: Registre Docker exposé (API v2)
+    phase: enum
+    rate: free
+    needs: curl
+    cmd: curl -s "http://{target}:{registry_port}/v2/_catalog?n=100"
+    parser: registry
+    help: "Port 5000 (souvent sans authentification) : l'API v2 d'un registre Docker privé liste tous les dépôts (_catalog), puis leurs tags. Les images y traînent parfois des secrets de build (cf. docker history --no-trunc dans Post-exploitation)."
+    highlight:
+      - 'repositories'
 
   # ── Protocoles & services courants (DNS, FTP, bases de données, .git) ───────
   - id: dig-axfr
