@@ -105,6 +105,7 @@ def test_un_outil_installe_ou_retire_est_vu_tout_de_suite(tmp_path, monkeypatch)
     assert resolve_binary("zz-outil") is None
 
 
+@pytest.mark.skipif(os.name == "nt", reason="raccourci propre à Unix : Windows cherche aussi nmap.exe, nmap.com…")
 def test_chercher_un_outil_absent_ne_relit_pas_tout_le_path(tmp_path, monkeypatch):
     """Près de 13 000 recherches de fichiers à chaque ouverture de l'interface."""
     import shutil
