@@ -254,6 +254,8 @@ Variables : export DC=10.10.10.10 DOMAIN=corp.local. Mots de passe et noms à ad
 - [ ] Cron et timers :: cat /etc/crontab; ls -la /etc/cron.* ; systemctl list-timers ; en direct : ./pspy64 (laisser tourner quelques minutes)
 - [ ] Fichiers modifiables et jokers :: find / -writable -type f -not -path '/proc/*' 2>/dev/null | head -50 ; echo $PATH ; chercher tar *, chown *, rsync * dans les scripts root
 - [ ] Groupes dangereux :: id | grep -E 'docker|lxd|disk|adm'
+- [ ] Suis-je dans un conteneur ? :: ls -la /.dockerenv /run/.containerenv ; grep -qaE 'docker|kubepods|containerd' /proc/1/cgroup && echo conteneur ; grep CapEff /proc/self/status (la vraie cible est l'hôte, souvent en 172.17.0.1)
+- [ ] Évasion conteneur :: socket Docker monté (docker -H unix:///var/run/docker.sock run -v /:/mnt …) ; CAP_SYS_ADMIN (évasion cgroup release_agent) ; --pid=host (PID 1 = systemd → nsenter --target 1 --mount --pid …) ; disque hôte dans /dev (mount /dev/sdaN) ; runc/containerd vulnérables (CVE-2019-5736, CVE-2024-21626)
 - [ ] Services locaux :: ss -tulnp puis curl http://127.0.0.1:PORT (tunnel si besoin)
 - [ ] NFS et sudo :: cat /etc/exports (no_root_squash) ; sudo -l | grep -E 'LD_PRELOAD| env_keep'
 - [ ] Noyau, sudo, polkit :: uname -a ; sudo -V ; pkexec --version puis CVE publics (PwnKit, Baron Samedit, Dirty Pipe)

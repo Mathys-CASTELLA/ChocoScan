@@ -901,9 +901,12 @@ action » une fois le shell obtenu.
   sans ton clic.
 - Un mot de passe trouvé devient une quête : le rejouer sur les autres comptes. **🔑 Tester** le fait avec `su` dans le
   shell actif et marque les identifiants qui marchent comme valides.
-- **Dans un conteneur**, chaque façon d'en sortir a sa quête et sa commande (socket Docker monté, conteneur privilégié,
-  disque de l'hôte visible). S'il n'y en a pas, une piste d'orientation la remplace (variables d'environnement, passerelle
-  de l'hôte).
+- **Dans un conteneur**, chaque façon d'en sortir a sa quête et sa commande : socket Docker monté, conteneur privilégié,
+  disque de l'hôte visible, **CAP_SYS_ADMIN** (évasion par `release_agent` d'un cgroup v1, sans `--privileged`),
+  **namespace PID partagé** avec l'hôte (`--pid=host` → `nsenter` sur son PID 1), **runc/containerd vulnérables**
+  (CVE-2019-5736, CVE-2024-21626, CVE-2020-15257), **confinement désactivé** (seccomp/AppArmor `unconfined`),
+  **user namespaces** non privilégiés et **montages** hôte collés par erreur. S'il n'y a pas de sortie évidente, une
+  piste d'orientation la remplace (variables d'environnement, passerelle de l'hôte).
 - La sonde repère aussi les services internes et les tâches cron de root. **🔌 Tunnel direct** monte un tunnel SSH SOCKS
   avec un identifiant déjà valide et l'active comme route, pour atteindre un service interne en un clic.
 
