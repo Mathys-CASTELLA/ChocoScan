@@ -592,3 +592,78 @@ def test_un_hote_avec_docker_n_est_pas_un_conteneur():
     s = st()
     s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
     assert not any(x["id"].startswith("side:container") for x in quests.build(s, [])["quests"])
+
+
+def _container_quests(extra: str, caps: str = "0000000000000000"):
+    """Quêtes générées pour un conteneur dont la sonde contient les lignes supplémentaires `extra`."""
+    probe = ("uid=0(root) gid=0(root) groups=0(root)\n==CONTAINER==\n"
+             "-rwxr-xr-x 1 root root 0 /.dockerenv\n9:name=systemd:/docker/abc\n"
+             f"CapEff:\t{caps}\n{extra}")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
+    return {x["id"]: x for x in quests.build(s, [])["quests"]}
+
+
+def test_cap_sys_admin_seule_propose_l_evasion_cgroup():
+    # CAP_SYS_ADMIN présente, mais ni socket Docker ni disque hôte visible : la sortie par
+    # release_agent (cgroup v1) doit quand même être proposée.
+    q = _container_quests("", caps="00000000a82425fb")      # CAP_SYS_ADMIN (bit 21) activé
+    assert "side:container-cgroup" in q
+    cmd = q["side:container-cgroup"]["command"]
+    assert "release_agent" in cmd and "notify_on_release" in cmd
+    assert q["side:container-cgroup"]["severity"] == "high"
+    # Sans CAP_SYS_ADMIN, pas de quête cgroup.
+    assert "side:container-cgroup" not in _container_quests("")
+
+
+def test_runc_vulnerable_devient_une_quete_cve():
+    assert _container_quests("runc version 1.0.0-rc6\n")["side:container-cve-runc"]["title"].endswith("(CVE-2019-5736)")
+    assert _container_quests("runc version 1.0.0-rc9\n")["side:container-cve-runc"]["title"].endswith("(CVE-2024-21626)")
+    assert _container_quests("runc version 1.1.5\n")["side:container-cve-runc"]["title"].endswith("(CVE-2024-21626)")
+    # Version corrigée : aucune quête.
+    assert "side:container-cve-runc" not in _container_quests("runc version 1.1.12\n")
+
+
+def test_containerd_vulnerable_devient_une_quete_cve():
+    q = _container_quests("containerd github.com/containerd/containerd 1.3.7 abc\n")
+    assert q["side:container-cve-containerd"]["title"].endswith("(CVE-2020-15257)")
+    assert "side:container-cve-containerd" not in _container_quests(
+        "containerd github.com/containerd/containerd 1.6.9 abc\n")
+
+
+def test_namespace_pid_partage_propose_nsenter():
+    q = _container_quests("PID1=systemd\n")
+    assert "side:container-hostpid" in q
+    assert "nsenter --target 1" in q["side:container-hostpid"]["command"]
+    # PID 1 propre au conteneur (le process applicatif) : pas de quête.
+    assert "side:container-hostpid" not in _container_quests("PID1=node\n")
+
+
+def test_confinement_desactive_est_signale():
+    q = _container_quests("SECCOMP=Seccomp:\t0\nAPPARMOR=unconfined\n")
+    assert "seccomp" in q["side:container-confinement"]["title"].lower()
+    assert "apparmor" in q["side:container-confinement"]["title"].lower()
+    # Filtre seccomp actif (2) et profil AppArmor en place : rien.
+    assert "side:container-confinement" not in _container_quests(
+        "SECCOMP=Seccomp:\t2\nAPPARMOR=docker-default\n")
+
+
+def test_user_namespaces_non_privilegies_signales():
+    assert "side:container-userns" in _container_quests("USERNS=63359\n")
+    assert "side:container-userns" not in _container_quests("USERNS=0\n")
+
+
+def test_montages_hors_chemins_habituels_signales():
+    q = _container_quests("MOUNT=/backup\nMOUNT=/host-root\n")
+    assert "side:container-mounts" in q
+    assert "/backup" in q["side:container-mounts"]["command"]
+    assert "/host-root" in q["side:container-mounts"]["command"]
+    assert "side:container-mounts" not in _container_quests("")
+
+
+def test_sonde_container_contient_les_nouveaux_signaux():
+    from chocoscan.postexploit import privesc_probe_command
+    cmd = privesc_probe_command("linux")
+    assert "\n" not in cmd and not re.search(r"==[A-Z]+==", cmd)
+    for marker in ("PID1=", "SECCOMP=", "APPARMOR=", "USERNS=", "MOUNT=", "mountinfo", "runc --version"):
+        assert marker in cmd
