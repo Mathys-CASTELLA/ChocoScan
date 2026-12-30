@@ -592,3 +592,67 @@ def test_un_hote_avec_docker_n_est_pas_un_conteneur():
     s = st()
     s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
     assert not any(x["id"].startswith("side:container") for x in quests.build(s, [])["quests"])
+
+
+def test_volume_hote_monte_devient_une_quete():
+    probe = ("uid=0(root) gid=0(root) groups=0(root)\n"
+             "==CONTAINER==\n/.dockerenv\n9:name=systemd:/docker/abc\nCapEff:\t00000000a80425fb\n"
+             "==MOUNTS==\n/root (modifiable)\n/mnt/backup\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
+    q = {x["id"]: x for x in quests.build(s, [])["quests"]}
+    # Volume modifiable : haute priorité, et on propose de chercher user.txt / clés
+    rw = q["side:container-mount:/root"]
+    assert rw["severity"] == "high" and "modifiable" in rw["title"]
+    assert "user.txt" in rw["command"] and "/root" in rw["command"]
+    # Volume en lecture seule : priorité moyenne
+    assert q["side:container-mount:/mnt/backup"]["severity"] == "medium"
+
+
+def test_espace_pid_hote_partage_non_privilegie():
+    # PID 1 = init de l'hôte, mais pas de CAP_SYS_ADMIN : lire les secrets des process de l'hôte
+    probe = ("uid=0(root) gid=0(root) groups=0(root)\n"
+             "==CONTAINER==\n/.dockerenv\n9:name=systemd:/docker/abc\npid1 systemd\n"
+             "CapEff:\t00000000a80425fb\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
+    q = {x["id"]: x for x in quests.build(s, [])["quests"]}
+    pid = q["side:container-pid"]
+    assert pid["severity"] == "medium" and "nsenter" not in pid["command"]
+    assert "/proc/1/environ" in pid["command"]
+
+
+def test_espace_pid_hote_partage_privilegie_donne_nsenter():
+    probe = ("uid=0(root) gid=0(root) groups=0(root)\n"
+             "==CONTAINER==\n/.dockerenv\n9:name=systemd:/docker/abc\npid1 systemd\n"
+             "CapEff:\t000001ffffffffff\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
+    q = {x["id"]: x for x in quests.build(s, [])["quests"]}
+    pid = q["side:container-pid"]
+    assert pid["severity"] == "high" and "nsenter --target 1" in pid["command"]
+
+
+def test_identifiants_du_conteneur_rejoues_en_ssh_sur_l_hote():
+    probe = ("uid=33(www) gid=33(www) groups=33(www)\n"
+             "==CONTAINER==\n/.dockerenv\n9:name=systemd:/docker/abc\ngw 10.10.10.7\n"
+             "CapEff:\t00000000a80425fb\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
+    s.creds = [Cred(id="c1", user="bob", secret="Winter2024!", kind="mot de passe", source="loot")]
+    q = {x["id"]: x for x in quests.build(s, [])["quests"]}
+    ssh = q["side:container-ssh"]
+    # La passerelle lue dans la sonde est la cible, pas 127.0.0.1 (qui est le conteneur)
+    assert "10.10.10.7" in ssh["title"] and "bob" in ssh["command"] and "@10.10.10.7" in ssh["command"]
+    assert "127.0.0.1" not in ssh["command"]
+    # L'orientation pointe aussi vers la passerelle réelle
+    assert "10.10.10.7" in q["side:container"]["why"]
+
+
+def test_container_ssh_absent_sans_identifiant():
+    probe = ("uid=33(www) gid=33(www) groups=33(www)\n"
+             "==CONTAINER==\n/.dockerenv\n9:name=systemd:/docker/abc\nCapEff:\t00000000a80425fb\n")
+    s = st()
+    s.privesc = {"ts": 1, "os": "linux", "raw": probe, "findings": []}
+    ids = {x["id"] for x in quests.build(s, [])["quests"]}
+    assert "side:container-ssh" not in ids and "side:container" in ids
