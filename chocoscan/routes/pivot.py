@@ -101,7 +101,7 @@ def register(app: FastAPI, ctx: Context) -> None:
         outputs = []
         for cmd in pivot_mod.search_commands(shell["os"]):
             try:
-                res = await jobs.exec_shell(shell["id"], cmd, timeout=25)
+                res = await jobs.exec_shell(shell["id"], cmd, timeout=25, windows=str(shell["os"]).startswith("win"))
             except KeyError as e:
                 raise HTTPException(409, str(e))
             shells_mod.record_command(ws, shell["id"], cmd, res)

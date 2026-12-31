@@ -71,8 +71,12 @@ def register(app: FastAPI, ctx: Context) -> None:
         job = jobs.jobs.get(job_id)
         if job is None or job.workspace != name:
             raise HTTPException(404, "Session de shell introuvable ou arrêtée")
+        # L'étiquette posée dans l'interface (y compris un listener nc.exe vers une cible Windows) prime sur
+        # le type d'outil : cmd.exe/PowerShell n'ont pas printf, utilisé sinon pour une sortie plus fiable.
+        sess = next((s for s in shells_mod.sessions(ws, jobs.list_jobs(ws))["sessions"] if s["id"] == job_id), None)
+        windows = str(sess["os"]).startswith("win") if sess else None
         try:
-            res = await jobs.exec_shell(job_id, body.cmd, timeout=body.timeout)
+            res = await jobs.exec_shell(job_id, body.cmd, timeout=body.timeout, windows=windows)
         except KeyError as e:
             raise HTTPException(409, str(e))
         except ValueError as e:

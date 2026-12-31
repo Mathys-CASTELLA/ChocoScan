@@ -86,6 +86,40 @@ def job_host(job: dict) -> str:
     return ""
 
 
+MAX_TYPED = 900                 # BusyBox coupe une ligne tapée à 1024 caractères (2048 sous Alpine), un terminal à 4095
+
+
+def typed(cmd: str) -> str:
+    """Une longue commande sh, coupée en lignes courtes pour qu'un terminal l'accepte. Les accolades font attendre la
+    dernière ligne au shell : rien ne se lance à moitié. Une commande courte revient telle quelle."""
+    if len(cmd.encode()) <= MAX_TYPED:
+        return cmd
+    parts, start, quote, i = [], 0, "", 0
+    while i < len(cmd):
+        c = cmd[i]
+        if c == "\\" and quote != "'":
+            i += 1
+        elif quote:
+            quote = "" if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c == ";" and cmd[i + 1:i + 2] == " " and cmd[i - 1] != ";":      # « ;; » ferme une branche de case
+            parts.append(cmd[start:i])
+            start = i + 2
+        i += 1
+    lines = ["{ " + parts[0]] if parts else ["{ " + cmd]
+    for part in [*parts[1:], cmd[start:]] if parts else []:
+        if len(f"{lines[-1]}; {part}".encode()) <= MAX_TYPED:
+            lines[-1] += f"; {part}"
+        else:
+            # Garde le ; qui refermait la commande précédente : avant un « while cond », un simple saut de
+            # ligne suffirait pour la plupart des sh, mais « do »/« then » tout seuls en tête de ligne, sans
+            # lui, ont fait planter un ash en silence (tout ce qui suivait était perdu).
+            lines[-1] += ";"
+            lines.append(part)
+    return "\n".join([*lines, "}"])
+
+
 def guess_os(job: dict) -> str:
     """« windows » pour evil-winrm / impacket-*exec, « linux » par défaut (modifiable à la main)."""
     return "windows" if job.get("tool") in WINDOWS_SHELL_TOOLS else "linux"

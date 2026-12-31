@@ -82,14 +82,17 @@ def test_exec_shell_serializes_concurrent_calls(isolated_home):
         ws.create("10.10.10.2")
         jm = JobManager()
         tool = Tool(id="custom-repl", name="REPL", phase="access", cmd="python3")
+        # Faux shell : il renvoie ce qu'echo et printf (les marqueurs d'exec_shell) lui donnent, un « ; » à la fois
         code = (
             "import sys\n"
             "for line in sys.stdin:\n"
-            "    line = line.strip()\n"
-            "    if line.startswith('echo '):\n"
-            "        print(line[5:], flush=True)\n"
-            "    elif line == 'quit':\n"
-            "        break\n"
+            "    for part in line.strip().split('; '):\n"
+            "        if part.startswith('echo '):\n"
+            "            print(part[5:], flush=True)\n"
+            "        elif part.startswith(\"printf '\"):\n"
+            "            print(part.rsplit(' ', 1)[-1], flush=True)\n"
+            "        elif part == 'quit':\n"
+            "            sys.exit()\n"
         )
         out_base = jm.new_out_base(ws, tool)
         job = await jm.start(ws, tool, [sys.executable, "-u", "-c", code], out_base)
