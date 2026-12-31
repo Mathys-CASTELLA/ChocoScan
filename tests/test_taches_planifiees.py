@@ -1,6 +1,7 @@
 """Boutons « Tâches planifiées » et « Surveiller root » du shell, et la quête qui y renvoie."""
 import asyncio
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -154,6 +155,19 @@ def test_la_crontab_personnelle_de_root_donne_une_piste(tmp_path):
         lines = sh(postexploit._root_crontabs(f"{tmp_path}/absent {f}")).stdout
         assert lines == "*/5 * * * * root cd /opt/app && ./save.sh\n@hourly root /opt/b.py\n"
     assert "/etc/crontabs/root" in postexploit.privesc_probe_command("linux")
+
+
+@unix
+def test_le_suid_de_la_sonde_ne_descend_pas_dans_proc_ou_docker(tmp_path):
+    """find / sans filtre a bloqué en silence sur un agent CI qui tournait des conteneurs (pile Docker, /proc
+    avec un dossier par processus) : il doit ignorer ces montages, pas juste leurs résultats a posteriori."""
+    cmd = postexploit.privesc_probe_command("linux")
+    assert re.search(r"find / \\\( [^;]*-path /proc[^;]*\\\) -prune -o .*-perm -4000", cmd)
+    (tmp_path / "suid").write_bytes(b"\0")
+    (tmp_path / "suid").chmod(0o4755)
+    real = cmd.split("find / ", 1)[1].split(" 2>/dev/null", 1)[0]
+    out = sh(f"find {tmp_path} {real} 2>/dev/null").stdout
+    assert str(tmp_path / "suid") in out.splitlines()
 
 
 def test_le_bouton_windows_ecarte_les_taches_de_windows():
