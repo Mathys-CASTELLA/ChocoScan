@@ -126,7 +126,7 @@ function questsBlock() {
       h("div", { class: "row left" },
         h("span", { class: "quest-icon" }, done ? "✓" : (QUEST_CAT[q.cat] || "•")),
         h("strong", { class: "grow" }, q.title),
-        q.ref ? h("a", { href: q.ref, target: "_blank", rel: "noreferrer", class: "small" }, q.cat === "exploit" ? "Exploit-DB ↗" : q.cat === "pivot" ? "Documentation ↗" : "GTFOBins ↗") : null,
+        q.ref ? h("a", { href: q.ref, target: "_blank", rel: "noreferrer", class: "small" }, q.cat === "exploit" ? "Exploit-DB ↗" : q.ref.includes("gtfobins") ? "GTFOBins ↗" : "Documentation ↗") : null,
         !q.auto ? h("label", { class: "chk small", title: "Marquer cette quête comme faite" },
           h("input", { type: "checkbox", checked: done, onchange: (e) => toggleQuest(q, e.target.checked) }), "fait") : null,
         !q.auto ? h("button", { class: "ghost small", title: "Masquer cette quête", onclick: () => hideQuest(q) }, "✕") : null),

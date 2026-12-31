@@ -168,6 +168,12 @@ def _finding_command(f: dict) -> str:
         return f"ls -l {prog}; timeout 3 {prog} --version 2>&1 | head -n 5"
     if kind == "suid-perso" and path:
         return f"ls -l {path}; file {path}; strings {path} | head -n 60"
+    if kind == "root-group":
+        return ("find / \\( -path /proc -o -path /sys \\) -prune -o -user root -group root -perm -020 ! -perm -002 ! -type l "
+                "-exec ls -ld {} + 2>/dev/null | head -n 40; cat /etc/sudoers /etc/sudoers.d/* 2>/dev/null | "
+                "grep -vE '^(#|$)'; grep NoNewPrivs /proc/self/status")
+    if kind == "no-new-privs":
+        return "grep NoNewPrivs /proc/self/status; ps -eo user,args 2>/dev/null | grep '^root' | head -n 30"
     if kind == "group" and "docker" in title:
         return "docker run -v /:/mnt --rm -it alpine chroot /mnt sh"
     # NOEXEC dans sudoers neutralise les échappements shell : ne pas proposer de commande fausse.

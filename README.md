@@ -935,6 +935,9 @@ action » une fois le shell obtenu.
   (CVE-2019-5736, CVE-2024-21626, CVE-2020-15257), **confinement désactivé** (seccomp/AppArmor `unconfined`),
   **user namespaces** non privilégiés et **montages** hôte collés par erreur. S'il n'y a pas de sortie évidente, une
   piste d'orientation la remplace (variables d'environnement, passerelle de l'hôte).
+- Un compte ordinaire dans le **groupe root** (`uid=1000 gid=0(root)`, fréquent en conteneur) a sa quête : la sonde liste
+  les fichiers de root que ce groupe peut écrire ou lire (`/etc/passwd`, `/etc/sudoers`, dossiers montés…). Si
+  **`no_new_privs`** est actif, une autre quête prévient que SUID, sudo et `su` ne donneront rien.
 - La sonde repère aussi les services internes et les tâches cron de root. **🔌 Tunnel direct** monte un tunnel SSH SOCKS
   avec un identifiant déjà valide et l'active comme route, pour atteindre un service interne en un clic.
 
