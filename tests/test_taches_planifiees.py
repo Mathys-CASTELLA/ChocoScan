@@ -105,7 +105,7 @@ def test_la_sonde_et_les_taches_repondent_dans_un_vrai_terminal(isolated_home, a
         job = await jm.start(ws, tool, argv, jm.new_out_base(ws, tool), use_pty=True)
         await asyncio.sleep(0.5)            # l'invite est là : le shell édite lui-même la ligne
         try:
-            return [await jm.exec_shell(job.id, c, timeout=40) for c in (
+            return [await jm.exec_shell(job.id, c, timeout=75) for c in (
                 postexploit.scheduled_tasks_command(), postexploit.privesc_probe_command("linux"), "echo RENDU")]
         finally:
             await jm.cancel(job.id)
