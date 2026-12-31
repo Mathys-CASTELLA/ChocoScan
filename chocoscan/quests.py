@@ -18,7 +18,7 @@ import shlex
 from urllib.parse import parse_qsl, urlsplit
 
 from chocoscan import adpaths, logins, versions, wordlists
-from chocoscan.postexploit import GTFOBINS_REF, scan_host_software, section
+from chocoscan.postexploit import GTFOBINS_REF, scan_host_software, section, watch_command
 from chocoscan.postexploit import _gtfo_key as gtfo_key
 from chocoscan.workspace import State
 
@@ -750,6 +750,10 @@ def _extra_quests(state: State) -> list[dict]:
         if not any(f.get("kind") == "sudo" for f in pv.get("findings", [])):
             out.append(_quest("side:sudo-l", "privesc", "low", "Voir tes droits sudo avec le mot de passe",
                               "La sonde ne peut pas taper le mot de passe : lance la commande toi-même.", "sudo -l"))
+        out.append(_quest("side:watch-root", "privesc", "low", "Surveiller ce que root lance tout seul",
+                          "Une tâche planifiée peut être invisible dans les fichiers cron. Pendant 70 s, cette commande affiche "
+                          "les programmes des autres comptes : vérifie ensuite si tu peux modifier un script qu'ils utilisent.",
+                          watch_command()))
         out.append(_quest("side:hunt", "creds", "low", "Chercher des mots de passe dans les fichiers",
                           "Les configurations d'applications en contiennent souvent, et ils sont réutilisés.",
                           _PASSWORD_HUNT))
