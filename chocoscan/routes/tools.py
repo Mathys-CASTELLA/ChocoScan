@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from chocoscan import guides, installer, toolinstall, version, winsupport, wordlists
 from chocoscan.jobs import clean_log
+from chocoscan.postexploit import shell_buttons
 from chocoscan.registry import delete_user_tool, load_registry, parse_definitions, save_user_tool, Tool, validate_tool
 from chocoscan.revshells import detect_lhost
 from chocoscan.routes.context import Context
@@ -65,7 +66,7 @@ def register(app: FastAPI, ctx: Context) -> None:
                 methods += t["install_methods"]
         return JSONResponse({**data, "apt_batch": batch, "prereq": toolinstall.prereq_batches(absent, specs, methods),
                              "lhost": detect_lhost(), "apt": shutil.which("apt-get") is not None,
-                             "platform": winsupport.info(), "version": version.installed()})
+                             "platform": winsupport.info(), "shell_extra": shell_buttons(), "version": version.installed()})
 
     @app.post("/api/tools/{tool_id}/install", dependencies=[api])
     async def install_tool(tool_id: str, body: ToolInstallRequest):

@@ -817,9 +817,16 @@ Quand un shell tourne, des boutons sous la console envoient les commandes classi
 - **Linux** : PTY python3 ou `script`, `TERM` + `stty rows/cols` à la taille de la console,
   « Qui suis-je », linpeas, et pour les conteneurs « Conteneur ? » (.dockerenv, cgroup,
   docker.sock, capacités, compte de service K8s), **deepce**, **CDK** et « Jeton K8s » ;
-- **Windows** : `whoami /all`, passage en PowerShell, winPEAS ;
+- **Windows** : `whoami /all`, passage en PowerShell, « Tâches planifiées » (`schtasks`), winPEAS ;
 - et Ctrl-C. Le champ sous la console envoie une ligne dans le shell ; **Clavier direct (PTY)** y
   envoie chaque touche.
+
+Sous Linux, deux boutons cherchent ce qui se lance tout seul :
+
+- **Tâches planifiées** lit les crontabs, `cron.daily` et les autres dossiers, les timers systemd, `at`,
+  incron et les superviseurs. La fin, **MODIFIABLE PAR TOI**, liste ce que ton compte peut changer.
+- **Surveiller root (70 s)** affiche les programmes que les autres comptes lancent, comme pspy mais sans
+  rien déposer sur la cible. Il montre le cron de root même si sa crontab est illisible.
 
 Plusieurs shells peuvent tourner en parallèle : la barre **Shells** permet de passer de l'un à l'autre,
 de les nommer et de revoir leur historique.

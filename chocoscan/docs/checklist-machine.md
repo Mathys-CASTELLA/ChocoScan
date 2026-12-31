@@ -251,7 +251,7 @@ Variables : export DC=10.10.10.10 DOMAIN=corp.local. Mots de passe et noms à ad
 - [ ] sudo :: sudo -l puis chercher chaque binaire sur GTFOBins
 - [ ] SUID / SGID :: find / -perm -4000 -type f 2>/dev/null ; find / -perm -2000 -type f 2>/dev/null
 - [ ] Capabilities :: getcap -r / 2>/dev/null
-- [ ] Cron et timers :: cat /etc/crontab; ls -la /etc/cron.* ; systemctl list-timers ; en direct : ./pspy64 (laisser tourner quelques minutes)
+- [ ] Cron et timers :: cat /etc/crontab; ls -la /etc/cron.* ; systemctl list-timers ; boutons « Tâches planifiées » et « Surveiller root » du shell, ou ./pspy64 (laisser tourner quelques minutes)
 - [ ] Fichiers modifiables et jokers :: find / -writable -type f -not -path '/proc/*' 2>/dev/null | head -50 ; echo $PATH ; chercher tar *, chown *, rsync * dans les scripts root
 - [ ] Groupes dangereux :: id | grep -E 'docker|lxd|disk|adm'
 - [ ] Groupe root (gid 0) sans être root, fréquent en conteneur :: find / -user root -group root -perm -020 ! -perm -002 ! -type l -not -path '/proc/*' 2>/dev/null ; ls -l /etc/passwd ; cat /etc/sudoers ; grep NoNewPrivs /proc/self/status (à 1 : su, sudo et SUID ne servent à rien)
