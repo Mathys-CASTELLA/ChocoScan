@@ -83,6 +83,20 @@ def test_une_longue_commande_est_decoupee_sans_changer_de_sens():
 
 
 @unix
+@pytest.mark.parametrize("sh_name", ["sh", "bash", "busybox sh"])
+def test_une_coupure_juste_avant_do_ne_casse_pas_la_boucle(sh_name):
+    """« while cond; do » coupé en « while cond » / « do » : sans le ; de fin de ligne gardé, la sonde
+    (TRIGGERS) s'arrêtait là en silence sur certains ash, et tout ce qui suit (dont USERS) manquait."""
+    pad = "x" * 855
+    cmd = (f"echo {pad}; i=0; while [ $i -lt 3 ]; do i=$((i+1)); echo got$i; done; echo apres")
+    typed = shells.typed(cmd)
+    lines = typed.split("\n")
+    assert any(ln.strip().startswith("do ") for ln in lines), "coupure pas au bon endroit, le test ne prouve rien"
+    out = subprocess.run(sh_name.split() + ["-c", typed], capture_output=True, text=True, timeout=10)
+    assert out.stdout.splitlines()[-4:] == ["got1", "got2", "got3", "apres"], out.stdout + out.stderr
+
+
+@unix
 @pytest.mark.parametrize("cmd", [postexploit.scheduled_tasks_command(), postexploit.privesc_probe_command("linux")])
 def test_les_longues_commandes_passent_dans_un_terminal(cmd):
     """BusyBox coupe une ligne tapée à 1024 caractères (2048 sous Alpine), un terminal à 4095 : la suite serait perdue."""
@@ -111,9 +125,9 @@ def test_la_sonde_et_les_taches_repondent_dans_un_vrai_terminal(isolated_home, a
             await jm.cancel(job.id)
             await jm.shutdown()
     tasks, probe, after = asyncio.run(run())
-    assert tasks["ok"] and "== MODIFIABLE PAR TOI ==" in tasks["stdout"].splitlines()
-    assert probe["ok"] and postexploit.section(probe["stdout"], "USERS")
-    assert after["ok"] and "RENDU" in after["stdout"].splitlines()
+    assert tasks["ok"] and "== MODIFIABLE PAR TOI ==" in tasks["stdout"].splitlines(), tasks
+    assert probe["ok"] and postexploit.section(probe["stdout"], "USERS"), probe
+    assert after["ok"] and "RENDU" in after["stdout"].splitlines(), after
 
 
 def test_les_boutons_du_shell_et_la_quete():

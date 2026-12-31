@@ -112,6 +112,10 @@ def typed(cmd: str) -> str:
         if len(f"{lines[-1]}; {part}".encode()) <= MAX_TYPED:
             lines[-1] += f"; {part}"
         else:
+            # Garde le ; qui refermait la commande précédente : avant un « while cond », un simple saut de
+            # ligne suffirait pour la plupart des sh, mais « do »/« then » tout seuls en tête de ligne, sans
+            # lui, ont fait planter un ash en silence (tout ce qui suivait était perdu).
+            lines[-1] += ";"
             lines.append(part)
     return "\n".join([*lines, "}"])
 
