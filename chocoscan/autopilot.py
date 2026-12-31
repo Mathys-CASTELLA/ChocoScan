@@ -292,7 +292,7 @@ async def attempt_privesc(runner, ws, run_: Run) -> None:
     os_name = "windows" if str(sess.get("os", "linux")).startswith("win") else "linux"
     probe = postexploit.privesc_probe_command(os_name)
     try:
-        res = await runner.jobs.exec_shell(sess["id"], probe, timeout=30)
+        res = await runner.jobs.exec_shell(sess["id"], probe, timeout=30, windows=os_name == "windows")
     except (KeyError, ValueError) as e:
         run_.log.append(f"✗ Sonde : {e}")
         runner._emit(run_)
@@ -319,7 +319,7 @@ async def attempt_privesc(runner, ws, run_: Run) -> None:
     run_.log.append(f"▶ Tentative d'élévation : {top['title']}")
     runner._emit(run_)
     try:
-        res2 = await runner.jobs.exec_shell(sess["id"], cmd, timeout=30)
+        res2 = await runner.jobs.exec_shell(sess["id"], cmd, timeout=30, windows=os_name == "windows")
     except (KeyError, ValueError) as e:
         run_.log.append(f"✗ Tentative : {e}")
         runner._emit(run_)

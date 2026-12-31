@@ -226,7 +226,7 @@ def test_autopilot_tente_lelevation_quand_un_shell_est_connecte(isolated_home, m
 
     calls = []
 
-    async def fake_exec_shell(self, job_id, cmd, *, timeout=15.0):
+    async def fake_exec_shell(self, job_id, cmd, *, timeout=15.0, windows=None):
         calls.append(cmd)
         if len(calls) == 1:
             return {"stdout": "uid=1000(www) gid=1000(www)\n==SUDO==\n(root) NOPASSWD: /usr/bin/find\n"

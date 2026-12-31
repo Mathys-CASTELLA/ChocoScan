@@ -1,4 +1,5 @@
 """Boutons « Tâches planifiées » et « Surveiller root » du shell, et la quête qui y renvoie."""
+import asyncio
 import os
 import shutil
 import subprocess
@@ -8,9 +9,11 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from chocoscan import postexploit, quests
+from chocoscan import postexploit, quests, shells
+from chocoscan.jobs import JobManager
+from chocoscan.registry import Tool
 from chocoscan.server import create_app
-from chocoscan.workspace import State
+from chocoscan.workspace import State, Workspace
 from test_pivot_shell_buttons import press
 from ui_source import JS
 
@@ -23,8 +26,10 @@ def sh(command, timeout=30):
 
 @unix
 def test_toutes_les_sources_sont_lues(tmp_path):
+    script = tmp_path / "opt/sauve.sh"
     files = {
-        "etc/crontab": "# commentaire\n* * * * * root /opt/un.sh\n", "etc/cron.d/app": "*/5 * * * * root /opt/deux.sh\n",
+        "opt/sauve.sh": "#!/bin/sh\n",
+        "etc/crontab": f"# commentaire\n* * * * * root /opt/un.sh\n* * * * * root {script}\n", "etc/cron.d/app": "*/5 * * * * root /opt/deux.sh\n",
         "etc/crontabs/root": "0 * * * * /opt/alpine.sh\n", "var/spool/cron/crontabs/bob": "@daily /home/bob/trois.sh\n",
         "etc/incron.d/surveille": "/data IN_CREATE /opt/quatre.sh $#\n", "etc/anacrontab": "1 5 cron.daily run-parts x\n",
         "lib/systemd/system/save.timer": "[Timer]\nOnCalendar=hourly\n",
@@ -41,6 +46,7 @@ def test_toutes_les_sources_sont_lues(tmp_path):
     assert "commentaire" not in r.stdout and not r.stderr
     mine = r.stdout.split("== MODIFIABLE PAR TOI ==")[1]
     assert f"{tmp_path}/etc/crontab" in mine and f"{tmp_path}/etc/cron.daily/menage" in mine
+    assert str(script) in mine, "le script qu'un cron de root lance, et que tu peux modifier"
 
 
 @unix
@@ -66,42 +72,54 @@ def test_la_surveillance_ne_montre_pas_tes_propres_commandes():
     assert sh(postexploit.watch_command(2) + " & sleep 1; sleep 0.319; wait").stdout.count("sleep") == 0
 
 
-def test_les_commandes_tiennent_sur_une_ligne_de_terminal():
-    for cmd in (postexploit.scheduled_tasks_command(), postexploit.watch_command(), postexploit.privesc_probe_command("linux")):
-        assert "\n" not in cmd and len(cmd.encode()) < 4000
+def test_une_longue_commande_est_decoupee_sans_changer_de_sens():
+    cmd = "echo un; case x in x) echo 'a; b';; esac; find . -maxdepth 0 -exec echo {} \\; ; echo \"$(echo c; echo d)\"; " \
+          + "".join(f"echo {i}; " for i in range(300)) + "echo fin"
+    typed = shells.typed(cmd)
+    assert "\n" in typed and max(len(line.encode()) for line in typed.split("\n")) <= shells.MAX_TYPED
+    if os.name != "nt":
+        assert sh(typed).stdout == sh(cmd).stdout != ""
+    assert shells.typed("echo court; id") == "echo court; id"
 
 
 @unix
-@pytest.mark.skipif(not shutil.which("busybox"), reason="busybox absent")
-def test_la_commande_tient_dans_la_ligne_de_busybox_interactif():
-    """Un BusyBox interactif (fréquent dans un conteneur) coupe une ligne collée à 2048 caractères :
-    au-delà, la fin de la commande est perdue avant même d'être lancée."""
-    import pty
-    import select
+@pytest.mark.parametrize("cmd", [postexploit.scheduled_tasks_command(), postexploit.privesc_probe_command("linux")])
+def test_les_longues_commandes_passent_dans_un_terminal(cmd):
+    """BusyBox coupe une ligne tapée à 1024 caractères (2048 sous Alpine), un terminal à 4095 : la suite serait perdue."""
+    typed = shells.typed(cmd)
+    assert max(len(line.encode()) for line in typed.split("\n")) <= shells.MAX_TYPED < 1000
+    assert subprocess.run(["sh", "-n", "-c", typed], capture_output=True, timeout=10).returncode == 0
 
-    cmd = postexploit.scheduled_tasks_command()
-    assert len(cmd) < 2048
-    pid, fd = pty.fork()
-    if pid == 0:
-        os.execvp("busybox", ["busybox", "sh", "-i"])
-    out = b""
-    deadline = time.time() + 3
-    os.write(fd, (cmd + "\n").encode())
-    while time.time() < deadline:
-        if select.select([fd], [], [], 0.2)[0]:
-            try:
-                out += os.read(fd, 65536)
-            except OSError:
-                break
-    os.close(fd)
-    os.waitpid(pid, 0)
-    assert b"MODIFIABLE PAR TOI" in out
+
+@unix
+@pytest.mark.parametrize("argv", [["busybox", "sh", "-i"], ["bash", "--norc", "-i"], ["sh", "-i"]], ids=lambda a: a[0])
+def test_la_sonde_et_les_taches_repondent_dans_un_vrai_terminal(isolated_home, argv):
+    if not shutil.which(argv[0]):
+        pytest.skip(f"{argv[0]} absent")
+
+    async def run():
+        ws = Workspace("ptybox")
+        ws.create("10.10.10.2")
+        jm = JobManager()
+        tool = Tool(id="shell-pty", name="Shell", phase="access", cmd="sh")
+        job = await jm.start(ws, tool, argv, jm.new_out_base(ws, tool), use_pty=True)
+        await asyncio.sleep(0.5)            # l'invite est là : le shell édite lui-même la ligne
+        try:
+            return [await jm.exec_shell(job.id, c, timeout=40) for c in (
+                postexploit.scheduled_tasks_command(), postexploit.privesc_probe_command("linux"), "echo RENDU")]
+        finally:
+            await jm.cancel(job.id)
+            await jm.shutdown()
+    tasks, probe, after = asyncio.run(run())
+    assert tasks["ok"] and "== MODIFIABLE PAR TOI ==" in tasks["stdout"].splitlines()
+    assert probe["ok"] and postexploit.section(probe["stdout"], "USERS")
+    assert after["ok"] and "RENDU" in after["stdout"].splitlines()
 
 
 def test_les_boutons_du_shell_et_la_quete():
     with TestClient(create_app("t")) as c:
         extra = c.get("/api/tools", headers={"X-Token": "t"}).json()["shell_extra"]
-    assert [(x[0], x[1]) for x in extra] == [("Tâches planifiées", postexploit.scheduled_tasks_command()),
+    assert [(x[0], x[1]) for x in extra] == [("Tâches planifiées", shells.typed(postexploit.scheduled_tasks_command())),
                                              ("Surveiller root (70 s)", postexploit.watch_command())]
     assert "S.reg.shell_extra" in JS
 

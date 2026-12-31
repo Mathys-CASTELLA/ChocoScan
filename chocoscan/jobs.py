@@ -901,8 +901,10 @@ class JobManager:
                 pass
         return True
 
-    async def exec_shell(self, job_id: str, cmd: str, *, timeout: float = 15.0) -> dict:
-        """Envoie une ligne sur stdin d'un job interactif et isole stdout entre deux marqueurs."""
+    async def exec_shell(self, job_id: str, cmd: str, *, timeout: float = 15.0, windows: bool | None = None) -> dict:
+        """Envoie une ligne sur stdin d'un job interactif et isole stdout entre deux marqueurs.
+        `windows` : cmd.exe/PowerShell n'ont pas printf ; déduit du type de job (evil-winrm, impacket…)
+        si l'appelant ne le précise pas (utile pour un simple listener nc.exe, étiqueté Windows ailleurs)."""
         cmd_clean = (cmd or "").strip()
         if not cmd_clean:
             raise ValueError("Commande vide")
@@ -913,17 +915,37 @@ class JobManager:
             raise KeyError("Ce shell n'est plus en cours")
         lock = self._exec_locks.setdefault(job_id, asyncio.Lock())
         async with lock:
-            return await self._exec_shell_locked(job_id, cmd_clean, timeout=timeout)
+            return await self._exec_shell_locked(job_id, cmd_clean, timeout=timeout, windows=windows)
 
-    async def _exec_shell_locked(self, job_id: str, cmd_clean: str, *, timeout: float = 15.0) -> dict:
+    async def _exec_shell_locked(self, job_id: str, cmd_clean: str, *, timeout: float = 15.0,
+                                  windows: bool | None = None) -> dict:
         if job_id not in self._procs:
             raise KeyError("Ce shell n'est plus en cours")
 
         tok = uuid.uuid4().hex[:10]
         start_m = f"__CS_{tok}_S__"
         end_m = f"__CS_{tok}_E__"
-        start_re = re.compile(rf"(?m)^(?![^\n]*echo\s+{re.escape(start_m)})[^\n]*{re.escape(start_m)}[^\n]*$")
-        end_re = re.compile(rf"(?m)^(?![^\n]*echo\s+{re.escape(end_m)})[^\n]*{re.escape(end_m)}[^\n]*$")
+        if windows is None:
+            job = self.jobs.get(job_id)
+            windows = bool(job) and job.tool in shells.WINDOWS_SHELL_TOOLS
+        if windows:
+            # cmd.exe utilise « & », PowerShell « ; » : une ligne par commande marche dans les deux,
+            # comme avant. Ni l'un ni l'autre n'a printf.
+            sent = f"echo {start_m}\n{cmd_clean}\necho {end_m}"
+        else:
+            # Les marqueurs sont imprimés par la commande elle-même, chacun seul sur sa ligne (printf '\n%s\n').
+            # On ne garde que ce qu'il y a entre les deux lignes « == marqueur == » exactes : l'invite du shell
+            # (« # », « bash-5.2$ »…) et l'écho de la frappe (surtout en PTY) restent dehors.
+            sent = shells.typed(f"printf '\\n%s\\n' {start_m}; {cmd_clean}; printf '\\n%s\\n' {end_m}")
+
+        def cut(plain: str):
+            lines = plain.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+            try:
+                i = next(k for k, ln in enumerate(lines) if ln.strip() == start_m)
+                j = next(k for k in range(len(lines) - 1, i, -1) if lines[k].strip() == end_m)
+            except StopIteration:
+                return None
+            return "\n".join(lines[i + 1:j]).strip("\n")
 
         q = self.subscribe()
         t0 = time.monotonic()
@@ -931,9 +953,10 @@ class JobManager:
         tail, fresh = "", True           # fin de la sortie ; fresh : marqueur de fin peut-être arrivé
         timed_out = False
         closed = False
+        body = None
         try:
             try:
-                await self.write(job_id, f"echo {start_m}\n{cmd_clean}\necho {end_m}\n")
+                await self.write(job_id, sent + "\n")
             except (BrokenPipeError, ConnectionResetError):
                 raise KeyError("Ce shell n'est plus en cours")
             deadline = t0 + timeout
@@ -941,9 +964,8 @@ class JobManager:
                 # Toute la sortie n'est relue que si le marqueur de fin vient de passer : la relire à
                 # chaque morceau rendait une commande bavarde (cat d'un gros fichier) très lente.
                 if fresh and end_m in strip_ansi(tail):
-                    plain = strip_ansi("".join(chunks)).replace("\r\n", "\n").replace("\r", "\n")
-                    sm = start_re.search(plain)
-                    if sm and end_re.search(plain, sm.end()):
+                    body = cut(strip_ansi("".join(chunks)))
+                    if body is not None:
                         break
                 fresh = False
                 remaining = deadline - time.monotonic()
@@ -967,21 +989,14 @@ class JobManager:
         finally:
             self.unsubscribe(q)
 
-        plain = strip_ansi("".join(chunks)).replace("\r\n", "\n").replace("\r", "\n")
-        sm = start_re.search(plain)
-        if sm:
-            em = end_re.search(plain, sm.end())
-            body = plain[sm.end():em.start()] if em else plain[sm.end():]
-        else:
-            body = plain
-        lines = body.strip("\n").splitlines()
-        if lines and lines[0].strip() == cmd_clean:
-            lines = lines[1:]
-        if lines and lines[-1].strip().endswith(f"echo {end_m}"):
-            lines = lines[:-1]
-        stdout = "\n".join(lines).strip("\n")
+        complete = body is not None
+        if not complete:                 # délai dépassé ou shell fermé : au mieux, tout après le marqueur de début
+            plain = strip_ansi("".join(chunks)).replace("\r\n", "\n").replace("\r", "\n")
+            after = plain.split(f"\n{start_m}\n", 1)
+            body = after[1].split(f"\n{end_m}\n", 1)[0] if len(after) == 2 else ""
+        stdout = body.strip("\n")
         return {
-            "ok": not timed_out and not closed and sm is not None,
+            "ok": not timed_out and not closed and complete,
             "stdout": stdout,
             "timed_out": timed_out,
             "closed": closed or job_id not in self._procs,
