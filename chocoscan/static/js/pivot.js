@@ -6,7 +6,7 @@
 // sur l'hôte en 172.17.0.1, injoignable depuis le VPN. Ici on choisit le tunnel,
 // on fait sortir les autres outils par lui, et on cartographie ce que voit la
 // machine compromise.
-const PV = { map: null, os: "linux" };
+const PV = { map: null, os: "linux", subnet: "" };
 
 function pivotBlock() {
   const box = h("div");
@@ -16,7 +16,7 @@ function pivotBlock() {
     catch (e) { box.replaceChildren(h("p", { class: "error" }, e.message)); return; }
     if (!box.isConnected) return;                // onglet ou cible changés entre-temps
     PV.map = v.map && Object.keys(v.map).length ? v.map : null;
-    box.replaceChildren(tunnelsPanel(v, render), mapPanel(v, render));
+    box.replaceChildren(tunnelsPanel(v, render), mapPanel(v, render), sweepPanel(v, render));
   };
   render();
   return box;
@@ -138,7 +138,7 @@ function mapPanel(v, reload) {
 function mapView(m) {
   const target = (t) => h("tr", {},
     h("td", {}, h("code", {}, t.ip)),
-    h("td", { class: "muted small" }, t.why),
+    h("td", { class: "muted small" }, t.why, t.source === "sweep" ? h("span", { class: "badge ok" }, " balayage actif") : null),
     h("td", {}, h("button", { class: "ghost small", title: "Créer une cible ChocoScan pour cet hôte interne",
       onclick: () => newWorkspaceDialog({ name: `interne-${t.ip.replace(/\./g, "-")}`, target: t.ip, scope: t.ip,
         mission: S.state.mission || "", via: S.ws }) }, "+ Cible")));
@@ -168,4 +168,67 @@ function mapView(m) {
     m.hosts && m.hosts.length ? h("p", { class: "muted small" },
       `Noms codés en dur : ${m.hosts.slice(0, 10).map((x) => `${x.ip} ${x.names.join(" ")}`).join(" · ")}`) : null,
   ].filter(Boolean);
+}
+
+// ── Balayage actif : ping sweep + scan de ports léger, sans nmap ──────────────
+// Le panneau ci-dessus ne fait que relire ce que la machine sait déjà (ARP, connexions en
+// cours) : un conteneur voisin sur le même pont Docker qui n'a jamais parlé à la cible n'y
+// apparaît pas. Ici ChocoScan génère une vraie connexion TCP vers chaque hôte du sous-réseau.
+function guessSweepSubnet(v) {
+  if (v.subnets && v.subnets.length) return v.subnets[0];
+  const subs = (v.map && v.map.subnets) || [];
+  const docker = subs.find((s) => s.kind === "conteneur");
+  if (docker) return docker.subnet;
+  return subs.length ? subs[0].subnet : "";
+}
+
+function sweepPanel(v, reload) {
+  if (!PV.subnet) PV.subnet = guessSweepSubnet(v);
+  const subnetInput = h("input", { value: PV.subnet, class: "grow", placeholder: "172.17.0.0/24" });
+  const cmds = h("div");
+  const loadSweepCmds = async () => {
+    const subnet = subnetInput.value.trim();
+    PV.subnet = subnet;
+    if (!subnet) {
+      cmds.replaceChildren(h("p", { class: "muted small" }, "Indique d'abord un sous-réseau (ex : 172.17.0.0/24)."));
+      return;
+    }
+    try {
+      const { commands } = await api(`/api/pivot/sweep/commands?subnet=${encodeURIComponent(subnet)}&os=${encodeURIComponent(PV.os)}`);
+      cmds.replaceChildren(...commands.map((c) => h("div", { class: "shell" },
+        h("div", { class: "card-head" }, h("strong", {}, c.label),
+          activeShell() ? h("button", { class: "small", title: `Envoyer dans le shell actif (${activeShell().name})`,
+            onclick: () => { const t = sendToShell(c.cmd + "\n"); if (t) toast(`Envoyé dans « ${t.name} » — copie la sortie ici`); } }, "Lancer") : null,
+          h("button", { class: "small ghost", onclick: () => copy(c.cmd) }, "Copier")),
+        h("p", { class: "muted small" }, c.why),
+        h("pre", { class: "preview" }, c.cmd))));
+    } catch (e) { cmds.replaceChildren(h("p", { class: "error" }, e.message)); }
+  };
+  loadSweepCmds();
+  onShells(cmds, loadSweepCmds);
+
+  const input = h("textarea", { rows: 4, placeholder: "Colle ici la sortie du balayage (lignes « UP <ip> <ports> »)." });
+  const analyse = async (text) => {
+    if (!text.trim()) { toast("Colle d'abord une sortie de balayage", true); return; }
+    try {
+      await api(`/api/workspaces/${S.ws}/pivot/sweep`, { method: "POST", body: { text } });
+      toast("Carte mise à jour avec les hôtes trouvés");
+      reload(); drawPath();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  return h("div", { class: "panel" }, h("h3", {}, "Balayage actif du sous-réseau"),
+    h("p", { class: "hint small" },
+      "Une vraie connexion TCP sur chaque hôte du sous-réseau : retrouve un conteneur voisin sur le même "
+      + "pont Docker même s'il n'a jamais parlé à cette machine (donc absent de l'ARP ci-dessus), ou une API "
+      + "Docker/Kubernetes exposée, sans nmap ni ping."),
+    h("div", { class: "row left" }, h("label", { class: "grow" }, "Sous-réseau à balayer (/22 max)", subnetInput),
+      h("button", { class: "ghost small", onclick: loadSweepCmds }, "Générer les commandes")),
+    cmds,
+    h("h4", {}, "Analyser"),
+    input,
+    h("div", { class: "row left" },
+      h("button", { onclick: () => analyse(input.value) }, "Analyser le texte collé"),
+      h("button", { class: "ghost", title: "Analyse directement ce qui est affiché dans la console",
+        onclick: () => analyse(consoleText()) }, "Analyser la console")));
 }

@@ -889,6 +889,16 @@ cibles à part, regroupées par réseau dans la vue d'ensemble.
   cible, de proche en proche, et ChocoScan prévient quand aucun n'est debout.
 - **Réseau interne vu depuis la cible** : des commandes de lecture partent dans le shell, et ChocoScan
   en tire les sous-réseaux, les voisins, les ports en écoute et les prochaines cibles.
+- **Balayage actif du sous-réseau** : un voisin qui n'a encore jamais parlé à la cible n'apparaît ni dans
+  l'ARP ni dans les connexions établies, ce qui arrive souvent avec un autre conteneur sur le même pont
+  Docker. ChocoScan ouvre alors une vraie connexion TCP vers chaque hôte du sous-réseau (un ping sweep qui
+  n'a pas besoin de `ping`, sans privilège ICMP requis, ni de nmap) et regarde une trentaine de ports
+  utiles : web, bases de données, SMB/RDP, et surtout l'API Docker (2375/2376) ou Kubernetes
+  (6443/10250), dont l'accès donne en général un accès root immédiat. Deux commandes prêtes à coller ou à
+  lancer dans le shell actif : un script Python3 (rapide, en parallèle) et un repli en bash pur
+  (`/dev/tcp` + `xargs -P`) si Python3 n'est pas installé — aucune ne nécessite une sortie Internet
+  depuis la cible. Limité à 1024 adresses (un /22) pour rester « léger » ; « Analyser » ajoute les hôtes
+  trouvés aux cibles déjà repérées, sans écraser la carte existante.
 - **Double pivot (Pro Labs, réseaux imbriqués)** : une fois sur une machine elle-même atteinte en passant
   par un premier pivot, une quête « Pivoter encore plus loin » rappelle de regarder si elle voit un réseau de plus.
   Elle ne donne pas de commande toute faite : cette machine ne joint en général pas ton LHOST directement, et la

@@ -31,6 +31,10 @@ class PivotMap(BaseModel):
     text: str = ""                        # sortie des commandes réseau collée depuis le shell
 
 
+class PivotSweep(BaseModel):
+    text: str = ""                        # sortie du balayage actif collée depuis le shell
+
+
 def register(app: FastAPI, ctx: Context) -> None:
     api, ws_or_404, jobs = ctx.api, ctx.ws_or_404, ctx.jobs
 
@@ -89,6 +93,22 @@ def register(app: FastAPI, ctx: Context) -> None:
         data = pivot_mod.parse_network(text, reachable)
         pivot_mod.save_map(ws, data)
         return data
+
+    @app.get("/api/pivot/sweep/commands", dependencies=[api])
+    def pivot_sweep_commands(subnet: str, os: str = "linux", ports: str = ""):
+        """Commandes d'un balayage actif (ping sweep + scan de ports léger) du sous-réseau donné."""
+        try:
+            parsed_ports = [int(p) for p in ports.split(",") if p.strip().lstrip("-").isdigit()] or None
+            return {"commands": pivot_mod.sweep_commands(subnet, os, parsed_ports)}
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/workspaces/{name}/pivot/sweep", dependencies=[api])
+    def pivot_sweep(name: str, body: PivotSweep):
+        """Relit la sortie du balayage actif et l'ajoute à la carte du réseau interne."""
+        ws = ws_or_404(name)
+        reachable = [f"{item['ip']}/24" for item in remote_mod.detect_lan_ips()]
+        return pivot_mod.merge_sweep(ws, body.text, reachable)
 
     @app.post("/api/workspaces/{name}/pivot/search", dependencies=[api])
     async def pivot_search(name: str):
