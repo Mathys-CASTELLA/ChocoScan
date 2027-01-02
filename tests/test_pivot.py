@@ -351,6 +351,85 @@ def test_classify_subnet():
     assert pivot.classify_subnet("10.0.0.0/24", ["10.0.0.0/24"])["pivot"] is False
 
 
+# ── Balayage actif du sous-réseau (ping sweep + scan de ports léger) ──────────
+
+def test_sweep_commands_valide_le_sous_reseau():
+    with pytest.raises(ValueError):
+        pivot.sweep_commands("pas un réseau")
+    with pytest.raises(ValueError):
+        pivot.sweep_commands("172.17.0.0/16")                # plus d'1024 adresses : trop grand
+    with pytest.raises(ValueError):
+        pivot.sweep_commands("::1/120")                      # IPv6 : pas pris en charge
+    with pytest.raises(ValueError):
+        pivot.sweep_commands("172.17.0.0/29", ports=["pas un port", 0, 70000])   # aucun port valide
+    assert pivot.sweep_commands("172.17.0.0/24")              # /24 accepté (256 adresses)
+    assert pivot.sweep_commands("172.17.0.0/22")              # /22 accepté (1024 adresses, la limite)
+
+
+def test_sweep_commands_lecture_seule():
+    """Comme les autres commandes du module : que des connexions TCP, rien d'écrit sur la cible."""
+    danger = (" rm ", " mv ", " dd ", "> /", ">>/", "mkfs", "shutdown", "reboot", "iptables", ":(){")
+    for os_name in ("linux", "windows"):
+        cmds = pivot.sweep_commands("172.17.0.0/29", os_name=os_name)
+        assert cmds
+        for c in cmds:
+            assert set(c) == {"label", "cmd", "why"}
+            low = c["cmd"].lower()
+            for bad in danger:
+                assert bad not in low, f"{bad} dans {c['label']}"
+
+
+def test_sweep_commands_deux_variantes_sous_linux():
+    labels = [c["label"] for c in pivot.sweep_commands("172.17.0.0/29")]
+    assert any("python" in lbl.lower() for lbl in labels)
+    assert any("bash" in lbl.lower() for lbl in labels)
+
+
+def test_sweep_commands_ports_par_defaut_et_personnalises():
+    cmds = pivot.sweep_commands("172.17.0.0/29")
+    assert str(pivot.DEFAULT_SWEEP_PORTS[0]) in cmds[0]["cmd"]
+    custom = pivot.sweep_commands("172.17.0.0/29", ports=[22, 22, 80, "443", 0, 70000])
+    assert "22" in custom[0]["cmd"] and "80" in custom[0]["cmd"] and "443" in custom[0]["cmd"]
+    assert "70000" not in custom[0]["cmd"]                    # port hors limites, écarté
+
+
+def test_parse_sweep():
+    out = pivot.parse_sweep("UP 172.17.0.5 22,80,80\nbruit\nUP 172.17.0.3 6379\nUP pas-une-ip 22\n")
+    assert out == [{"ip": "172.17.0.3", "ports": [6379]}, {"ip": "172.17.0.5", "ports": [22, 80]}]
+    for text in ("", None, "\x00" * 100, "UP 172.17.0.5\n"):
+        assert pivot.parse_sweep(text) == []                  # jamais d'exception sur du bruit
+
+
+def test_merge_sweep_ajoute_aux_cibles(ws):
+    data = pivot.merge_sweep(ws, "UP 172.17.0.3 22,80\nUP 172.17.0.4 6379\n")
+    ips = [t["ip"] for t in data["targets"]]
+    assert ips == ["172.17.0.3", "172.17.0.4"]
+    assert all(t["source"] == "sweep" for t in data["targets"])
+    assert "2 hôte(s) trouvé(s) par balayage actif" in data["summary"]
+    assert pivot.load_map(ws)["targets"] == data["targets"]    # persisté
+
+
+def test_merge_sweep_fusionne_avec_une_carte_existante(ws):
+    pivot.save_map(ws, {**pivot._EMPTY_MAP,
+                        "targets": [{"ip": "172.17.0.1", "why": "Passerelle par défaut",
+                                    "priority": 0, "reachable": False}],
+                        "summary": "1 sous-réseau(x)"})
+    data = pivot.merge_sweep(ws, "UP 172.17.0.3 22,80\n")
+    ips = [t["ip"] for t in data["targets"]]
+    assert ips == ["172.17.0.1", "172.17.0.3"]                 # la passerelle garde la priorité
+    assert "1 sous-réseau(x)" in data["summary"] and "balayage actif" in data["summary"]
+
+
+def test_merge_sweep_remplace_une_cible_deja_connue(ws):
+    """Le même hôte vu en ARP et confirmé par balayage ne garde qu'une entrée, à jour."""
+    pivot.save_map(ws, {**pivot._EMPTY_MAP,
+                        "targets": [{"ip": "172.17.0.3", "why": "Voisin ARP (machine vivante)",
+                                    "priority": 2, "reachable": False}]})
+    data = pivot.merge_sweep(ws, "UP 172.17.0.3 6379\n")
+    assert len(data["targets"]) == 1
+    assert data["targets"][0]["source"] == "sweep" and "6379" in data["targets"][0]["why"]
+
+
 # ── API ───────────────────────────────────────────────────────────────────────
 
 def test_api_pivot(client, monkeypatch):
@@ -385,6 +464,24 @@ def test_api_pivot(client, monkeypatch):
         assert client.get("/api/workspaces/inconnu/pivot", headers=H).status_code == 404
     finally:
         s.close()
+
+
+def test_api_pivot_sweep(client):
+    client.post("/api/workspaces", headers=H, json={"name": "box", "target": "10.10.11.5"})
+
+    r = client.get("/api/pivot/sweep/commands?subnet=172.17.0.0/29&os=linux", headers=H)
+    assert r.status_code == 200 and r.json()["commands"]
+
+    r = client.get("/api/pivot/sweep/commands?subnet=172.17.0.0/16", headers=H)
+    assert r.status_code == 400                               # trop grand pour un balayage léger
+
+    r = client.post("/api/workspaces/box/pivot/sweep", headers=H, json={"text": "UP 172.17.0.5 22,6379\n"})
+    assert r.status_code == 200 and r.json()["targets"][0]["ip"] == "172.17.0.5"
+    # gardée dans le workspace, comme la carte passive
+    assert client.get("/api/workspaces/box/pivot", headers=H).json()["map"]["targets"][0]["ip"] == "172.17.0.5"
+
+    assert client.get("/api/pivot/sweep/commands?subnet=172.17.0.0/29").status_code == 401
+    assert client.post("/api/workspaces/box/pivot/sweep", headers=H, json={"text": ""}).status_code == 200
 
 
 def test_api_scan_passe_par_le_tunnel(client, monkeypatch):

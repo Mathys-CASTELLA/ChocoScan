@@ -418,6 +418,147 @@ def search_commands(os_name: str = "linux") -> list[str]:
     return [c["cmd"] for c in network_commands("linux")]
 
 
+# ── Balayage actif du sous-réseau interne (ping sweep + scan de ports léger) ──
+
+# `network_commands` ne fait que relire ce que la machine sait déjà (ARP, connexions en
+# cours) : un conteneur voisin sur le même pont Docker qui n'a jamais parlé à la cible
+# n'y apparaît pas. Le balayage ci-dessous ouvre une vraie connexion TCP vers chaque hôte
+# du sous-réseau : inutile d'avoir `ping` (souvent absent, ou sans le privilège ICMP requis
+# dans un conteneur non privilégié) ni `nmap` (souvent pas installé et pas moyen de le
+# télécharger sans accès Internet depuis la cible). Python3 (déjà requis ailleurs dans
+# ChocoScan, ex. le dump SQLite) fait le plus gros du travail ; la variante bash en secours
+# n'a besoin que de coreutils (xargs, timeout), déjà présents avec bash sur la plupart des
+# distributions. Comme les commandes de lecture du reste du module, rien n'est écrit sur la
+# cible : chaque hôte ne reçoit que des tentatives de connexion TCP, jamais de paquet brut.
+DEFAULT_SWEEP_PORTS = [
+    21, 22, 23, 25, 80, 110, 135, 139, 443, 445,                  # admin / fichiers
+    1433, 1521, 3306, 5432, 6379, 9200, 11211, 27017,             # bases de données
+    2375, 2376, 6443, 10250,                                      # API Docker et Kubernetes : root direct si ouverte
+    3000, 3389, 5000, 5900, 5985, 5986, 8000, 8080, 8081, 8443, 9000, 9090,  # web / RDP / WinRM / VNC
+]
+MAX_SWEEP_HOSTS = 1024        # un /22 : au-delà ce n'est plus un balayage « léger »
+MAX_SWEEP_PORTS = 40          # au-delà la commande devient illisible et trop lente par hôte
+SWEEP_TIMEOUT = 0.3           # secondes par connexion : large pour un LAN ou un pont docker
+
+
+def _sweep_ports(ports: list[int] | None) -> list[int]:
+    out: list[int] = []
+    for p in ports or DEFAULT_SWEEP_PORTS:
+        try:
+            p = int(p)
+        except (TypeError, ValueError):
+            continue
+        if 0 < p < 65536 and p not in out:
+            out.append(p)
+    if not out:
+        raise ValueError("Aucun port valide")
+    return out[:MAX_SWEEP_PORTS]
+
+
+def sweep_commands(subnet: str, os_name: str = "linux", ports: list[int] | None = None) -> list[dict]:
+    """Commandes d'un balayage actif (ping sweep + scan de ports léger), sans outil externe.
+
+    Ouvre une vraie connexion TCP sur chaque port de `ports` pour chaque hôte de `subnet` :
+    ça suffit à repérer un voisin vivant, même un conteneur qui n'a encore jamais parlé à la
+    cible (donc absent de l'ARP), et ce qu'il écoute — utile pour retrouver d'autres
+    conteneurs sur le même pont Docker, ou une API Docker/Kubernetes exposée (root direct).
+    `subnet` est limité à 1024 adresses (un /22) : au-delà ce n'est plus un balayage léger et
+    ça devient long pour peu de gain ; restreins-le d'après ce que `parse_network` a déjà
+    trouvé (passerelle, sous-réseau du pont).
+    """
+    net = parse_net(subnet)
+    if net is None or net.version != 4:
+        raise ValueError("Sous-réseau IPv4 invalide (ex : 172.17.0.0/24)")
+    if net.num_addresses > MAX_SWEEP_HOSTS:
+        raise ValueError(f"Sous-réseau trop grand pour un balayage léger ({net.num_addresses} adresses, "
+                          f"{MAX_SWEEP_HOSTS} max) : restreins-le (ex : 172.17.0.0/24).")
+    pp = _sweep_ports(ports)
+    hosts = [str(ip) for ip in net.hosts()] or [str(net.network_address)]
+    port_csv = ",".join(str(p) for p in pp)
+
+    if str(os_name).lower().startswith("win"):
+        host_list = ",".join(f"'{ip}'" for ip in hosts)
+        cmd = (
+            f"foreach ($ip in @({host_list})) {{\n"
+            f"  $open = @()\n"
+            f"  foreach ($p in {port_csv}) {{\n"
+            "    if (Test-NetConnection -ComputerName $ip -Port $p -WarningAction SilentlyContinue "
+            "-InformationLevel Quiet) { $open += $p }\n"
+            "  }\n"
+            "  if ($open.Count -gt 0) { \"UP $ip $($open -join ',')\" }\n"
+            "}"
+        )
+        return [{"label": "Balayage actif (PowerShell)", "cmd": cmd,
+                 "why": f"Teste {len(hosts)} hôte(s) x {len(pp)} port(s) par connexion TCP directe, sans nmap. "
+                        "Chaque « Test-NetConnection » a son propre coût : sur plus d'une trentaine d'hôtes, "
+                        "restreins le sous-réseau (un /28, ou moins) pour que ça reste rapide."}]
+
+    host_list = " ".join(hosts)
+    py_cmd = (
+        "python3 -c \"\n"
+        "import socket\n"
+        "from concurrent.futures import ThreadPoolExecutor\n"
+        f"hosts = '{host_list}'.split()\n"
+        f"ports = [{port_csv}]\n"
+        "def probe(ip):\n"
+        "    op = []\n"
+        "    for p in ports:\n"
+        "        try:\n"
+        f"            socket.create_connection((ip, p), timeout={SWEEP_TIMEOUT}).close()\n"
+        "            op.append(p)\n"
+        "        except OSError:\n"
+        "            pass\n"
+        "    if op:\n"
+        "        print('UP', ip, ','.join(map(str, op)))\n"
+        "with ThreadPoolExecutor(max_workers=64) as ex:\n"
+        "    list(ex.map(probe, hosts))\n"
+        "\""
+    )
+    bash_cmd = (
+        f"printf '%s\\n' {host_list} | xargs -P 64 -I{{}} bash -c '\n"
+        "  ip=\"{}\"; op=\"\"\n"
+        f"  for p in {' '.join(str(p) for p in pp)}; do\n"
+        f"    timeout {SWEEP_TIMEOUT} bash -c \"echo >/dev/tcp/$ip/$p\" 2>/dev/null && op=\"$op,$p\"\n"
+        "  done\n"
+        '  [ -n "$op" ] && echo "UP $ip ${op#,}"\n'
+        "'"
+    )
+    return [
+        {"label": "Balayage actif (Python3)", "cmd": py_cmd,
+         "why": f"Teste {len(hosts)} hôte(s) x {len(pp)} port(s) par connexion TCP directe, en parallèle : "
+                "pas besoin de `ping` (souvent sans privilège ICMP dans un conteneur) ni de nmap. Repère "
+                "les conteneurs voisins sur le même pont Docker, même s'ils n'ont encore jamais parlé à cette machine."},
+        {"label": "Balayage actif (bash, sans Python)", "cmd": bash_cmd,
+         "why": "Même balayage, si python3 n'est pas installé : `/dev/tcp` de bash fait la connexion, "
+                "`xargs -P` la parallélise. Nécessite bash, xargs et timeout (coreutils)."},
+    ]
+
+
+_RE_SWEEP_UP = re.compile(r"^UP\s+((?:\d{1,3}\.){3}\d{1,3})\s+([\d,]+)\s*$", re.M)
+
+
+def parse_sweep(text: str) -> list[dict]:
+    """Relit la sortie d'un balayage actif (`sweep_commands`) : hôtes vivants et ports ouverts.
+
+    Ne lève jamais : une ligne illisible est ignorée, comme `parse_network`. Renvoie
+    `[{"ip": ..., "ports": [...]}]`, triés par IP, au plus `MAX_ROWS` hôtes.
+    """
+    text = str(text or "")[:MAX_TEXT]
+    found: dict[str, list[int]] = {}
+    for ip, ports in _RE_SWEEP_UP.findall(text):
+        ip = _valid_ip(ip)
+        if not ip:
+            continue
+        bucket = found.setdefault(ip, [])
+        for p in ports.split(","):
+            if p.isdigit() and 0 < int(p) <= 65535 and int(p) not in bucket:
+                bucket.append(int(p))
+        if len(found) >= MAX_ROWS:
+            break
+    return [{"ip": ip, "ports": sorted(ports)}
+            for ip, ports in sorted(found.items(), key=lambda kv: ipaddress.ip_address(kv[0]))]
+
+
 _IP = r"(?:\d{1,3}\.){3}\d{1,3}"
 _SP = r"[^\S\n]"                 # un blanc, sans passer à la ligne suivante
 _RE_BRIEF = re.compile(rf"^(\S+){_SP}+\S+{_SP}+((?:{_IP}/\d{{1,2}}{_SP}*)+)", re.M)          # ip -br a
@@ -677,3 +818,34 @@ def save_map(ws, data: dict) -> dict:
 
 def load_map(ws) -> dict:
     return load_meta(ws)["map"]
+
+
+_EMPTY_MAP = {"interfaces": [], "subnets": [], "gateways": [], "neighbors": [], "listening": [],
+              "established": [], "dns": [], "hosts": [], "container": False, "targets": [],
+              "pivot_subnets": [], "summary": ""}
+
+
+def merge_sweep(ws, text: str, reachable: list[str] | None = None) -> dict:
+    """Ajoute à la carte du workspace les hôtes trouvés par un balayage actif (`parse_sweep`).
+
+    Se fusionne avec la carte déjà là (passerelles, voisins ARP…) plutôt que de l'écraser, et
+    en amorce une vide s'il n'y en avait pas encore : le balayage actif peut se lancer seul,
+    sans être passé d'abord par « Analyser ». Un hôte retrouvé par les deux méthodes garde une
+    seule entrée, avec le port ouvert en plus.
+    """
+    hosts = parse_sweep(text)
+    data = {**_EMPTY_MAP, **(load_map(ws) or {})}
+    targets = {t["ip"]: dict(t) for t in data.get("targets", [])}
+    for host in hosts:
+        ports = ", ".join(str(p) for p in host["ports"])
+        cls = classify_subnet(_net_of(host["ip"], 24), reachable)
+        targets[host["ip"]] = {"ip": host["ip"], "why": f"Balayage actif : port(s) {ports} ouvert(s)",
+                               "priority": 1, "reachable": cls.get("reachable", False), "source": "sweep"}
+    data["targets"] = sorted(targets.values(),
+                             key=lambda t: (t.get("priority", 9), ipaddress.ip_address(t["ip"])))[:MAX_ROWS]
+    if hosts:
+        extra = f"{len(hosts)} hôte(s) trouvé(s) par balayage actif"
+        base = data.get("summary") or ""
+        data["summary"] = f"{base}, {extra}" if base and base != "rien de reconnu dans cette sortie" else extra
+    save_map(ws, data)
+    return data
